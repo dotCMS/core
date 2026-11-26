@@ -19,6 +19,8 @@ import com.dotcms.datagen.EnvironmentDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.RoleDataGen;
+import com.dotmarketing.beans.Permission;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.publisher.bundle.bean.Bundle;
@@ -30,10 +32,8 @@ import com.dotcms.publishing.FilterDescriptor;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
 import com.dotcms.util.IntegrationTestInitService;
-import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Layout;
-import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.portlets.folders.model.Folder;
@@ -606,11 +606,13 @@ public class AjaxDirectorServletIntegrationTest {
     /**
      * Given: a bundle owned by one back-end user, and a second back-end user who holds the
      * publishing tool and may use an environment
-     * When: the second user sends the pushBundle command for that bundle
-     * Then: the bundle targets the environment
+     * When: the second user, who is not a CMS Administrator, sends the pushBundle command for
+     * that bundle
+     * Then: 403 and the bundle targets no environment, because only the owner or a CMS
+     * Administrator may push it
      */
     @Test
-    public void test_pushBundle_nonOwnerWithPublishingTool_linksEnvironment() throws Exception {
+    public void test_pushBundle_nonOwnerWithPublishingTool_returns403() throws Exception {
         final User owner = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
         final Role role = roleWithTool("publishing-queue");
         final User publisher = track(new UserDataGen().roles(TestUserUtils.getBackendRole(), role).nextPersisted());
@@ -624,11 +626,9 @@ public class AjaxDirectorServletIntegrationTest {
             runAction(publisher, "pushBundle", publishBody(bundle.getId(), environment.getId()),
                     response);
 
-            verify(response, never()).sendError(anyInt());
-            verify(response, never()).sendError(anyInt(), any());
-            assertTrue("The bundle should target the environment", APILocator.getEnvironmentAPI()
-                    .findEnvironmentsByBundleId(bundle.getId()).stream()
-                    .anyMatch(env -> environment.getId().equals(env.getId())));
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            assertTrue("The bundle should target no environment", APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(bundle.getId()).isEmpty());
         } finally {
             APILocator.getBundleAPI().deleteBundle(bundle.getId());
             APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
@@ -638,10 +638,10 @@ public class AjaxDirectorServletIntegrationTest {
     /**
      * Given: a back-end user who may use an environment
      * When: the user sends the pushBundle command for a bundle id that does not exist
-     * Then: 403
+     * Then: 404
      */
     @Test
-    public void test_pushBundle_missingBundle_returns403() throws Exception {
+    public void test_pushBundle_missingBundle_returns404() throws Exception {
         final User user = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
         final Environment environment = environmentUsableBy(user);
         final HttpServletResponse response = mock(HttpServletResponse.class);
@@ -650,7 +650,7 @@ public class AjaxDirectorServletIntegrationTest {
             runAction(user, "pushBundle",
                     publishBody(UUID.randomUUID().toString(), environment.getId()), response);
 
-            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            verify(response).sendError(HttpServletResponse.SC_NOT_FOUND);
         } finally {
             APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
         }
@@ -880,5 +880,57 @@ public class AjaxDirectorServletIntegrationTest {
                 // not used
             }
         };
+    }
+
+    /**
+     * Given: a bundle owned by one back-end user, and an environment a second back-end user may use
+     * When: the second user, who is not a CMS Administrator, pushes the bundle through the
+     * push-bundle action
+     * Then: 403, and no environment is saved on the bundle
+     */
+    @Test
+    public void test_pushBundle_nonOwner_returns403AndSavesNothing() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User otherUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Bundle bundle = new Bundle("push-bundle-non-owner-" + System.currentTimeMillis(),
+                null, null, owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        final Environment environment = new EnvironmentDataGen().nextPersisted();
+        APILocator.getPermissionAPI().save(
+                new Permission(environment.getPermissionId(),
+                        APILocator.getRoleAPI().getUserRole(otherUser).getId(),
+                        PermissionAPI.PERMISSION_USE, true),
+                environment, APILocator.systemUser(), false);
+
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        final WebResource webResource = mock(WebResource.class);
+        final InitDataObject dataObject = mock(InitDataObject.class);
+        when(dataObject.getUser()).thenReturn(otherUser);
+        when(webResource.init(nullable(String.class), anyBoolean(), any(HttpServletRequest.class),
+                anyBoolean(), any()))
+                .thenReturn(dataObject);
+        when(request.getReader()).thenReturn(new BufferedReader(new StringReader("{\n"
+                + "    \"assetIdentifier\": \"" + bundle.getId() + "\",\n"
+                + "    \"remotePublishDate\": \"2030-01-01\",\n"
+                + "    \"remotePublishTime\": \"10-00\",\n"
+                + "    \"iWantTo\": \"publish\",\n"
+                + "    \"whoToSend\": \"" + environment.getId() + "\"\n"
+                + "}")));
+        when(request.getRequestURI()).thenReturn(
+                "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/pushBundle");
+        when(request.getSession()).thenReturn(mock(HttpSession.class));
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        try {
+            new AjaxDirectorServlet(webResource).service(request, response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            assertTrue("No environment should be saved on the bundle", APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            APILocator.getBundleAPI().deleteBundle(bundle.getId());
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+        }
     }
 }
