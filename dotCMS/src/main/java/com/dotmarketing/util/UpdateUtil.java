@@ -64,7 +64,7 @@ public class UpdateUtil {
                     }
 
                     if ( newPrettyName == null ) {
-                        Logger.info( UpdateUtil.class, "New Version: "
+                        Logger.debug( UpdateUtil.class, () -> "New Version: "
                                 + newMinor );
                         ret = newMinor;
                     } else {

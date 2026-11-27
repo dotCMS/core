@@ -124,9 +124,9 @@ public class LegacyLangVarMigrationHelper {
                 Comparator.comparing((Path o) -> o.getFileName().toString()).reversed())) {
             files.forEach(path -> {
                 final String fileName = path.getFileName().toString();
-                Logger.info(this,String.format("Processing file: %s", fileName));
+                Logger.debug(this,() -> String.format("Processing file: %s", fileName));
                 final String cmsLanguage = fileName.replace("cms_language_", BLANK).replace(".properties", BLANK).replace(UNDERLINE, DASH);
-                Logger.info(this,String.format("Extracted language code: %s", cmsLanguage));
+                Logger.debug(this,() -> String.format("Extracted language code: %s", cmsLanguage));
                 final Optional<Locale> locale = this.localeFromTag(cmsLanguage);
                 if (locale.isEmpty()) {
                     Logger.error(this,String.format("Locale for '%s' was not found. Skipping file: %s", cmsLanguage, path));
@@ -139,7 +139,7 @@ public class LegacyLangVarMigrationHelper {
                 if (UtilMethods.isSet(matchingLanguage)) {
                     matchingLanguage.forEach(language -> {
                         try {
-                            Logger.info(this, String.format("-> Matching language '%s' found for locale '%s'", language, locale.get()));
+                            Logger.debug(this, () -> String.format("-> Matching language '%s' found for locale '%s'", language, locale.get()));
                             final List<String> success = new ArrayList<>();
                             final List<String> fails = new ArrayList<>();
                             this.migrateFileContents(path, language, success, fails);

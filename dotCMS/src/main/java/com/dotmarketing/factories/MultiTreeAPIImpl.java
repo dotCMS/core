@@ -1087,7 +1087,7 @@ public class MultiTreeAPIImpl implements MultiTreeAPI {
             for (final Map<String, Object> pageMap : currentPersonalizationPages) {
 
                 final String pageId = (String) pageMap.get("parent1");
-                Logger.info(this, "Invalidating the multitrees for the page: " + pageId);
+                Logger.debug(this, () -> "Invalidating the multitrees for the page: " + pageId);
                 CacheLocator.getMultiTreeCache()
                         .removePageMultiTrees(pageId, VariantAPI.DEFAULT_VARIANT.name());
             }

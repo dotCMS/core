@@ -291,7 +291,7 @@ public class ImportStarterUtil {
                 ident.setParentPath(ident.getParentPath());
                 ident.setAssetName(ident.getAssetName());
             }
-            Logger.info(this, "Importing folder path " + ident.getParentPath() + ident.getAssetName());
+            Logger.debug(this, () -> "Importing folder path " + ident.getParentPath() + ident.getAssetName());
             if(FolderAPI.OLD_SYSTEM_FOLDER_ID.equals(ident.getId())) {
                 ident.setId(FolderAPI.SYSTEM_FOLDER);
             }
@@ -724,7 +724,7 @@ public class ImportStarterUtil {
                 _dh = new HibernateUtil(Role.class);
                 if(UtilMethods.isSet(role.getRoleKey())) {
                     List<Map<String,Object>>  matches= new DotConnect().setSQL("select * from cms_role where role_key =?").addParam(role.getRoleKey()).loadObjectResults();
-                    Logger.info(this.getClass(), "roleKey:" +role.getRoleKey() + " = " + matches.size() );
+                    Logger.debug(this.getClass(), () -> "roleKey:" +role.getRoleKey() + " = " + matches.size() );
                 }
 
                 _dh.saveWithPrimaryKey(role, role.getId());

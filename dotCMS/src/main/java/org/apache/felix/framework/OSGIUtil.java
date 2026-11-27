@@ -596,7 +596,7 @@ public class OSGIUtil {
             final Set<String> osgiUserPackages = new TreeSet<>();
             for (final String pathname : pathnames) {
 
-                Logger.info(this, "OSGI - pathname: " + pathname);
+                Logger.debug(this, () -> "OSGI - pathname: " + pathname);
                 final File fileJar = new File(uploadFolderFile, pathname);
                 Collection<String> packages = Collections.emptyList();
                 if (fileJar.exists() && fileJar.canRead()) {

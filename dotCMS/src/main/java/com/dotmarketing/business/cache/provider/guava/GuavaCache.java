@@ -73,7 +73,7 @@ public class GuavaCache extends CacheProvider {
                 if ( key.endsWith(".size") ) {
                     int inMemory = Config.getIntProperty(key, 0);
                     availableCaches.add(cacheName.toLowerCase());
-                    Logger.info(this.getClass(), "***\t Cache Config Memory : " + cacheName + ": " + inMemory);
+                    Logger.debug(this.getClass(), () -> "***\t Cache Config Memory : " + cacheName + ": " + inMemory);
                 }
 
             }

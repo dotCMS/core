@@ -798,7 +798,7 @@ public class ExportStarterUtil {
                 .setSQL(SELECT_ALL_LIVE_WORKING_CONTENTLETS_COUNT)
                 .getInt("my_count");
 
-        Logger.info(this.getClass(), "Creating BloomFilter with " + contentCount + " expected size");
+        Logger.debug(this.getClass(), () -> "Creating BloomFilter with " + contentCount + " expected size");
 
         final BloomFilter<String> bloomFilter = BloomFilter.create(
                 Funnels.stringFunnel(Charset.defaultCharset()),
