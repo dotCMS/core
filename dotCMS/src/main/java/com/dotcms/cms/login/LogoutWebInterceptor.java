@@ -35,7 +35,7 @@ public class LogoutWebInterceptor implements WebInterceptor{
     @Override
     public Result intercept(final HttpServletRequest request, final HttpServletResponse response) {
 
-        Logger.info(this.getClass(), "Starting Logout --> " + request.getRequestURI());
+        Logger.debug(this.getClass(), () -> "Starting Logout --> " + request.getRequestURI());
 
         try {
 

@@ -198,7 +198,7 @@ public class OpenAIContentPromptRunner implements Runnable {
 
     private void setJsonProperties(final Contentlet contentlet, final JSONObject json) {
 
-        Logger.info(this.getClass(), "Setting json:\n" + json.toString(2));
+        Logger.debug(this.getClass(), () -> "Setting json:\n" + json.toString(2));
         for (final Map.Entry entry : (Set<Map.Entry>) json.getAsMap().entrySet()) {
 
             setProperty(contentlet, entry.getKey().toString(), (String) entry.getValue());

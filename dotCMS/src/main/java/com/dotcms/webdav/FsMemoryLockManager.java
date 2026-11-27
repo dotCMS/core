@@ -103,13 +103,13 @@ public class FsMemoryLockManager implements LockManager {
     }
 
     private void removeLock( LockToken token ) {
-      Logger.info(FileSystemResourceFactory.class, "removeLock: " + token.tokenId );
+      Logger.debug(FileSystemResourceFactory.class, () -> "removeLock: " + token.tokenId );
         CurrentLock currentLock = locksByToken.get( token.tokenId );
         if( currentLock != null ) {
             locksByFile.remove( currentLock.file );
             locksByToken.remove( currentLock.token.tokenId );
         } else {
-          Logger.info(FileSystemResourceFactory.class,"couldnt find lock: " + token.tokenId );
+          Logger.debug(FileSystemResourceFactory.class,() -> "couldnt find lock: " + token.tokenId );
         }
     }
 

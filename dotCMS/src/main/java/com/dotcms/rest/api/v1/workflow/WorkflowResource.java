@@ -3580,7 +3580,7 @@ public class WorkflowResource {
                 final WorkflowAction workflowAction = workflowActionOpt.get();
                 final String actionId = workflowAction.getId();
 
-                Logger.info(this, "Using the default action: " + workflowAction +
+                Logger.debug(this, () -> "Using the default action: " + workflowAction +
                         ", for the system action: " + systemAction);
 
                 final Optional<SystemActionApiFireCommand> fireCommandOpt =
@@ -4341,7 +4341,7 @@ public class WorkflowResource {
             final WorkflowAction workflowAction = workflowActionOpt.get();
             final String actionId = workflowAction.getId();
 
-            Logger.info(this, "Using the default action: " + workflowAction +
+            Logger.debug(this, () -> "Using the default action: " + workflowAction +
                     ", for the system action: " + systemAction);
 
             final Optional<SystemActionApiFireCommand> fireCommandOpt =

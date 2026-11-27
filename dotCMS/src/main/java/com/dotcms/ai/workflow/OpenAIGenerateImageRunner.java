@@ -97,8 +97,8 @@ public class OpenAIGenerateImageRunner implements Runnable {
                         () -> APILocator.getContentletAPI().getFieldValue(workingContentlet, fieldToTry.get()))
                 .toJavaOptional();
         if (fieldVal.isPresent() && UtilMethods.isSet(fieldVal.get()) && !overwriteField) {
-            Logger.info(OpenAIContentPromptActionlet.class,
-                    "field:" + fieldToTry.get().variable() + "  already set:" + fieldVal.get() + ", returning");
+            Logger.debug(OpenAIContentPromptActionlet.class,
+                    () -> "field:" + fieldToTry.get().variable() + "  already set:" + fieldVal.get() + ", returning");
             return;
         }
 

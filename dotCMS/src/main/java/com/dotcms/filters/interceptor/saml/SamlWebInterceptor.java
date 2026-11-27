@@ -641,7 +641,7 @@ public class SamlWebInterceptor implements WebInterceptor {
 
             // “$TIMEDATE: SAML login success for $host (frontend|backend) from $REQUEST_ADDR for user $username”
             SecurityLogger.logInfo(SecurityLogger.class, this.getClass() + " - " + log);
-            Logger.info(this, log);
+            Logger.debug(this, () -> log);
         } catch (Exception e) {
 
             Logger.error(this, e.getMessage(), e);

@@ -127,7 +127,7 @@ public final class FileSystemResourceFactory implements ResourceFactory {
   public FsResource resolveFile(String host, File file) {
     FsResource r;
     if (!file.exists()) {
-      Logger.info(FileSystemResourceFactory.class, "file not found: " + file.getAbsolutePath());
+      Logger.debug(FileSystemResourceFactory.class, () -> "file not found: " + file.getAbsolutePath());
       return null;
     } else if (file.isDirectory()) {
       r = new FsDirectoryResource(host, this, file, contentService);
@@ -237,7 +237,7 @@ public final class FileSystemResourceFactory implements ResourceFactory {
   boolean isDigestAllowed() {
     boolean b = digestAllowed && securityManager != null && securityManager.isDigestAllowed();
 
-    Logger.info(FileSystemResourceFactory.class, "isDigestAllowed: " + b);
+    Logger.debug(FileSystemResourceFactory.class, () -> "isDigestAllowed: " + b);
 
     return b;
   }

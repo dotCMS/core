@@ -79,7 +79,7 @@ public class FsDirectoryResource extends FsResource implements MakeCollectionabl
                 if (res != null) {
                     list.add(res);
                 } else {
-                  Logger.info(FileSystemResourceFactory.class,"Couldnt resolve file " + fchild.getAbsolutePath());
+                  Logger.debug(FileSystemResourceFactory.class,() -> "Couldnt resolve file " + fchild.getAbsolutePath());
                 }
             }
         }
