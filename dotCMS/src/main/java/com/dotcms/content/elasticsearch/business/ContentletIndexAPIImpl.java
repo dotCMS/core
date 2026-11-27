@@ -1692,8 +1692,8 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
                         + DateUtil.humanReadableFormat(Duration.ofMillis(-elapsedMillis)).toLowerCase()
                         + " ahead of the current time; letting the reindex settle.");
             } else if (reindexTimeElapsed.isPresent()) {
-                Logger.info(this.getClass(),
-                        "Reindex has been running only " + reindexTimeElapsed.orElse("n/a")
+                Logger.debug(this.getClass(),
+                        () -> "Reindex has been running only " + reindexTimeElapsed.orElse("n/a")
                                 + ". Letting the reindex settle.");
             } else {
                 Logger.debug(this.getClass(), "Reindex Time Elapsed not set.");
@@ -1832,7 +1832,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
             if (!luckyServer.equals(ConfigUtils.getServerId())
                     && !stepInForStalledSwitchover(luckyServer,
                             existing.reindexWorking().orElse(null))) {
-                Logger.info(this, "OS switchover: waiting for lucky server " + luckyServer);
+                Logger.debug(this, () -> "OS switchover: waiting for lucky server " + luckyServer);
                 DateUtil.sleep(5000);
                 CacheLocator.getIndiciesCache().clearCache();
                 return false;

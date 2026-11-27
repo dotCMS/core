@@ -131,7 +131,7 @@ public class OSBulkHelper {
         }
 
         try {
-            Logger.info(this, String.format("Executing bulk operation with %d operations", operationCount.get()));
+            Logger.debug(this, () -> String.format("Executing bulk operation with %d operations", operationCount.get()));
 
             BulkRequest.Builder requestBuilder = new BulkRequest.Builder()
                 .operations(new ArrayList<>(operations))

@@ -575,7 +575,7 @@ public class HealthStateManager {
      * This allows the refresh endpoint to respond quickly while checks run in background
      */
     private void runAllHealthChecksAsync() {
-        Logger.info(this, String.format("Starting async health checks for %d registered checks", allHealthChecks.size()));
+        Logger.debug(this, () -> String.format("Starting async health checks for %d registered checks", allHealthChecks.size()));
         
         // Start all health checks asynchronously - don't wait for completion
         for (HealthCheck healthCheck : allHealthChecks) {

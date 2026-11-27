@@ -469,7 +469,7 @@ public class EnvironmentResource {
 
 		if (Objects.isNull(existingEnvironment)) {
 
-			Logger.info(getClass(), "Can't delete Environment: " + id + ". An Environment should exists. ");
+			Logger.debug(getClass(), () -> "Can't delete Environment: " + id + ". An Environment should exists. ");
 			throw new DoesNotExistException("Can't delete Environment: " + id + ". An Environment should exists. ");
 		}
 

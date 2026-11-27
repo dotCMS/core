@@ -181,9 +181,9 @@ public class PublisherAPIImpl implements PublisherAPI, DotInitializer {
                             BundlerStatus bs = new BundlerStatus(bundler.getClass().getName());
                             status.addToBs(bs);
                             //Generate the bundler
-                            Logger.info(this, "Start of Bundler: " + clazz.getSimpleName());
+                            Logger.debug(this, () -> "Start of Bundler: " + clazz.getSimpleName());
                             bundler.generate(output, bs);
-                            Logger.info(this, "End of Bundler: " + clazz.getSimpleName());
+                            Logger.debug(this, () -> "End of Bundler: " + clazz.getSimpleName());
                         }
 
                         if (currentStatusHistory != null) {
@@ -436,11 +436,11 @@ public class PublisherAPIImpl implements PublisherAPI, DotInitializer {
             return this.filterList;
         } else {
             final List<Role> roles = APILocator.getRoleAPI().loadRolesForUser(user.getUserId(), true);
-            Logger.info(this, "User Roles: " + roles.toString());
+            Logger.debug(this, () -> "User Roles: " + roles.toString());
             filters = new ArrayList<>();
             for (final FilterDescriptor filterDescriptorMap : this.filterList) {
                 final String filterRoles = filterDescriptorMap.getRoles();
-                Logger.info(PublisherAPI.class, "File: " + filterDescriptorMap.getKey() + ", Roles: " + filterRoles);
+                Logger.debug(PublisherAPI.class, () -> "File: " + filterDescriptorMap.getKey() + ", Roles: " + filterRoles);
                 for (final Role role : roles) {
                     if (UtilMethods.isSet(role.getRoleKey()) && filterRoles.contains(role.getRoleKey())) {
                         filters.add(filterDescriptorMap);
@@ -616,7 +616,7 @@ public class PublisherAPIImpl implements PublisherAPI, DotInitializer {
      */
     private FilterDescriptor createFilterFromFile(final Path path) {
         final String fileName = path.getFileName().toString();
-        Logger.info(this, "Loading Push Publish Filter: " + fileName);
+        Logger.debug(this, () -> "Loading Push Publish Filter: " + fileName);
         try {
             final FilterDescriptor filterDescriptor = YamlUtil.parse(path, FilterDescriptor.class);
             filterDescriptor.setKey(fileName);

@@ -258,14 +258,14 @@ public class PublisherAPIImpl extends PublisherAPI{
                                   }  // check if it is an Experiment
 								  else if ( !UtilMethods.isSet(type) && lazyExperiment.get().isPresent()) {
 									  final Experiment experiment = lazyExperiment.get().get();
-									  Logger.info(this, "Experiment found: " + experiment.pageId());
+									  Logger.debug(this, () -> "Experiment found: " + experiment.pageId());
 									  Logger.debug(this, "Content: " + APILocator.getContentletAPI()
 											  .findContentletByIdentifierAnyLanguage(experiment.pageId()));
 
 									  final HTMLPageAsset pageAsset = APILocator.getHTMLPageAssetAPI().fromContentlet(
 											  APILocator.getContentletAPI().findContentletByIdentifierAnyLanguage(experiment.pageId()));
 
-									  Logger.info(this, "Page asset found: " + pageAsset);
+									  Logger.debug(this, () -> "Page asset found: " + pageAsset);
 
 									  if ( !strPerAPI.doesUserHavePermission( pageAsset, PermissionAPI.PERMISSION_PUBLISH, user ) ) {
 										  //Generate and append the error message

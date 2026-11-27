@@ -146,7 +146,7 @@ public class PublisherQueueJob implements StatefulJob {
 				}
 				for (final Map<String, Object> bundle : bundles) {
 					final Date publishDate = (Date) bundle.get("publish_date");
-					Logger.info(this, "Processing bundle: ID: " + bundle.get("bundle_id") + ". Status: "
+					Logger.debug(this, () -> "Processing bundle: ID: " + bundle.get("bundle_id") + ". Status: "
 							+ (UtilMethods.isSet(bundle.get("status")) ? bundle.get("status") : "Starting")
 							+ ". Publish Date: " + publishDate);
 					final String tempBundleId = (String) bundle.get("bundle_id");
@@ -681,13 +681,13 @@ public class PublisherQueueJob implements StatefulJob {
 		}
 
 		Logger.info(this, "===========================================================");
-		Logger.info(this, String.format("For bundle '%s':", auditedBundleId));
-		Logger.info(this, String.format("-> Status             : %s [%d]", bundleStatus.toString(), bundleStatus.getCode()));
+		Logger.debug(this, () -> String.format("For bundle '%s':", auditedBundleId));
+		Logger.debug(this, () -> String.format("-> Status             : %s [%d]", bundleStatus.toString(), bundleStatus.getCode()));
 		if (!bundleStatus.equals(PublishAuditStatus.Status.PUBLISHING_BUNDLE) && !bundleStatus.equals
                 (PublishAuditStatus.Status.WAITING_FOR_PUBLISHING) && !bundleStatus
                 .equals(Status.SUCCESS) && !bundleStatus.equals(Status.SUCCESS_WITH_WARNINGS)) {
 			final int totalAttemptsFromHistory = localHistory.getNumTries();
-			Logger.info(this, String.format("-> Re-publish attempts: %d out of %d", totalAttemptsFromHistory,
+			Logger.debug(this, () -> String.format("-> Re-publish attempts: %d out of %d", totalAttemptsFromHistory,
 					MAX_NUM_TRIES));
 
 			if(!UtilMethods.isSet(bundlesInQueue)) {
@@ -700,7 +700,7 @@ public class PublisherQueueJob implements StatefulJob {
 				// When a bundle has been marked as "failed" but its attempts of re-publishing have NOT reached
 				// MAX_NUM_TRIES, it might indicate a data consistency problem as a failed bundle MUST have
 				// met such a condition.
-				Logger.info(this, String.format("-> NOTE               : Bundle ID '%s' is stalled and its Audit History " +
+				Logger.debug(this, () -> String.format("-> NOTE               : Bundle ID '%s' is stalled and its Audit History " +
 						"will NOT be updated properly. You can safely ignore this status, or you can delete its Audit " +
 						"History directly from the database.", auditedBundleId));
 			}

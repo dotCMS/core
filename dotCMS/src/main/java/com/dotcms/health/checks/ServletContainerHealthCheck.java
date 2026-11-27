@@ -130,7 +130,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                     performSelfHttpCheck();
                     Logger.debug(this, "Self HTTP check passed");
                 } catch (Exception e) {
-                    Logger.info(this, String.format("Self HTTP check failed: %s", e.getMessage()));
+                    Logger.debug(this, () -> String.format("Self HTTP check failed: %s", e.getMessage()));
                     throw new Exception("Self HTTP check failed - cannot handle actual requests: " + e.getMessage());
                 }
             }

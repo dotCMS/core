@@ -236,7 +236,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
                                      final String filePath, final File file) throws DotPublishingException {
 
         if (file.isDirectory()) {
-            Logger.info(this, "Pushing Folder: " + file.getAbsolutePath());
+            Logger.debug(this, () -> "Pushing Folder: " + file.getAbsolutePath());
 
             try{
                 this.pushDirectory(bucketName, bucketRootPrefix, filePath, file);
@@ -366,7 +366,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
 
             if (null != subTransfers) {
 
-                Logger.info(this, "Directory: " + filteredFile + " has been uploaded");
+                Logger.debug(this, () -> "Directory: " + filteredFile + " has been uploaded");
                 for (Upload upload : subTransfers) {
 
                     result = upload.waitForUploadResult();
