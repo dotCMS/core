@@ -1840,7 +1840,6 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         }
 
         // Log what is being switched so operators can correlate with ES behaviour.
-        Logger.info(this, "-------------------------------");
         reindexTimeElapsed().ifPresent(d -> Logger.info(this, "Reindex took        : " + d));
         Logger.info(this, "Switching Server Id : " + luckyServer);
         Logger.info(this, "Old OS indicies     : ["
@@ -1849,7 +1848,6 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         Logger.info(this, "New OS indicies     : ["
                 + existing.reindexWorking().map(indexAPI::removeClusterIdFromName).orElse("none") + ","
                 + existing.reindexLive().map(indexAPI::removeClusterIdFromName).orElse("none") + "]");
-        Logger.info(this, "-------------------------------");
 
         // Promote OS reindex slots → active and clear the reindex slots: there is no longer an
         // ongoing reindex. Both presence checks below already ran at the top of this method.
@@ -2118,7 +2116,6 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
     }
 
     private void logSwitchover(final IndiciesInfo oldInfo, final String luckyServer) {
-        Logger.info(this, "-------------------------------");
         final String myServerId = APILocator.getServerAPI().readServerId();
         final Optional<String> duration = reindexTimeElapsed();
         if (duration.isPresent()) {
@@ -2134,7 +2131,6 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         Logger.info(this, "New indicies        : [" + indexAPI
                 .removeClusterIdFromName(oldInfo.getReindexWorking()) + "," + indexAPI
                 .removeClusterIdFromName(oldInfo.getReindexLive()) + "]");
-        Logger.info(this, "-------------------------------");
 
     }
 

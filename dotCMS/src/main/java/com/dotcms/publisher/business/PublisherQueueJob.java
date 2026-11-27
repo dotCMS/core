@@ -140,9 +140,7 @@ public class PublisherQueueJob implements StatefulJob {
 			if (UtilMethods.isSet(endpoints)) {
 				Logger.debug(PublisherQueueJob.class, "Started PublishQueue Job");
 				if (UtilMethods.isSet(bundles)) {
-					Logger.info(this, "");
 					Logger.debug(this, "Found " + bundles.size() + " bundle(s) to process.");
-					Logger.info(this, "");
 				}
 				for (final Map<String, Object> bundle : bundles) {
 					final Date publishDate = (Date) bundle.get("publish_date");
@@ -680,7 +678,6 @@ public class PublisherQueueJob implements StatefulJob {
 			pubAuditAPI.updatePublishAuditStatus(auditedBundleId, bundleStatus, localHistory);
 		}
 
-		Logger.info(this, "===========================================================");
 		Logger.debug(this, () -> String.format("For bundle '%s':", auditedBundleId));
 		Logger.debug(this, () -> String.format("-> Status             : %s [%d]", bundleStatus.toString(), bundleStatus.getCode()));
 		if (!bundleStatus.equals(PublishAuditStatus.Status.PUBLISHING_BUNDLE) && !bundleStatus.equals
@@ -705,7 +702,6 @@ public class PublisherQueueJob implements StatefulJob {
 						"History directly from the database.", auditedBundleId));
 			}
 		}
-		Logger.info(this, "===========================================================");
 
 		//Growl Notification
 		if(UtilMethods.isSet(notificationMessage)) {
