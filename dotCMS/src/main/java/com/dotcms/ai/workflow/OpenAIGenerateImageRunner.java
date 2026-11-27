@@ -86,7 +86,7 @@ public class OpenAIGenerateImageRunner implements Runnable {
             return;
         }
 
-        Logger.info(this.getClass(), "Running OpenAI Generate Image Content for : " + workingContentlet.getTitle());
+        Logger.debug(this.getClass(), "Running OpenAI Generate Image Content for : " + workingContentlet.getTitle());
 
         if (fieldToTry.isEmpty()) {
             Logger.info(this.getClass(), "no binary field found, returning");

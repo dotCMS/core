@@ -470,7 +470,7 @@ public class A11yAgentResource {
                 writeUpstreamErrorEvent(output, upstream.body());
                 return;
             }
-            Logger.info(A11yAgentResource.class, "SSE relay: reading frames from upstream");
+            Logger.debug(A11yAgentResource.class, "SSE relay: reading frames from upstream");
 
             try (final BufferedReader reader = new BufferedReader(
                     new InputStreamReader(upstream.body(), StandardCharsets.UTF_8))) {

@@ -632,7 +632,7 @@ public class OAuthHelper {
                 continue;
             }
             if (filterFailClosed || (filter != null && !filter.matcher(roleKey).find())) {
-                Logger.info(this, "OAuth role key '" + roleKey + "' for " + user.getEmailAddress()
+                Logger.debug(this, "OAuth role key '" + roleKey + "' for " + user.getEmailAddress()
                         + " does not match groupFilterPattern"
                         + (filterFailClosed ? " (pattern invalid — failing closed)" : "")
                         + " — skipped");

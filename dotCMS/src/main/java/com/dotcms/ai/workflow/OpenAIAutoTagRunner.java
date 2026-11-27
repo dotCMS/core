@@ -108,7 +108,7 @@ public class OpenAIAutoTagRunner implements Runnable {
             }
 
             if (tryArray.isEmpty()) {
-                Logger.info(this.getClass(), "No keywords found, returning :" + workingContentlet.getTitle());
+                Logger.debug(this.getClass(), "No keywords found, returning :" + workingContentlet.getTitle());
                 return;
             }
 

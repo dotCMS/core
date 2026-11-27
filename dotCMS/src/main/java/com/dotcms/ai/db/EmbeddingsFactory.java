@@ -102,7 +102,7 @@ public class EmbeddingsFactory {
 
     private boolean doesExtensionExist() {
         try(final Connection conn = DbConnectionFactory.getDataSource().getConnection()){
-            Logger.info(EmbeddingsFactory.class, "Checking if Vector Extension Exists");
+            Logger.debug(EmbeddingsFactory.class, "Checking if Vector Extension Exists");
             return !new DotConnect().setSQL(EmbeddingsSQL.CHECK_IF_VECTOR_EXISTS).loadObjectResults(conn).isEmpty();
         } catch (Exception  e) {
             throw new DotRuntimeException(e);

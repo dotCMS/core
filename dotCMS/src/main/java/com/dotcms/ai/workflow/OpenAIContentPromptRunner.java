@@ -100,7 +100,7 @@ public class OpenAIContentPromptRunner implements Runnable {
         final Contentlet workingContentlet = this.contentlet;
         final ContentType type = workingContentlet.getContentType();
 
-        Logger.info(this.getClass(), "Running OpenAI Modify Content for: " + workingContentlet.getTitle());
+        Logger.debug(this.getClass(), "Running OpenAI Modify Content for: " + workingContentlet.getTitle());
 
         final Optional<Field> fieldToTry = Try.of(() -> type.fieldMap().get(this.fieldToWrite)).toJavaOptional();
 

@@ -457,7 +457,7 @@ public class SAMLHelper {
             }
         } else {
 
-            Logger.info(this, ()->"The build roles strategy is 'none'. No user roles were added/changed.");
+            Logger.debug(this, ()->"The build roles strategy is 'none'. No user roles were added/changed.");
         }
     }
 
@@ -513,7 +513,7 @@ public class SAMLHelper {
             }
         } else {
 
-            Logger.info(this, "The build roles strategy is 'idp'. The role.extra roles have not been added");
+            Logger.debug(this, "The build roles strategy is 'idp'. The role.extra roles have not been added");
         }
     }
 

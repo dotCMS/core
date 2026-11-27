@@ -143,7 +143,7 @@ public class SamlWebInterceptor implements WebInterceptor {
 
         if (this.samlWebUtils.isByPass(request, session)) {
 
-            Logger.info(this, ()->"Using SAML by pass");
+            Logger.debug(this, ()->"Using SAML by pass");
             return Result.NEXT;
         }
 
@@ -245,7 +245,7 @@ public class SamlWebInterceptor implements WebInterceptor {
 
                         if (this.doLogout(response, request, session, identityProviderConfiguration)) {
 
-                            Logger.info(this, "SAML Logout DONE!!!");
+                            Logger.debug(this, "SAML Logout DONE!!!");
                             return Result.SKIP_NO_CHAIN;
                         }
                     }

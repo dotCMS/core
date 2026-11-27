@@ -40,7 +40,7 @@ public class LogoutWebInterceptor implements WebInterceptor{
         try {
 
             if (request.getRequestURI().contains(API_CALL)) {
-                Logger.info(this, () -> "Doing the logout");
+                Logger.debug(this, () -> "Doing the logout");
                 final User user = PortalUtil.getUser(request);
 
                 APILocator.getLoginServiceAPI().doActionLogout(request, response);
@@ -55,7 +55,7 @@ public class LogoutWebInterceptor implements WebInterceptor{
             final RequestDispatcher dispatcher = Config.CONTEXT
                     .getRequestDispatcher("/html/portal/show-logout.jsp");
             dispatcher.forward(request, response);
-            Logger.info(this, ()-> "Logout DONE");
+            Logger.debug(this, ()-> "Logout DONE");
         }  catch (Exception e) {
 
             Logger.error(this,"Error doing the logout", e);

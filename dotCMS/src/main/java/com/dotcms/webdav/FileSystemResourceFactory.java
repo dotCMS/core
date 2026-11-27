@@ -117,7 +117,7 @@ public final class FileSystemResourceFactory implements ResourceFactory {
 
   @Override
   public Resource getResource(String host, String url) {
-    Logger.info(FileSystemResourceFactory.class, "getResource: host: " + host + " - url:" + url);
+    Logger.debug(FileSystemResourceFactory.class, "getResource: host: " + host + " - url:" + url);
     url = stripContext(url);
     File requested = resolvePath(root, url);
     return resolveFile(host, requested);
@@ -227,7 +227,7 @@ public final class FileSystemResourceFactory implements ResourceFactory {
   private String stripContext(String url) {
     if (this.contextPath != null && contextPath.length() > 0) {
       url = url.replaceFirst(contextPath, "");
-      Logger.info(FileSystemResourceFactory.class, "stripped context: " + url);
+      Logger.debug(FileSystemResourceFactory.class, "stripped context: " + url);
       return url;
     } else {
       return url;

@@ -1178,7 +1178,7 @@ public class WorkflowResource {
 
             try {
                 workflowHelper.fireBulkActionsNoReturn(fireBulkActionsForm, initDataObject.getUser());
-                Logger.info(this, "finished");
+                Logger.debug(this, "finished");
             } catch (DotSecurityException | DotDataException e) {
                 throw new DotRuntimeException(e);
             }
@@ -4291,7 +4291,7 @@ public class WorkflowResource {
 
                 try {
 
-                    Logger.info(this, "Recovering the result " + (i + 1) + " of " + futures.size());
+                    Logger.debug(this, "Recovering the result " + (i + 1) + " of " + futures.size());
                     final Map<String, Object> resultMap = completionService.take().get();
                     objectMapper.writeValue(outputStream, resultMap);
 
