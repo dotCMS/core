@@ -104,7 +104,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                 if (!connectorsReady) {
                     // If startup is finished but connectors aren't ready, that's a real problem
                     if (startupFinished) {
-                        Logger.info(this, "HTTP connectors not ready (startup complete, JMX and self-check failed)");
+                        Logger.debug(this, "HTTP connectors not ready (startup complete, JMX and self-check failed)");
                         throw new Exception("HTTP connectors not ready to serve requests (startup complete, JMX and self-check failed)");
                     } else {
                         Logger.debug(this, "HTTP connectors not ready - waiting for startup completion");

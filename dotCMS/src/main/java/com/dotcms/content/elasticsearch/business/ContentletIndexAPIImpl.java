@@ -1696,7 +1696,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
                         "Reindex has been running only " + reindexTimeElapsed.orElse("n/a")
                                 + ". Letting the reindex settle.");
             } else {
-                Logger.info(this.getClass(), "Reindex Time Elapsed not set.");
+                Logger.debug(this.getClass(), "Reindex Time Elapsed not set.");
             }
             ThreadUtils.sleep(3000);
             return false;
@@ -2433,7 +2433,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
             return;
         }
 
-        Logger.info(this,
+        Logger.debug(this,
                 "Indexing: ContentletIdentifier:" + parentContenlet.getIdentifier() + " " +
                         "ContentletInode: " + parentContenlet.getInode() + " " +
                         "ContentletTitle: " + parentContenlet.getTitle() + " " +

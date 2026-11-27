@@ -620,7 +620,7 @@ public class PublisherAPIImpl implements PublisherAPI, DotInitializer {
         try {
             final FilterDescriptor filterDescriptor = YamlUtil.parse(path, FilterDescriptor.class);
             filterDescriptor.setKey(fileName);
-            Logger.info(this, filterDescriptor.toString());
+            Logger.debug(this, filterDescriptor.toString());
             filterDescriptor.validate();
             return filterDescriptor;
         } catch (final Exception e) {

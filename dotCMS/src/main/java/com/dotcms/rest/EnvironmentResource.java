@@ -246,7 +246,7 @@ public class EnvironmentResource {
 
 			if (Objects.nonNull(existingEnvironment)) {
 
-				Logger.info(getClass(), "Can't save Environment. An Environment with the given name already exists. ");
+				Logger.debug(getClass(), "Can't save Environment. An Environment with the given name already exists. ");
 				throw new IllegalArgumentException("An Environment with the given name " + environmentName + " already exists.");
 			}
 
@@ -347,14 +347,14 @@ public class EnvironmentResource {
 		if (Objects.isNull(existingEnvironmentById)
 				|| !existingEnvironmentById.getId().equals(id)) {
 
-			Logger.info(getClass(), "Can't save Environment. An Environment id that does not exist. ");
+			Logger.debug(getClass(), "Can't save Environment. An Environment id that does not exist. ");
 			throw new IllegalArgumentException("An Environment with the given id " + id + " does not exist.");
 		}
 
 		if (Objects.nonNull(existingEnvironmentByName) // if trying to give an existing name
 				&& (!existingEnvironmentByName.getId().equals(id) && existingEnvironmentByName.getName().equals(environmentName))) {
 
-			Logger.info(getClass(), "Can't save Environment. An Environment with the given name already exists. ");
+			Logger.debug(getClass(), "Can't save Environment. An Environment with the given name already exists. ");
 			throw new IllegalArgumentException("An Environment with the given name " + environmentName + " already exists.");
 		}
 

@@ -90,7 +90,7 @@ public class LargeFileReader implements JobProcessor, Cancellable {
                     final float progressPercentage = ((float) readCount / totalCount);
                     progressTracker.ifPresent(tracker -> tracker.updateProgress(progressPercentage));
                     if (readCount >= maxLines) {
-                        Logger.info(this.getClass(), "Max lines reached. Stopping the job.");
+                        Logger.debug(this.getClass(), "Max lines reached. Stopping the job.");
                         break;
                     }
                 }

@@ -287,7 +287,7 @@ public class OSBulkHelper {
             }
         }
 
-        Logger.info(this, String.format("Bulk operation completed - Success: %d, Errors: %d",
+        Logger.debug(this, String.format("Bulk operation completed - Success: %d, Errors: %d",
             successCount, errorCount));
 
         return new BulkOperationResult(successCount, errorCount, successful, errors);

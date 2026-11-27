@@ -141,7 +141,7 @@ public class PublisherQueueJob implements StatefulJob {
 				Logger.debug(PublisherQueueJob.class, "Started PublishQueue Job");
 				if (UtilMethods.isSet(bundles)) {
 					Logger.info(this, "");
-					Logger.info(this, "Found " + bundles.size() + " bundle(s) to process.");
+					Logger.debug(this, "Found " + bundles.size() + " bundle(s) to process.");
 					Logger.info(this, "");
 				}
 				for (final Map<String, Object> bundle : bundles) {

@@ -228,10 +228,10 @@ public class DatabaseHealthEventManager implements HealthEventManager {
     }
     
     private boolean testDatabaseRecovery() {
-        Logger.info(this, "Starting database recovery test...");
+        Logger.debug(this, "Starting database recovery test...");
         try {
             boolean result = HealthCheckUtils.executeWithTimeout(() -> {
-                Logger.info(this, "Recovery test: Attempting to get database connection...");
+                Logger.debug(this, "Recovery test: Attempting to get database connection...");
                 try (Connection conn = DbConnectionFactory.getConnection()) {
                     if (conn == null) {
                         Logger.warn(this, "Database recovery test: connection is null");
@@ -243,7 +243,7 @@ public class DatabaseHealthEventManager implements HealthEventManager {
                     // CRITICAL: Don't rely on conn.isValid() alone - it can be unreliable with stale connections
                     // Instead, execute an actual lightweight query to verify database connectivity
                     try (var stmt = conn.prepareStatement("SELECT 1")) {
-                        Logger.info(this, "Recovery test: Executing 'SELECT 1' query...");
+                        Logger.debug(this, "Recovery test: Executing 'SELECT 1' query...");
                         var rs = stmt.executeQuery();
                         boolean hasResult = rs.next() && rs.getInt(1) == 1;
                         

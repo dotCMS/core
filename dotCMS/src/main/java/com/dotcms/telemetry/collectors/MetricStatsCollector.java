@@ -98,7 +98,7 @@ public class MetricStatsCollector {
                                     final boolean bypassCache) {
         // Invalidate cache if bypass requested
         if (bypassCache) {
-            Logger.info(this, "Cache bypass requested - invalidating all metric caches");
+            Logger.debug(this, "Cache bypass requested - invalidating all metric caches");
             cacheManager.invalidateAll();
         }
 

@@ -1346,7 +1346,7 @@ public class IntegrityResource {
                     }
 
                 } else if (response.getStatus() == HttpStatus.SC_ACCEPTED) {
-                    Logger.info(this.getClass(), "Integrity check is still processing");
+                    Logger.debug(this.getClass(), "Integrity check is still processing");
                 } else {
                     setStatus(session, endpoint.getId(), ProcessStatus.ERROR, null);
                     Logger.error(

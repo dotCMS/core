@@ -589,7 +589,7 @@ public class HealthStateManager {
             }, executor);
         }
         
-        Logger.info(this, "All async health checks started - returning immediately");
+        Logger.debug(this, "All async health checks started - returning immediately");
     }
     
     /**

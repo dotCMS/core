@@ -259,7 +259,7 @@ public class PublisherAPIImpl extends PublisherAPI{
 								  else if ( !UtilMethods.isSet(type) && lazyExperiment.get().isPresent()) {
 									  final Experiment experiment = lazyExperiment.get().get();
 									  Logger.info(this, "Experiment found: " + experiment.pageId());
-									  Logger.info(this, "Content: " + APILocator.getContentletAPI()
+									  Logger.debug(this, "Content: " + APILocator.getContentletAPI()
 											  .findContentletByIdentifierAnyLanguage(experiment.pageId()));
 
 									  final HTMLPageAsset pageAsset = APILocator.getHTMLPageAssetAPI().fromContentlet(
