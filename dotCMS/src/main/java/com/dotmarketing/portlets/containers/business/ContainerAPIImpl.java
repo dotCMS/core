@@ -752,7 +752,7 @@ public class ContainerAPIImpl extends BaseWebAssetAPI implements ContainerAPI, D
 				.doesUserHavePermissions(PermissionAPI.PermissionableType.CONTAINERS,
 						PermissionAPI.PERMISSION_EDIT, user)) {
 
-			Logger.info(this, "The user: " + user.getUserId()
+			Logger.debug(this, "The user: " + user.getUserId()
 					+ ", does not have ADD children permissions to the host: " + host.getHostname()
 					+ " or add containers");
 			throw new DotSecurityException(WebKeys.USER_PERMISSIONS_EXCEPTION);

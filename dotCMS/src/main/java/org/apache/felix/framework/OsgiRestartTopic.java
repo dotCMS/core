@@ -139,7 +139,7 @@ public class OsgiRestartTopic implements DotPubSubTopic {
     @Override
     public void notify(final DotPubSubEvent event) {
 
-        Logger.info(this.getClass(), () -> "Got CLUSTER_REQ from server:" + event.getOrigin() + ". sending response");
+        Logger.debug(this.getClass(), () -> "Got CLUSTER_REQ from server:" + event.getOrigin() + ". sending response");
 
         this.consumerMap.getOrDefault(event.getType(), doNothing).accept(event);
     }

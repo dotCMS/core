@@ -2900,7 +2900,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 
 		HttpServletRequest httpReq = ((ActionRequestImpl) req).getHttpServletRequest();
 
-		Logger.info(this, "Calling Batch Reindex Method");
+		Logger.debug(this, "Calling Batch Reindex Method");
 		String [] inodes = req.getParameterValues("publishInode");
 
 		if (Boolean.parseBoolean(req.getParameter("fullCommand"))) {

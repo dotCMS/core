@@ -1001,7 +1001,7 @@ public class OSGIUtil {
                                 : null;
                 String felixKey = key.substring(6);
                 properties.put(felixKey, value);
-                Logger.info(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
+                Logger.debug(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
 
             }
             if (key.startsWith("DOT_FELIX_FELIX")) {
@@ -1009,14 +1009,14 @@ public class OSGIUtil {
                 String value = (UtilMethods.isSet(Config.getStringProperty(key, null))) ? Config.getStringProperty(key)
                                 : null;
                 properties.put(felixKey, value);
-                Logger.info(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
+                Logger.debug(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
             }
             if (key.startsWith("DOT_FELIX_OSGI")) {
                 final String felixKey = key.replace("DOT_FELIX_OSGI", "OSGI").replace("_", ".").toLowerCase();
                 String value = (UtilMethods.isSet(Config.getStringProperty(key, null))) ? Config.getStringProperty(key)
                                 : null;
                 properties.put(felixKey, value);
-                Logger.info(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
+                Logger.debug(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
             }
 
         }

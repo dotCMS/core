@@ -629,7 +629,7 @@ public class ImportStarterUtil {
                         u.setUserId(u1.getUserId());
                         u.setEmailAddress(u.getEmailAddress());
                     } catch (DuplicateUserException e) {
-                        Logger.info(this, "user already exists going to update");
+                        Logger.debug(this, "user already exists going to update");
                         u = loadUserFromIdOrEmail(u);
                     }
 
@@ -906,7 +906,7 @@ public class ImportStarterUtil {
         try {
             user = APILocator.getUserAPI().loadUserById(u.getUserId(), APILocator.getUserAPI().getSystemUser(), false);
         } catch (Exception e1) {
-            Logger.info(this, "couldn't find user by ID going to lookup by email address");
+            Logger.debug(this, "couldn't find user by ID going to lookup by email address");
             user = APILocator.getUserAPI().loadByUserByEmail(u.getEmailAddress(), APILocator.getUserAPI().getSystemUser(), false);
         }
 

@@ -2388,7 +2388,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 				if (UtilMethods.isSet(processor.getContentlet()) && processor.getContentlet().needsReindex()) {
 
-					Logger.info(this, "Needs reindex, adding the contentlet to the index at the end of the workflow execution");
+					Logger.debug(this, "Needs reindex, adding the contentlet to the index at the end of the workflow execution");
 				    final Contentlet content = processor.getContentlet();
 				    final ThreadContext threadContext = ThreadContextUtil.getOrCreateContext();
 					final boolean includeDependencies = null != threadContext && threadContext.isIncludeDependencies();
@@ -3046,7 +3046,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 						submitter.submit(() -> {
 
 									if(submitter.isAborting()){
-										Logger.info(getClass(),()->"Bulk Actions Halted!");
+										Logger.debug(getClass(),()->"Bulk Actions Halted!");
 										return;
 									}
 

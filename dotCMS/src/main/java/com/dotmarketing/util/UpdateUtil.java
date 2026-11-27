@@ -52,7 +52,7 @@ public class UpdateUtil {
             client.executeMethod( method );
             int retCode = method.getStatusCode();
             if ( retCode == 204 ) {
-                Logger.info( UpdateUtil.class, "No new updates found" );
+                Logger.debug( UpdateUtil.class, "No new updates found" );
             } else {
                 if ( retCode == 200 ) {
                     String newMinor = method.getResponseHeader( "Minor-Version" )
@@ -68,7 +68,7 @@ public class UpdateUtil {
                                 + newMinor );
                         ret = newMinor;
                     } else {
-                        Logger.info( UpdateUtil.class, "New Version: "
+                        Logger.debug( UpdateUtil.class, "New Version: "
                                 + newPrettyName + "/" + newMinor );
                         ret = newPrettyName;
                     }

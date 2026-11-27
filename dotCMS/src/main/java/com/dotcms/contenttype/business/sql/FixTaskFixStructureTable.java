@@ -37,7 +37,7 @@ public class FixTaskFixStructureTable  implements FixTask {
 	
 	public List <Map <String,Object>> executeFix() throws DotDataException, DotRuntimeException {
 
-		Logger.info(CMSMaintenanceFactory.class,
+		Logger.debug(CMSMaintenanceFactory.class,
 				"Beginning fixAssetsInconsistencies");
 		int total = 0;
     	List <Map <String,Object>> returnValue= new ArrayList <> ();

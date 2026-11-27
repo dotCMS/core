@@ -254,7 +254,7 @@ public class MaintenanceUtil {
 		dc.setSQL(deleteSQL);
 		dc.addParam(inodeType);
 		if(tableName.contains("event")){
-			Logger.info(MaintenanceUtil.class,inodeType);
+			Logger.debug(MaintenanceUtil.class,inodeType);
 		}
 		dc.getResult();
 	}
@@ -449,10 +449,10 @@ public class MaintenanceUtil {
 	public static boolean DBSearchAndReplace(String textToSearchFor, String textToReplaceWith){
 		boolean hasErros = false;
 		if(!UtilMethods.isSet(textToSearchFor)){
-			Logger.info(MaintenanceUtil.class, "Returning because text to search for is null or empty");
+			Logger.debug(MaintenanceUtil.class, "Returning because text to search for is null or empty");
 		}
 		if(textToReplaceWith == null){
-			Logger.info(MaintenanceUtil.class, "Returning because text to replace is null");
+			Logger.debug(MaintenanceUtil.class, "Returning because text to replace is null");
 		}
 		DotConnect dc = new DotConnect();
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE COLUMNS text[1-25] ON THE CONTENTLET TABLE");
