@@ -115,9 +115,7 @@ public class LegacyLangVarMigrationHelper {
         final Map<Language,List<String>> successSummary = new HashMap<>();
         final Map<Language,List<String>> failsSummary = new HashMap<>();
         final Map<String, List<Language>> languagesByLocale = this.mapLanguageVariants();
-        Logger.info(this,"===================================================");
         Logger.info(this,"    Legacy Language Variable Migration Process");
-        Logger.info(this,"===================================================");
         // Process files in reverse alphabetical order so locale-specific files (e.g., en_US)
         // take priority over language-only files (e.g., en)
         try (final Stream<Path> files = Files.list(messagesDir).filter(path -> path.toString().endsWith(".properties")).sorted(

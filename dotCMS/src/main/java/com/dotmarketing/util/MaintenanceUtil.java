@@ -134,7 +134,6 @@ public class MaintenanceUtil {
 				try {
 					o = x.getDeclaredConstructor().newInstance();
 				} catch (Exception e) {
-					Logger.info(MaintenanceUtil.class, "Unable to instaniate object");
 					Logger.debug(MaintenanceUtil.class,"Unable to instaniate object", e);
 					continue;
 				}
@@ -155,7 +154,6 @@ public class MaintenanceUtil {
 				try {
 					o = x.getDeclaredConstructor().newInstance();
 				} catch (Exception e) {
-					Logger.info(MaintenanceUtil.class,"Unable to instaniate object");
 					Logger.debug(MaintenanceUtil.class,"Unable to instaniate object", e);
 					continue;
 				}
