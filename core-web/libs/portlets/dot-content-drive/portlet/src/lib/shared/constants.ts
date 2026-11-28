@@ -322,6 +322,12 @@ export const ERROR_MESSAGE_LIFE = 4500;
  * entries, which rejects more with a 400.
  */
 export const MAX_SELECTION_ITEMS = 60;
+
+/**
+ * The configuration key holding the export selection limit; the server enforces the same value
+ * (#37900).
+ */
+export const MAX_SELECTED_ITEMS_KEY = 'CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS';
 export const MOVE_TO_FOLDER_WORKFLOW_ACTION_ID = 'dd4c4b7c-e9d3-4dc0-8fbf-36102f9c6324';
 
 /**

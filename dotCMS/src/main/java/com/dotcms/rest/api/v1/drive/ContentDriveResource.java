@@ -159,10 +159,11 @@ public class ContentDriveResource {
                 + "sends to `/api/v1/drive/search`, filtered to exactly one content type. Every "
                 + "contentlet the listing matches, across all pages, is returned as one CSV. "
                 + "Paging, sorting, `showFolders`, `showLinks` and `live` are ignored.\n\n"
-                + "**Selection mode** (`selection` with folders or contentlets, at most 60 in all, "
-                + "plus `siteId`): the selected contentlets in their selected language and every "
-                + "contentlet under the selected folders, in every language, as a zip with one CSV "
-                + "per content type.\n\n"
+                + "**Selection mode** (`selection` with folders or contentlets, at most "
+                + "`CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS` in all (default 60), plus `siteId`): "
+                + "the selected contentlets in their selected language and every contentlet under "
+                + "the selected folders, in every language, as one CSV when they are all of one "
+                + "content type, otherwise as a zip with one CSV per content type.\n\n"
                 + "Only the working version of each contentlet is exported, and only what the user "
                 + "can read. Forms and sites are never exported. More than "
                 + "`CONTENT_DRIVE_EXPORT_MAX_ROWS` rows (default 100,000) is refused with a 400. "
@@ -172,7 +173,8 @@ public class ContentDriveResource {
     )
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200",
-                description = "The export file: one CSV in filter mode, a zip of CSVs in selection mode",
+                description = "The export file: one CSV in filter mode or for a one-type selection, "
+                        + "otherwise a zip of CSVs",
                 content = {
                     @Content(mediaType = "text/csv",
                             schema = @Schema(type = "string", format = "binary")),
