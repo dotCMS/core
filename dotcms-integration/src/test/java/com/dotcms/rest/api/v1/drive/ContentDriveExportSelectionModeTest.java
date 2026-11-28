@@ -49,6 +49,7 @@ import com.liferay.portal.util.WebKeys;
 import io.vavr.control.Try;
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.net.URLDecoder;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -338,17 +339,33 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     }
 
     /** The zip's entries, name to CSV text, in entry order. */
-    private static Map<String, String> zipEntries(final Response response) throws Exception {
+    /**
+     * The exported files, name to CSV text, in order: the zip's entries, or the single CSV a
+     * selection of one content type now produces (FR-016), under the name its
+     * {@code Content-Disposition} gives.
+     */
+    private static Map<String, String> exportedFiles(final Response response) throws Exception {
         assertEquals(200, response.getStatus());
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         ((StreamingOutput) response.getEntity()).write(out);
         final Map<String, String> entries = new LinkedHashMap<>();
+        if (String.valueOf(header(response, "Content-Type")).startsWith("text/csv")) {
+            entries.put(fileNameOf(response), out.toString(StandardCharsets.UTF_8));
+            return entries;
+        }
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
             for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 entries.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
             }
         }
         return entries;
+    }
+
+    /** The download name in the {@code filename*} part of a response's Content-Disposition. */
+    private static String fileNameOf(final Response response) {
+        final String disposition = header(response, "Content-Disposition");
+        final String encoded = disposition.substring(disposition.indexOf("UTF-8''") + 7);
+        return URLDecoder.decode(encoded, StandardCharsets.UTF_8);
     }
 
     /** The data rows of a CSV, split on commas (the fixtures hold no comma in any value). */
@@ -414,7 +431,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         assertEquals("3", header(response, "X-Export-Contentlets"));
         assertEquals("2", header(response, "X-Export-Files"));
 
-        final Map<String, String> entries = zipEntries(response);
+        final Map<String, String> entries = exportedFiles(response);
         assertEquals(Set.of(csvName(blog), csvName(news)), entries.keySet());
         final Set<String> blogRows = rowKeys(Map.of("blog", entries.get(csvName(blog))));
         assertEquals(Set.of(keyOf(blogOne), keyOf(blogTwo)), blogRows);
@@ -431,7 +448,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     @Test
     public void test_bothLanguagesSelected_giveBothRows() throws Exception {
         final Map<String, String> entries =
-                zipEntries(export(selectionOf(blogOne, blogOneSecondLanguage)));
+                exportedFiles(export(selectionOf(blogOne, blogOneSecondLanguage)));
 
         assertEquals(Set.of(keyOf(blogOne), keyOf(blogOneSecondLanguage)), rowKeys(entries));
     }
@@ -445,7 +462,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     @Test
     public void test_archivedAndSystemHostSelections_areExported() throws Exception {
         final Map<String, String> entries =
-                zipEntries(export(selectionOf(archivedBlog, newsInSystemHost)));
+                exportedFiles(export(selectionOf(archivedBlog, newsInSystemHost)));
 
         assertEquals(Set.of(keyOf(archivedBlog), keyOf(newsInSystemHost)), rowKeys(entries));
     }
@@ -458,7 +475,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
      */
     @Test
     public void test_query_doesNotChangeASelection() throws Exception {
-        final Set<String> plain = rowKeys(zipEntries(export(selectionOf(blogOne, blogTwo, newsOne))));
+        final Set<String> plain = rowKeys(exportedFiles(export(selectionOf(blogOne, blogTwo, newsOne))));
 
         final DriveRequestForm query = DriveRequestForm.builder()
                 .assetPath("//" + site.getHostname() + "/")
@@ -472,7 +489,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         final DriveExportRequestForm withQuery = DriveExportRequestForm.builder()
                 .from(selectionOf(blogOne, blogTwo, newsOne)).query(query).build();
 
-        assertEquals(plain, rowKeys(zipEntries(export(withQuery))));
+        assertEquals(plain, rowKeys(exportedFiles(export(withQuery))));
     }
 
     /**
@@ -489,7 +506,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         checkout.setProperty("title", "after edit");
         ContentletDataGen.checkin(checkout);
 
-        final List<List<String>> rows = dataRows(zipEntries(export(form)).get(csvName(blog)));
+        final List<List<String>> rows = dataRows(exportedFiles(export(form)).get(csvName(blog)));
         assertEquals(1, rows.size());
         assertTrue(rows.get(0).contains("after edit"));
         assertFalse(rows.get(0).contains("before edit"));
@@ -505,7 +522,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         final Response response = export(selectionOf(blogTwo, blogTwo));
 
         assertEquals("1", header(response, "X-Export-Contentlets"));
-        assertEquals(1, dataRows(zipEntries(response).get(csvName(blog))).size());
+        assertEquals(1, dataRows(exportedFiles(response).get(csvName(blog))).size());
     }
 
     /**
@@ -530,7 +547,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         assertEquals(header(alone, "X-Export-Files"), header(withDropped, "X-Export-Files"));
         assertEquals(header(alone, "Content-Disposition"),
                 header(withDropped, "Content-Disposition"));
-        assertEquals(zipEntries(alone), zipEntries(withDropped));
+        assertEquals(exportedFiles(alone), exportedFiles(withDropped));
     }
 
     /**
@@ -543,7 +560,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     @Test
     public void test_entryNames_areDistinctAndSafe() throws Exception {
         final Map<String, String> entries =
-                zipEntries(export(selectionOf(twinOneEntry, twinTwoEntry, unsafeNameEntry)));
+                exportedFiles(export(selectionOf(twinOneEntry, twinTwoEntry, unsafeNameEntry)));
 
         // "_contents_<M_d_yyyy>.csv", today
         final String suffix = ExportFileNames.csvName("x", "x", new Date()).substring(1);
@@ -607,7 +624,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
                 folderSelection(List.of(pathOf(folderA), pathOf(folderAB)), x));
 
         assertEquals("2", header(response, "X-Export-Contentlets"));
-        final Map<String, String> entries = zipEntries(response);
+        final Map<String, String> entries = exportedFiles(response);
         assertEquals(Set.of(keyOf(x), keyOf(y)), rowKeys(entries));
         final List<String> identifiers = new ArrayList<>();
         entries.values().forEach(csv -> dataRows(csv).forEach(row -> identifiers.add(row.get(0))));
@@ -624,7 +641,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     @Test
     public void test_folder_exportsEveryLanguageAndArchivedContent() throws Exception {
         final Map<String, String> entries =
-                zipEntries(export(folderSelection(List.of(pathOf(languagesFolder)))));
+                exportedFiles(export(folderSelection(List.of(pathOf(languagesFolder)))));
 
         assertEquals(Set.of(keyOf(bilingual), keyOf(bilingualSecondLanguage),
                 keyOf(archivedInFolder)), rowKeys(entries));
@@ -638,7 +655,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     @Test
     public void test_folderAssets_exportInTheirOwnTypeCsv() throws Exception {
         final Map<String, String> entries =
-                zipEntries(export(folderSelection(List.of(pathOf(assetsFolder)))));
+                exportedFiles(export(folderSelection(List.of(pathOf(assetsFolder)))));
 
         for (final Contentlet asset : List.of(fileAsset, dotAsset, page)) {
             final String csv = entries.get(csvName(asset.getContentType()));
@@ -661,7 +678,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     @Test
     public void test_folderAndOutsideContentlet_shareOneZip() throws Exception {
         final Map<String, String> entries =
-                zipEntries(export(folderSelection(List.of(pathOf(folderA)), newsOne)));
+                exportedFiles(export(folderSelection(List.of(pathOf(folderA)), newsOne)));
 
         assertTrue(rowKeys(entries).containsAll(Set.of(keyOf(x), keyOf(y), keyOf(newsOne))));
     }
@@ -676,7 +693,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     @Test
     public void test_folderForm_isNotExported() throws Exception {
         final Map<String, String> entries =
-                zipEntries(export(folderSelection(List.of(pathOf(formFolder)))));
+                exportedFiles(export(folderSelection(List.of(pathOf(formFolder)))));
 
         assertEquals(Set.of(keyOf(blogInFormFolder)), rowKeys(entries));
         assertFalse(rowKeys(entries).contains(keyOf(formInFolder)));
@@ -788,5 +805,99 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         final Set<Path> added = new HashSet<>(exportDirectoryFiles());
         added.removeAll(before);
         assertEquals("no temp file is left", Set.of(), added);
+    }
+    // ---------------------------------------------------------------------------------------------
+    // spec update after the manual check (Phase 13)
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Method to test: {@link ContentDriveResource#export}
+     * Given Scenario: (m) Contentlets of one content type are selected
+     * ExpectedResult: That one CSV, named as in filter mode, not a zip holding it (FR-016, US2 #2a)
+     */
+    @Test
+    public void test_oneTypeSelection_exportsASingleCsv() throws Exception {
+        final Response response = export(selectionOf(blogOne, blogTwo));
+
+        assertEquals(200, response.getStatus());
+        assertTrue(header(response, "Content-Type").startsWith("text/csv"));
+        assertEquals(ExportFileNames.contentDisposition(csvName(blog)),
+                header(response, "Content-Disposition"));
+        assertEquals("1", header(response, "X-Export-Files"));
+        assertEquals("2", header(response, "X-Export-Contentlets"));
+        assertEquals(Set.of(keyOf(blogOne), keyOf(blogTwo)), rowKeys(exportedFiles(response)));
+    }
+
+    /**
+     * Method to test: {@link ContentDriveResource#export}
+     * Given Scenario: (n) A folder whose content is all of one content type
+     * ExpectedResult: The same single CSV
+     */
+    @Test
+    public void test_oneTypeFolder_exportsASingleCsv() throws Exception {
+        final Response response = export(folderSelection(List.of(pathOf(languagesFolder))));
+
+        assertEquals(200, response.getStatus());
+        assertTrue(header(response, "Content-Type").startsWith("text/csv"));
+        assertEquals("1", header(response, "X-Export-Files"));
+    }
+
+    /**
+     * Method to test: {@link ContentDriveResource#export}
+     * Given Scenario: (o) A Blog contentlet plus a folder holding only News content
+     * ExpectedResult: A zip: whether the export is one CSV is decided by the rows resolved, not by
+     * what was selected (FR-016)
+     */
+    @Test
+    public void test_oneTypeSelectedButTwoTypesResolved_exportsAZip() throws Exception {
+        final Response response = export(folderSelection(List.of(pathOf(folderAB)), blogTwo));
+
+        assertEquals(200, response.getStatus());
+        assertEquals("application/zip", header(response, "Content-Type"));
+        assertEquals("2", header(response, "X-Export-Files"));
+    }
+
+    /**
+     * Method to test: {@link ContentDriveResource#export}
+     * Given Scenario: (p) {@code CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS} set to 5: a selection of 6
+     *                 entries, one of 5, and a filter-mode export of more than 5 rows
+     * ExpectedResult: 6 entries give 400 "You can export at most 5 items at once." and no file; 5
+     * entries export; filter mode is not affected by the selection limit (FR-004a)
+     */
+    @Test
+    public void test_configuredSelectionLimit_appliesToSelectionModeOnly() throws Exception {
+        final int previous = Config.getIntProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY,
+                ContentDriveExportHelper.MAX_SELECTED_ITEMS_DEFAULT);
+        Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, 5);
+        try {
+            final Set<Path> before = exportDirectoryFiles();
+            final List<ExportContentletRefForm> six = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                six.add(ref(blogOne));
+            }
+            final Response over = export(selection(site.getIdentifier(), six).build());
+            assertEquals(400, over.getStatus());
+            assertEquals("You can export at most 5 items at once.", errorMessage(over));
+            final Set<Path> added = new HashSet<>(exportDirectoryFiles());
+            added.removeAll(before);
+            assertEquals("no temp file is left", Set.of(), added);
+
+            final Response atLimit = export(selection(site.getIdentifier(),
+                    six.subList(0, 5)).build());
+            assertEquals(200, atLimit.getStatus());
+
+            final DriveRequestForm query = DriveRequestForm.builder()
+                    .assetPath("//" + site.getHostname() + "/")
+                    .browseScope(BrowseScope.ALL).includeSystemHost(false)
+                    .language(List.of(String.valueOf(defaultLanguage.getId())))
+                    .contentTypes(List.of(blog.variable()))
+                    .build();
+            final Response filter = export(DriveExportRequestForm.builder().query(query).build());
+            assertEquals(200, filter.getStatus());
+            assertTrue("fixture: the filter export holds more than 5 rows",
+                    Integer.parseInt(header(filter, "X-Export-Contentlets")) > 5);
+        } finally {
+            Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, previous);
+        }
     }
 }

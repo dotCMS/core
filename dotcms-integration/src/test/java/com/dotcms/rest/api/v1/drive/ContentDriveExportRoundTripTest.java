@@ -130,8 +130,9 @@ public class ContentDriveExportRoundTripTest extends IntegrationTestBase {
     }
 
     /**
-     * The CSV of the Drive's selection-mode zip for {@code /rt/}, the site-root contentlet and the
-     * System Host contentlet; all three are of one type, so the zip holds one entry.
+     * The CSV of the Drive's selection-mode export for {@code /rt/}, the site-root contentlet and
+     * the System Host contentlet; all three are of one type, so the export is that single CSV, not a
+     * zip (FR-016).
      */
     private static String selectionCsv() throws Exception {
         final HttpServletRequest request = new MockAttributeRequest(
@@ -154,16 +155,11 @@ public class ContentDriveExportRoundTripTest extends IntegrationTestBase {
         final Response response = new ContentDriveResource().export(request,
                 mock(HttpServletResponse.class), form);
         assertEquals(200, response.getStatus());
+        assertTrue("one type, one CSV", String.valueOf(response.getMetadata()
+                .getFirst("Content-Type")).startsWith("text/csv"));
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         ((StreamingOutput) response.getEntity()).write(out);
-        final List<String> csvs = new ArrayList<>();
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
-            for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
-                csvs.add(new String(zip.readAllBytes(), StandardCharsets.UTF_8));
-            }
-        }
-        assertEquals("one type, one CSV", 1, csvs.size());
-        return csvs.get(0);
+        return out.toString(StandardCharsets.UTF_8);
     }
 
     /** Content Search's export of the same contentlets. */

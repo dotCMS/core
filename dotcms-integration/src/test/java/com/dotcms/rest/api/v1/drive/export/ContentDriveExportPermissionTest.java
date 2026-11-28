@@ -363,10 +363,16 @@ public class ContentDriveExportPermissionTest extends IntegrationTestBase {
         return "//" + host.getHostname() + folder.getPath();
     }
 
-    /** The identifiers in every CSV of a zip response. */
+    /**
+     * The identifiers in the exported file: the single CSV a one-type selection produces (FR-016),
+     * or every CSV of a zip.
+     */
     private static Set<String> zipIdentifiers(final Response response) throws Exception {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         ((StreamingOutput) response.getEntity()).write(out);
+        if (String.valueOf(response.getMetadata().getFirst("Content-Type")).startsWith("text/csv")) {
+            return new HashSet<>(identifiers(out.toString(StandardCharsets.UTF_8)));
+        }
         final Set<String> identifiers = new HashSet<>();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
             for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
