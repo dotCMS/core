@@ -135,11 +135,17 @@ tiebreaker: variant names are case-sensitive, so variants `Foo` and `foo` of one
 lower-cased `variant`, and without it `search_after` could skip one of them. Because `_id` itself cannot
 be sorted, two documents whose `_id`s differ only in case and carry the same inode still tie; a page is
 therefore never cut inside a group of equal sort values — it is extended until the values change, so
-no tied document is skipped at a page boundary. A document without `identifier_dotraw` is reported as
-`EXTRA` (it cannot belong to any database row) instead of failing the call. Then **one** database query
+no tied document is skipped at a page boundary. The extension is bounded: a page never grows past one
+window (1000 documents); a tie group larger than that fails the call with a message naming the tied sort
+values, and documents are never skipped to stay under the bound. Documents without `identifier_dotraw`
+all share the same empty sort values, so they are kept out of the walk (`must_not exists`) and handled
+once, at the start of the reverse step: a `_count` gives how many there are, up to one window of them is
+reported as `EXTRA` (they cannot belong to any database row), and the response states the total when
+there are more. Then **one** database query
 for those keys, taken from each document's `_id` (original case, exact primary-key match). The `_id` is
 split anchored on the document's own fields — the identifier is the first `length(identifier_dotraw)`
-characters, then `_`, the `languageid`, `_`, and the rest is the variant — because identifiers
+characters, then `_`, the `languageid` (as many characters as its decimal digits), `_`, and the rest is
+the variant — because identifiers
 (`SYSTEM_HOST`) and variant names may both contain `_`:
 
 ```sql
@@ -159,9 +165,11 @@ the step found no drift.
 **The walk** runs the page step over the whole slot, then the reverse step over the whole index, each
 resumed from its own cursor position across calls. Finds all three statuses.
 
-**Per-call budget.** Every call has a wall-clock deadline. Between statements and requests it checks the
-deadline; once spent, it stops starting new work and returns what it found so far plus the cursor — not
-an error.
+**Per-call budget.** A call runs its steps window after window — each iteration reads at most one
+window — until it has `limit` rows, the walk ends, or its wall-clock deadline is reached (10 s by default,
+never more than 30 s). Between statements and requests it checks the deadline; once spent, it stops
+starting new work and returns what it found so far plus the cursor — not an error. With a 10 s deadline a
+slot of 2 million rows is walked in tens of calls, not thousands.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -203,8 +211,11 @@ and check that exactly those three rows come back with the right status.
 
 For each returned document the operator sees what the reindex queue knows about it — waiting its turn,
 being retried after failures, parked after exhausting its retries, or absent — and, when a failure was
-recorded, its cause. A missing document with no queue entry is a loss that left no trace and points at a
-different bug than a parked one.
+recorded, its cause. What that tells depends on the migration phase, and the response says which phase
+it is: `none` only means "no queue row". In Phase 3 a missing document with no queue entry is a loss that
+left no trace and points at a different bug than a parked one; in Phase 1 it is the expected outcome of
+an OpenSearch write failure, whose only trace is the log; and in Phases 1 and 2 a `retrying` or `parked`
+row does not say which engine failed (FR-010).
 
 **Why this priority**: turns "what is missing" into "what is missing and why"; reuses the queue
 classification merged in #38750 (see Dependencies).
@@ -224,6 +235,9 @@ retried with a recorded cause, one parked, one with none — and check each come
    `journalReason`.
 6. **Given** several queue rows for one identifier (e.g. a parked one and a fresh one from a new save),
    **Then** the most severe wins: `parked` over `retrying` over `queued`, with that row's cause.
+7. **Given** Phase 1 and a document missing from OpenSearch because its shadow write failed, **Then** it
+   comes back with `journal = none`, and the response states that in Phase 1 `none` is the expected
+   outcome of an OpenSearch write failure rather than a loss without trace.
 
 ---
 
@@ -278,6 +292,13 @@ document.
   read as missing documents.
 - A statement exceeds its time limit: the call fails with a clear message and is not retried.
 - The client disconnects mid-call: the call still ends at its deadline and releases the guard.
+- A window with no drifting row: the call moves on to the next window, and the cursor advances past it.
+- A group of documents with equal sort values larger than one window: the call fails with a message naming
+  the values; it never skips documents.
+- More than one window of documents without `identifier_dotraw`: the first window of them is reported as
+  `EXTRA` and the response states the total.
+- Phase 1: documents lost by a failed OpenSearch shadow write come back with `journal = none`, and the
+  response says that is expected in that phase.
 - `limit` above 1000 or below 1, a malformed cursor or an unknown `index`: 400.
 
 ## Requirements *(mandatory)*
@@ -313,10 +334,12 @@ document.
   reverse-step `search_after` values, which step is running, and the physical name of the index being
   walked. If the slot's active index is no longer that one (a full reindex switched it, or the phase
   changed), the call MUST answer 409 telling the operator to restart the report, never resume against
-  another index. `limit` (rows returned, ≤ 1000) and the window (keys scanned per step, ≤ 1000) are
+  another index. `limit` (rows returned, ≤ 1000) and the window (keys scanned per iteration of a step, ≤ 1000) are
   separate. When `limit` stops a call before the end of a window, the cursor MUST resume right after the
   last row returned (its database key, or its sort values in the reverse step), never after the last key
-  scanned, so no drifting row is skipped. The cursor MUST be validated for shape and bounds; a malformed
+  scanned, so no drifting row is skipped. When a window is scanned to its end, whether or not it produced
+  rows, the cursor MUST advance to the last key scanned in it (its last sort values in the reverse step), so
+  a window with no drift is never read again. The cursor MUST be validated for shape and bounds; a malformed
   one is 400, and no cursor value can widen a step beyond one window.
 - **FR-008**: `contentType` MUST narrow the scan to one content type; `since` MUST narrow it to rows
   whose `version_ts` is after the given instant, applied inside the scanned window. With `since`,
@@ -325,8 +348,10 @@ document.
 - **FR-009**: The response MUST state the slot, the engine (`OS`), the physical index walked, that each
   page is a point-in-time view, whether a full reindex is in progress (the report reads the active index,
   not the one being rebuilt), how `EXTRA` is filtered when `contentType` is set (by the type recorded in
-  the document), that `EXTRA` is not reported when `since` is set, whether the call stopped on its
-  deadline, and the next cursor (absent at the end).
+  the document), that `EXTRA` is not reported when `since` is set, the current migration phase and what
+  `journal` can and cannot tell in it (FR-010), the total of documents without `identifier_dotraw` when
+  more than one window of them exists, whether the call stopped on its deadline, and the next cursor
+  (absent at the end).
 - **FR-010**: Every row's `journal` MUST be derived from the reindex queue: `parked` when
   `ReindexEntry.isParked()`; `retrying` when the row matches `ReindexQueueFactory`'s `FAILED_PREDICATE`
   and is not parked; `queued` for any other queue row; `none` when the identifier has no queue row. With
@@ -335,7 +360,14 @@ document.
   only; it never adds or removes rows. A queue row applies to every language and variant of its
   identifier (the reindex loads every version of the identifier). `journalReason` is the cause stored in
   `index_val` by `ReindexQueueFactory.markAsFailed`, returned as stored and never logged by this feature,
-  since it may quote field values.
+  since it may quote field values. What `journal` can tell depends on the phase
+  (`docs/backend/OPENSEARCH_MIGRATION.md`, "Phase lifecycle" and "Fire-and-forget writes (Phase 1)"):
+
+  | Phase | `none` (no queue row) | `retrying` / `parked` |
+  |-------|-----------------------|-----------------------|
+  | 1 | Expected outcome of an OpenSearch write failure: the shadow write is fire-and-forget, the failure is only logged and the queue row is removed as done | A failure of either engine; the queue does not say which (#37271) |
+  | 2 | A `FORCE` / `WAIT_FOR` save whose synchronous OpenSearch write failed (thrown to the saving user, never retried), or a loss with no trace | A failure of either engine (#37271) |
+  | 3 | A synchronous save whose error only the saving user saw, or a loss with no trace | An OpenSearch failure |
 - **FR-011**: When the slot's OpenSearch index cannot be resolved (no OpenSearch target in the current
   phase, or the index is missing), the call MUST fail with a clear message rather than report rows.
 - **FR-012**: The journal annotation and the `contentType` resolution MUST each be one query per step,
@@ -345,9 +377,11 @@ document.
 
 - **FR-013**: Database page reads MUST use keyset pagination on the primary key
   `(identifier, lang, variant_id)` — never `OFFSET`, never an unbounded select.
-- **FR-014**: Each step MUST scan at most one window of keys (≤ 1000, a fixed maximum, not configurable
-  beyond it — a three-column `IN` list must stay far below PostgreSQL's 65,535 bind parameters), whatever
-  the filters; it returns what matched in that window (possibly fewer than `limit`) plus the cursor.
+- **FR-014**: Each iteration of a step MUST scan at most one window of keys (≤ 1000, a fixed maximum,
+  not configurable beyond it — a three-column `IN` list must stay far below PostgreSQL's 65,535 bind
+  parameters), whatever the filters. A call runs iterations — the page step over the slot, then the
+  reverse step over the index — until it has `limit` rows, the walk ends, or its deadline (FR-037) is
+  reached, and returns what it found (possibly fewer than `limit`) plus the cursor.
 - **FR-015**: withdrawn with the `quick` mode (see Deviations).
 - **FR-016**: `contentType` MUST be resolved by joining `identifier` per page on its primary key
   (`identifier.id`) and comparing `asset_subtype` case-insensitively — no join over the whole table. On
@@ -383,14 +417,16 @@ drifting rows" parameter: the readiness count gap is a net difference (`MISSING 
   `limit` ≤ 1000, a maximum cursor size, `contentType` within its column length, `since` a valid
   instant, `index` from its fixed set. Anything else is 400.
 - **FR-035**: Each OpenSearch request MUST be a `_search` (id lookups as an `ids` query, not `_mget`)
-  carrying at most one window of ids or one page of `search_after`, MUST ask OpenSearch to cancel the
+  carrying at most one window of ids or one page of `search_after` (a page extended over a tie group
+  still never exceeds one window), MUST ask OpenSearch to cancel the
   search on its side when its time runs out (`cancel_after_time_interval`, not only a client socket
   timeout), with that interval shorter than both the client socket timeout and the call's remaining
   deadline, so the server-side cancel always fires before the client gives up, and MUST treat a partial answer (`timed_out: true` or failed shards)
   as a failed call, never as a result.
 - **FR-036**: A call MUST do all its work within the request: no retries, no background or deferred work
   that outlives the call and its guard.
-- **FR-037**: Every call MUST have a wall-clock deadline, configurable with a default, checked between
+- **FR-037**: Every call MUST have a wall-clock deadline — 10 s by default, configurable but never above
+  a fixed ceiling of 30 s (a higher configured value is clamped to it and logged once) — checked between
   statements and OpenSearch requests. On reaching it the call stops starting new work and returns the
   rows found so far, the cursor and a "stopped on deadline" flag. The deadline MUST be shorter than the
   database's `idle_in_transaction_session_timeout` when one is set (read at the start of the call), so the guard's transaction is never cut
@@ -432,7 +468,8 @@ drifting rows" parameter: the readiness count gap is a net difference (`MISSING 
 - **Drift row**: one document where the database and the index disagree — key (identifier, language,
   variant), database inode, indexed inode, status, journal annotation and recorded cause. No content
   values.
-- **Drift page**: slot, engine, rows, point-in-time notice, deadline flag, next cursor.
+- **Drift page**: slot, engine, migration phase and its `journal` caveat, rows, point-in-time notice,
+  deadline flag, next cursor.
 - **Cursor**: opaque, stateless, validated and bounded; carries the step being run, the page-step key
   position and the reverse-step `search_after` position.
 
@@ -444,7 +481,7 @@ drifting rows" parameter: the readiness count gap is a net difference (`MISSING 
   exactly those three.
 - **SC-002**: On a synchronized instance that includes `SYSTEM_HOST`, the report returns zero rows, under
   both the `C` and an `en_US` database collation.
-- **SC-003**: No step reads more than one window of database keys, whatever the filters; a filter that
+- **SC-003**: No iteration of a step reads more than one window of database keys, whatever the filters; a filter that
   matches nothing answers within the same time bound as one that matches everything.
 - **SC-004**: The page, reverse-lookup and `contentType` queries show no sequential
   scan on `contentlet_version_info`, verified with `EXPLAIN` in an integration test run with sequential
@@ -479,7 +516,10 @@ drifting rows" parameter: the readiness count gap is a net difference (`MISSING 
   whole call, so it holds a read lock on `contentlet_version_info`, `identifier` and
   `dist_reindex_journal` until the call ends. A concurrent `ALTER TABLE` on one of them (e.g. a startup
   task on another node during a rolling upgrade) waits, and later reads and writes of that table queue
-  behind it — content saves included — for at most the per-call deadline (FR-037). Accepted and to be
+  behind it — content saves included — for at most the per-call deadline (FR-037: 10 s by default, never
+  more than 30 s). Only operations that need the table exclusively (`ALTER TABLE`, `DROP`, `TRUNCATE`,
+  `VACUUM FULL`, a non-concurrent `REINDEX`) conflict with drift's reads; ordinary reads and writes never
+  wait on it. Accepted and to be
   documented in the migration guide; the alternative (short per-step transactions under a session-level
   lock released by hand) risks a lock left on a pooled connection.
 - **Known related decisions**: no new write path into the index (the issue's `_reindex` action was
@@ -503,8 +543,9 @@ drifting rows" parameter: the readiness count gap is a net difference (`MISSING 
   `variant` and `contenttype` on every content document (verified in `ESMappingAPIImpl`).
 - `deleted = true` rows remain indexed in the working slot (verified above); if that behavior changes,
   this report changes with it.
-- The window (≤ 1000), the statement time limit and the per-call deadline are set in the plan with
-  measurements on a production-sized copy.
+- The window (≤ 1000) and the statement time limit are set in the plan with measurements on a
+  production-sized copy. The per-call deadline's default (10 s) and ceiling (30 s) are fixed by this spec;
+  the plan may lower them, never raise them.
 - To verify in the plan: that `pg_try_advisory_xact_lock` works inside a `READ ONLY` transaction and holds
   across the OpenSearch requests made inside the call; that OpenSearch 3.x honours server-side
   cancellation (`cancel_after_time_interval`) for the `ids` and `search_after` searches used; and the cost of a
