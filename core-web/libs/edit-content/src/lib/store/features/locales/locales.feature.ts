@@ -15,7 +15,7 @@ import { computed, effect, inject, untracked } from '@angular/core';
 
 import { DialogService } from 'primeng/dynamicdialog';
 
-import { filter, map, switchMap, take } from 'rxjs/operators';
+import { filter, map, switchMap, take, tap } from 'rxjs/operators';
 
 import {
     DotContentletService,
@@ -31,6 +31,7 @@ import {
     DotBinaryOptionSelectorComponent
 } from '@dotcms/ui';
 
+import { DotContentletState } from '../../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import {
@@ -39,6 +40,12 @@ import {
 } from '../../../utils/functions.util';
 import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
+
+/**
+ * Editor states with no saved version in the language on screen: new content, or a new translation
+ * copied from another language. The URL keeps naming that language as pending.
+ */
+const UNSAVED_CONTENT_STATES: DotContentletState[] = ['new', 'copy'];
 
 export function withLocales() {
     return signalStoreFeature(
@@ -170,7 +177,17 @@ export function withLocales() {
                 ),
 
                 /**
-                 * Switches the locale and updates the state accordingly.
+                 * Switches the editor to another language of the content.
+                 *
+                 * A language the content has is loaded by the host (`reloadContent`), which also
+                 * names it in the URL. A language the content lacks asks the author whether to copy
+                 * the current version or start from scratch; on confirm the form becomes the new,
+                 * unsaved translation and the host names its language in the URL right away
+                 * (`reportUrlLanguage`, pending). Dismissing the dialog keeps what is on screen and
+                 * points the URL back at its language, which matters when the dialog was offered for
+                 * a language the URL named (a refresh or a shared link). That language is still
+                 * pending when it has no saved version yet: new content, or a new translation
+                 * (#38655).
                  *
                  * @param {DotLanguage} locale - The locale to switch to.
                  */
@@ -263,6 +280,19 @@ export function withLocales() {
                                 ref.onClose
                                     .pipe(
                                         take(1),
+                                        // Dismissed: the editor stays on what it shows, so the URL
+                                        // names that language again, still pending when it has no
+                                        // saved version (new content, or a new translation).
+                                        tap((value) => {
+                                            if (!value) {
+                                                host.reportUrlLanguage?.(
+                                                    currentLocale.id,
+                                                    UNSAVED_CONTENT_STATES.includes(
+                                                        store.initialContentletState()
+                                                    )
+                                                );
+                                            }
+                                        }),
                                         filter((value) => value),
                                         switchMap((copyType) => {
                                             return workflowActionService
@@ -307,6 +337,10 @@ export function withLocales() {
                                                       )
                                                     : null
                                         });
+
+                                        // The URL names the new translation's language now, not on
+                                        // its first save, so a refresh reopens it.
+                                        host.reportUrlLanguage?.(locale.id, true);
                                     });
 
                                 return of(null);
