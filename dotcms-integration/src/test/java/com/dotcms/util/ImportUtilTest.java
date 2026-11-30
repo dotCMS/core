@@ -6035,6 +6035,20 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
     private ImportResult importForLevels(final ContentType contentType, final String[] keyFieldIds,
             final String csv, final Host site, final boolean preview, final boolean multilingual)
             throws IOException, DotDataException {
+        return importForLevels(contentType, keyFieldIds, csv, site, preview, multilingual, false);
+    }
+
+    /**
+     * As {@link #importForLevels(ContentType, String[], String, Host, boolean, boolean)}, choosing
+     * whether the import stops at the first row that fails, as the REST import's
+     * {@code stopOnError} flag asks.
+     *
+     * @param stopOnError whether to stop at the first failed row
+     * @return the import result
+     */
+    private ImportResult importForLevels(final ContentType contentType, final String[] keyFieldIds,
+            final String csv, final Host site, final boolean preview, final boolean multilingual,
+            final boolean stopOnError) throws IOException, DotDataException {
         final CsvReader csvReader = new CsvReader(createTempFile(csv));
         csvReader.setSafetySwitch(false);
         // The reader hasn't read the header line yet, so the import reads it; the locale columns
@@ -6053,6 +6067,7 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
                 .csvReader(csvReader)
                 .request(getHttpRequest())
                 .preview(preview)
+                .stopOnError(stopOnError)
                 .keyFields(keyFieldIds)
                 .build());
     }
@@ -6086,12 +6101,43 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
-     * Given scenario: the key field chosen is not a column in the CSV.
+     * Given scenario: one of the two key fields chosen is not a column in the CSV.
      * Expected result: a warning, not an error, since the import matches rows on the other key
-     * fields; in preview and in publish both rows are counted and created.
+     * field; in preview and in publish both rows are counted and created.
      */
     @Test
     public void testLevels_keyFieldNotInFile_isAWarningAndRowsStillImport() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+        try {
+            final com.dotcms.contenttype.model.field.Field title =
+                    textField(contentType, "title", false);
+            final com.dotcms.contenttype.model.field.Field code = textField(contentType, "code", false);
+
+            for (final boolean preview : new boolean[]{true, false}) {
+                final ImportResult result = importForLevels(contentType,
+                        new String[]{title.id(), code.id()},
+                        "title\r\none-" + preview + "\r\ntwo-" + preview + "\r\n",
+                        defaultSite, preview, false);
+
+                assertTrue("No error (preview=" + preview + "): " + result.error(),
+                        result.error().isEmpty());
+                assertEquals(1, withCode(result.warning(),
+                        HeaderValidationCodes.INVALID_KEY_FIELD.name()).size());
+                assertEquals(2, result.data().orElseThrow().summary().createdDisplay());
+            }
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: none of the key fields chosen is a column in the CSV, so no row can be
+     * matched to the content the user meant to update.
+     * Expected result: an error, and no row is imported, in preview and in publish; importing
+     * them would create every row as new and duplicate that content.
+     */
+    @Test
+    public void testLevels_noKeyFieldInFile_isAnErrorAndNothingIsImported() throws Exception {
         final ContentType contentType = new ContentTypeDataGen().nextPersisted();
         try {
             textField(contentType, "title", false);
@@ -6101,12 +6147,16 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
                 final ImportResult result = importForLevels(contentType, new String[]{code.id()},
                         "title\r\none\r\ntwo\r\n", defaultSite, preview, false);
 
-                assertTrue("No error (preview=" + preview + "): " + result.error(),
-                        result.error().isEmpty());
-                assertEquals(1, withCode(result.warning(),
-                        HeaderValidationCodes.INVALID_KEY_FIELD.name()).size());
-                assertEquals(2, result.data().orElseThrow().summary().createdDisplay());
+                assertEquals("Errors (preview=" + preview + "): " + result.error(), 1,
+                        withCode(result.error(), HeaderValidationCodes.INVALID_KEY_FIELD.name())
+                                .size());
+                assertTrue(withCode(result.warning(),
+                        HeaderValidationCodes.INVALID_KEY_FIELD.name()).isEmpty());
+                assertEquals(0, result.data().orElseThrow().summary().createdDisplay());
+                assertEquals(0, result.data().orElseThrow().summary().toCreateContent());
             }
+            assertTrue(contentletAPI.findByStructure(contentType.inode(), user, false, 10, 0)
+                    .isEmpty());
         } finally {
             ContentTypeDataGen.remove(contentType);
         }
@@ -6166,9 +6216,141 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
                 assertEquals(Integer.valueOf(3), errors.get(0).lineNumber().orElse(null));
                 assertTrue(withCode(result.warning(), DUPLICATE_UNIQUE_VALUE.name()).isEmpty());
                 assertEquals(1, result.data().orElseThrow().summary().failedDisplay());
-                if (!preview) {
-                    assertEquals(1, result.data().orElseThrow().summary().createdDisplay());
-                }
+                assertEquals(1, result.data().orElseThrow().summary().createdDisplay());
+            }
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: a unique value is repeated in the file, with another row between the two.
+     * Expected result: the repeat is an error and a failed row, in preview and in publish, as when
+     * the rows are next to each other; the other two rows are created.
+     */
+    @Test
+    public void testLevels_uniqueValueRepeatedFurtherDownTheFile_isAnError() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+        try {
+            textField(contentType, "title", false);
+            textField(contentType, "code", true);
+            final String code = "far-" + System.currentTimeMillis();
+
+            for (final boolean preview : new boolean[]{true, false}) {
+                final ImportResult result = importForLevels(contentType, new String[0],
+                        "title,code\r\none," + code + "\r\ntwo," + code + "-other" + preview
+                                + "\r\nthree," + code + "\r\n",
+                        defaultSite, preview, false);
+
+                final List<ValidationMessage> errors =
+                        withCode(result.error(), DUPLICATE_UNIQUE_VALUE.name());
+                assertEquals("Errors (preview=" + preview + "): " + result.error(), 1,
+                        errors.size());
+                assertEquals(Integer.valueOf(4), errors.get(0).lineNumber().orElse(null));
+                assertEquals(1, result.data().orElseThrow().summary().failedDisplay());
+                assertEquals(2, result.data().orElseThrow().summary().createdDisplay());
+            }
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: the REST import's stopOnError flag is on, and a unique value is repeated
+     * further down the file.
+     * Expected result: the import stops at the repeat, as it did when repeats were only caught on
+     * the next row; the rows before it are created and the row after it is not reached.
+     */
+    @Test
+    public void testLevels_stopOnError_stopsAtAUniqueValueRepeatedFurtherDown() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+        try {
+            textField(contentType, "title", false);
+            textField(contentType, "code", true);
+            final String code = "stop-" + System.currentTimeMillis();
+
+            final ImportResult result = importForLevels(contentType, new String[0],
+                    "title,code\r\none," + code + "\r\ntwo," + code + "-b\r\nthree," + code
+                            + "\r\nfour," + code + "-d\r\n",
+                    defaultSite, false, false, true);
+
+            assertEquals(Integer.valueOf(4), result.stoppedOnErrorAtLine().orElse(null));
+            assertEquals(2, result.data().orElseThrow().summary().createdDisplay());
+            assertTrue(contentletAPI.findByStructure(contentType.inode(), user, false, 10, 0)
+                    .stream().noneMatch(item -> "four".equals(item.getStringProperty("title"))));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: a row fails for another reason (a required field is empty), and a later row
+     * uses the same unique value.
+     * Expected result: the later row is not a duplicate, since nothing was created with that value;
+     * it is created, and only the first row fails.
+     */
+    @Test
+    public void testLevels_uniqueValueOfAFailedRow_isFreeForALaterRow() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+        try {
+            new FieldDataGen().contentTypeId(contentType.id()).type(TextField.class)
+                    .name("title").velocityVarName("title").required(true).nextPersisted();
+            textField(contentType, "code", true);
+            final String code = "freed-" + System.currentTimeMillis();
+
+            for (final boolean preview : new boolean[]{true, false}) {
+                final ImportResult result = importForLevels(contentType, new String[0],
+                        "title,code\r\n," + code + preview + "\r\ntwo," + code + preview
+                                + "\r\n",
+                        defaultSite, preview, false);
+
+                assertTrue("No duplicate (preview=" + preview + "): " + result.error(),
+                        withCode(result.error(), DUPLICATE_UNIQUE_VALUE.name()).isEmpty());
+                assertEquals(1, result.data().orElseThrow().summary().failedDisplay());
+                assertEquals(1, result.data().orElseThrow().summary().createdDisplay());
+            }
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: a multilingual row whose key field matches two items that have no version in
+     * the row's language, and that sets a unique field. The row would create a translation of
+     * each item, both with the same unique value.
+     * Expected result: the row fails with an error in preview as in publish, and no translation is
+     * created.
+     */
+    @Test
+    public void testLevels_newTranslationsOfSeveralItemsWithAUniqueValue_failInPreviewToo()
+            throws Exception {
+        final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+        final Language other = new LanguageDataGen().nextPersisted();
+        try {
+            final com.dotcms.contenttype.model.field.Field title =
+                    textField(contentType, "title", false);
+            textField(contentType, "code", true);
+            final String shared = "translated-" + System.currentTimeMillis();
+            new ContentletDataGen(contentType).host(defaultSite)
+                    .setProperty("title", shared).setProperty("code", shared + "-a")
+                    .nextPersisted();
+            new ContentletDataGen(contentType).host(defaultSite)
+                    .setProperty("title", shared).setProperty("code", shared + "-b")
+                    .nextPersisted();
+
+            for (final boolean preview : new boolean[]{true, false}) {
+                final ImportResult result = importForLevels(contentType,
+                        new String[]{title.id()},
+                        "languageCode,countryCode,title,code\r\n"
+                                + other.getLanguageCode().trim() + ","
+                                + other.getCountryCode().trim() + "," + shared + "," + shared
+                                + "-c\r\n",
+                        defaultSite, preview, true);
+
+                assertEquals("Errors (preview=" + preview + "): " + result.error(), 1,
+                        withCode(result.error(), DUPLICATE_UNIQUE_VALUE.name()).size());
+                assertEquals(1, result.data().orElseThrow().summary().failedDisplay());
+                assertEquals(0, result.data().orElseThrow().summary().createdDisplay());
             }
         } finally {
             ContentTypeDataGen.remove(contentType);
@@ -6203,7 +6385,7 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
     /**
      * Given scenario: a CSV whose workflow action column names an action that doesn't exist.
      * Expected result: a warning that says the action doesn't exist, not an internal exception
-     * message; the row is still imported.
+     * message, in preview as in publish; the row is still imported.
      */
     @Test
     public void testLevels_unknownWorkflowActionInColumn_saysItDoesNotExist() throws Exception {
@@ -6211,16 +6393,19 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
         try {
             textField(contentType, "title", false);
 
-            final ImportResult result = importForLevels(contentType, new String[0],
-                    "title," + Contentlet.WORKFLOW_ACTION_KEY + "\r\none,not-an-action\r\n",
-                    defaultSite, false, false);
+            for (final boolean preview : new boolean[]{true, false}) {
+                final ImportResult result = importForLevels(contentType, new String[0],
+                        "title," + Contentlet.WORKFLOW_ACTION_KEY + "\r\none,not-an-action\r\n",
+                        defaultSite, preview, false);
 
-            final List<ValidationMessage> warnings = withCode(result.warning(),
-                    ImportLineValidationCodes.INVALID_WORKFLOW_ACTION.name());
-            assertEquals("Warnings: " + result.warning(), 1, warnings.size());
-            assertTrue(warnings.get(0).message(),
-                    warnings.get(0).message().contains("not-an-action"));
-            assertEquals(1, result.data().orElseThrow().summary().createdDisplay());
+                final List<ValidationMessage> warnings = withCode(result.warning(),
+                        ImportLineValidationCodes.INVALID_WORKFLOW_ACTION.name());
+                assertEquals("Warnings (preview=" + preview + "): " + result.warning(), 1,
+                        warnings.size());
+                assertTrue(warnings.get(0).message(),
+                        warnings.get(0).message().contains("not-an-action"));
+                assertEquals(1, result.data().orElseThrow().summary().createdDisplay());
+            }
         } finally {
             ContentTypeDataGen.remove(contentType);
         }

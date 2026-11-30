@@ -110,6 +110,7 @@ import java.text.DateFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -424,8 +425,10 @@ public class ImportUtil {
                 lineNumber++;
                 Savepoint savepoint = null;
                 // Log preview/import status every 100 processed records
-                // Reading the whole file
-                if (!headers.isEmpty()) {
+                // Reading the whole file, unless key fields were chosen and none of them is a
+                // column: then no row can be matched, and validateKeyFields reported it
+                final boolean keyFieldsMissing = params.keyFields().length > 0 && keyFields.isEmpty();
+                if (!headers.isEmpty() && !keyFieldsMissing) {
 
                     if (!params.preview()) {
                         HibernateUtil.startTransaction();
@@ -448,6 +451,9 @@ public class ImportUtil {
                             break;
                         }
 
+                        // The unique values this line adds are dropped again if it isn't imported:
+                        // nothing then holds them, so a later row may use them.
+                        final int uniqueValuesBeforeLine = uniqueFieldBeans.size();
                         try {
 
                             Logger.debug(ImportUtil.class,
@@ -496,6 +502,7 @@ public class ImportUtil {
                                     // The line repeats a unique value of an earlier line of the
                                     // file, so it was not imported: it is a failed row.
                                     failedRows++;
+                                    forgetUniqueValuesOfLine(uniqueFieldBeans, uniqueValuesBeforeLine);
                                 } else {
                                     // Increment the successful imports counter
                                     successfulImports++;
@@ -534,6 +541,7 @@ public class ImportUtil {
                         } catch (Exception ex) {
 
                             failedRows++;
+                            forgetUniqueValuesOfLine(uniqueFieldBeans, uniqueValuesBeforeLine);
 
                             // Roll back to savepoint on error
                             if (!params.preview() && savepoint != null && !params.stopOnError()) {
@@ -1563,28 +1571,29 @@ public class ImportUtil {
             return;
         }
 
-        for (String keyFieldInode : keyFieldsInodes) {
-            boolean found = false;
-            for (Field headerField : headers.values()) {
-                if (headerField.getInode().equals(keyFieldInode)) {
-                    found = true;
-                    break;
-                }
-            }
+        final Set<String> headerInodes = headers.values().stream()
+                .map(Field::getInode).collect(Collectors.toSet());
+        // With none of them in the file no row can be matched, so every row would be created
+        // as new, duplicating the content the user meant to update: that stops the import.
+        // With some of them, rows are matched on those, and the missing ones are only noted.
+        final boolean noneInFile = Arrays.stream(keyFieldsInodes).noneMatch(headerInodes::contains);
 
-            if (!found) {
+        for (String keyFieldInode : keyFieldsInodes) {
+            if (!headerInodes.contains(keyFieldInode)) {
                 Field keyField = FieldFactory.getFieldByInode(keyFieldInode);
+                final String notInFile = LanguageUtil.get(user, "Key-field") + ": \"" +
+                        keyField.getVelocityVarName() + "\" " +
+                        LanguageUtil.get(user,
+                                "choosen-doesn-t-match-any-of-theh-eaders-found-in-the-file");
                 validationBuilder.addMessages(
                         ValidationMessage.builder()
-                                .type(ValidationMessageType.WARNING)
+                                .type(noneInFile ? ValidationMessageType.ERROR
+                                        : ValidationMessageType.WARNING)
                                 .code(HeaderValidationCodes.INVALID_KEY_FIELD.name())
                                 .field(keyField.getVelocityVarName())
                                 .lineNumber(1)
-                                .message(LanguageUtil.get(user, "Key-field") + ": \"" +
-                                        keyField.getVelocityVarName() + "\" " +
+                                .message(noneInFile ? notInFile : notInFile + " " +
                                         LanguageUtil.get(user,
-                                                "choosen-doesn-t-match-any-of-theh-eaders-found-in-the-file")
-                                        + " " + LanguageUtil.get(user,
                                                 "key-field-ignored-when-matching-rows"))
                                 .build()
                 );
@@ -1857,6 +1866,7 @@ public class ImportUtil {
             contentlets.add(newCont);
         } else {
 
+            final List<Contentlet> matches = contentlets;
             if (isMultilingual || UtilMethods.isSet(identifier)) {
                 List<Contentlet> multilingualContentlets = new ArrayList<>();
 
@@ -1889,27 +1899,32 @@ public class ImportUtil {
                 contentlets = multilingualContentlets;
             }
 
-            if (!resultBuilder.isNewContent()) {
-                // Updating several items with one unique value fails on save; say so up front,
-                // so the preview reports the same failed row the import would.
-                final Optional<Field> sharedUniqueField =
-                        uniqueFieldSharedByMatches(uniqueFields, headers, values, contentlets);
-                if (sharedUniqueField.isPresent()) {
-                    final Field field = sharedUniqueField.get();
-                    final String value = values.entrySet().stream()
-                            .filter(entry -> field.equals(headers.get(entry.getKey())))
-                            .map(entry -> String.valueOf(entry.getValue()))
-                            .findFirst().orElse("");
-                    throw ImportLineException.builder()
-                            .message(String.format("The key fields match %d items, and '%s' must"
-                                            + " be unique, so they can't all be set to '%s'",
-                                    contentlets.size(), field.getVelocityVarName(), value))
-                            .code(ImportLineValidationCodes.DUPLICATE_UNIQUE_VALUE.name())
-                            .field(field.getVelocityVarName())
-                            .invalidValue(value)
-                            .build();
-                }
+            // Writing one unique value to several items fails on save, whether it updates them or
+            // creates a translation of each; say so up front, so the preview reports the same
+            // failed row the import would. The matches carry the sites the written items are on.
+            final Set<String> writtenItems = contentlets.stream()
+                    .map(Contentlet::getIdentifier).collect(Collectors.toSet());
+            final Optional<Field> sharedUniqueField = uniqueFieldSharedByMatches(uniqueFields,
+                    headers, values, matches.stream()
+                            .filter(match -> writtenItems.contains(match.getIdentifier()))
+                            .collect(Collectors.toList()));
+            if (sharedUniqueField.isPresent()) {
+                final Field field = sharedUniqueField.get();
+                final String value = values.entrySet().stream()
+                        .filter(entry -> field.equals(headers.get(entry.getKey())))
+                        .map(entry -> String.valueOf(entry.getValue()))
+                        .findFirst().orElse("");
+                throw ImportLineException.builder()
+                        .message(String.format("The key fields match %d items, and '%s' must"
+                                        + " be unique, so they can't all be set to '%s'",
+                                contentlets.size(), field.getVelocityVarName(), value))
+                        .code(ImportLineValidationCodes.DUPLICATE_UNIQUE_VALUE.name())
+                        .field(field.getVelocityVarName())
+                        .invalidValue(value)
+                        .build();
+            }
 
+            if (!resultBuilder.isNewContent()) {
                 if (conditionValues.isEmpty()
                         || !keyContentUpdated.contains(conditionValues)
                         || isMultilingual) {
@@ -3507,6 +3522,12 @@ public class ImportUtil {
                         contentTypePermissions,
                         contentletRelationships, user, headers, values, siteAndFolder,
                         resultBuilder);
+            } else if (UtilMethods.isSet(cont.getActionId())
+                    && null == workflowAPI.findAction(cont.getActionId(), APILocator.systemUser())) {
+                // The import checks the file's action when it saves the row; the preview saves
+                // nothing, so it says here what the import will
+                resultBuilder.messages.add(invalidActionInFileWarning(user, lineNumber,
+                        cont.getActionId(), actionNotFound(cont.getActionId())));
             }
 
             if (!preview && (!resultBuilder.savedInodes().isEmpty())) {
@@ -4887,6 +4908,46 @@ public class ImportUtil {
     }
 
     /**
+     * The error for a workflow action id that matches no action.
+     *
+     * @param actionId the id that was given
+     * @return the {@link ImportLineException} that names it
+     */
+    private static ImportLineException actionNotFound(final String actionId) {
+        return ImportLineException.builder()
+                .message(String.format("Workflow Action '%s' doesn't exist", actionId))
+                .code(ImportLineValidationCodes.INVALID_WORKFLOW_ACTION.name())
+                .context(Map.of("WorkflowActionId", actionId))
+                .build();
+    }
+
+    /**
+     * The warning for a row whose workflow action column names an action that can't be used: the
+     * row is still imported, with the action picked in the form. Worded as the import words it.
+     *
+     * @param user       the {@link User} running the import, for the message's language
+     * @param lineNumber the row's line in the file
+     * @param actionId   the action id the row gives
+     * @param cause      why the action can't be used
+     * @return the warning
+     * @throws LanguageException if the message can't be read
+     */
+    private static ValidationMessage invalidActionInFileWarning(final User user,
+            final int lineNumber, final String actionId, final ImportLineException cause)
+            throws LanguageException {
+        return ValidationMessage.builder()
+                .type(ValidationMessageType.WARNING)
+                .message(LanguageUtil.get(user,
+                        "message.import.contentlet.invalid.action.found.in.csv") + " "
+                        + cause.getMessage())
+                .invalidValue(actionId)
+                .lineNumber(lineNumber)
+                .code(cause.getCode())
+                .context(cause.getContext())
+                .build();
+    }
+
+    /**
      * Checks that the workflow action set on the content exists, that the user may run it, and that
      * it belongs to the content's current step.
      *
@@ -4905,11 +4966,7 @@ public class ImportUtil {
 
             // An id that matches no action is reported as such, rather than failing further down
             if (null == workflowAPI.findAction(actionId, APILocator.systemUser())) {
-                throw ImportLineException.builder()
-                        .message(String.format("Workflow Action '%s' doesn't exist", actionId))
-                        .code(ImportLineValidationCodes.INVALID_WORKFLOW_ACTION.name())
-                        .context(Map.of("WorkflowActionId", actionId))
-                        .build();
+                throw actionNotFound(actionId);
             }
 
             //Validate the permissions over the action to execute
@@ -5004,25 +5061,51 @@ public class ImportUtil {
             final LineImportResultBuilder resultBuilder) throws LanguageException {
         boolean ignoreLine = false;
         for (Field f : uniqueFields) {
-            Object value = null;
-            int count = 0;
+            // Every earlier row of the file counts, not only the one right before this line
+            final Set<Object> earlierValues = uniqueFieldBeans.stream()
+                    .filter(bean -> bean.field().equals(f) && language == bean.languageId()
+                            && bean.lineNumber() != lineNumber && isSetUniqueValue(bean.value()))
+                    .map(UniqueFieldBean::value)
+                    .collect(Collectors.toSet());
             for (UniqueFieldBean bean : uniqueFieldBeans) {
-                if (bean.field().equals(f) && language == bean.languageId()) {
-                    if (count > 0 && value != null && value.equals(bean.value()) && lineNumber == bean.lineNumber()) {
-                        resultBuilder.incrementContentToCreate(-1);
-                        ignoreLine = true;
-                        if(!stopOnError) {
-                            //With stopOnError on, the line is not ignored and the save throws downstream,
-                            //which reports it; otherwise the line is skipped here and reported as an error
-                            resultBuilder.addValidationMessage(dupeError(user, lineNumber, f, bean));
-                        }
+                if (bean.field().equals(f) && language == bean.languageId()
+                        && lineNumber == bean.lineNumber() && isSetUniqueValue(bean.value())
+                        && earlierValues.contains(bean.value())) {
+                    resultBuilder.incrementContentToCreate(-1);
+                    ignoreLine = true;
+                    if(!stopOnError) {
+                        //With stopOnError on, the line is not ignored and the save throws downstream,
+                        //which reports it; otherwise the line is skipped here and reported as an error
+                        resultBuilder.addValidationMessage(dupeError(user, lineNumber, f, bean));
                     }
-                    value = bean.value();
-                    count++;
                 }
             }
         }
         return ignoreLine;
+    }
+
+    /**
+     * Drops the unique values a line added, because the line wasn't imported.
+     *
+     * @param uniqueFieldBeans the unique values of the file's rows so far, in line order
+     * @param sizeBeforeLine   how many there were before the line was read
+     */
+    private static void forgetUniqueValuesOfLine(final List<UniqueFieldBean> uniqueFieldBeans,
+            final int sizeBeforeLine) {
+        if (uniqueFieldBeans.size() > sizeBeforeLine) {
+            uniqueFieldBeans.subList(sizeBeforeLine, uniqueFieldBeans.size()).clear();
+        }
+    }
+
+    /**
+     * Whether a unique field's cell holds a value. An empty cell repeats nothing: no two rows can
+     * clash over a value neither of them sets.
+     *
+     * @param value the cell's value
+     * @return {@code true} when the cell has a non-blank value
+     */
+    private static boolean isSetUniqueValue(final Object value) {
+        return value != null && UtilMethods.isSet(value.toString());
     }
 
     /**

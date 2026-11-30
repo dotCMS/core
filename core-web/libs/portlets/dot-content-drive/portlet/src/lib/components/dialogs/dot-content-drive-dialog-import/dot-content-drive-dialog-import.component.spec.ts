@@ -17,6 +17,7 @@ vi.mock('@dotcms/utils', async (importOriginal) => ({
 import { HttpErrorResponse } from '@angular/common/http';
 
 import { Accordion, AccordionHeader } from 'primeng/accordion';
+import { MessageService } from 'primeng/api';
 import { FileUpload } from 'primeng/fileupload';
 import { MultiSelect } from 'primeng/multiselect';
 
@@ -34,6 +35,7 @@ import {
     DotCMSContentType,
     DotCMSContentTypeField,
     DotImportJob,
+    DotImportValidationMessage,
     DotPagination
 } from '@dotcms/dotcms-models';
 import { DotContentTypeComponent } from '@dotcms/ui';
@@ -128,6 +130,7 @@ describe('DotContentDriveDialogImportComponent', () => {
                 downloadSample: vi.fn()
             }),
             mockProvider(DotAlertConfirmService, { confirm: vi.fn() }),
+            mockProvider(MessageService, { add: vi.fn() }),
             // The shared selector reads the picked type back by variable to pin it in the list.
             mockProvider(DotContentTypeService, {
                 getContentType: vi.fn((variable: string) =>
@@ -155,7 +158,10 @@ describe('DotContentDriveDialogImportComponent', () => {
                     'content-drive.import.preview.destination.rows': '{0} rows',
                     'content-drive.import.preview.destination.row': '1 row',
                     'content-drive.import.file.not-csv': 'content-drive.import.file.not-csv ({0})',
+                    'content-drive.import.file.meta': '{0}, {1} rows, {2} columns',
                     'content-drive.import.preview.line': 'Line {0}',
+                    'content-drive.import.preview.lines': 'Lines {0}',
+                    'content-drive.import.preview.lines-more': 'Lines {0} and {1} more',
                     'content-drive.import.preview.errors-will-be-skipped':
                         'content-drive.import.preview.errors-will-be-skipped ({0})'
                 })
@@ -264,6 +270,22 @@ describe('DotContentDriveDialogImportComponent', () => {
             expect(spectator.component.$workflowActions()).toEqual([
                 { label: 'Publish', value: 'publish', scheme: 'Blogs' }
             ]);
+        });
+
+        /** Review finding: a type the user can only read must not be offered for import. */
+        it('starts empty when the Drive is filtered by a type the user cannot write to', () => {
+            setup(['2'], ['Secret']);
+
+            expect(form().contentType.value).toBeNull();
+            expect(workflowsService.getDefaultActions).not.toHaveBeenCalledWith('Secret');
+        });
+
+        it('checks the filtered type against the types the user can write to', () => {
+            setup(['2'], ['Blog']);
+
+            expect(
+                spectator.inject(DotContentTypeService).getWritableContentTypes
+            ).toHaveBeenCalledWith(expect.objectContaining({ filter: 'Blog' }));
         });
 
         it('starts empty when the Drive is filtered by several content types', () => {
@@ -609,6 +631,35 @@ describe('DotContentDriveDialogImportComponent', () => {
             });
         });
 
+        /** Review finding: a slow read of an earlier file must not overwrite the last one's details. */
+        it('shows the details of the last file chosen, not of one still being read', async () => {
+            setup();
+            let finishSlowRead: (text: string) => void = () => undefined;
+            const slow = new File(['a\n1\n2\n3'], 'big.csv', { type: 'text/csv' });
+            slow.text = () => new Promise<string>((resolve) => (finishSlowRead = resolve));
+            const quick = new File(['a,b\n1,2'], 'small.csv', { type: 'text/csv' });
+
+            spectator.triggerEventHandler(FileUpload, 'onSelect', {
+                originalEvent: new Event('change'),
+                files: [slow],
+                currentFiles: [slow]
+            });
+            spectator.triggerEventHandler(FileUpload, 'onSelect', {
+                originalEvent: new Event('change'),
+                files: [quick],
+                currentFiles: [quick]
+            });
+            await quick.text();
+            finishSlowRead('a\n1\n2\n3');
+            await Promise.resolve();
+            await Promise.resolve();
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('import-file-meta'))?.textContent).toContain(
+                '1 rows, 2 columns'
+            );
+        });
+
         it('keeps the CSV the user chose', () => {
             setup();
             const file = csv();
@@ -834,14 +885,23 @@ describe('DotContentDriveDialogImportComponent', () => {
                 const items = spectator
                     .queryAll(byTestId('import-info-item'))
                     .map((item) => item.textContent ?? '');
-                expect(items.length).toBe(2);
+                expect(items.length).toBe(1);
                 expect(items[0]).toContain('unique fields');
-                expect(items[1]).toContain('Relationship');
-                expect(text('import-info-count')).toContain('2');
+                expect(text('import-info-count')).toContain('1');
                 const preview = spectator.query(byTestId('import-preview')) as HTMLElement;
                 expect(preview.innerHTML.indexOf('import-warnings-group')).toBeLessThan(
                     preview.innerHTML.indexOf('import-info-group')
                 );
+            });
+
+            /** Developer feedback (2026-11-30): the preview had too many lines that told nothing. */
+            it('leaves out the counts the summary already shows and notes with no code', () => {
+                withInfo();
+
+                const info = text('import-info-group');
+                expect(info).not.toContain('headers found');
+                expect(info).not.toContain('Import statistics');
+                expect(info).not.toContain('Relationship');
             });
 
             it('keeps it out of the note under the summary, which only says what rows match by', () => {
@@ -914,7 +974,7 @@ describe('DotContentDriveDialogImportComponent', () => {
             runPreview();
 
             expect(text('import-warnings-count')).toContain('1');
-            expect(text('import-errors-count')).toContain('3');
+            expect(text('import-errors-count')).toContain('2');
             // Errors come first, since they are the rows that will be skipped; Warnings after.
             const preview = spectator.query(byTestId('import-preview')) as HTMLElement;
             expect(preview.innerHTML.indexOf('import-errors-group')).toBeLessThan(
@@ -924,11 +984,94 @@ describe('DotContentDriveDialogImportComponent', () => {
                 .queryAll(byTestId('import-error-item'))
                 .map((item) => item.textContent ?? '');
             expect(errors[0]).toContain('Something about the file');
-            expect(errors[1]).toContain('3');
-            expect(errors[1]).toContain('date');
-            expect(errors[1]).toContain('x');
-            expect(errors[2]).toContain('7');
-            expect(errors[2]).toContain('13/40');
+            expect(errors[1]).toContain('Lines 3, 7');
+            expect(errors[1]).toContain('Bad date');
+        });
+
+        /** Developer feedback (2026-11-30): the preview had too many redundant lines. */
+        describe('keeping the messages short', () => {
+            const withMessages = (
+                error: DotImportValidationMessage[],
+                warning: DotImportValidationMessage[] = []
+            ) => runPreview({ ...PREVIEW, result: { ...PREVIEW.result, error, warning } });
+            const missingHost = (row: number): DotImportValidationMessage => ({
+                code: 'REQUIRED_FIELD_MISSING',
+                message: `Contentlet with ID 'Unknown/New' ['row ${row}'] has invalid/missing field(s).`,
+                row,
+                field: 'contentHost',
+                value: 'host and folder both empty'
+            });
+            const items = () =>
+                spectator
+                    .queryAll(byTestId('import-error-item'))
+                    .map((item) => item.textContent ?? '');
+
+            it('shows a problem repeated on several lines once, listing its lines', () => {
+                withMessages([
+                    {
+                        code: 'REQUIRED_FIELD_MISSING',
+                        message: 'Field "contentHost" is required and was not found in the header',
+                        row: 1,
+                        field: 'contentHost'
+                    },
+                    missingHost(2),
+                    missingHost(3),
+                    {
+                        code: 'INVALID_DATE_FORMAT',
+                        message: "Can't read '31/31'",
+                        row: 4,
+                        field: 'date',
+                        value: '31/31'
+                    }
+                ]);
+
+                expect(items().length).toBe(2);
+                expect(items()[0]).toContain('Lines 1, 2, 3');
+                expect(items()[0]).toContain('not found in the header');
+                expect(text('import-errors-count')).toContain('2');
+            });
+
+            it('names the first five lines of a long list and counts the rest', () => {
+                withMessages([1, 2, 3, 4, 5, 6, 7, 8].map(missingHost));
+
+                expect(items()[0]).toContain('Lines 1, 2, 3, 4, 5 and 3 more');
+            });
+
+            it("doesn't repeat a value the message already gives", () => {
+                withMessages([
+                    {
+                        code: 'INVALID_DATE_FORMAT',
+                        message: "Can't read '31/31'",
+                        row: 4,
+                        field: 'date',
+                        value: '31/31'
+                    }
+                ]);
+
+                expect(items()[0].split('31/31').length - 1).toBe(1);
+            });
+
+            it('leaves out warnings that repeat the form or name no field', () => {
+                withMessages(
+                    [],
+                    [
+                        { code: 'NO_KEY_FIELDS', message: 'No key fields were chosen', row: 1 },
+                        { code: 'INCOMPLETE_HEADERS', message: 'Not all the fields match', row: 1 },
+                        {
+                            code: 'INVALID_HEADER',
+                            message: 'Header "colour" is ignored',
+                            row: 1,
+                            field: 'colour'
+                        }
+                    ]
+                );
+
+                const warnings = spectator
+                    .queryAll(byTestId('import-warning-item'))
+                    .map((item) => item.textContent ?? '');
+                expect(warnings.length).toBe(1);
+                expect(warnings[0]).toContain('colour');
+            });
         });
 
         /**
@@ -1069,8 +1212,12 @@ describe('DotContentDriveDialogImportComponent', () => {
 
             const confirm = vi.mocked(spectator.inject(DotAlertConfirmService).confirm);
             expect(confirm).toHaveBeenCalledTimes(1);
-            expect(confirm.mock.calls[0][0].message).toContain(
-                'content-drive.import.preview.errors-will-be-skipped'
+            expect(confirm).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    message: expect.stringContaining(
+                        'content-drive.import.preview.errors-will-be-skipped'
+                    )
+                })
             );
         });
 
@@ -1260,6 +1407,69 @@ describe('DotContentDriveDialogImportComponent', () => {
             const store = spectator.inject(DotContentDriveStore);
             expect(store.startImportRun).toHaveBeenCalledWith('import-1', 'blogs.csv');
             expect(store.closeDialog).toHaveBeenCalled();
+        });
+
+        /** Review finding: a second click while the file uploads would import it twice. */
+        describe('while the import is being sent', () => {
+            let started: Subject<{ jobId: string }>;
+
+            beforeEach(() => {
+                started = new Subject();
+                importService.importContent.mockClear();
+                importService.importContent.mockReturnValue(started);
+                clickTestId('import-confirm-btn');
+            });
+
+            it('does not start a second import', () => {
+                clickTestId('import-confirm-btn');
+
+                expect(importService.importContent).toHaveBeenCalledTimes(1);
+            });
+
+            it('disables Import', () => {
+                const button = spectator
+                    .query(byTestId('import-confirm-btn'))
+                    ?.querySelector('button');
+
+                expect(button?.disabled).toBe(true);
+            });
+
+            it('enables Import again when the import could not be started', () => {
+                started.error(new HttpErrorResponse({ status: 500 }));
+                spectator.detectChanges();
+
+                const button = spectator
+                    .query(byTestId('import-confirm-btn'))
+                    ?.querySelector('button');
+                expect(button?.disabled).toBe(false);
+            });
+
+            /** Review finding: closing the dialog must not lose an import the server started. */
+            it('hands the run to the status toast even if the dialog was closed', () => {
+                const store = spectator.inject(DotContentDriveStore);
+                spectator.fixture.destroy();
+
+                started.next({ jobId: 'import-2' });
+
+                expect(store.startImportRun).toHaveBeenCalledWith('import-2', 'blogs.csv');
+                expect(store.closeDialog).not.toHaveBeenCalled();
+            });
+
+            it('says why in a toast when it fails after the dialog was closed', () => {
+                const messageService = spectator.inject(MessageService);
+                spectator.fixture.destroy();
+
+                started.error(
+                    new HttpErrorResponse({
+                        status: 400,
+                        error: { entity: { result: { error: [{ message: 'No such action' }] } } }
+                    })
+                );
+
+                expect(messageService.add).toHaveBeenCalledWith(
+                    expect.objectContaining({ severity: 'error', detail: 'No such action' })
+                );
+            });
         });
     });
 

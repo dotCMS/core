@@ -13,6 +13,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { AccordionModule } from 'primeng/accordion';
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { FileSelectEvent, FileUploadModule } from 'primeng/fileupload';
 import { MessageModule } from 'primeng/message';
@@ -92,6 +93,31 @@ const byLine = (messages: DotImportValidationMessage[] = []): DotImportValidatio
         (a, b) => (a.row ?? Number.NEGATIVE_INFINITY) - (b.row ?? Number.NEGATIVE_INFINITY)
     );
 
+/**
+ * Warnings that only repeat what the form already says (no field picked to match by) or name no
+ * field to fix ("not all the fields match"). The preview leaves them out.
+ */
+const UNHELPFUL_WARNING_CODES: ReadonlySet<string> = new Set([
+    'NO_KEY_FIELDS',
+    'INCOMPLETE_HEADERS'
+]);
+
+/** How many lines a repeated problem names before counting the rest. */
+const MAX_LINES_NAMED = 5;
+
+/**
+ * A preview problem as the dialog shows it: once, however many lines it happens on.
+ *
+ * `field` and `value` are only set when they add something to the message: on a problem of one
+ * line, and for the value, when the message doesn't already give it.
+ */
+export interface DotImportMessageEntry {
+    message: string;
+    lines: string;
+    field?: string;
+    value?: string;
+}
+
 /** A labelled choice for a select. */
 interface DotImportOption {
     label: string;
@@ -157,8 +183,11 @@ export class DotContentDriveDialogImportComponent {
     readonly #fieldService = inject(DotFieldService);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #alertConfirmService = inject(DotAlertConfirmService);
+    readonly #messageService = inject(MessageService);
     readonly #destroyRef = inject(DestroyRef);
     #previewRequest?: Subscription;
+    /** Whether the dialog is still open; an import sent from it can finish after it closes. */
+    #open = true;
     /**
      * The last successful preview and what it was asked for, so previewing the same file and
      * options again shows it without a second wait. Compared by value: going back to the form makes
@@ -167,10 +196,8 @@ export class DotContentDriveDialogImportComponent {
     #lastPreview: { file: File; form: string; job: DotImportJob } | null = null;
 
     readonly importForm = this.#formBuilder.group({
-        contentType: this.#formBuilder.control<string | null>(
-            this.#workingContentType(),
-            Validators.required
-        ),
+        // Filled from the Drive's filter once that type is known to be writable (see constructor).
+        contentType: this.#formBuilder.control<string | null>(null, Validators.required),
         language: this.#formBuilder.control<string | null>(
             this.#workingLanguage(),
             Validators.required
@@ -313,24 +340,88 @@ export class DotContentDriveDialogImportComponent {
     );
 
     /** The preview's warnings, file-wide ones first, then by line. */
-    readonly $previewWarnings = computed(() => byLine(this.$preview()?.result?.warning));
+    readonly $previewWarnings = computed(() =>
+        this.#toEntries(
+            (this.$preview()?.result?.warning ?? []).filter(
+                ({ code }) => !code || !UNHELPFUL_WARNING_CODES.has(code)
+            )
+        )
+    );
     /**
      * The server's information lines, minus the two the Summary figures already say: "Import
      * statistics…" and "N headers found…". Neither has a code; the header count is told from the
      * relationship line, which also starts with a number, by having no field.
      */
-    readonly $previewInfo = computed(() => {
-        const headersMatched = this.$summary().headersMatched;
-
-        return (this.$preview()?.result?.info ?? []).filter(
-            ({ message, field }) =>
-                !message.startsWith('Import statistics') &&
-                !(message.startsWith(`${headersMatched} `) && !field)
-        );
-    });
+    readonly $previewInfo = computed(() =>
+        // Notes without a code are the importer's own tallies (headers found, statistics,
+        // relationship fields), which the summary shows or the user has nothing to do about.
+        this.#toEntries((this.$preview()?.result?.info ?? []).filter(({ code }) => !!code))
+    );
 
     /** The preview's errors, file-wide ones first, then by line. */
-    readonly $previewErrors = computed(() => byLine(this.$preview()?.result?.error));
+    readonly $previewErrors = computed(() => this.#toEntries(this.$preview()?.result?.error));
+
+    /**
+     * Turns the server's messages into the entries the preview lists, keeping it short: a problem
+     * reported on several lines, with the same code and field (a missing column fails every row),
+     * becomes one entry naming its lines. Messages about the whole file come first, then by line.
+     *
+     * @param messages errors, warnings or info as the server returns them
+     */
+    #toEntries(messages: DotImportValidationMessage[] = []): DotImportMessageEntry[] {
+        const groups = new Map<string, DotImportValidationMessage[]>();
+        byLine(messages).forEach((message) => {
+            const key = message.code
+                ? `${message.code}|${message.field ?? message.message}`
+                : message.message;
+            groups.set(key, [...(groups.get(key) ?? []), message]);
+        });
+
+        return [...groups.values()].map((group) => {
+            const [first] = group;
+            const rows = group
+                .map(({ row }) => row)
+                .filter((row): row is number => row !== undefined && row !== null);
+            const single = group.length === 1;
+            const valueIsNew = !!first.value && !first.message.includes(first.value);
+
+            return {
+                message: first.message,
+                lines: this.#linesLabel(rows),
+                field: single ? first.field : undefined,
+                value: single && valueIsNew ? first.value : undefined
+            };
+        });
+    }
+
+    /**
+     * Names the lines a problem happens on: "Line 3", "Lines 3, 7", or the first few of a long
+     * list and how many more.
+     *
+     * @param rows the lines, in order
+     */
+    #linesLabel(rows: number[]): string {
+        if (rows.length === 0) {
+            return '';
+        }
+
+        if (rows.length === 1) {
+            return this.#dotMessageService.get(
+                'content-drive.import.preview.line',
+                String(rows[0])
+            );
+        }
+
+        const named = rows.slice(0, MAX_LINES_NAMED).join(', ');
+
+        return rows.length > MAX_LINES_NAMED
+            ? this.#dotMessageService.get(
+                  'content-drive.import.preview.lines-more',
+                  named,
+                  String(rows.length - MAX_LINES_NAMED)
+              )
+            : this.#dotMessageService.get('content-drive.import.preview.lines', named);
+    }
 
     /** Every language, plus the multilingual option last. */
     readonly $languageOptions = computed<DotImportOption[]>(() => [
@@ -434,7 +525,39 @@ export class DotContentDriveDialogImportComponent {
             this.backToForm();
         });
 
-        this.#destroyRef.onDestroy(() => this.#previewRequest?.unsubscribe());
+        this.#prefillWorkingContentType();
+
+        this.#destroyRef.onDestroy(() => {
+            this.#open = false;
+            this.#previewRequest?.unsubscribe();
+        });
+    }
+
+    /** Whether the import request is on its way, so it can't be sent a second time. */
+    readonly $importing = signal(false);
+
+    /**
+     * Picks the one type the Drive is filtered by, when the user can write to it. The Drive's filter
+     * lists every type the user can read, and a type they can only read would fail every row.
+     */
+    #prefillWorkingContentType(): void {
+        const working = this.#workingContentType();
+        if (!working) {
+            return;
+        }
+
+        this.#contentTypeService
+            .getWritableContentTypes({ filter: working, exclude: [HOST_CONTENT_TYPE] })
+            .pipe(takeUntilDestroyed(this.#destroyRef))
+            .subscribe(({ contentTypes }) => {
+                const writable = contentTypes.find(
+                    (type) => type.variable.toLowerCase() === working.toLowerCase()
+                );
+                const control = this.importForm.controls.contentType;
+                if (writable && !control.value) {
+                    control.setValue(writable.variable);
+                }
+            });
     }
 
     /** The name of a dropped file the uploader refused for not being a CSV; `null` otherwise. */
@@ -507,6 +630,11 @@ export class DotContentDriveDialogImportComponent {
         const kb = `${Math.max(Math.round(file.size / 1024), 1)} KB`;
         file.text()
             .then((text) => {
+                // A later pick may have finished reading first; its details are the ones to keep.
+                if (this.importForm.controls.file.value !== file) {
+                    return;
+                }
+
                 const lines = text.split(/\r\n|\r|\n/).filter((line) => line.trim().length > 0);
                 const rows = String(Math.max(lines.length - 1, 0));
                 const columns = String(lines.length ? lines[0].split(',').length : 0);
@@ -514,7 +642,11 @@ export class DotContentDriveDialogImportComponent {
                     this.#dotMessageService.get('content-drive.import.file.meta', kb, rows, columns)
                 );
             })
-            .catch(() => this.$fileMeta.set(kb));
+            .catch(() => {
+                if (this.importForm.controls.file.value === file) {
+                    this.$fileMeta.set(kb);
+                }
+            });
     }
 
     /**
@@ -534,6 +666,10 @@ export class DotContentDriveDialogImportComponent {
      * belongs to no row.
      */
     confirmImport(): void {
+        if (this.$importing()) {
+            return;
+        }
+
         const message = this.$skipsRows()
             ? this.#dotMessageService.get(
                   'content-drive.import.preview.errors-will-be-skipped',
@@ -607,18 +743,33 @@ export class DotContentDriveDialogImportComponent {
         const form = this.#requestForm();
 
         this.$error.set(null);
-        this.#importService
-            .importContent(file as File, form)
-            .pipe(takeUntilDestroyed(this.#destroyRef))
-            .subscribe({
-                next: ({ jobId }) => {
-                    this.#store.startImportRun(jobId, (file as File).name);
+        this.$importing.set(true);
+        // Not tied to the dialog: once the file is sent the server may start the job, so closing
+        // the dialog meanwhile must still hand the run to the status toast, or report the failure.
+        this.#importService.importContent(file as File, form).subscribe({
+            next: ({ jobId }) => {
+                this.#store.startImportRun(jobId, (file as File).name);
+                if (this.#open) {
                     this.#store.closeDialog();
-                },
-                // The dialog stays open on the preview, so the user can go back and fix it.
-                error: (error: HttpErrorResponse) =>
-                    this.$error.set(this.#reasonOf(error) ?? this.#genericFailure())
-            });
+                }
+            },
+            error: (error: HttpErrorResponse) => {
+                const reason = this.#reasonOf(error) ?? this.#genericFailure();
+                if (this.#open) {
+                    // The dialog stays open on the preview, so the user can go back and fix it.
+                    this.$importing.set(false);
+                    this.$error.set(reason);
+
+                    return;
+                }
+
+                this.#messageService.add({
+                    severity: 'error',
+                    summary: this.#dotMessageService.get('Import-Content'),
+                    detail: reason
+                });
+            }
+        });
     }
 
     /**

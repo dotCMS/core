@@ -176,14 +176,8 @@
                                             <li
                                                 class="flex items-start gap-4 px-4 py-3 text-sm"
                                                 data-testid="import-error-item">
-                                                <span
-                                                    class="w-24 shrink-0 whitespace-nowrap text-gray-500">
-                                                    @if (error.row) {
-                                                        {{
-                                                            'content-drive.import.preview.line'
-                                                                | dm: ['' + error.row]
-                                                        }}
-                                                    }
+                                                <span class="w-24 shrink-0 text-gray-500">
+                                                    {{ error.lines }}
                                                 </span>
                                                 <div class="min-w-0 flex-1">
                                                     {{ error.message }}
@@ -224,14 +218,8 @@
                                             <li
                                                 class="flex items-start gap-4 px-4 py-3 text-sm"
                                                 data-testid="import-warning-item">
-                                                <span
-                                                    class="w-24 shrink-0 whitespace-nowrap text-gray-500">
-                                                    @if (warning.row) {
-                                                        {{
-                                                            'content-drive.import.preview.line'
-                                                                | dm: ['' + warning.row]
-                                                        }}
-                                                    }
+                                                <span class="w-24 shrink-0 text-gray-500">
+                                                    {{ warning.lines }}
                                                 </span>
                                                 <div class="min-w-0 flex-1">
                                                     {{ warning.message }}
@@ -272,14 +260,8 @@
                                             <li
                                                 class="flex items-start gap-4 px-4 py-3 text-sm"
                                                 data-testid="import-info-item">
-                                                <span
-                                                    class="w-24 shrink-0 whitespace-nowrap text-gray-500">
-                                                    @if (info.row) {
-                                                        {{
-                                                            'content-drive.import.preview.line'
-                                                                | dm: ['' + info.row]
-                                                        }}
-                                                    }
+                                                <span class="w-24 shrink-0 text-gray-500">
+                                                    {{ info.lines }}
                                                 </span>
                                                 <div class="min-w-0 flex-1">
                                                     {{ info.message }}
@@ -322,7 +304,8 @@
                 (onClick)="backToForm()" />
             <p-button
                 data-testid="import-confirm-btn"
-                [disabled]="!!$importBlockedReason()"
+                [disabled]="!!$importBlockedReason() || $importing()"
+                [loading]="$importing()"
                 [label]="
                     ($skipsRows()
                         ? 'content-drive.import.preview.import-valid-rows'
