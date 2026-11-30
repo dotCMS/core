@@ -10,6 +10,7 @@ import com.dotcms.LicenseTestUtil;
 import com.dotcms.content.elasticsearch.util.RestHighLevelClientProvider;
 import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.RoleDataGen;
+import com.dotcms.datagen.UserDataGen;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
@@ -19,6 +20,8 @@ import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.test.util.ApiTokenTestUtils;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.Layout;
+import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.sitesearch.business.SiteSearchAPI;
 import com.dotmarketing.util.Logger;
@@ -58,6 +61,9 @@ public class ESIndexResourceSiteSearchIntegrationTest {
     private static SiteSearchAPI siteSearchAPI;
 
     private final List<String> created = new ArrayList<>();
+    private final List<User> createdUsers = new ArrayList<>();
+    private final List<Layout> createdLayouts = new ArrayList<>();
+    private final List<Role> createdRoles = new ArrayList<>();
     private Optional<String> previousDefault = Optional.empty();
 
     @BeforeClass
@@ -74,11 +80,16 @@ public class ESIndexResourceSiteSearchIntegrationTest {
     }
 
     /**
-     * Restores the default site-search index the test found, then deletes every index the test
-     * created.
+     * Restores the default site-search index the test found, then deletes every index, user,
+     * layout and role the test created.
      */
     @After
     public void cleanup() {
+        createdUsers.forEach(UserDataGen::remove);
+        createdLayouts.forEach(layout -> Try.run(() -> APILocator.getLayoutAPI().removeLayout(layout))
+                .onFailure(e -> Logger.warn(ESIndexResourceSiteSearchIntegrationTest.class,
+                        "Could not clean up layout " + layout.getId(), e)));
+        createdRoles.forEach(RoleDataGen::remove);
         for (final String index : created) {
             Try.run(() -> {
                 if (siteSearchAPI.isDefaultIndex(index)) {
@@ -144,12 +155,16 @@ public class ESIndexResourceSiteSearchIntegrationTest {
      * @param portletIds the portlets in the user's layout
      * @return the request
      */
-    private static HttpServletRequest backEndUserRequest(final String... portletIds) throws Exception {
+    private HttpServletRequest backEndUserRequest(final String... portletIds) throws Exception {
         final RoleAPI roleAPI = APILocator.getRoleAPI();
         final User user = UserTestUtil.getUser("ss" + System.nanoTime(), false, true);
+        createdUsers.add(user);
         roleAPI.addRoleToUser(roleAPI.loadBackEndUserRole(), user);
-        roleAPI.addRoleToUser(new RoleDataGen()
-                .layout(new LayoutDataGen().portletIds(portletIds).nextPersisted()).nextPersisted(), user);
+        final Layout layout = new LayoutDataGen().portletIds(portletIds).nextPersisted();
+        createdLayouts.add(layout);
+        final Role role = new RoleDataGen().layout(layout).nextPersisted();
+        createdRoles.add(role);
+        roleAPI.addRoleToUser(role, user);
 
         final HttpServletRequest request = baseRequest();
         request.getSession().setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
@@ -238,6 +253,21 @@ public class ESIndexResourceSiteSearchIntegrationTest {
 
         assertEquals(200, modIndex(index, "deactivate"));
         assertFalse(siteSearchAPI.isDefaultIndex(index));
+    }
+
+    /**
+     * Given : an administrator, a default site-search index and another site-search index
+     * When  : the other index is deactivated
+     * Then  : 200, and the default index is still the default
+     */
+    @Test
+    public void admin_deactivatingAnotherIndexKeepsTheDefault() throws Exception {
+        final String defaultIndex = newSiteSearchIndex();
+        final String otherIndex = newSiteSearchIndex();
+        siteSearchAPI.activateIndex(defaultIndex);
+
+        assertEquals(200, modIndex(otherIndex, "deactivate"));
+        assertTrue(siteSearchAPI.isDefaultIndex(defaultIndex));
     }
 
     /**

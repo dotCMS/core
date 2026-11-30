@@ -723,8 +723,9 @@ public class ESIndexResource {
     /**
      * Activates, deactivates, opens or closes a site-search index. Activating makes it the
      * default site-search index and deactivating removes it as the default, through the
-     * site-search subsystem; opening and closing act on the index itself. Clearing is not
-     * supported for site-search indices.
+     * site-search subsystem; deactivating an index that is not the default changes nothing.
+     * Opening and closing act on the index itself. Clearing is not supported for site-search
+     * indices.
      *
      * @param request       the current request
      * @param response      the current response
@@ -759,7 +760,11 @@ public class ESIndexResource {
         try {
             switch (indexAction) {
                 case DEACTIVATE:
-                    siteSearchAPI.deactivateIndex(resolvedName);
+                    // deactivateIndex clears the default whatever the name, so only the default
+                    // index may clear it; deactivating any other index changes nothing.
+                    if (siteSearchAPI.isDefaultIndex(resolvedName)) {
+                        siteSearchAPI.deactivateIndex(resolvedName);
+                    }
                     break;
                 case OPEN:
                     APILocator.getESIndexAPI().openIndex(resolvedName);
