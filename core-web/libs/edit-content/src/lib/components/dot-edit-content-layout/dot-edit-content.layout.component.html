@@ -18,7 +18,6 @@
     @let isReadOnly = $store.isReadOnly();
     @let showBetaMessage = $store.isBetaMessageVisible();
     @let view = $store.uiState().view;
-    @let showInvalidMessage = $store.formStatus() === 'invalid';
     @let isEnabledNewContentEditor = $store.isEnabledNewContentEditor();
 
     @let relatingTrail = $relatedNavItems();
@@ -139,21 +138,6 @@
                                     ('edit.content.layout.select.workflow.warning.subtitle' | dm) +
                                     ' '
                                 "></span>
-                        </div>
-                    </div>
-                </ng-template>
-            </p-message>
-        }
-
-        @if (showInvalidMessage) {
-            <p-message severity="error" data-testId="edit-content-layout__invalid-message">
-                <ng-template #container>
-                    <div class="flex w-full items-center gap-3">
-                        <i class="pi pi-times-circle size-4 shrink-0"></i>
-                        <div
-                            class="mr-auto flex items-center gap-1"
-                            data-testId="edit-content-layout__invalid-message-content">
-                            {{ 'edit.content.layout.invalid.message' | dm }}
                         </div>
                     </div>
                 </ng-template>

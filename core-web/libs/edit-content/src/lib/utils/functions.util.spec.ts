@@ -2,6 +2,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { FormControl, FormGroup, Validators } from '@angular/forms';
+
 type SpyInstance = ReturnType<typeof vi.spyOn>;
 
 import {
@@ -22,6 +24,7 @@ import {
     generatePreviewUrl,
     getFieldVariablesParsed,
     getStoredUIState,
+    getTabIndexesWithErrors,
     isFilteredType,
     isSingleColumnLayout,
     isValidJson,
@@ -1851,6 +1854,73 @@ describe('Utils Functions', () => {
         it('should return null when there is no lock', () => {
             expect(resolveLocker({} as never)).toBeNull();
             expect(resolveLocker(null)).toBeNull();
+        });
+    });
+
+    // A failed save must point the author at the tabs holding errors (#38655).
+    describe('getTabIndexesWithErrors', () => {
+        // Tab 0 holds text1, text2 and text3; tab 1 holds text11. `multiselect` is a field of the
+        // content type with no place in the layout, so it belongs to no tab.
+        const tabs = transformFormDataFn(MOCK_CONTENTTYPE_2_TABS);
+
+        const buildForm = (invalid: string[], options: { omit?: string[] } = {}) => {
+            const controls: Record<string, FormControl> = {};
+            ['text1', 'text2', 'text3', 'text11', 'multiselect']
+                .filter((variable) => !options.omit?.includes(variable))
+                .forEach((variable) => {
+                    controls[variable] = invalid.includes(variable)
+                        ? new FormControl('', Validators.required)
+                        : new FormControl('value');
+                });
+
+            return new FormGroup(controls);
+        };
+
+        it('should return an empty list when every field is valid', () => {
+            expect(getTabIndexesWithErrors(tabs, buildForm([]), {})).toEqual([]);
+        });
+
+        it('should return the only tab with an invalid field', () => {
+            expect(getTabIndexesWithErrors([tabs[0]], buildForm(['text2']), {})).toEqual([0]);
+        });
+
+        it('should return every tab with an invalid field, in ascending order', () => {
+            expect(getTabIndexesWithErrors(tabs, buildForm(['text11', 'text1']), {})).toEqual([
+                0, 1
+            ]);
+        });
+
+        it('should return a tab once however many of its fields are invalid', () => {
+            expect(getTabIndexesWithErrors(tabs, buildForm(['text1', 'text3']), {})).toEqual([0]);
+        });
+
+        it('should skip a field with no form control', () => {
+            const form = buildForm(['text11'], { omit: ['text1'] });
+
+            expect(getTabIndexesWithErrors(tabs, form, {})).toEqual([1]);
+        });
+
+        it('should ignore a field that is in no tab', () => {
+            expect(getTabIndexesWithErrors(tabs, buildForm(['multiselect']), {})).toEqual([]);
+        });
+
+        it('should skip a disabled control', () => {
+            const form = buildForm(['text11']);
+            form.get('text11')?.disable();
+
+            expect(getTabIndexesWithErrors(tabs, form, {})).toEqual([]);
+        });
+
+        it('should skip a field hidden by a custom field script', () => {
+            const form = buildForm(['text1', 'text11']);
+
+            expect(getTabIndexesWithErrors(tabs, form, { text11: true })).toEqual([0]);
+        });
+
+        it('should count a field whose hidden flag is false', () => {
+            expect(getTabIndexesWithErrors(tabs, buildForm(['text11']), { text11: false })).toEqual(
+                [1]
+            );
         });
     });
 });

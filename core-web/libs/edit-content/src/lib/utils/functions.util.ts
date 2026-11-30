@@ -1,3 +1,5 @@
+import { FormGroup } from '@angular/forms';
+
 import {
     DotCMSContentlet,
     DotCMSContentType,
@@ -211,6 +213,35 @@ export const isFilteredType = (field: DotCMSContentTypeField): boolean => {
  */
 export const isSingleColumnLayout = (layout: Tab['layout']): boolean =>
     layout.length > 0 && layout.every((row) => row.columns.length === 1);
+
+/**
+ * Finds the tabs that hold at least one invalid field the author can see.
+ *
+ * A field counts when its form control is invalid and a custom field script has not hidden it
+ * (`hiddenFields`). Fields without a control (filtered types) are skipped, and a disabled
+ * control is never invalid. Used after a failed save to mark the tabs and pick the one to open.
+ *
+ * @param tabs The form tabs, in display order.
+ * @param form The edit content form.
+ * @param hiddenFields Field variables hidden by a custom field script.
+ * @returns The indexes of the tabs with errors, in ascending order.
+ */
+export const getTabIndexesWithErrors = (
+    tabs: Tab[],
+    form: FormGroup,
+    hiddenFields: Record<string, boolean>
+): number[] =>
+    tabs.reduce<number[]>((indexes, tab, index) => {
+        const hasError = tab.layout.some((row) =>
+            row.columns.some((column) =>
+                column.fields.some(
+                    ({ variable }) => !hiddenFields[variable] && !!form.get(variable)?.invalid
+                )
+            )
+        );
+
+        return hasError ? [...indexes, index] : indexes;
+    }, []);
 
 /**
  * Transforms the form data by filtering out specific field types and organizing the content into tabs.

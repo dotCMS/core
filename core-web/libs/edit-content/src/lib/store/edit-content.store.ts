@@ -107,7 +107,6 @@ export interface EditContentState {
 
     // Form state
     formValues: FormValues;
-    formStatus: 'init' | 'valid' | 'invalid';
     /**
      * Whether the author has tried to save or publish at least once.
      *
@@ -117,7 +116,7 @@ export interface EditContentState {
      * immediately, which is the intent — the editor has moved from "being filled in" to
      * "being corrected".
      *
-     * Deliberately separate from `formStatus`: after one field is fixed the form can still be
+     * Deliberately not a form-wide status: after one field is fixed the form can still be
      * invalid because of another, yet the fixed field must clear on its own.
      */
     hasAttemptedSubmit: boolean;
@@ -265,7 +264,6 @@ export const initialRootState: EditContentState = {
 
     // Form state
     formValues: {},
-    formStatus: 'init',
     hasAttemptedSubmit: false,
 
     // Locales state

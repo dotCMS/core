@@ -842,20 +842,6 @@ describe('EditContentLayoutComponent', () => {
                 ).toBeNull();
             }));
 
-            // The invalid-form banner had borrowed the lock banner's test ids.
-            it('should show the invalid-form banner under its own test ids', fakeAsync(() => {
-                patchState(unprotected(store), { formStatus: 'invalid' });
-                spectator.detectChanges();
-
-                expect(
-                    spectator.query(byTestId('edit-content-layout__invalid-message'))
-                ).toBeTruthy();
-                expect(
-                    spectator.query(byTestId('edit-content-layout__invalid-message-content'))
-                ).toContainText('edit.content.layout.invalid.message');
-                expect(spectator.query(byTestId('edit-content-layout__lock-warning'))).toBeNull();
-            }));
-
             it('should not show the no-edit-permission message when the content is editable', fakeAsync(() => {
                 // New content is never read-only.
                 spectator.detectChanges();
