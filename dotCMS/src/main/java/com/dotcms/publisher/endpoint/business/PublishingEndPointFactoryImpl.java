@@ -172,14 +172,26 @@ public class PublishingEndPointFactoryImpl extends PublishingEndPointFactory {
 	/**
 	 * Checks whether an address is inside an IPv4 subnet given in CIDR form.
 	 *
+	 * <p>A subnet that is not valid is logged as a warning, since the endpoint registered with it
+	 * can never match until it is corrected.</p>
+	 *
 	 * @param address the address to check
 	 * @param subnet  the subnet, e.g. {@code 10.0.0.0/24}
 	 * @return {@code true} if the address is inside the subnet; {@code false} if it is not, or if
 	 *         either value cannot be read as IPv4
 	 */
 	private boolean isInSubnet(final String address, final String subnet) {
+		final SubnetUtils subnetUtils;
 		try {
-			return new SubnetUtils(subnet).getInfo().isInRange(address);
+			subnetUtils = new SubnetUtils(subnet);
+		} catch (final IllegalArgumentException e) {
+			Logger.warn(this.getClass(), String.format(
+					"Endpoint subnet [%s] is not a valid IPv4 subnet in CIDR form: %s",
+					subnet, e.getMessage()));
+			return false;
+		}
+		try {
+			return subnetUtils.getInfo().isInRange(address);
 		} catch (final IllegalArgumentException e) {
 			Logger.debug(this.getClass(), () -> String.format(
 					"Address [%s] cannot be checked against subnet [%s]: %s",

@@ -93,9 +93,22 @@ public class AuthCredentialPushPublishUtilTest extends IntegrationTestBase {
      */
     private static HttpServletRequest requestWithSenderKey(final String remoteAddr,
             final String remoteHost) {
+        return requestWithKey(SENDER_KEY, remoteAddr, remoteHost);
+    }
+
+    /**
+     * Builds a request that presents the digest of the given key, as a sender without an API token
+     * does.
+     *
+     * @param key        the key whose digest the request presents
+     * @param remoteAddr the address of the connection
+     * @param remoteHost the host the container reports for the connection
+     */
+    private static HttpServletRequest requestWithKey(final String key, final String remoteAddr,
+            final String remoteHost) {
         final HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getHeader("Authorization"))
-                .thenReturn("Bearer " + PublicEncryptionFactory.digestString(SENDER_KEY));
+                .thenReturn("Bearer " + PublicEncryptionFactory.digestString(key));
         when(request.getRemoteAddr()).thenReturn(remoteAddr);
         when(request.getRemoteHost()).thenReturn(remoteHost);
         return request;
@@ -231,6 +244,25 @@ public class AuthCredentialPushPublishUtilTest extends IntegrationTestBase {
                 result.isTokenInvalid());
         assertFalse(result.isTokenExpired());
         assertEquals(endpoint.getId(), result.getKey());
+    }
+
+    /**
+     * Method to test: {@link AuthCredentialPushPublishUtil#processAuthHeader(HttpServletRequest)}
+     * Given Scenario: A sending endpoint is registered at one address. A request comes over a
+     *                 connection from that address but presents a different key.
+     * ExpectedResult: The key is refused as invalid. A sender needs both its address and its key.
+     */
+    @Test
+    public void test_processAuthHeader_otherKey_fromSenderAddress_isReportedAsInvalid() {
+
+        registerSender(SENDER_ADDRESS);
+
+        final PushPublishAuthenticationToken result = AuthCredentialPushPublishUtil.INSTANCE
+                .processAuthHeader(requestWithKey("other-key-6172", SENDER_ADDRESS,
+                        SENDER_ADDRESS));
+
+        assertTrue("Another key from the sender's address must be reported as invalid",
+                result.isTokenInvalid());
     }
 
     /**

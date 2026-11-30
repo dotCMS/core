@@ -93,7 +93,7 @@ public class BundlePublisherResource {
 		paramsMap.put("callback", callback);
 		paramsMap.put("filterKey", UtilMethods.isSet(filterKey) ? filterKey : BLANK);
 		final ResourceResponse responseResource = new ResourceResponse(paramsMap);
-		// the same address the sender is authenticated by
+		// client address (getRemoteAddr), the one senders are matched on
 		final String remoteIP = request.getRemoteAddr();
 
 		if (request.getInputStream().isFinished()) {
