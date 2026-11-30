@@ -493,7 +493,7 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
     try {
       oldContentType = dbById(saveType.id());
     } catch (final NotFoundInDbException notThere) {
-      Logger.debug(getClass(), String.format("Content Type ID '%s' not found in the database", saveType.id()));
+      Logger.debug(getClass(), () -> String.format("Content Type ID '%s' not found in the database", saveType.id()));
     }
 
     // The id generator needs to use the CT variable. Since we're gonna need it upfront generating

@@ -139,7 +139,7 @@ public class VTLLoader implements DotLoader {
      * @throws IOException If the file cannot be opened.
      */
     InputStream streamFile(final String filePath) throws IOException {
-        Logger.debug(this, "Not a CMS Velocity File : " + filePath);
+        Logger.debug(this, () -> "Not a CMS Velocity File : " + filePath);
         final File file = resolveServableFile(filePath)
                 .orElseThrow(() -> new ResourceNotFoundException("cannot find resource"));
         return new BufferedInputStream(Files.newInputStream(file.toPath()));

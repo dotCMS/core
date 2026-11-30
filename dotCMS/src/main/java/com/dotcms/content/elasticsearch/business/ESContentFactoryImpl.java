@@ -2335,7 +2335,7 @@ public class ESContentFactoryImpl implements ContentletFactory {
         try{
             folderId = APILocator.getIdentifierAPI().find(folder.getIdentifier());
         }catch(Exception e){
-            Logger.debug(this, "Unable to get parent folder for folder = " + folder.getInode(), e);
+            Logger.debug(this, e, () -> "Unable to get parent folder for folder = " + folder.getInode());
         }
         final DotConnect dc = new DotConnect();
         dc.setSQL("select identifier,inode from identifier,contentlet where identifier.id = contentlet.identifier and parent_path = ? and host_inode=?");
