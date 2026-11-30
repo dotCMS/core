@@ -2779,7 +2779,7 @@ public class ESContentFactoryImpl implements ContentletFactory {
     public Queries getQueries(final Field field, final Date maxDate) {
 
         if(! Try.of(()->new DotDatabaseMetaData().hasColumn("contentlet",field.getFieldContentlet())).getOrElseThrow(DotRuntimeException::new)) {
-            Logger.info(ESContentletAPIImpl.class, ()-> String.format("Column named `%s` does not exist no need to perform clean up. ",field.getFieldContentlet()));
+            Logger.debug(ESContentletAPIImpl.class, ()-> String.format("Column named `%s` does not exist no need to perform clean up. ",field.getFieldContentlet()));
             return new NullQueries();
         }
 
