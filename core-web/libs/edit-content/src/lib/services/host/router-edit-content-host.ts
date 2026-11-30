@@ -1,6 +1,6 @@
 import { Observable, Subject, defer, merge } from 'rxjs';
 
-import { Injectable, Injector, inject } from '@angular/core';
+import { ErrorHandler, Injectable, Injector, OnDestroy, inject } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { NavigationEnd, NavigationExtras, Router } from '@angular/router';
 
@@ -60,7 +60,7 @@ const readLanguageId = (value: unknown): number | undefined => {
  * and its store.
  */
 @Injectable()
-export class RouterEditContentHost implements EditContentHost {
+export class RouterEditContentHost implements EditContentHost, OnDestroy {
     readonly #router = inject(Router);
     readonly #title = inject(Title);
     readonly #globalStore = inject(GlobalStore);
@@ -69,6 +69,7 @@ export class RouterEditContentHost implements EditContentHost {
     readonly #opener = inject(DotEditContentOpenerService);
     /** The shell's injector: a panel this host opens closes when the shell is destroyed. */
     readonly #injector = inject(Injector);
+    readonly #errorHandler = inject(ErrorHandler);
 
     /** Full-screen navigates through the router, not in place. */
     readonly inPlaceNavigation = false;
@@ -305,10 +306,20 @@ export class RouterEditContentHost implements EditContentHost {
     #navigateTo(inode: string, extras: NavigationExtras): void {
         const sameContent = this.resolveIdentity().inode === inode;
 
-        this.#router.navigate(['/content', inode], extras).then((navigated) => {
-            if (navigated && sameContent) {
-                this.#reloadSameContent$.next();
-            }
-        });
+        this.#router
+            .navigate(['/content', inode], extras)
+            .then((navigated) => {
+                if (navigated && sameContent) {
+                    this.#reloadSameContent$.next();
+                }
+            })
+            // A guard or resolver that throws rejects the navigation: report it like any other
+            // app error instead of leaving an unhandled rejection. Nothing is reloaded.
+            .catch((error: unknown) => this.#errorHandler.handleError(error));
+    }
+
+    /** Completes {@link identityChanges$} when the shell that provides this host is destroyed. */
+    ngOnDestroy(): void {
+        this.#reloadSameContent$.complete();
     }
 }

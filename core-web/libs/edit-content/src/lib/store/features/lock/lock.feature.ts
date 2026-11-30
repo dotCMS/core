@@ -11,7 +11,7 @@ import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, effect, inject, untracked } from '@angular/core';
+import { Signal, computed, effect, inject, untracked } from '@angular/core';
 
 import { switchMap, tap } from 'rxjs/operators';
 
@@ -44,7 +44,7 @@ import { EditContentState } from '../../edit-content.store';
  */
 function resolveOtherLocker(
     contentlet: DotCMSContentlet | null,
-    contentletState: DotContentletState | undefined,
+    contentletState: DotContentletState,
     currentUser: DotCurrentUser | null
 ): { userId: string; displayName: string } | null {
     const locker = resolveLocker(contentlet);
@@ -64,7 +64,12 @@ function resolveOtherLocker(
 
 export function withLock() {
     return signalStoreFeature(
-        { state: type<EditContentState>() },
+        {
+            state: type<EditContentState>(),
+            // From withContent and withUI: the lock opens the sidebar once the content is loaded.
+            props: type<{ isLoaded: Signal<boolean> }>(),
+            methods: type<{ openSidebarTemporarily(): void }>()
+        },
 
         withComputed((store, dotMessageService = inject(DotMessageService)) => ({
             /**
@@ -74,7 +79,7 @@ export function withLock() {
              */
             isContentLocked: computed(() => {
                 const contentlet = store.contentlet();
-                const isCopyingLocale = store.initialContentletState?.() === 'copy';
+                const isCopyingLocale = store.initialContentletState() === 'copy';
 
                 return contentlet?.locked && !isCopyingLocale;
             }),
@@ -140,7 +145,7 @@ export function withLock() {
             lockNoticeMessage: computed((): string | null => {
                 const locker = resolveOtherLocker(
                     store.contentlet(),
-                    store.initialContentletState?.(),
+                    store.initialContentletState(),
                     store.currentUser()
                 );
 
@@ -161,54 +166,35 @@ export function withLock() {
             /**
              * Whether someone other than the current user holds the lock on the content being
              * edited. Ignores the lock while copying a locale (see {@link isContentLocked}): the
-             * new translation is not locked itself. Gates the sidebar's lock notice, the release
-             * button and the sidebar opening on its own (#38655).
+             * new translation is not locked itself. Gates the sidebar's lock notice, the
+             * "Release Lock" button and the sidebar opening on its own (#38655).
              *
              * @returns boolean - True when another user's lock applies to this content.
              */
-            isContentLockedByAnotherUser: computed(
+            isLockedByAnotherUser: computed(
                 (): boolean =>
                     resolveOtherLocker(
                         store.contentlet(),
-                        store.initialContentletState?.(),
+                        store.initialContentletState(),
                         store.currentUser()
                     ) !== null
             ),
 
             /**
-             * Display name of the user who locked the content, when it is locked by someone
-             * other than the current user. Used in the release-lock confirmation dialog.
+             * Display name of the user who locked the content, when that lock applies and is
+             * someone else's (see {@link isLockedByAnotherUser}). Used in the release-lock
+             * confirmation dialog.
              *
              * @returns string | null - The locker's display name, or null when not applicable.
              */
-            lockedByName: computed((): string | null => {
-                const currentUser = store.currentUser();
-                const locker = resolveLocker(store.contentlet());
-
-                if (!locker || currentUser?.userId === locker.userId) {
-                    return null;
-                }
-
-                return locker.displayName || null;
-            }),
-
-            /**
-             * Determines whether the content is locked by a user other than the current one.
-             * Drives the "Release Lock" affordance (vs a plain "Unlock" of the user's own lock).
-             *
-             * @returns boolean - True when the content is locked by a different user.
-             */
-            isLockedByAnotherUser: computed(() => {
-                const contentlet = store.contentlet();
-                const currentUser = store.currentUser();
-                const locker = resolveLocker(contentlet);
-
-                if (!contentlet?.locked || !locker) {
-                    return false;
-                }
-
-                return !!currentUser && currentUser.userId !== locker.userId;
-            })
+            lockedByName: computed(
+                (): string | null =>
+                    resolveOtherLocker(
+                        store.contentlet(),
+                        store.initialContentletState(),
+                        store.currentUser()
+                    )?.displayName || null
+            )
         })),
 
         withMethods(
@@ -402,6 +388,22 @@ export function withLock() {
                             store.checkCanLock();
                         }
                     });
+                });
+
+                /**
+                 * Content locked by someone else explains the lock in the sidebar (above the lock
+                 * button), so a sidebar the user keeps closed opens for that item, once the
+                 * release permission is known. Temporary and once per item: the saved preference
+                 * is untouched, and a sidebar the user then closes stays closed (#38655).
+                 */
+                effect(() => {
+                    if (
+                        store.isLoaded() &&
+                        store.canLock() !== null &&
+                        store.isLockedByAnotherUser()
+                    ) {
+                        untracked(() => store.openSidebarTemporarily());
+                    }
                 });
             }
         })

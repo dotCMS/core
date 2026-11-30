@@ -156,7 +156,7 @@ export class DotEditContentSidebarComponent {
      * - Unlocked: lock it for editing.
      */
     onLockAction(): void {
-        if (this.$store.isContentLockedByAnotherUser() && !this.$store.canLock()) {
+        if (this.$store.isLockedByAnotherUser() && !this.$store.canLock()) {
             return;
         }
 

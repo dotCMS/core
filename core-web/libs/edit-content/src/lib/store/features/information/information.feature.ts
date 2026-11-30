@@ -19,8 +19,8 @@ import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
+import { resolveSidebarOpen } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
-import { resolveSidebarOpen } from '../ui/ui.feature';
 
 /**
  * Signal store feature that manages the information component state in the edit content sidebar

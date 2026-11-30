@@ -559,7 +559,7 @@ export class DotEditContentFormComponent implements OnInit {
      * Initializes the listeners for the form's value and status changes.
      * Automatically handles cleanup of previous subscriptions to avoid memory leaks.
      *
-     * Status changes bump {@link #$formStatusRevision}, so the tab error dots follow the form's
+     * Status changes bump {@link #$formStatusRevision}, so the tab error badges follow the form's
      * validity. It is also bumped once here, because the form may just have been rebuilt.
      *
      * @private
@@ -631,7 +631,7 @@ export class DotEditContentFormComponent implements OnInit {
             this.#messageService.add({
                 severity: 'error',
                 summary: this.#dotMessageService.get('edit.content.form.invalid.title'),
-                detail: this.#dotMessageService.get('edit.content.layout.invalid.message')
+                detail: this.#dotMessageService.get('edit.content.form.invalid.message')
             });
 
             return;
@@ -959,11 +959,10 @@ export class DotEditContentFormComponent implements OnInit {
     /**
      * Opens the first tab, left to right, with an error the author can see, unless the active
      * tab already has one. Nothing moves when every error is in a field hidden by a script.
+     * Called after the save attempt is marked, so {@link $tabErrorCounts} already holds them.
      */
     #openFirstTabWithErrors(): void {
-        const tabsWithErrors = [
-            ...getTabErrorCounts(this.$store.tabs(), this.form, this.$store.hiddenFields()).keys()
-        ];
+        const tabsWithErrors = [...this.$tabErrorCounts().keys()];
 
         if (tabsWithErrors.length && !tabsWithErrors.includes(this.$activeIndex())) {
             this.#selectTab(tabsWithErrors[0]);

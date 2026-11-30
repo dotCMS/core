@@ -9,20 +9,12 @@ import {
 
 import { computed, effect, untracked } from '@angular/core';
 
-import { getStoredUIState, saveStoreUIState } from '../../../utils/functions.util';
+import {
+    getStoredUIState,
+    resolveSidebarOpen,
+    saveStoreUIState
+} from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
-
-/**
- * Whether the sidebar is open for the current item: the override set for that item when there is
- * one, otherwise the user's saved preference (#38655).
- *
- * @param override The per-item override, or `null` when there is none.
- * @param saved The saved preference (`uiState.isSidebarOpen`).
- * @returns True when the sidebar is open.
- */
-export function resolveSidebarOpen(override: boolean | null, saved: boolean): boolean {
-    return override ?? saved;
-}
 
 /**
  * Feature that manages UI-related state for the content editor

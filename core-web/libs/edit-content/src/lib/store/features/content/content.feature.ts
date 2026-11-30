@@ -27,10 +27,9 @@ import {
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { transformFormDataFn } from '../../../utils/functions.util';
+import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
 import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
-import { resolveSidebarOpen } from '../ui/ui.feature';
 
 export function withContent() {
     return signalStoreFeature(

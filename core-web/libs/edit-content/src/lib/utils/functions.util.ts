@@ -634,3 +634,15 @@ export const processFieldValue = (
     // For all other fields, return as-is
     return fieldValue as string | number | null | undefined;
 };
+
+/**
+ * Whether the sidebar is open for the current item: the override set for that item when there is
+ * one, otherwise the user's saved preference (#38655).
+ *
+ * @param override The per-item override, or `null` when there is none.
+ * @param saved The saved preference (`uiState.isSidebarOpen`).
+ * @returns True when the sidebar is open.
+ */
+export function resolveSidebarOpen(override: boolean | null, saved: boolean): boolean {
+    return override ?? saved;
+}

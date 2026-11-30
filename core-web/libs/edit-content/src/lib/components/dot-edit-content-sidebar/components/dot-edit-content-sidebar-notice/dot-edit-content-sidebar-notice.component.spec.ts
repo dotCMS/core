@@ -16,15 +16,21 @@ describe('DotEditContentSidebarNoticeComponent', () => {
         expect(spectator.query(byTestId('sidebar-notice-content'))).toHaveText(
             'Content locked by Ann Lee.'
         );
-        expect(spectator.query(byTestId('sidebar-notice-icon'))).toHaveClass('pi pi-info-circle');
+        const icon = spectator.query(byTestId('sidebar-notice-icon'));
+        expect(icon).toHaveClass('material-symbols-outlined');
+        expect(icon?.textContent?.trim()).toBe('info');
+        expect(icon).toHaveAttribute('aria-hidden', 'true');
     });
 
-    it('renders the icon it is given', () => {
+    // Material Symbols: the icon name is the element's text, not a class (ANGULAR_STANDARDS).
+    it('renders the Material Symbol it is given as the icon text', () => {
         spectator = createHost(
-            `<dot-edit-content-sidebar-notice icon="pi pi-lock">Locked</dot-edit-content-sidebar-notice>`
+            `<dot-edit-content-sidebar-notice icon="lock">Locked</dot-edit-content-sidebar-notice>`
         );
 
-        expect(spectator.query(byTestId('sidebar-notice-icon'))).toHaveClass('pi pi-lock');
-        expect(spectator.query(byTestId('sidebar-notice-icon'))).not.toHaveClass('pi-info-circle');
+        const icon = spectator.query(byTestId('sidebar-notice-icon'));
+        expect(icon).toHaveClass('material-symbols-outlined');
+        expect(icon?.textContent?.trim()).toBe('lock');
+        expect(icon).not.toHaveClass('lock');
     });
 });

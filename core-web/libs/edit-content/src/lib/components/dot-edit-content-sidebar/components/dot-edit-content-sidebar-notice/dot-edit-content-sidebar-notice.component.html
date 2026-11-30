@@ -2,11 +2,12 @@
     class="flex items-start gap-2 rounded-md border border-(--p-yellow-200) bg-(--p-yellow-50) px-3 py-2 text-[13px] text-(--p-yellow-800) [&_b]:font-semibold"
     role="status"
     data-testId="sidebar-notice">
-    <i
-        class="mt-0.5 shrink-0 text-(--p-yellow-700)"
-        [class]="icon()"
+    <span
+        class="material-symbols-outlined shrink-0 text-base! leading-5! text-(--p-yellow-700)"
         aria-hidden="true"
-        data-testId="sidebar-notice-icon"></i>
+        data-testId="sidebar-notice-icon">
+        {{ icon() }}
+    </span>
     <div class="min-w-0" data-testId="sidebar-notice-content">
         <ng-content />
     </div>

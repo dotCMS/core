@@ -45,7 +45,7 @@ import { EditContentState } from '../../edit-content.store';
  * Editor states with no saved version in the language on screen: new content, or a new translation
  * copied from another language. The URL keeps naming that language as pending.
  */
-const UNSAVED_CONTENT_STATES: DotContentletState[] = ['new', 'copy'];
+const UNSAVED_CONTENT_STATES: readonly DotContentletState[] = ['new', 'copy'];
 
 export function withLocales() {
     return signalStoreFeature(

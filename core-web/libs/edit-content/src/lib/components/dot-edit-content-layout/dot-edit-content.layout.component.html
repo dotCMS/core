@@ -14,7 +14,7 @@
 ) {
     @let showSidebar = $store.isSidebarOpen();
     @let showSelectWorkflowWarning = $store.showSelectWorkflowWarning();
-    @let lockedByOther = $store.isContentLockedByAnotherUser();
+    @let lockedByOther = $store.isLockedByAnotherUser();
     @let isReadOnly = $store.isReadOnly();
     @let showBetaMessage = $store.isBetaMessageVisible();
     @let view = $store.uiState().view;

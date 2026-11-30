@@ -11,6 +11,6 @@ import { Component, input } from '@angular/core';
     templateUrl: './dot-edit-content-sidebar-notice.component.html'
 })
 export class DotEditContentSidebarNoticeComponent {
-    /** PrimeIcons classes of the icon shown before the text. */
-    readonly icon = input<string>('pi pi-info-circle');
+    /** Material Symbols name of the icon shown before the text (`info`, `lock`, ...). */
+    readonly icon = input<string>('info');
 }

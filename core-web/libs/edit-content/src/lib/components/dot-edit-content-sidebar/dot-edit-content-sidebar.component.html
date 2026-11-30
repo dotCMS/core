@@ -85,7 +85,7 @@
                          separates it from the workflow actions below. Rendered once the
                          release permission is known, so the button never flips from enabled to
                          disabled (#38655). -->
-                    @let lockedByOther = $store.isContentLockedByAnotherUser();
+                    @let lockedByOther = $store.isLockedByAnotherUser();
                     @let canLock = $store.canLock();
                     @if (
                         !$store.isNew() &&
@@ -99,7 +99,7 @@
                             data-testId="sidebar-lock-section">
                             @if (lockedByOther) {
                                 <dot-edit-content-sidebar-notice
-                                    icon="pi pi-lock"
+                                    icon="lock"
                                     data-testId="sidebar-lock-notice">
                                     <span [innerHTML]="$store.lockNoticeMessage()"></span>
                                 </dot-edit-content-sidebar-notice>

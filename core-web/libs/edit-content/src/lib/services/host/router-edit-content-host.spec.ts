@@ -2,7 +2,7 @@ import { createServiceFactory, mockProvider, SpectatorService } from '@openng/sp
 import { EMPTY } from 'rxjs';
 import { Mock, Mocked, vi } from 'vitest';
 
-import { Component, Injector, signal } from '@angular/core';
+import { Component, ErrorHandler, Injector, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
@@ -83,6 +83,7 @@ describe('RouterEditContentHost', () => {
     const createHost = createServiceFactory({
         service: RouterEditContentHost,
         providers: [
+            mockProvider(ErrorHandler),
             mockProvider(Router, {
                 navigate: vi.fn().mockResolvedValue(true),
                 // identityChanges$ subscribes to router.events at construction.
@@ -307,6 +308,40 @@ describe('RouterEditContentHost', () => {
 
     // The URL names the language of a new, unsaved translation, so a refresh or a shared link
     // reopens it (#38655). Query-only and replace: no new history entry, no reload of the editor.
+    // A navigation the router rejects (a guard or resolver that throws) goes to Angular's
+    // ErrorHandler, not to an unhandled promise rejection, and does not reload the editor as if
+    // it had landed.
+    describe('a navigation the router rejects', () => {
+        it('is reported to the ErrorHandler, and does not reload the editor', async () => {
+            const errorHandler = spectator.inject(ErrorHandler);
+            const emitted = vi.fn();
+            const subscription = host.identityChanges$.subscribe(emitted);
+            const error = new Error('guard failed');
+            setRoute({ params: { id: '789' } });
+            router.navigate.mockRejectedValueOnce(error);
+
+            host.reloadContent('789');
+            // Let the rejected navigation settle: then() passes it on, the handler gets it.
+            await Promise.resolve();
+            await Promise.resolve();
+
+            expect(errorHandler.handleError).toHaveBeenCalledWith(error);
+            expect(emitted).not.toHaveBeenCalled();
+            subscription.unsubscribe();
+        });
+    });
+
+    // Like the overlay host, it completes its own streams when the shell that provides it goes.
+    it('completes identityChanges$ when destroyed', () => {
+        const complete = vi.fn();
+        const subscription = host.identityChanges$.subscribe({ complete });
+
+        host.ngOnDestroy();
+
+        expect(complete).toHaveBeenCalled();
+        subscription.unsubscribe();
+    });
+
     describe('reportUrlLanguage', () => {
         it('writes language_id for a pending translation, keeping the path', () => {
             setRoute({ params: { id: 'inode-1' } });

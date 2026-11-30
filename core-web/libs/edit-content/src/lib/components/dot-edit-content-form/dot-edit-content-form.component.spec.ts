@@ -1463,8 +1463,11 @@ describe('DotFormComponent', () => {
 
         const tabHeader = (index: number) =>
             spectator.query(byTestId(`edit-content-tab-${index}`)) as HTMLElement;
+        /** The error badge inside the header of tab `index`, or null. */
         const errorBadge = (index: number) =>
-            tabHeader(index)?.querySelector('[data-testid="edit-content-tab-error-badge"]');
+            spectator.query(
+                `[data-testid="edit-content-tab-${index}"] [data-testid="edit-content-tab-error-badge"]`
+            );
         const hasErrorBadge = (index: number) => !!errorBadge(index);
         /** Sets validators on a field and a value that breaks them. */
         const breakRules = (variable: string, validators: ValidatorFn[], value: string) => {
@@ -1608,8 +1611,8 @@ describe('DotFormComponent', () => {
                 component.fireWorkflowAction(saveAction);
                 spectator.detectChanges();
 
-                const label = tabHeader(1).querySelector(
-                    '[data-testid="edit-content-tab-error-label"]'
+                const label = spectator.query(
+                    '[data-testid="edit-content-tab-1"] [data-testid="edit-content-tab-error-label"]'
                 );
                 expect(label).toHaveClass('sr-only');
                 expect(label).toHaveText('Errors: 1');
@@ -1722,7 +1725,7 @@ describe('DotFormComponent', () => {
                 expect(messageService.add).toHaveBeenCalledWith({
                     severity: 'error',
                     summary: 'edit.content.form.invalid.title',
-                    detail: 'edit.content.layout.invalid.message'
+                    detail: 'edit.content.form.invalid.message'
                 });
                 expect(messageService.clear).not.toHaveBeenCalled();
             });
@@ -1773,7 +1776,7 @@ describe('DotFormComponent', () => {
                 component.scrollToFirstError();
 
                 const input = spectator.query<HTMLInputElement>('input#text11');
-                expect(input).toBeTruthy();
+                expect(input).toExist();
                 expect(document.activeElement).toBe(input);
             });
 
@@ -1988,6 +1991,10 @@ describe('DotFormComponent', () => {
                 // tick(500) triggers downstream effects (history feature loads versions)
                 // that hit dotEditContentService — mock these so the fakeAsync flush
                 // doesn't crash with "Cannot read properties of undefined".
+                // The content opens locked by another user, so the store opens the sidebar for it
+                // (#38655), and the sidebar loads its information and activities.
+                dotEditContentService.getReferencePages.mockReturnValue(of(0));
+                dotEditContentService.getActivities.mockReturnValue(of([]));
                 dotEditContentService.getVersions.mockReturnValue(
                     of({
                         entity: [],

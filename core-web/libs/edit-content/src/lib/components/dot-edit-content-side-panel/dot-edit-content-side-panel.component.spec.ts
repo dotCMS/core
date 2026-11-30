@@ -511,6 +511,7 @@ describe('DotEditContentSidePanelComponent — form bridge frames when panels st
                                     left$: new Subject<void>(),
                                     languageChanged$: new Subject<number>(),
                                     urlLanguage$: new Subject<number>(),
+                                    lockChanged$: new Subject<DotCMSContentlet>(),
                                     openContent$: new Subject<DotOpenContentEvent>()
                                 })
                             }

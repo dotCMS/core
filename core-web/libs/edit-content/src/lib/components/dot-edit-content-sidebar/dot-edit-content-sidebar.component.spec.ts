@@ -527,8 +527,21 @@ describe('DotEditContentSidebarComponent', () => {
                 lockState({ lockedBy: ANN, canLock: true });
 
                 const notice = spectator.query(byTestId('sidebar-lock-notice'));
-                expect(notice).toBeTruthy();
-                expect(notice?.textContent?.trim()).toBe('Content locked by Ann Lee.');
+                expect(notice).toExist();
+                // The icon is a Material Symbol (its name is the icon's text), so read the
+                // notice's text from its content, not the whole notice.
+                expect(
+                    spectator.query(
+                        '[data-testid="sidebar-lock-notice"] [data-testid="sidebar-notice-content"]'
+                    )
+                ).toHaveText('Content locked by Ann Lee.', true);
+                expect(
+                    spectator
+                        .query(
+                            '[data-testid="sidebar-lock-notice"] [data-testid="sidebar-notice-icon"]'
+                        )
+                        ?.textContent?.trim()
+                ).toBe('lock');
                 expect(
                     notice!.compareDocumentPosition(lockButton()!) &
                         Node.DOCUMENT_POSITION_FOLLOWING
@@ -548,7 +561,7 @@ describe('DotEditContentSidebarComponent', () => {
                 const confirmSpy = vi.spyOn(spectator.inject(ConfirmationService, true), 'confirm');
                 lockState({ lockedBy: ANN, canLock: false });
 
-                expect(spectator.query(byTestId('sidebar-lock-notice'))).toBeTruthy();
+                expect(spectator.query(byTestId('sidebar-lock-notice'))).toExist();
                 expect(lockButton()?.disabled).toBe(true);
                 expect(lockButtonTooltip()?.disabled).toBe(false);
                 expect(spectator.query(byTestId('sidebar-lock-button-wrapper'))).toHaveAttribute(
@@ -585,7 +598,7 @@ describe('DotEditContentSidebarComponent', () => {
                 lockState({ canLock: true });
 
                 expect(spectator.query(byTestId('sidebar-lock-notice'))).toBeNull();
-                expect(lockButton()).toBeTruthy();
+                expect(lockButton()).toExist();
                 expect(lockButton()?.disabled).toBe(false);
             });
 

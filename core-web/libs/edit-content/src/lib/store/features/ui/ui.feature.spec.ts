@@ -11,7 +11,9 @@ import { DotContentletState } from '../../../models/dot-edit-content.model';
 import { getStoredUIState, saveStoreUIState } from '../../../utils/functions.util';
 import { initialRootState } from '../../edit-content.store';
 
-vi.mock('../../../utils/functions.util', () => ({
+// Only the storage helpers are stubbed; `resolveSidebarOpen` stays real.
+vi.mock('../../../utils/functions.util', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../utils/functions.util')>()),
     getStoredUIState: vi.fn(() => ({
         activeTab: 0,
         isSidebarOpen: true,
