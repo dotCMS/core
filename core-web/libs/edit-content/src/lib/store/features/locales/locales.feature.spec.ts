@@ -9,7 +9,7 @@ import {
 } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { of, Subject } from 'rxjs';
-import { vi } from 'vitest';
+import { Mock, vi } from 'vitest';
 
 import { fakeAsync, tick } from '@angular/core/testing';
 
@@ -28,7 +28,7 @@ import { MOCK_SINGLE_WORKFLOW_ACTIONS } from '@dotcms/utils-testing';
 import { withLocales } from './locales.feature';
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
-import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import { EDIT_CONTENT_HOST, EditContentHost } from '../../../services/host/edit-content-host.model';
 import { initialRootState } from '../../edit-content.store';
 
 const MOCK_LANGUAGES = [
@@ -57,6 +57,26 @@ const withTest = () =>
 
 const Store = signalStore({ providedIn: 'root' }, withTest(), withLocales());
 
+/** One `vi.fn()` per host method; `Pick` fails to compile if a name is not on the host. */
+type HostMocks = { [K in keyof EditContentHost]-?: Mock };
+
+/**
+ * The host methods these tests stub. `reportUrlLanguage` is optional, as on the host, so a test can
+ * remove it to check a host that has no URL.
+ */
+type MockHost = Pick<
+    HostMocks,
+    | 'reloadContent'
+    | 'resolveIdentity'
+    | 'reportSaved'
+    | 'setContentTitle'
+    | 'addBreadcrumb'
+    | 'goToSavedContent'
+    | 'leaveDeletedContent'
+    | 'goToRestoredVersion'
+> &
+    Partial<Pick<HostMocks, 'reportUrlLanguage'>>;
+
 describe('LocalesFeature', () => {
     let spectator: SpectatorService<any>;
 
@@ -68,7 +88,7 @@ describe('LocalesFeature', () => {
     let workflowActionService: SpyObject<DotWorkflowsActionsService>;
 
     // Locale reloads are delegated to the host (router vs in-place is its call).
-    const mockHost: Record<string, ReturnType<typeof vi.fn>> = {
+    const mockHost: MockHost = {
         reloadContent: vi.fn(),
         reportUrlLanguage: vi.fn(),
         resolveIdentity: vi.fn().mockReturnValue({}),
@@ -97,7 +117,7 @@ describe('LocalesFeature', () => {
     });
 
     beforeEach(() => {
-        Object.values(mockHost).forEach((fn) => fn.mockClear());
+        Object.values(mockHost).forEach((fn) => fn?.mockClear());
         mockHost.resolveIdentity.mockReturnValue({});
         spectator = createStore();
         store = spectator.service;
@@ -289,7 +309,7 @@ describe('LocalesFeature', () => {
 
                 expect(shownLocale).toEqual(MOCK_LANGUAGES[0]);
                 expect(mockHost.reportUrlLanguage).toHaveBeenCalledTimes(1);
-                expect(mockHost.reportUrlLanguage).toHaveBeenCalledWith(shownLocale.id, false);
+                expect(mockHost.reportUrlLanguage).toHaveBeenCalledWith(shownLocale?.id, false);
                 // Nothing else moves: the editor stays on the version it shows.
                 expect(store.currentLocale()).toEqual(shownLocale);
                 expect(store.contentlet()).toEqual(shownContentlet);
@@ -340,8 +360,9 @@ describe('LocalesFeature', () => {
                 store.switchLocale(MOCK_LANGUAGES[2]);
                 tick();
 
+                expect(shownLocale).toEqual(MOCK_LANGUAGES[0]);
                 expect(mockHost.reportUrlLanguage).toHaveBeenCalledTimes(1);
-                expect(mockHost.reportUrlLanguage).toHaveBeenCalledWith(shownLocale.id, true);
+                expect(mockHost.reportUrlLanguage).toHaveBeenCalledWith(shownLocale?.id, true);
             }));
 
             it('still switches when the host has no URL to report to', fakeAsync(() => {

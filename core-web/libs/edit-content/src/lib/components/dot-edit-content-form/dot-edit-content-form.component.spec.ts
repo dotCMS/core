@@ -1452,7 +1452,9 @@ describe('DotFormComponent', () => {
                 {
                     ...secondTabRow,
                     divider: { ...secondTabRow.divider, id: 'row-5-id', variable: 'fields5' },
-                    columns: [{ ...secondTabRow.columns[0], fields: [text21] }]
+                    columns: (secondTabRow.columns ?? [])
+                        .slice(0, 1)
+                        .map((column) => ({ ...column, fields: [text21] }))
                 }
             ]
         };
