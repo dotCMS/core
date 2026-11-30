@@ -2023,7 +2023,7 @@ public class ImportUtil {
                 fieldResult.messages().forEach(results::addValidationMessage);
 
             } catch (Exception e) {
-                Logger.debug(ImportUtil.class, "Error processing field, line number: " + lineNumber, e);
+                Logger.debug(ImportUtil.class, e, () -> "Error processing field, line number: " + lineNumber);
                 throw e;
             }
         }
@@ -3984,7 +3984,7 @@ public class ImportUtil {
             } catch (Exception e) {
 
                 Logger.debug(ImportUtil.class,
-                        "cont: " + cont + ", user: " + user + ", lineNumber " + lineNumber +
+                        () -> "cont: " + cont + ", user: " + user + ", lineNumber " + lineNumber +
                                 "validateWorkflowAction, message.import.contentlet.invalid.action.selected: "
                                 + e.getMessage());
 
@@ -4026,7 +4026,7 @@ public class ImportUtil {
             } catch (Exception e) {
 
                 Logger.debug(ImportUtil.class,
-                        "cont: " + cont + ", user: " + user + ", lineNumber " + lineNumber +
+                        () -> "cont: " + cont + ", user: " + user + ", lineNumber " + lineNumber +
                                 "message.import.contentlet.invalid.action.selected: "
                                 + e.getMessage());
 

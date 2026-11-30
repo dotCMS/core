@@ -104,7 +104,7 @@ public class UpdateUtil {
         try {
             props.load( is );
         } catch ( IOException e ) {
-            Logger.debug( UpdateUtil.class, "IOException: " + e.getMessage(), e );
+            Logger.debug( UpdateUtil.class, e, () -> "IOException: " + e.getMessage() );
         }
 
         return props;
