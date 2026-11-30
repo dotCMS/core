@@ -875,7 +875,10 @@ public class RoleFactoryImpl extends RoleFactory {
 			}
 		}
 
-		Map<String,Role> roleMap = UtilMethods.convertListToHashMap(roles, "getId", String.class);
+		final Map<String, Role> roleMap = new HashMap<>();
+		for (final Role role : roles) {
+			roleMap.put(role.getId(), role);
+		}
 
 		final List<String> ids = roles.stream().filter(Objects::nonNull).map(Role::getId)
 				.collect(Collectors.toList());
