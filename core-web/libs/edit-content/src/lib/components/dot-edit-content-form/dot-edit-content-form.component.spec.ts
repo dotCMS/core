@@ -1627,6 +1627,10 @@ describe('DotFormComponent', () => {
                 expect(errorBadge(1)).toHaveClass('p-badge-sm');
                 // Our spacing class must survive the badge's own host class binding.
                 expect(errorBadge(1)).toHaveClass('ml-2');
+                // The tab is a block, so the inline badge would sit on the title's baseline,
+                // lower than the text. Measured in the browser, aligning the badge's top with the
+                // text's top centres it on the title; `align-middle` stays 1.7px low (#38655).
+                expect(errorBadge(1)).toHaveClass('align-text-top');
             });
 
             it('should show the number of errors on each tab', () => {
