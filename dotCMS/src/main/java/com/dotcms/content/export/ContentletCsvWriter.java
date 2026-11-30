@@ -127,7 +127,8 @@ public class ContentletCsvWriter {
      * @param hostFolderMode how the host/folder column is written
      * @param out            where the CSV is written; it is flushed but not closed
      * @return the number of data rows written, not counting the header
-     * @throws DotDataException if the export cannot be written
+     * @throws DotDataException if the export cannot be written, or a row cannot be loaded because
+     *         of a data failure such as the database being unavailable
      * @throws IOException      if {@code out} fails
      */
     public int write(final ContentType contentType, final List<String> inodes, final User user,
@@ -166,21 +167,21 @@ public class ContentletCsvWriter {
 
     /**
      * Loads one contentlet version as the user. A version that no longer exists, or that the user
-     * cannot read, comes back empty.
+     * cannot read, comes back empty. A data failure, such as the database being unavailable, is
+     * not a row to skip: it is thrown, so the export fails instead of sending a file without rows.
      *
      * @param inode the inode of the version
      * @param user  the {@link User} it is loaded as
      * @return the contentlet, or empty when it must be skipped
+     * @throws DotDataException if the contentlet cannot be read because of a data failure
      */
-    private Optional<Contentlet> load(final String inode, final User user) {
+    private Optional<Contentlet> load(final String inode, final User user)
+            throws DotDataException {
         try {
             return Optional.ofNullable(contentletAPI.find(inode, user, DONT_RESPECT_FRONTEND_ROLES));
         } catch (final DotSecurityException e) {
             Logger.debug(this, () -> String.format(
                     "Skipping contentlet with Inode '%s': the user cannot read it", inode));
-            return Optional.empty();
-        } catch (final DotDataException e) {
-            Logger.warn(this, "Unable to find contentlet with Inode: " + inode);
             return Optional.empty();
         }
     }

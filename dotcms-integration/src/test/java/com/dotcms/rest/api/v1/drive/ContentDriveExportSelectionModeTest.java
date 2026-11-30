@@ -70,6 +70,8 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.StreamingOutput;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -142,6 +144,25 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     /** Readable as a folder by {@link #folderReader}, whose content they cannot read. */
     private static Folder lockedContentFolder;
     private static User folderReader;
+
+    /**
+     * Pins both export limits to their defaults, so the tests that assume 60 selected items or
+     * 100,000 rows do not depend on what the environment configures.
+     */
+    @Before
+    public void pinDefaultLimits() {
+        Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY,
+                ContentDriveExportHelper.MAX_SELECTED_ITEMS_DEFAULT);
+        Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY,
+                ContentDriveExportHelper.MAX_ROWS_DEFAULT);
+    }
+
+    /** Leaves both limits unset, not written back as explicit defaults, for the next test class. */
+    @After
+    public void clearLimits() {
+        Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, null);
+        Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY, null);
+    }
 
     @BeforeClass
     public static void prepare() throws Exception {
@@ -757,8 +778,6 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
      */
     @Test
     public void test_folderRows_countTowardTheRowLimit() throws Exception {
-        final int previous = Config.getIntProperty(ContentDriveExportHelper.MAX_ROWS_KEY,
-                ContentDriveExportHelper.MAX_ROWS_DEFAULT);
         Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY, 5);
         try {
             final Set<Path> before = exportDirectoryFiles();
@@ -772,7 +791,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
             final Response atLimit = export(folderSelection(List.of(pathOf(fiveRowsFolder))));
             assertEquals("5", header(atLimit, "X-Export-Contentlets"));
         } finally {
-            Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY, previous);
+            Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY, null);
         }
     }
 
@@ -866,8 +885,6 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
      */
     @Test
     public void test_configuredSelectionLimit_appliesToSelectionModeOnly() throws Exception {
-        final int previous = Config.getIntProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY,
-                ContentDriveExportHelper.MAX_SELECTED_ITEMS_DEFAULT);
         Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, 5);
         try {
             final Set<Path> before = exportDirectoryFiles();
@@ -897,7 +914,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
             assertTrue("fixture: the filter export holds more than 5 rows",
                     Integer.parseInt(header(filter, "X-Export-Contentlets")) > 5);
         } finally {
-            Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, previous);
+            Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, null);
         }
     }
 }

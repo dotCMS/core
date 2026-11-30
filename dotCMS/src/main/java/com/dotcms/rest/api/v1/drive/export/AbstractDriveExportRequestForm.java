@@ -24,18 +24,12 @@ import org.immutables.value.Value;
 public interface AbstractDriveExportRequestForm {
 
     /**
-     * The default selection limit: the most folders and contentlets one selection can hold,
-     * together, when {@code CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS} is not set.
-     */
-    int MAX_SELECTION_ITEMS = 60;
-
-    /**
      * Which of the two exports a request asks for.
      */
     enum Mode {
         /** Everything the listing shows for one content type: one CSV. */
         FILTER,
-        /** The selected folders and contentlets: a zip with one CSV per content type. */
+        /** The selected folders and contentlets: one CSV for one content type, else a zip. */
         SELECTION
     }
 
@@ -72,15 +66,6 @@ public interface AbstractDriveExportRequestForm {
     com.dotcms.rest.api.v1.drive.DriveRequestForm query();
 
     /**
-     * Checks the request and tells which export it asks for.
-     *
-     * @return {@link Mode#SELECTION} when the selection has at least one entry, otherwise
-     *         {@link Mode#FILTER} when a query is present
-     * @throws com.dotcms.rest.exception.BadRequestException when the request asks for neither, the
-     *         selection holds more than {@link #MAX_SELECTION_ITEMS} entries, or a contentlet entry
-     *         has no identifier or no valid language
-     */
-    /**
      * Checks the request against a configured selection limit and tells which export it asks for.
      *
      * @param maxSelectedItems the most entries a selection may hold, folders and contentlets together
@@ -111,9 +96,5 @@ public interface AbstractDriveExportRequestForm {
             }
         }
         return Mode.SELECTION;
-    }
-
-    default Mode validate() {
-        return validate(MAX_SELECTION_ITEMS);
     }
 }

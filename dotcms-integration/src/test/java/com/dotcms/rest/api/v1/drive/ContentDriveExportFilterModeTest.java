@@ -708,16 +708,15 @@ public class ContentDriveExportFilterModeTest extends IntegrationTestBase {
     }
 
     /**
-     * Runs an action with {@code CONTENT_DRIVE_EXPORT_MAX_ROWS} set to 5, restoring it afterwards.
+     * Runs an action with {@code CONTENT_DRIVE_EXPORT_MAX_ROWS} set to 5, and leaves the key unset
+     * afterwards, not written back as an explicit default, for the next test class.
      */
     private static void withLimitOfFive(final ThrowingRunnable action) throws Throwable {
-        final int previous = Config.getIntProperty(ContentDriveExportHelper.MAX_ROWS_KEY,
-                ContentDriveExportHelper.MAX_ROWS_DEFAULT);
         Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY, 5);
         try {
             action.run();
         } finally {
-            Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY, previous);
+            Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY, null);
         }
     }
 

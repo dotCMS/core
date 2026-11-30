@@ -24,9 +24,14 @@ import {
     DotHttpErrorManagerService,
     DotLanguagesService,
     DotMessageService,
+    DotPropertiesService,
     DotTagsService
 } from '@dotcms/data-access';
-import { DotCMSContentTypeField, DotContentDriveItem } from '@dotcms/dotcms-models';
+import {
+    DotCMSContentTypeField,
+    DotContentDriveItem,
+    FEATURE_FLAG_NOT_FOUND
+} from '@dotcms/dotcms-models';
 import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import {
     DOT_FIELD_FILTER_HOST,
@@ -226,6 +231,12 @@ describe('DotContentDriveToolbarComponent', () => {
             // The real flag both Export buttons share, provided per test so an export a test leaves
             // running cannot disable the next test's buttons.
             DotContentDriveExportStateService,
+            // That service reads the export selection limit (FR-004a). The testing backend never
+            // answers, and a configuration read that never answers keeps the fixture unstable, so
+            // `whenStable()` would hang: answer it with nothing configured.
+            mockProvider(DotPropertiesService, {
+                getKey: vi.fn().mockReturnValue(of(FEATURE_FLAG_NOT_FOUND))
+            }),
             // The shared DotLanguageFilterComponent fetches the language list on init, so without
             // this the toolbar's render reaches for /api/v2/languages and the spec fails on a
             // NetworkError rather than on anything it is testing.
@@ -722,6 +733,11 @@ describe('DotContentDriveToolbarComponent', () => {
             expect(block?.contains(spectator.query(byTestId('add-new-tooltip')))).toBe(true);
             expect(exportButton).toBeTruthy();
             expect(block?.contains(exportButton)).toBe(true);
+            // FR-035: last in the block, right after Add New, as it is in selection mode.
+            expect(block?.lastElementChild).toBe(exportButton);
+            expect(exportButton?.previousElementSibling).toBe(
+                spectator.query(byTestId('add-new-tooltip'))
+            );
         });
 
         // Selection mode (US2, FR-035): Upload and Add New are hidden while anything is selected,

@@ -44,7 +44,8 @@ import javax.servlet.http.HttpServletRequest;
  * <p>
  * In filter mode the rows are everything the Drive listing shows for the request's query, which
  * must name exactly one content type; the result is one CSV. In selection mode the rows come from
- * the selected folders and contentlets; the result is a zip with one CSV per content type.
+ * the selected folders and contentlets; the result is one CSV when they are all of one content type,
+ * otherwise a zip with one CSV per content type.
  */
 public class ContentDriveExportHelper {
 
@@ -145,7 +146,7 @@ public class ContentDriveExportHelper {
             final HttpServletRequest request) throws DotDataException, IOException {
         final Host site = browsedSite(form.siteId(), user);
 
-        final int maxRows = Config.getIntProperty(MAX_ROWS_KEY, MAX_ROWS_DEFAULT);
+        final int maxRows = maxRows();
         final ExportCandidates candidates = selectionResolver.resolve(form, site, user, maxRows);
         if (candidates.overLimit()) {
             throw new BadRequestException(overLimitMessage(maxRows));
@@ -174,6 +175,18 @@ public class ContentDriveExportHelper {
             return fileBuilder.buildCsv(only.getKey(), only.getValue(), user, request);
         }
         return fileBuilder.buildZip(site.getHostname(), inodesByType, user, request);
+    }
+
+    /**
+     * The most rows one export may hold, read from {@link #MAX_ROWS_KEY}; it counts the rows the
+     * export resolves to, not the items that were selected.
+     *
+     * @return the configured row limit; {@link #MAX_ROWS_DEFAULT} when the key is not set or is not
+     *         positive, so a misconfigured value never makes every export "over the limit"
+     */
+    static int maxRows() {
+        final int configured = Config.getIntProperty(MAX_ROWS_KEY, MAX_ROWS_DEFAULT);
+        return configured > 0 ? configured : MAX_ROWS_DEFAULT;
     }
 
     /**
@@ -244,7 +257,7 @@ public class ContentDriveExportHelper {
                 .build();
         driveHelper.checkSearchable(browserQuery);
 
-        final int maxRows = Config.getIntProperty(MAX_ROWS_KEY, MAX_ROWS_DEFAULT);
+        final int maxRows = maxRows();
         final ExportCandidates candidates;
         try {
             candidates = browserAPI.getContentForExport(browserQuery, maxRows);

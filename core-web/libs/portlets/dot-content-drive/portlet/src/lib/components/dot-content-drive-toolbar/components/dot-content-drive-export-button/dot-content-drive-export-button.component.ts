@@ -1,20 +1,17 @@
-import { of } from 'rxjs';
-
 import { Component, computed, inject } from '@angular/core';
-import { rxResource, toSignal } from '@angular/core/rxjs-interop';
+import { rxResource } from '@angular/core/rxjs-interop';
 
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { catchError, finalize, map } from 'rxjs/operators';
+import { finalize } from 'rxjs/operators';
 
 import {
     DotContentDriveExportRequest,
     DotContentDriveExportService,
     DotContentTypeService,
-    DotMessageService,
-    DotPropertiesService
+    DotMessageService
 } from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -22,8 +19,6 @@ import { getDownloadLink } from '@dotcms/utils';
 
 import {
     ERROR_MESSAGE_LIFE,
-    MAX_SELECTED_ITEMS_KEY,
-    MAX_SELECTION_ITEMS,
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
 } from '../../../../shared/constants';
@@ -70,19 +65,10 @@ export class DotContentDriveExportButtonComponent {
     );
 
     /**
-     * The selection limit the server enforces, read from the same configuration key
-     * (`CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`). Until it answers, or when the key is missing or
-     * not a positive whole number, the default applies.
+     * The selection limit the server enforces, shared with the other Export button so one that
+     * appears later does not start from the default (`CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`).
      */
-    readonly #maxSelectedItems = toSignal(
-        inject(DotPropertiesService)
-            .getKey(MAX_SELECTED_ITEMS_KEY)
-            .pipe(
-                map((value) => toPositiveInteger(value) ?? MAX_SELECTION_ITEMS),
-                catchError(() => of(MAX_SELECTION_ITEMS))
-            ),
-        { initialValue: MAX_SELECTION_ITEMS }
-    );
+    readonly #maxSelectedItems = this.#exportState.$maxSelectedItems;
 
     /** More items are selected than the server accepts in one export. */
     readonly #selectionTooLarge = computed<boolean>(
@@ -265,21 +251,4 @@ export class DotContentDriveExportButtonComponent {
             }
         };
     }
-}
-
-/**
- * Reads a configuration value as a positive whole number.
- *
- * @param value the value as the configuration endpoint returns it
- * @returns the number, or `null` when the value is missing, not a whole number, or not positive
- */
-function toPositiveInteger(value: string | boolean | null | undefined): number | null {
-    const parsed = Number(value);
-
-    return typeof value === 'string' &&
-        value.trim() !== '' &&
-        Number.isInteger(parsed) &&
-        parsed > 0
-        ? parsed
-        : null;
 }

@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -53,6 +55,7 @@ import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.beans.Permission;
@@ -508,6 +511,26 @@ public class ContentletCsvWriterTest extends IntegrationTestBase {
         final Map<String, String> row = asMap(rows.get(0), rows.get(1));
         assertEquals("", row.get("notes"));
         assertEquals("<p>Body</p>", row.get("body"));
+    }
+
+    /**
+     * Method to test: {@link ContentletCsvWriter#write}
+     * Given Scenario: Loading a contentlet fails with a data error, as when the database is down
+     * ExpectedResult: The failure propagates and no row is dropped silently, so the caller never
+     * sends a file that is missing rows (FR-020a, FR-031)
+     */
+    @Test
+    public void test_write_loadDataFailurePropagates() throws Exception {
+        final ContentletAPI failing = spy(APILocator.getContentletAPI());
+        doThrow(new DotDataException("database unavailable")).when(failing)
+                .find(anyString(), any(User.class), anyBoolean());
+        final ContentletCsvWriter writer = new ContentletCsvWriter(failing,
+                APILocator.getCategoryAPI(), APILocator.getTagAPI(), APILocator.getIdentifierAPI(),
+                APILocator.getHostAPI(), APILocator.getFolderAPI());
+
+        assertThrows(DotDataException.class, () -> writer.write(contentType,
+                List.of(inFolder.getInode()), systemUser, request, HostFolderMode.LOCATION,
+                new StringWriter()));
     }
 
     /**

@@ -21,6 +21,9 @@ import org.junit.Test;
  */
 public class DriveExportRequestFormTest {
 
+    /** The selection limit the server applies when the configuration does not set one. */
+    private static final int DEFAULT_LIMIT = 60;
+
     private static final String NO_MODE =
             "Select items or filter the listing to one content type to export.";
     private static final String TOO_MANY = "You can export at most 60 items at once.";
@@ -44,7 +47,7 @@ public class DriveExportRequestFormTest {
     }
 
     /**
-     * Method to test: {@link DriveExportRequestForm#validate()}
+     * Method to test: {@link DriveExportRequestForm#validate(int)}
      * Given Scenario: A request with a query and no selection
      * ExpectedResult: Filter mode
      */
@@ -52,11 +55,11 @@ public class DriveExportRequestFormTest {
     public void test_validate_queryOnly_isFilterMode() {
         final DriveExportRequestForm form = DriveExportRequestForm.builder().query(query()).build();
 
-        assertEquals(Mode.FILTER, form.validate());
+        assertEquals(Mode.FILTER, form.validate(DEFAULT_LIMIT));
     }
 
     /**
-     * Method to test: {@link DriveExportRequestForm#validate()}
+     * Method to test: {@link DriveExportRequestForm#validate(int)}
      * Given Scenario: A request with a selection holding one folder and also a query (FR-003)
      * ExpectedResult: Selection mode: the selection wins over the query
      */
@@ -68,11 +71,11 @@ public class DriveExportRequestFormTest {
                 .query(query())
                 .build();
 
-        assertEquals(Mode.SELECTION, form.validate());
+        assertEquals(Mode.SELECTION, form.validate(DEFAULT_LIMIT));
     }
 
     /**
-     * Method to test: {@link DriveExportRequestForm#validate()}
+     * Method to test: {@link DriveExportRequestForm#validate(int)}
      * Given Scenario: A selection holding only a contentlet
      * ExpectedResult: Selection mode
      */
@@ -83,11 +86,11 @@ public class DriveExportRequestFormTest {
                 .selection(ExportSelectionForm.builder().addContentlets(ref("abc", 1)).build())
                 .build();
 
-        assertEquals(Mode.SELECTION, form.validate());
+        assertEquals(Mode.SELECTION, form.validate(DEFAULT_LIMIT));
     }
 
     /**
-     * Method to test: {@link DriveExportRequestForm#validate()}
+     * Method to test: {@link DriveExportRequestForm#validate(int)}
      * Given Scenario: An empty selection and a query
      * ExpectedResult: Filter mode: an empty selection does not count as a selection
      */
@@ -98,40 +101,24 @@ public class DriveExportRequestFormTest {
                 .query(query())
                 .build();
 
-        assertEquals(Mode.FILTER, form.validate());
+        assertEquals(Mode.FILTER, form.validate(DEFAULT_LIMIT));
     }
 
     /**
-     * Method to test: {@link DriveExportRequestForm#validate()}
+     * Method to test: {@link DriveExportRequestForm#validate(int)}
      * Given Scenario: Neither a selection nor a query; and an empty selection with no query
      * ExpectedResult: 400 with the "select or filter" message in both cases
      */
     @Test
     public void test_validate_nothingToExport_isRejected() {
         final BadRequestException empty = assertThrows(BadRequestException.class,
-                () -> DriveExportRequestForm.builder().build().validate());
+                () -> DriveExportRequestForm.builder().build().validate(DEFAULT_LIMIT));
         assertEquals(NO_MODE, messageOf(empty));
 
         final BadRequestException emptySelection = assertThrows(BadRequestException.class,
                 () -> DriveExportRequestForm.builder()
-                        .selection(ExportSelectionForm.builder().build()).build().validate());
+                        .selection(ExportSelectionForm.builder().build()).build().validate(DEFAULT_LIMIT));
         assertEquals(NO_MODE, messageOf(emptySelection));
-    }
-
-    /**
-     * Method to test: {@link DriveExportRequestForm#validate()}
-     * Given Scenario: 60 entries (folders and contentlets together), then 61
-     * ExpectedResult: 60 is accepted; 61 gives 400 with the 60-item message (FR-004a)
-     */
-    @Test
-    public void test_validate_sixtyItemsLimit() {
-        assertEquals(60, AbstractDriveExportRequestForm.MAX_SELECTION_ITEMS);
-
-        assertEquals(Mode.SELECTION, selectionOf(30, 30).validate());
-
-        final BadRequestException tooMany = assertThrows(BadRequestException.class,
-                () -> selectionOf(30, 31).validate());
-        assertEquals(TOO_MANY, messageOf(tooMany));
     }
 
     /**
@@ -180,7 +167,7 @@ public class DriveExportRequestFormTest {
     }
 
     /**
-     * Method to test: {@link DriveExportRequestForm#validate()}
+     * Method to test: {@link DriveExportRequestForm#validate(int)}
      * Given Scenario: A contentlet entry with a blank identifier, with no identifier, and with a
      *                 language of 0 or below
      * ExpectedResult: 400 with the same "invalid contentlet" message each time
@@ -194,7 +181,8 @@ public class DriveExportRequestFormTest {
                     .selection(ExportSelectionForm.builder().addContentlets(bad).build()).build();
 
             final BadRequestException error =
-                    assertThrows(BadRequestException.class, form::validate);
+                    assertThrows(BadRequestException.class,
+                            () -> form.validate(DEFAULT_LIMIT));
             assertEquals(BAD_CONTENTLET, messageOf(error));
         }
     }
@@ -239,6 +227,6 @@ public class DriveExportRequestFormTest {
 
         assertNull(form.selection());
         assertNull(form.siteId());
-        assertEquals(Mode.FILTER, form.validate());
+        assertEquals(Mode.FILTER, form.validate(DEFAULT_LIMIT));
     }
 }

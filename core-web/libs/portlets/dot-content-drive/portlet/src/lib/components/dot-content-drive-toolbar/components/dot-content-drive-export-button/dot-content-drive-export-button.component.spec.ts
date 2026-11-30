@@ -23,15 +23,13 @@ import {
     DotContentDriveExportResult,
     DotContentDriveExportService,
     DotContentTypeService,
-    DotMessageService,
-    DotPropertiesService
+    DotMessageService
 } from '@dotcms/data-access';
 import {
     DotCMSBaseTypesContentTypes,
     DotContentDriveItem,
     DotContentDriveSearchRequest,
-    DotSite,
-    FEATURE_FLAG_NOT_FOUND
+    DotSite
 } from '@dotcms/dotcms-models';
 import { getDownloadLink } from '@dotcms/utils';
 import {
@@ -101,9 +99,6 @@ const EMPTY_RESULT: DotContentDriveExportResult = { kind: 'empty' };
 /** The message the service errors with once it has read the server's error body. */
 const SERVER_MESSAGE = 'Server says no';
 
-/** The configuration key holding the most items selection mode exports at once (FR-004a). */
-const MAX_SELECTED_ITEMS_KEY = 'CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS';
-
 /** The site Content Drive is browsing: selection mode sends its identifier as `siteId`. */
 const CURRENT_SITE: DotSite = {
     aliases: '',
@@ -148,13 +143,31 @@ const ZIP_RESULT: DotContentDriveExportResult = {
     files: 2
 };
 
+/**
+ * The shared export state with a limit a test can set, standing in for the real service whose limit
+ * is read from the configuration (that read has its own spec).
+ */
+class FakeExportState {
+    readonly #exporting = signal(false);
+    readonly $exporting = this.#exporting.asReadonly();
+    readonly $maxSelectedItems = signal(MAX_SELECTION_ITEMS);
+
+    start(): void {
+        this.#exporting.set(true);
+    }
+
+    end(): void {
+        this.#exporting.set(false);
+    }
+}
+
 // The describes at this level are filter mode (nothing selected); selection mode has its own block
 // at the end.
 describe('DotContentDriveExportButtonComponent', () => {
     let spectator: Spectator<DotContentDriveExportButtonComponent>;
     let exportService: SpyObject<DotContentDriveExportService>;
     let contentTypeService: SpyObject<DotContentTypeService>;
-    let propertiesService: SpyObject<DotPropertiesService>;
+    let exportState: FakeExportState;
 
     // Real signals, so the component's computeds re-run when a test changes them.
     const selectedItemsSignal = signal<DotContentDriveItem[]>([]);
@@ -171,9 +184,10 @@ describe('DotContentDriveExportButtonComponent', () => {
     const createComponent = createComponentFactory({
         component: DotContentDriveExportButtonComponent,
         providers: [
-            // The real shared in-flight flag, provided per test so a test that leaves an export
-            // running cannot leave the next test's buttons disabled.
-            DotContentDriveExportStateService,
+            // The shared state, provided per test so a test that leaves an export running cannot
+            // leave the next test's buttons disabled. A fake with a writable limit: how the limit
+            // is read and parsed from the configuration is the service's own spec.
+            { provide: DotContentDriveExportStateService, useClass: FakeExportState },
             mockProvider(DotContentDriveStore, {
                 selectedItems: selectedItemsSignal,
                 filters: filtersSignal,
@@ -211,12 +225,7 @@ describe('DotContentDriveExportButtonComponent', () => {
                     'content-drive.toast.export-error': 'Export failed',
                     'content-drive.export.tooltip.max-items': MAX_ITEMS_TOOLTIP_MESSAGE
                 })
-            },
-            // The selection limit is configurable (FR-004a). Nothing configured by default, which
-            // is how the configuration endpoint answers for a key that is not set.
-            mockProvider(DotPropertiesService, {
-                getKey: vi.fn().mockReturnValue(of(FEATURE_FLAG_NOT_FOUND))
-            })
+            }
         ],
         detectChanges: false
     });
@@ -245,9 +254,9 @@ describe('DotContentDriveExportButtonComponent', () => {
         // The mock is shared by every test and clearAllMocks keeps a return value a test set, so
         // reset it here: otherwise the "while running" Subject leaks into the tests after it.
         exportService.export.mockReturnValue(of(FILE_RESULT));
-        // Same for the configured limit: a test that configures one must not leave it set.
-        propertiesService = spectator.inject(DotPropertiesService);
-        propertiesService.getKey.mockReturnValue(of(FEATURE_FLAG_NOT_FOUND));
+        exportState = spectator.inject(
+            DotContentDriveExportStateService
+        ) as unknown as FakeExportState;
         contentTypeService = spectator.inject(DotContentTypeService);
     });
 
@@ -686,28 +695,17 @@ describe('DotContentDriveExportButtonComponent', () => {
             });
         });
 
-        // FR-004a: the limit comes from `CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`; a value that is
-        // missing or not a positive number falls back to the default, MAX_SELECTION_ITEMS.
+        // FR-004a: the limit is the shared state's `$maxSelectedItems`, read once from
+        // `CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS` (its own spec covers the parsing and the
+        // fallback to MAX_SELECTION_ITEMS). The button only has to follow it.
         describe('configurable item limit', () => {
-            /**
-             * Answers the configuration key with `configured`, then mounts a new button: the one
-             * the outer `beforeEach` created may already have read the key.
-             */
-            const renderWithConfiguredLimit = async (
-                configured: string | boolean | null | undefined
-            ) => {
-                propertiesService.getKey.mockReturnValue(of(configured as string | boolean));
-                spectator.fixture.destroy();
-                spectator = createComponent();
-                await render();
-            };
-
             describe('with 5 configured', () => {
+                beforeEach(() => exportState.$maxSelectedItems.set(5));
+
                 it('should be enabled with 5 items selected and say nothing', async () => {
                     selectedItemsSignal.set(selectedContentlets(5));
-                    await renderWithConfiguredLimit('5');
+                    await render();
 
-                    expect(propertiesService.getKey).toHaveBeenCalledWith(MAX_SELECTED_ITEMS_KEY);
                     expect(exportButton()).toBeTruthy();
                     expect(exportButton()?.disabled).toBe(false);
                     expect(exportTooltip()?.content ?? '').toBe('');
@@ -715,7 +713,7 @@ describe('DotContentDriveExportButtonComponent', () => {
 
                 it('should be disabled with 6 items selected and say the configured limit', async () => {
                     selectedItemsSignal.set(selectedContentlets(6));
-                    await renderWithConfiguredLimit('5');
+                    await render();
 
                     expect(exportButton()).toBeTruthy();
                     expect(exportButton()?.disabled).toBe(true);
@@ -723,34 +721,30 @@ describe('DotContentDriveExportButtonComponent', () => {
                 });
             });
 
-            // Each case sees both sides of the default limit, so a button that ignores the
-            // configuration and one that is always disabled both fail.
-            describe(`falls back to ${MAX_SELECTION_ITEMS}`, () => {
-                it.each([
-                    { configured: FEATURE_FLAG_NOT_FOUND, reason: 'the key is not set' },
-                    { configured: null, reason: 'the value is null' },
-                    { configured: undefined, reason: 'the value is undefined' },
-                    { configured: '', reason: 'the value is empty' },
-                    { configured: '0', reason: 'the value is 0' },
-                    { configured: '-1', reason: 'the value is negative' },
-                    { configured: 'abc', reason: 'the value is not a number' }
-                ])(
-                    `should allow ${MAX_SELECTION_ITEMS} items and refuse one more when $reason`,
-                    async ({ configured }) => {
-                        selectedItemsSignal.set(selectedContentlets(MAX_SELECTION_ITEMS));
-                        await renderWithConfiguredLimit(configured);
+            it(`should allow ${MAX_SELECTION_ITEMS} items and refuse one more by default`, async () => {
+                selectedItemsSignal.set(selectedContentlets(MAX_SELECTION_ITEMS));
+                await render();
 
-                        expect(exportButton()).toBeTruthy();
-                        expect(exportButton()?.disabled).toBe(false);
-                        expect(exportTooltip()?.content ?? '').toBe('');
+                expect(exportButton()?.disabled).toBe(false);
+                expect(exportTooltip()?.content ?? '').toBe('');
 
-                        selectedItemsSignal.set(selectedContentlets(MAX_SELECTION_ITEMS + 1));
-                        spectator.detectChanges();
+                selectedItemsSignal.set(selectedContentlets(MAX_SELECTION_ITEMS + 1));
+                spectator.detectChanges();
 
-                        expect(exportButton()?.disabled).toBe(true);
-                        expect(exportTooltip()?.content).toBe(MAX_ITEMS_TOOLTIP);
-                    }
-                );
+                expect(exportButton()?.disabled).toBe(true);
+                expect(exportTooltip()?.content).toBe(MAX_ITEMS_TOOLTIP);
+            });
+
+            it('should follow the limit when it changes after the button is shown', async () => {
+                selectedItemsSignal.set(selectedContentlets(6));
+                await render();
+                expect(exportButton()?.disabled).toBe(false);
+
+                exportState.$maxSelectedItems.set(5);
+                spectator.detectChanges();
+
+                expect(exportButton()?.disabled).toBe(true);
+                expect(exportTooltip()?.content).toBe('You can export at most 5 items at once');
             });
         });
 
