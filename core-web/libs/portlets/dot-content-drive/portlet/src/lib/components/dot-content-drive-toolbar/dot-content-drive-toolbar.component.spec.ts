@@ -724,25 +724,51 @@ describe('DotContentDriveToolbarComponent', () => {
             expect(block?.contains(exportButton)).toBe(true);
         });
 
-        // Selection mode (US2): the same button moves beside the workflow actions, since Upload
-        // and Add New are hidden while anything is selected.
-        it('should sit next to the workflow actions when something is selected', async () => {
+        // Selection mode (US2, FR-035): Upload and Add New are hidden while anything is selected,
+        // so the button moves to the selection block, and it is last there as it is in the
+        // creation block: after the workflow actions and after the Workflow Center button.
+        it('should be the last element of the selection block, after the Workflow Center button', async () => {
             selectedItemsSignal.set([MOCK_ITEMS[0], MOCK_ITEMS[1]]);
             await settleToolbarAnimation(spectator);
 
-            const workflowActions = spectator.query(byTestId('workflow-actions'));
+            // The block is the row the workflow actions sit in.
+            const block = spectator.query(byTestId('workflow-actions'))?.parentElement;
+            const actionCenterButton = spectator.query(byTestId('action-center-button'));
             const exportButtons = spectator.queryAll(byTestId('export-button'));
             const exportButton = exportButtons[0];
 
-            expect(workflowActions).toBeTruthy();
+            expect(block).toBeTruthy();
+            expect(actionCenterButton).toBeTruthy();
             expect(exportButtons).toHaveLength(1);
-            expect(exportButton.parentElement).toBe(workflowActions?.parentElement);
-            expect([
-                exportButton.previousElementSibling,
-                exportButton.nextElementSibling
-            ]).toContain(workflowActions);
+            expect(exportButton.parentElement).toBe(block);
+            expect(block?.lastElementChild).toBe(exportButton);
+            expect(exportButton.previousElementSibling).toBe(actionCenterButton);
             // The creation block is gone, so the button cannot be sitting in it.
             expect(spectator.query(byTestId('upload-asset-tooltip'))).toBeNull();
+        });
+
+        it('should stay last in the selection block when the Workflow Center button is not shown', async () => {
+            await settleToolbarAnimation(spectator);
+            // The Workflow Center button shows whenever anything is selected, so the selection
+            // block without it is reached by showing the block over an empty selection. This
+            // catches an Export button placed inside the Workflow Center button's `@if`.
+            spectator.component.$animationState.set({
+                addNewButton: false,
+                workflowActions: true
+            });
+            spectator.detectChanges();
+
+            const workflowActions = spectator.query(byTestId('workflow-actions'));
+            const block = workflowActions?.parentElement;
+            const exportButtons = spectator.queryAll(byTestId('export-button'));
+            const exportButton = exportButtons[0];
+
+            expect(block).toBeTruthy();
+            expect(spectator.query(byTestId('action-center-button'))).toBeNull();
+            expect(exportButtons).toHaveLength(1);
+            expect(exportButton.parentElement).toBe(block);
+            expect(block?.lastElementChild).toBe(exportButton);
+            expect(exportButton.previousElementSibling).toBe(workflowActions);
         });
 
         // Changing the selection swaps one Export button for the other while an export may still

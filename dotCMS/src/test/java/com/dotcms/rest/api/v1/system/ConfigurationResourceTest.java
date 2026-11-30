@@ -15,6 +15,7 @@ import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.exception.BadRequestException;
+import com.dotcms.rest.api.v1.drive.export.ContentDriveExportHelper;
 import com.dotmarketing.util.Config;
 
 import org.junit.jupiter.api.AfterEach;
@@ -427,5 +428,24 @@ public class ConfigurationResourceTest {
         ConfigurationResource.rejectProvisioningKeys(List.of(NON_FLAG_KEY, "REMOTE_CALL_TIMEOUT"));
         ConfigurationResource.rejectProvisioningKeys(List.of());
         ConfigurationResource.rejectProvisioningKeys(null);
+    }
+    // ── CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS (#37900) ─────────────────────
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: The Content Drive export's selection limit is configured to 5.
+     * Expected result: The key is whitelisted and returned as set, so the Export button can read the
+     * same limit the server enforces.
+     */
+    @Test
+    void getConfigVariables_contentDriveExportSelectionLimit_isReturned() {
+        final String key = ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY;
+        // Non-flag keys are read with "NOT_FOUND" as the default, as EMAIL_SYSTEM_ADDRESS is
+        mockedConfig.when(() -> Config.getStringProperty(key, "NOT_FOUND")).thenReturn("5");
+
+        final Map<String, Object> entity =
+                entityMap(resource.getConfigVariables(request, response, key));
+
+        assertEquals("5", entity.get(key));
     }
 }
