@@ -215,33 +215,39 @@ export const isSingleColumnLayout = (layout: Tab['layout']): boolean =>
     layout.length > 0 && layout.every((row) => row.columns.length === 1);
 
 /**
- * Finds the tabs that hold at least one invalid field the author can see.
+ * Counts the errors the author can see on each tab.
  *
- * A field counts when its form control is invalid and a custom field script has not hidden it
- * (`hiddenFields`). Fields without a control (filtered types) are skipped, and a disabled
- * control is never invalid. Used after a failed save to mark the tabs and pick the one to open.
+ * Every validation rule a field breaks counts once, so a field that is both too short and not a
+ * number adds 2. A control that is invalid without errors of its own (a group whose children
+ * fail) adds 1. Fields hidden by a custom field script (`hiddenFields`) and fields without a
+ * control (filtered types) are skipped, and a disabled control is never invalid. Used after a
+ * failed save to put a count badge on the tabs and to pick the one to open.
  *
  * @param tabs The form tabs, in display order.
  * @param form The edit content form.
  * @param hiddenFields Field variables hidden by a custom field script.
- * @returns The indexes of the tabs with errors, in ascending order.
+ * @returns The error count of every tab that has errors, keyed by tab index in ascending order.
  */
-export const getTabIndexesWithErrors = (
+export const getTabErrorCounts = (
     tabs: Tab[],
     form: FormGroup,
     hiddenFields: Record<string, boolean>
-): number[] =>
-    tabs.reduce<number[]>((indexes, tab, index) => {
-        const hasError = tab.layout.some((row) =>
-            row.columns.some((column) =>
-                column.fields.some(
-                    ({ variable }) => !hiddenFields[variable] && !!form.get(variable)?.invalid
-                )
-            )
-        );
+): Map<number, number> =>
+    tabs.reduce((counts, tab, index) => {
+        const count = tab.layout
+            .flatMap((row) => row.columns)
+            .flatMap((column) => column.fields)
+            .reduce((sum, { variable }) => {
+                const control = form.get(variable);
+                if (hiddenFields[variable] || !control?.invalid) {
+                    return sum;
+                }
 
-        return hasError ? [...indexes, index] : indexes;
-    }, []);
+                return sum + Math.max(Object.keys(control.errors ?? {}).length, 1);
+            }, 0);
+
+        return count ? counts.set(index, count) : counts;
+    }, new Map<number, number>());
 
 /**
  * Transforms the form data by filtering out specific field types and organizing the content into tabs.

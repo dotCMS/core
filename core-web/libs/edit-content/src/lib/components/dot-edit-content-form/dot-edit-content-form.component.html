@@ -33,19 +33,23 @@
                 Custom fields need to execute code that doesn't depend on whether the tab is active or not.
                 They must load earlier, not lazy. Making tabs lazy will break custom fields functionality.
                 -->
-                @let tabErrorIndexes = $tabErrorIndexes();
+                @let tabErrorCounts = $tabErrorCounts();
                 @for (tab of tabs; track tab; let i = $index) {
                     <p-tab [value]="i" [@fadeIn] [attr.data-testid]="'edit-content-tab-' + i">
                         {{ tab.title }}
-                        <!-- Shown after a save attempt on every tab with an invalid field (#38655).
-                             The text says it to screen readers: colour alone is not enough. -->
-                        @if (tabErrorIndexes.has(i)) {
-                            <span
-                                class="ml-2 inline-block size-2 shrink-0 rounded-full bg-red-500"
+                        <!-- Shown after a save attempt on every tab with errors, with their count
+                             (#38655). The badge is visual only; screen readers get the text. -->
+                        @let errorCount = tabErrorCounts.get(i);
+                        @if (errorCount) {
+                            <p-badge
+                                severity="danger"
+                                badgeSize="small"
+                                class="ml-2"
+                                [value]="errorCount"
                                 aria-hidden="true"
-                                data-testid="edit-content-tab-error-dot"></span>
+                                data-testid="edit-content-tab-error-badge" />
                             <span class="sr-only" data-testid="edit-content-tab-error-label">
-                                {{ 'edit.content.tab.has-errors' | dm }}
+                                {{ 'edit.content.tab.errors' | dm: [errorCount.toString()] }}
                             </span>
                         }
                     </p-tab>

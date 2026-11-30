@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { FormControl, FormGroup, Validators } from '@angular/forms';
+import { AbstractControl, FormControl, FormGroup, Validators } from '@angular/forms';
 
 type SpyInstance = ReturnType<typeof vi.spyOn>;
 
@@ -24,7 +24,7 @@ import {
     generatePreviewUrl,
     getFieldVariablesParsed,
     getStoredUIState,
-    getTabIndexesWithErrors,
+    getTabErrorCounts,
     isFilteredType,
     isSingleColumnLayout,
     isValidJson,
@@ -1858,68 +1858,104 @@ describe('Utils Functions', () => {
     });
 
     // A failed save must point the author at the tabs holding errors (#38655).
-    describe('getTabIndexesWithErrors', () => {
+    describe('getTabErrorCounts', () => {
         // Tab 0 holds text1, text2 and text3; tab 1 holds text11. `multiselect` is a field of the
         // content type with no place in the layout, so it belongs to no tab.
         const tabs = transformFormDataFn(MOCK_CONTENTTYPE_2_TABS);
 
-        const buildForm = (invalid: string[], options: { omit?: string[] } = {}) => {
-            const controls: Record<string, FormControl> = {};
+        const buildForm = (
+            invalid: string[],
+            options: { omit?: string[]; controls?: Record<string, AbstractControl> } = {}
+        ) => {
+            const controls: Record<string, AbstractControl> = {};
             ['text1', 'text2', 'text3', 'text11', 'multiselect']
                 .filter((variable) => !options.omit?.includes(variable))
                 .forEach((variable) => {
-                    controls[variable] = invalid.includes(variable)
-                        ? new FormControl('', Validators.required)
-                        : new FormControl('value');
+                    controls[variable] =
+                        options.controls?.[variable] ??
+                        (invalid.includes(variable)
+                            ? new FormControl('', Validators.required)
+                            : new FormControl('value'));
                 });
 
             return new FormGroup(controls);
         };
 
-        it('should return an empty list when every field is valid', () => {
-            expect(getTabIndexesWithErrors(tabs, buildForm([]), {})).toEqual([]);
+        /** A control that breaks two rules at once: too short and not a number. */
+        const twoRulesBroken = () =>
+            new FormControl('abc', [Validators.minLength(5), Validators.pattern(/^\d+$/)]);
+
+        it('should return an empty map when every field is valid', () => {
+            expect(getTabErrorCounts(tabs, buildForm([]), {})).toEqual(new Map());
         });
 
-        it('should return the only tab with an invalid field', () => {
-            expect(getTabIndexesWithErrors([tabs[0]], buildForm(['text2']), {})).toEqual([0]);
+        it('should count the only tab with an invalid field', () => {
+            expect(getTabErrorCounts([tabs[0]], buildForm(['text2']), {})).toEqual(
+                new Map([[0, 1]])
+            );
         });
 
-        it('should return every tab with an invalid field, in ascending order', () => {
-            expect(getTabIndexesWithErrors(tabs, buildForm(['text11', 'text1']), {})).toEqual([
-                0, 1
+        it('should list every tab with an error, in ascending order', () => {
+            const counts = getTabErrorCounts(tabs, buildForm(['text11', 'text1']), {});
+
+            expect([...counts.entries()]).toEqual([
+                [0, 1],
+                [1, 1]
             ]);
         });
 
-        it('should return a tab once however many of its fields are invalid', () => {
-            expect(getTabIndexesWithErrors(tabs, buildForm(['text1', 'text3']), {})).toEqual([0]);
+        it('should add up the invalid fields of a tab', () => {
+            expect(getTabErrorCounts(tabs, buildForm(['text1', 'text3']), {})).toEqual(
+                new Map([[0, 2]])
+            );
+        });
+
+        it('should count every rule a field breaks', () => {
+            const form = buildForm([], { controls: { text11: twoRulesBroken() } });
+
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map([[1, 2]]));
+        });
+
+        it('should add the rules of every field of the tab', () => {
+            const form = buildForm(['text1'], { controls: { text2: twoRulesBroken() } });
+
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map([[0, 3]]));
+        });
+
+        // A group is invalid through its children and carries no errors of its own.
+        it('should count an invalid control without errors of its own as one', () => {
+            const group = new FormGroup({ inner: new FormControl('', Validators.required) });
+            const form = buildForm([], { controls: { text11: group } });
+
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map([[1, 1]]));
         });
 
         it('should skip a field with no form control', () => {
             const form = buildForm(['text11'], { omit: ['text1'] });
 
-            expect(getTabIndexesWithErrors(tabs, form, {})).toEqual([1]);
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map([[1, 1]]));
         });
 
         it('should ignore a field that is in no tab', () => {
-            expect(getTabIndexesWithErrors(tabs, buildForm(['multiselect']), {})).toEqual([]);
+            expect(getTabErrorCounts(tabs, buildForm(['multiselect']), {})).toEqual(new Map());
         });
 
         it('should skip a disabled control', () => {
             const form = buildForm(['text11']);
             form.get('text11')?.disable();
 
-            expect(getTabIndexesWithErrors(tabs, form, {})).toEqual([]);
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map());
         });
 
         it('should skip a field hidden by a custom field script', () => {
             const form = buildForm(['text1', 'text11']);
 
-            expect(getTabIndexesWithErrors(tabs, form, { text11: true })).toEqual([0]);
+            expect(getTabErrorCounts(tabs, form, { text11: true })).toEqual(new Map([[0, 1]]));
         });
 
         it('should count a field whose hidden flag is false', () => {
-            expect(getTabIndexesWithErrors(tabs, buildForm(['text11']), { text11: false })).toEqual(
-                [1]
+            expect(getTabErrorCounts(tabs, buildForm(['text11']), { text11: false })).toEqual(
+                new Map([[1, 1]])
             );
         });
     });

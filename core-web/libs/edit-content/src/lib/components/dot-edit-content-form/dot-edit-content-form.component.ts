@@ -29,6 +29,7 @@ import {
 import { Router } from '@angular/router';
 
 import { MessageService } from 'primeng/api';
+import { BadgeModule } from 'primeng/badge';
 import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { TabsModule } from 'primeng/tabs';
@@ -65,7 +66,7 @@ import { DotEditContentStore } from '../../store/edit-content.store';
 import {
     generatePageEditUrl,
     generatePreviewUrl,
-    getTabIndexesWithErrors,
+    getTabErrorCounts,
     isFilteredType,
     isSingleColumnLayout,
     processFieldValue
@@ -101,6 +102,7 @@ import { DotEditContentFieldComponent } from '../dot-edit-content-field/dot-edit
     imports: [
         ReactiveFormsModule,
         DotEditContentFieldComponent,
+        BadgeModule,
         ButtonModule,
         TabsModule,
         DotContentletStatusBadgeComponent,
@@ -214,29 +216,30 @@ export class DotEditContentFormComponent implements OnInit {
 
     /**
      * Bumped on every status change of the form, and when the form is rebuilt. `FormGroup` is
-     * not a signal, so this is what lets {@link $tabErrorIndexes} follow the form's validity.
+     * not a signal, so this is what lets {@link $tabErrorCounts} follow the form's validity.
      */
     readonly #$formStatusRevision = signal(0);
 
     /**
-     * Indexes of the tabs that hold an invalid field the author can see, which get a red dot.
+     * Error count of each tab with errors the author can see, shown as a red badge on the tab.
+     * Every broken validation rule counts (see {@link getTabErrorCounts}).
      *
      * Empty until a save has been attempted, the same gate the fields use for their errors, and
      * updated live as the fields are fixed. Fields hidden by a custom field script do not count.
      *
      * @memberof DotEditContentFormComponent
      */
-    readonly $tabErrorIndexes = computed<ReadonlySet<number>>(() => {
+    readonly $tabErrorCounts = computed<ReadonlyMap<number, number>>(() => {
         // Read for the dependency only.
         this.#$formStatusRevision();
         const tabs = this.$store.tabs();
         const hiddenFields = this.$store.hiddenFields();
 
         if (!this.$store.hasAttemptedSubmit() || !this.form) {
-            return new Set<number>();
+            return new Map<number, number>();
         }
 
-        return new Set(getTabIndexesWithErrors(tabs, this.form, hiddenFields));
+        return getTabErrorCounts(tabs, this.form, hiddenFields);
     });
 
     /**
@@ -958,11 +961,9 @@ export class DotEditContentFormComponent implements OnInit {
      * tab already has one. Nothing moves when every error is in a field hidden by a script.
      */
     #openFirstTabWithErrors(): void {
-        const tabsWithErrors = getTabIndexesWithErrors(
-            this.$store.tabs(),
-            this.form,
-            this.$store.hiddenFields()
-        );
+        const tabsWithErrors = [
+            ...getTabErrorCounts(this.$store.tabs(), this.form, this.$store.hiddenFields()).keys()
+        ];
 
         if (tabsWithErrors.length && !tabsWithErrors.includes(this.$activeIndex())) {
             this.#selectTab(tabsWithErrors[0]);
