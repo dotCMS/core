@@ -1921,6 +1921,8 @@ public class ImportUtil {
                         .code(ImportLineValidationCodes.DUPLICATE_UNIQUE_VALUE.name())
                         .field(field.getVelocityVarName())
                         .invalidValue(value)
+                        // Tells this clash apart from a value already taken, which has the same code
+                        .context(Map.of("matches", contentlets.size()))
                         .build();
             }
 

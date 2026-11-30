@@ -5,7 +5,7 @@ import {
     Spectator
 } from '@openng/spectator/vitest';
 import { of, Subject, throwError } from 'rxjs';
-import { Mocked, describe, expect, it, vi } from 'vitest';
+import { Mocked, afterEach, describe, expect, it, vi } from 'vitest';
 
 // Saving a file goes through a DOM link; the spec only needs to know it was asked for.
 const downloadClick = vi.fn();
@@ -161,7 +161,15 @@ describe('DotContentDriveDialogImportComponent', () => {
                     'content-drive.import.file.meta': '{0}, {1} rows, {2} columns',
                     'content-drive.import.preview.line': 'Line {0}',
                     'content-drive.import.preview.lines': 'Lines {0}',
-                    'content-drive.import.preview.lines-more': 'Lines {0} and {1} more',
+                    'content-drive.import.preview.error.required': '{0} is required.',
+                    'content-drive.import.preview.error.required-column':
+                        'The file has no {0} column, and {0} is required.',
+                    'content-drive.import.preview.error.unique':
+                        '{0} must be unique, and "{1}" is already used.',
+                    'content-drive.import.preview.error.date':
+                        '{0}: "{1}" isn\'t a date that can be read.',
+                    'content-drive.import.preview.error.unique-matches':
+                        'This row matches {2} items, and {0} can\'t be "{1}" on all of them: it must be unique.',
                     'content-drive.import.preview.errors-will-be-skipped':
                         'content-drive.import.preview.errors-will-be-skipped ({0})'
                 })
@@ -382,7 +390,8 @@ describe('DotContentDriveDialogImportComponent', () => {
             setup();
             pickContentType('Blog');
 
-            expect(fieldService.getFields).toHaveBeenCalledWith('Blog', 'SYSTEM_INDEXED');
+            // All of them: the preview also needs the names of fields that aren't indexed.
+            expect(fieldService.getFields).toHaveBeenCalledWith('Blog');
             expect(spectator.component.$keyFields().map((f) => f.variable)).toEqual([
                 'title',
                 'urlTitle'
@@ -868,6 +877,7 @@ describe('DotContentDriveDialogImportComponent', () => {
                                 code: 'UNIQUE_FIELD',
                                 message: 'There are unique fields in this Content Type.'
                             },
+                            { code: 'SOME_NOTE', message: 'A note the user can act on.' },
                             { message: '3 headers found on the file matches all the fields.' },
                             { message: 'Import statistics: 4 successful imports' },
                             {
@@ -886,12 +896,22 @@ describe('DotContentDriveDialogImportComponent', () => {
                     .queryAll(byTestId('import-info-item'))
                     .map((item) => item.textContent ?? '');
                 expect(items.length).toBe(1);
-                expect(items[0]).toContain('unique fields');
+                expect(items[0]).toContain('A note the user can act on.');
                 expect(text('import-info-count')).toContain('1');
                 const preview = spectator.query(byTestId('import-preview')) as HTMLElement;
                 expect(preview.innerHTML.indexOf('import-warnings-group')).toBeLessThan(
                     preview.innerHTML.indexOf('import-info-group')
                 );
+            });
+
+            /**
+             * Developer feedback (2026-11-30): the unique fields notice repeats the Unique badge in
+             * the match list and the error a clash gives.
+             */
+            it('leaves out the unique fields notice', () => {
+                withInfo();
+
+                expect(text('import-info-group')).not.toContain('unique fields');
             });
 
             /** Developer feedback (2026-11-30): the preview had too many lines that told nothing. */
@@ -974,7 +994,7 @@ describe('DotContentDriveDialogImportComponent', () => {
             runPreview();
 
             expect(text('import-warnings-count')).toContain('1');
-            expect(text('import-errors-count')).toContain('2');
+            expect(text('import-errors-count')).toContain('3');
             // Errors come first, since they are the rows that will be skipped; Warnings after.
             const preview = spectator.query(byTestId('import-preview')) as HTMLElement;
             expect(preview.innerHTML.indexOf('import-errors-group')).toBeLessThan(
@@ -984,12 +1004,20 @@ describe('DotContentDriveDialogImportComponent', () => {
                 .queryAll(byTestId('import-error-item'))
                 .map((item) => item.textContent ?? '');
             expect(errors[0]).toContain('Something about the file');
-            expect(errors[1]).toContain('Lines 3, 7');
-            expect(errors[1]).toContain('Bad date');
+            expect(errors[1]).toContain('3');
+            expect(errors[1]).toContain('date');
+            expect(errors[1]).toContain('x');
+            expect(errors[2]).toContain('7');
+            expect(errors[2]).toContain('13/40');
         });
 
         /** Developer feedback (2026-11-30): the preview had too many redundant lines. */
-        describe('keeping the messages short', () => {
+        /**
+         * Developer feedback (2026-11-30): the server's messages read like stack traces. Errors with
+         * a known code are told in plain words, with the field's name, and one problem repeated
+         * on several lines is listed once with its lines as ranges.
+         */
+        describe('readable messages', () => {
             const withMessages = (
                 error: DotImportValidationMessage[],
                 warning: DotImportValidationMessage[] = []
@@ -1001,12 +1029,77 @@ describe('DotContentDriveDialogImportComponent', () => {
                 field: 'contentHost',
                 value: 'host and folder both empty'
             });
+            const badDate = (row: number, value: string): DotImportValidationMessage => ({
+                code: 'INVALID_DATE_FORMAT',
+                message: `Unable to convert string '${value}' to date-time, field: postingDate`,
+                row,
+                field: 'postingDate',
+                value
+            });
             const items = () =>
                 spectator
                     .queryAll(byTestId('import-error-item'))
-                    .map((item) => item.textContent ?? '');
+                    .map((item) => item.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+            /** Loads the type again with fields whose names differ from their variables. */
+            const useFields = (fields: DotCMSContentTypeField[]) => {
+                fieldService.getFields.mockReturnValue(of(fields));
+                pickContentType('News');
+                pickContentType('Blog');
+                form().workflowActionId.setValue('publish');
+                spectator.detectChanges();
+            };
+            const named = (variable: string, name: string) =>
+                createFakeTextField({
+                    variable,
+                    name,
+                    clazz: DotCMSClazzes.TEXT,
+                    indexed: true
+                } as never);
 
-            it('shows a problem repeated on several lines once, listing its lines', () => {
+            afterEach(() => fieldService.getFields.mockReturnValue(of(BLOG_FIELDS)));
+
+            it('says a repeated unique value in plain words, with the field name', () => {
+                useFields([named('urlTitle', 'URL Title')]);
+                withMessages([
+                    {
+                        code: 'DUPLICATE_UNIQUE_VALUE',
+                        message:
+                            "Contentlet with ID 'Unknown/New' ['Post 1'] has invalid/missing field(s). The unique value 'post-1' for the field 'urlTitle' in the Content Type 'Blog' already exists - Fields: [UNIQUE]: URL Title (urlTitle)",
+                        row: 2,
+                        field: 'urlTitle',
+                        value: 'post-1'
+                    }
+                ]);
+
+                expect(items()[0]).toContain(
+                    'URL Title must be unique, and "post-1" is already used.'
+                );
+                expect(items()[0]).not.toContain('Contentlet with ID');
+            });
+
+            /** Developer feedback (2026-11-30): "already used" hid that the row matched several items. */
+            it('says the row matched several items when that is why a unique value clashes', () => {
+                useFields([named('urlTitle', 'URL Title')]);
+                withMessages([
+                    {
+                        code: 'DUPLICATE_UNIQUE_VALUE',
+                        message:
+                            "The key fields match 3 items, and 'urlTitle' must be unique, so they can't all be set to 'post-c'",
+                        row: 2,
+                        field: 'urlTitle',
+                        value: 'post-c',
+                        context: { matches: 3 }
+                    }
+                ]);
+
+                expect(items()[0]).toContain(
+                    'This row matches 3 items, and URL Title can\'t be "post-c" on all of them: it must be unique.'
+                );
+                expect(items()[0]).not.toContain('already used');
+            });
+
+            it('says a missing required value and a missing required column apart', () => {
+                useFields([named('contentHost', 'Host')]);
                 withMessages([
                     {
                         code: 'REQUIRED_FIELD_MISSING',
@@ -1014,33 +1107,85 @@ describe('DotContentDriveDialogImportComponent', () => {
                         row: 1,
                         field: 'contentHost'
                     },
-                    missingHost(2),
-                    missingHost(3),
-                    {
-                        code: 'INVALID_DATE_FORMAT',
-                        message: "Can't read '31/31'",
-                        row: 4,
-                        field: 'date',
-                        value: '31/31'
-                    }
+                    missingHost(2)
                 ]);
 
-                expect(items().length).toBe(2);
-                expect(items()[0]).toContain('Lines 1, 2, 3');
-                expect(items()[0]).toContain('not found in the header');
-                expect(text('import-errors-count')).toContain('2');
+                expect(items()[0]).toContain('The file has no Host column, and Host is required.');
+                expect(items()[1]).toContain('Host is required.');
+                expect(items()[1]).not.toContain('host and folder both empty');
             });
 
-            it('names the first five lines of a long list and counts the rest', () => {
-                withMessages([1, 2, 3, 4, 5, 6, 7, 8].map(missingHost));
+            it('says a date it could not read, with the value', () => {
+                useFields([named('postingDate', 'Posting Date')]);
+                withMessages([badDate(4, '31/31/2026')]);
 
-                expect(items()[0]).toContain('Lines 1, 2, 3, 4, 5 and 3 more');
+                expect(items()[0]).toContain(
+                    'Posting Date: "31/31/2026" isn\'t a date that can be read.'
+                );
+            });
+
+            it("uses the variable when the field is not one of the type's", () => {
+                withMessages([badDate(4, '31/31')]);
+
+                expect(items()[0]).toContain(
+                    'postingDate: "31/31" isn\'t a date that can be read.'
+                );
+            });
+
+            it("keeps the server's text for a code it doesn't know", () => {
+                withMessages([
+                    { code: 'SOMETHING_NEW', message: 'Something new went wrong', row: 3 }
+                ]);
+
+                expect(items()[0]).toContain('Something new went wrong');
+            });
+
+            it("keeps the server's text for warnings, whose codes can mean something else", () => {
+                withMessages(
+                    [],
+                    [
+                        {
+                            code: 'DUPLICATE_UNIQUE_VALUE',
+                            message: 'The key fields chosen match more than one content',
+                            row: 5,
+                            field: 'title'
+                        }
+                    ]
+                );
+
+                expect(spectator.query(byTestId('import-warning-item'))?.textContent).toContain(
+                    'The key fields chosen match more than one content'
+                );
+            });
+
+            it('lists one problem on several lines once, with its lines as ranges', () => {
+                withMessages([2, 3, 4, 6, 8, 9].map(missingHost));
+
+                expect(items().length).toBe(1);
+                expect(items()[0]).toContain('Lines 2–4, 6, 8–9');
+            });
+
+            it('never cuts a long list of lines', () => {
+                withMessages(Array.from({ length: 39 }, (_, index) => missingHost(index + 2)));
+
+                expect(items()[0]).toContain('Lines 2–40');
+            });
+
+            it('keeps a problem apart when its value differs, so every value can be seen', () => {
+                withMessages([badDate(4, '31/31'), badDate(7, '99/99'), badDate(8, '99/99')]);
+
+                expect(items().length).toBe(2);
+                expect(items()[0]).toContain('Line 4');
+                expect(items()[0]).toContain('31/31');
+                expect(items()[1]).toContain('Lines 7–8');
+                expect(items()[1]).toContain('99/99');
+                expect(text('import-errors-count')).toContain('2');
             });
 
             it("doesn't repeat a value the message already gives", () => {
                 withMessages([
                     {
-                        code: 'INVALID_DATE_FORMAT',
+                        code: 'OTHER',
                         message: "Can't read '31/31'",
                         row: 4,
                         field: 'date',

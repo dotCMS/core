@@ -6439,8 +6439,13 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
                         "title,code\r\n" + shared + "," + shared + "-c\r\n",
                         defaultSite, preview, false);
 
+                final List<ValidationMessage> errors =
+                        withCode(result.error(), DUPLICATE_UNIQUE_VALUE.name());
                 assertEquals("Errors (preview=" + preview + "): " + result.error(), 1,
-                        withCode(result.error(), DUPLICATE_UNIQUE_VALUE.name()).size());
+                        errors.size());
+                // How many items matched, so a client can tell this apart from a value that
+                // is already taken, which has the same code
+                assertEquals(2, errors.get(0).context().get("matches"));
                 assertEquals(1, result.data().orElseThrow().summary().failedDisplay());
                 assertEquals(0, result.data().orElseThrow().summary().updatedDisplay());
             }

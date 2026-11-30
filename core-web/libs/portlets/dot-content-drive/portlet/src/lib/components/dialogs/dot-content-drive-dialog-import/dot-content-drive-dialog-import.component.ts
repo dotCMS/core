@@ -102,14 +102,61 @@ const UNHELPFUL_WARNING_CODES: ReadonlySet<string> = new Set([
     'INCOMPLETE_HEADERS'
 ]);
 
-/** How many lines a repeated problem names before counting the rest. */
-const MAX_LINES_NAMED = 5;
+/**
+ * Notes the preview leaves out of Info: the unique fields notice repeats the Unique badge in the
+ * match list, and the error a clash gives.
+ */
+const UNHELPFUL_INFO_CODES: ReadonlySet<string> = new Set(['UNIQUE_FIELD']);
+
+/**
+ * Errors the preview says in plain words instead of the server's text, which can read like a
+ * stack trace ("Contentlet with ID 'Unknown/New' … - Fields: [UNIQUE]: …"). Built from the
+ * message's code, field and value only; the text is never parsed. Each sentence holds for every
+ * place the server raises that code as an error. Warnings keep the server's text: there, some of
+ * these codes mean something else.
+ *
+ * `{0}` is the field's name, `{1}` the offending value. A message without the value a sentence
+ * needs keeps the server's text.
+ */
+const READABLE_ERRORS: Readonly<Record<string, { key: string; needsValue: boolean }>> = {
+    DUPLICATE_UNIQUE_VALUE: { key: 'content-drive.import.preview.error.unique', needsValue: true },
+    INVALID_DATE_FORMAT: { key: 'content-drive.import.preview.error.date', needsValue: true },
+    INVALID_NUMBER_FORMAT: { key: 'content-drive.import.preview.error.number', needsValue: true },
+    VALIDATION_FAILED_PATTERN: {
+        key: 'content-drive.import.preview.error.pattern',
+        needsValue: true
+    },
+    INVALID_FIELD_TYPE: { key: 'content-drive.import.preview.error.type', needsValue: true },
+    REQUIRED_FIELD_MISSING: {
+        key: 'content-drive.import.preview.error.required',
+        needsValue: false
+    }
+};
+
+/**
+ * Writes consecutive lines as ranges: `[2, 3, 4, 6, 8, 9]` is "2–4, 6, 8–9".
+ *
+ * @param rows the lines, in ascending order
+ */
+const asRanges = (rows: number[]): string => {
+    const ranges: string[] = [];
+    let start = rows[0];
+    rows.forEach((row, index) => {
+        const next = rows[index + 1];
+        if (next !== row + 1) {
+            ranges.push(start === row ? String(start) : `${start}–${row}`);
+            start = next;
+        }
+    });
+
+    return ranges.join(', ');
+};
 
 /**
  * A preview problem as the dialog shows it: once, however many lines it happens on.
  *
- * `field` and `value` are only set when they add something to the message: on a problem of one
- * line, and for the value, when the message doesn't already give it.
+ * `field` and `value` are only set when they add something to the message: not when it is told in
+ * plain words, which name them, and for the value, not when the message already gives it.
  */
 export interface DotImportMessageEntry {
     message: string;
@@ -355,48 +402,110 @@ export class DotContentDriveDialogImportComponent {
     readonly $previewInfo = computed(() =>
         // Notes without a code are the importer's own tallies (headers found, statistics,
         // relationship fields), which the summary shows or the user has nothing to do about.
-        this.#toEntries((this.$preview()?.result?.info ?? []).filter(({ code }) => !!code))
+        this.#toEntries(
+            (this.$preview()?.result?.info ?? []).filter(
+                ({ code }) => !!code && !UNHELPFUL_INFO_CODES.has(code)
+            )
+        )
     );
 
     /** The preview's errors, file-wide ones first, then by line. */
-    readonly $previewErrors = computed(() => this.#toEntries(this.$preview()?.result?.error));
+    readonly $previewErrors = computed(() => this.#toEntries(this.$preview()?.result?.error, true));
 
     /**
-     * Turns the server's messages into the entries the preview lists, keeping it short: a problem
-     * reported on several lines, with the same code and field (a missing column fails every row),
-     * becomes one entry naming its lines. Messages about the whole file come first, then by line.
+     * The display name of each of the picked type's fields, by variable, so a message can name
+     * "URL Title" rather than `urlTitle`.
+     */
+    readonly $fieldNames = signal<ReadonlyMap<string, string>>(new Map());
+
+    /**
+     * Turns the server's messages into the entries the preview lists. The same problem (same
+     * code, field and value) on several lines is one entry naming its lines as ranges; a different
+     * value is its own entry, so every value can be seen. Messages about the whole file come first,
+     * then by line.
      *
      * @param messages errors, warnings or info as the server returns them
+     * @param readable whether known error codes are told in plain words (errors only)
      */
-    #toEntries(messages: DotImportValidationMessage[] = []): DotImportMessageEntry[] {
+    #toEntries(
+        messages: DotImportValidationMessage[] = [],
+        readable = false
+    ): DotImportMessageEntry[] {
         const groups = new Map<string, DotImportValidationMessage[]>();
         byLine(messages).forEach((message) => {
             const key = message.code
-                ? `${message.code}|${message.field ?? message.message}`
+                ? [
+                      message.code,
+                      message.field ?? '',
+                      message.value ?? '',
+                      message.field ? '' : message.message
+                  ].join('|')
                 : message.message;
             groups.set(key, [...(groups.get(key) ?? []), message]);
         });
 
         return [...groups.values()].map((group) => {
             const [first] = group;
-            const rows = group
-                .map(({ row }) => row)
-                .filter((row): row is number => row !== undefined && row !== null);
-            const single = group.length === 1;
+            const rows = [
+                ...new Set(
+                    group
+                        .map(({ row }) => row)
+                        .filter((row): row is number => row !== undefined && row !== null)
+                )
+            ];
+            const plain = readable ? this.#readable(first) : null;
             const valueIsNew = !!first.value && !first.message.includes(first.value);
 
             return {
-                message: first.message,
+                message: plain ?? first.message,
                 lines: this.#linesLabel(rows),
-                field: single ? first.field : undefined,
-                value: single && valueIsNew ? first.value : undefined
+                field: plain ? undefined : first.field,
+                value: !plain && valueIsNew ? first.value : undefined
             };
         });
     }
 
     /**
-     * Names the lines a problem happens on: "Line 3", "Lines 3, 7", or the first few of a long
-     * list and how many more.
+     * An error told in plain words, or `null` when its code isn't one the preview words itself
+     * (see {@link READABLE_ERRORS}) or the message lacks what the sentence needs.
+     *
+     * @param message an error as the server returns it
+     */
+    #readable(message: DotImportValidationMessage): string | null {
+        const readable = message.code ? READABLE_ERRORS[message.code] : undefined;
+        if (!readable || !message.field || (readable.needsValue && !message.value)) {
+            return null;
+        }
+
+        const name = this.$fieldNames().get(message.field) ?? message.field;
+        // A unique value clashes either because it is taken, or because the row's key fields
+        // matched several items that can't all take it; only the second says how many matched.
+        const matches = message.context?.['matches'];
+        if (
+            message.code === 'DUPLICATE_UNIQUE_VALUE' &&
+            typeof matches === 'number' &&
+            matches > 1
+        ) {
+            return this.#dotMessageService.get(
+                'content-drive.import.preview.error.unique-matches',
+                name,
+                message.value ?? '',
+                String(matches)
+            );
+        }
+
+        // Line 1 is the header: a required field with no column at all.
+        const key =
+            message.code === 'REQUIRED_FIELD_MISSING' && (message.row ?? 1) <= 1
+                ? 'content-drive.import.preview.error.required-column'
+                : readable.key;
+
+        return this.#dotMessageService.get(key, name, message.value ?? '');
+    }
+
+    /**
+     * Names the lines a problem happens on: "Line 3", or "Lines 2–4, 6" with consecutive lines as
+     * ranges, so even a long list is never cut.
      *
      * @param rows the lines, in order
      */
@@ -405,22 +514,9 @@ export class DotContentDriveDialogImportComponent {
             return '';
         }
 
-        if (rows.length === 1) {
-            return this.#dotMessageService.get(
-                'content-drive.import.preview.line',
-                String(rows[0])
-            );
-        }
-
-        const named = rows.slice(0, MAX_LINES_NAMED).join(', ');
-
-        return rows.length > MAX_LINES_NAMED
-            ? this.#dotMessageService.get(
-                  'content-drive.import.preview.lines-more',
-                  named,
-                  String(rows.length - MAX_LINES_NAMED)
-              )
-            : this.#dotMessageService.get('content-drive.import.preview.lines', named);
+        return rows.length === 1
+            ? this.#dotMessageService.get('content-drive.import.preview.line', String(rows[0]))
+            : this.#dotMessageService.get('content-drive.import.preview.lines', asRanges(rows));
     }
 
     /** Every language, plus the multilingual option last. */
@@ -506,6 +602,7 @@ export class DotContentDriveDialogImportComponent {
                     this.importForm.patchValue({ workflowActionId: null, fields: [] });
                     this.$workflowActions.set([]);
                     this.$keyFields.set([]);
+                    this.$fieldNames.set(new Map());
 
                     return contentType ? this.#loadTypeOptions(contentType) : of(null);
                 }),
@@ -515,6 +612,9 @@ export class DotContentDriveDialogImportComponent {
                 if (options) {
                     this.$workflowActions.set(options.actions);
                     this.#setKeyFields(options.keyFields);
+                    this.$fieldNames.set(
+                        new Map(options.fields.map((field) => [field.variable, field.name]))
+                    );
                 }
             });
 
@@ -875,15 +975,23 @@ export class DotContentDriveDialogImportComponent {
             catchError(() => of([] as DotImportActionOption[]))
         );
 
-        const keyFields$ = this.#fieldService.getFields(contentType, 'SYSTEM_INDEXED').pipe(
-            map((fields) =>
-                fields.filter((field) => field.indexed && !NON_KEY_FIELD_CLAZZES.has(field.clazz))
-            ),
-            catchError(() => of([] as DotCMSContentTypeField[]))
-        );
+        // Every field: the key fields are the indexed ones, and the preview names any of them.
+        const fields$ = this.#fieldService
+            .getFields(contentType)
+            .pipe(catchError(() => of([] as DotCMSContentTypeField[])));
 
         return actions$.pipe(
-            switchMap((actions) => keyFields$.pipe(map((keyFields) => ({ actions, keyFields }))))
+            switchMap((actions) =>
+                fields$.pipe(
+                    map((fields) => ({
+                        actions,
+                        fields,
+                        keyFields: fields.filter(
+                            (field) => field.indexed && !NON_KEY_FIELD_CLAZZES.has(field.clazz)
+                        )
+                    }))
+                )
+            )
         );
     }
 }

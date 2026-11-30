@@ -165,10 +165,14 @@ items below are updated to match:
 - **A file that isn't a CSV is refused with a message.** The picker only browses `.csv` files, but a
   file dropped onto it can be anything. The dialog says the file isn't a CSV and keeps the CSV
   already chosen.
-- **The preview's messages are kept short.** A problem the importer reports on several lines
-  with the same code and field (a missing column fails every row) is listed once, naming its
-  lines ("Lines 2, 3, 5", the first five of a longer list and how many more). The field and value
-  under a message show only when they add something. Two warnings are left out: that no field was
+- **The preview's messages are readable and not repeated.** Errors with a known code are told in
+  plain words with the field's name ("URL Title must be unique, and "post-1" is already used.")
+  instead of the importer's text, which reads like a stack trace. They are built from the
+  message's code, field and value, never by parsing the text; other codes, and every warning,
+  keep the importer's text. The same problem (same code, field and value) on several lines is
+  listed once, naming all its lines with consecutive ones as ranges ("Lines 2–4, 6"); a different
+  value is its own entry, so every value can be seen. The field and value under a message show
+  only when the message doesn't already give them. Two warnings are left out: that no field was
   picked to match by, which the form already says, and that not all fields match the headers,
   which names nothing to fix. Info lists only the importer's coded notes, not its tallies. The
   counts in each section's header count these entries.
@@ -442,8 +446,8 @@ no data rows, the form is still filled in, and replacing the file lets the user 
 - **FR-012**: Preview MUST run the import without writing anything and show a summary (rows read,
   headers matched, key fields, items to create, items to update), then errors, warnings and info
   notes, in that order, as separate groups with counts. Each entry MUST show its line number, field
-  and value when known; a problem repeated on several lines with the same code and field MUST be
-  shown once, naming its lines. Each group MUST be collapsible on its own and start closed; a group with no
+  and value when known; the same problem (same code, field and value) on several lines MUST be
+  shown once, naming all its lines. Each group MUST be collapsible on its own and start closed; a group with no
   entries MUST NOT be shown. The preview MUST scroll as a whole, with a single scrollbar.
 - **FR-013**: The preview summary MUST show where the rows will land: the number of rows per
   site/folder, computed the same way the import places them, including rows that go to the content

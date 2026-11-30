@@ -45,6 +45,8 @@ export interface DotImportValidationMessage {
     row?: number;
     field?: string;
     value?: string;
+    /** Extra details some messages carry, such as how many items a row matched (`matches`). */
+    context?: Record<string, unknown>;
 }
 
 /**
