@@ -35,19 +35,24 @@
                 -->
                 @let tabErrorCounts = $tabErrorCounts();
                 @for (tab of tabs; track tab; let i = $index) {
-                    <p-tab [value]="i" [@fadeIn] [attr.data-testid]="'edit-content-tab-' + i">
+                    <!-- A centred row: the error tag is taller than the title's line (#38655). -->
+                    <p-tab
+                        class="flex items-center"
+                        [value]="i"
+                        [@fadeIn]
+                        [attr.data-testid]="'edit-content-tab-' + i">
                         {{ tab.title }}
                         <!-- Shown after a save attempt on every tab with errors, with their count
-                             (#38655). The badge is visual only; screen readers get the text. -->
+                             (#38655): the theme's soft-red danger tag. It is visual only; screen
+                             readers get the text. -->
                         @let errorCount = tabErrorCounts.get(i);
                         @if (errorCount) {
-                            <p-badge
+                            <p-tag
                                 severity="danger"
-                                badgeSize="small"
-                                class="ml-2 align-text-top"
-                                [value]="errorCount"
+                                class="ml-2"
+                                [value]="errorCount.toString()"
                                 aria-hidden="true"
-                                data-testid="edit-content-tab-error-badge" />
+                                data-testid="edit-content-tab-error-tag" />
                             <span class="sr-only" data-testid="edit-content-tab-error-label">
                                 {{ 'edit.content.tab.errors' | dm: [errorCount.toString()] }}
                             </span>

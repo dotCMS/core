@@ -1463,12 +1463,12 @@ describe('DotFormComponent', () => {
 
         const tabHeader = (index: number) =>
             spectator.query(byTestId(`edit-content-tab-${index}`)) as HTMLElement;
-        /** The error badge inside the header of tab `index`, or null. */
-        const errorBadge = (index: number) =>
+        /** The error tag inside the header of tab `index`, or null. */
+        const errorTag = (index: number) =>
             spectator.query(
-                `[data-testid="edit-content-tab-${index}"] [data-testid="edit-content-tab-error-badge"]`
+                `[data-testid="edit-content-tab-${index}"] [data-testid="edit-content-tab-error-tag"]`
             );
-        const hasErrorBadge = (index: number) => !!errorBadge(index);
+        const hasErrorTag = (index: number) => !!errorTag(index);
         /** Sets validators on a field and a value that breaks them. */
         const breakRules = (variable: string, validators: ValidatorFn[], value: string) => {
             const control = component.form.get(variable);
@@ -1562,8 +1562,8 @@ describe('DotFormComponent', () => {
 
                 expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
                 expect(tabHeader(0)).toHaveAttribute('aria-selected', 'false');
-                expect(hasErrorBadge(1)).toBe(true);
-                expect(hasErrorBadge(0)).toBe(false);
+                expect(hasErrorTag(1)).toBe(true);
+                expect(hasErrorTag(0)).toBe(false);
             });
         });
 
@@ -1581,7 +1581,7 @@ describe('DotFormComponent', () => {
                 expect(setActiveTabSpy).toHaveBeenCalledTimes(1);
                 expect(setActiveTabSpy).toHaveBeenCalledWith(1);
                 expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
-                expect(hasErrorBadge(1)).toBe(true);
+                expect(hasErrorTag(1)).toBe(true);
             });
 
             it('should stay on the active tab when it has an error, and mark both tabs', () => {
@@ -1595,12 +1595,12 @@ describe('DotFormComponent', () => {
 
                 expect(setActiveTabSpy).not.toHaveBeenCalled();
                 expect(tabHeader(0)).toHaveAttribute('aria-selected', 'true');
-                expect(hasErrorBadge(0)).toBe(true);
-                expect(hasErrorBadge(1)).toBe(true);
+                expect(hasErrorTag(0)).toBe(true);
+                expect(hasErrorTag(1)).toBe(true);
             });
 
-            // The badge is visual only (WCAG 1.4.1): screen readers get the count as a text.
-            it('should give the badge a screen-reader text with the count', () => {
+            // The tag is visual only (WCAG 1.4.1): screen readers get the count as a text.
+            it('should give the tag a screen-reader text with the count', () => {
                 stubPanelsScroll();
                 (spectator.inject(DotMessageService).get as Mock).mockImplementation(
                     (key: string, ...args: string[]) =>
@@ -1616,24 +1616,30 @@ describe('DotFormComponent', () => {
                 );
                 expect(label).toHaveClass('sr-only');
                 expect(label).toHaveText('Errors: 1');
-                expect(errorBadge(1)).toHaveAttribute('aria-hidden', 'true');
+                expect(errorTag(1)).toHaveAttribute('aria-hidden', 'true');
             });
 
-            it('should show a small red badge', () => {
+            // Design (#38655): a small soft-red pill with the count. That is the theme's danger
+            // p-tag (STYLING_STANDARDS: p-tag for status, no colour overrides on PrimeNG).
+            it('should show a small soft-red tag with the count', () => {
                 stubPanelsScroll();
                 makeRequiredAndEmpty('text11');
 
                 component.fireWorkflowAction(saveAction);
                 spectator.detectChanges();
 
-                expect(errorBadge(1)).toHaveClass('p-badge-danger');
-                expect(errorBadge(1)).toHaveClass('p-badge-sm');
-                // Our spacing class must survive the badge's own host class binding.
-                expect(errorBadge(1)).toHaveClass('ml-2');
-                // The tab is a block, so the inline badge would sit on the title's baseline,
-                // lower than the text. Measured in the browser, aligning the badge's top with the
-                // text's top centres it on the title; `align-middle` stays 1.7px low (#38655).
-                expect(errorBadge(1)).toHaveClass('align-text-top');
+                const tag = errorTag(1);
+                expect(tag?.tagName).toBe('P-TAG');
+                expect(tag).toHaveClass(['p-tag', 'p-tag-danger']);
+                expect(tag).toHaveText('1', true);
+                // Our spacing class must survive the tag's own host class binding.
+                expect(tag).toHaveClass('ml-2');
+                // The tag is taller than the title's line, so no vertical-align on it centres
+                // it; a centred flex row does. Measured in the browser: +0.3px from the title's
+                // centre, against +1.8px with the tag inline (#38655).
+                expect(tabHeader(1)).toHaveClass(['flex', 'items-center']);
+                expect(tag?.className).not.toContain('!');
+                expect(spectator.query('p-badge')).not.toExist();
             });
 
             it('should show the number of errors on each tab', () => {
@@ -1645,8 +1651,8 @@ describe('DotFormComponent', () => {
                 component.fireWorkflowAction(saveAction);
                 spectator.detectChanges();
 
-                expect(errorBadge(0)).toHaveText('2');
-                expect(errorBadge(1)).toHaveText('1');
+                expect(errorTag(0)).toHaveText('2');
+                expect(errorTag(1)).toHaveText('1');
             });
 
             // The developer chose to count failing rules, not fields: one field can add more than 1.
@@ -1657,7 +1663,7 @@ describe('DotFormComponent', () => {
                 component.fireWorkflowAction(saveAction);
                 spectator.detectChanges();
 
-                expect(errorBadge(1)).toHaveText('2');
+                expect(errorTag(1)).toHaveText('2');
             });
 
             it('should lower the count as the fields are fixed, without a second save', () => {
@@ -1666,12 +1672,12 @@ describe('DotFormComponent', () => {
                 makeRequiredAndEmpty('text3');
                 component.fireWorkflowAction(saveAction);
                 spectator.detectChanges();
-                expect(errorBadge(0)).toHaveText('2');
+                expect(errorTag(0)).toHaveText('2');
 
                 fillIn('text3');
                 spectator.detectChanges();
 
-                expect(errorBadge(0)).toHaveText('1');
+                expect(errorTag(0)).toHaveText('1');
             });
 
             it('should switch back to the first tab when only it has an error', () => {
@@ -1687,32 +1693,32 @@ describe('DotFormComponent', () => {
                 expect(setActiveTabSpy).toHaveBeenCalledTimes(1);
                 expect(setActiveTabSpy).toHaveBeenCalledWith(0);
                 expect(tabHeader(0)).toHaveAttribute('aria-selected', 'true');
-                expect(hasErrorBadge(0)).toBe(true);
-                expect(hasErrorBadge(1)).toBe(false);
+                expect(hasErrorTag(0)).toBe(true);
+                expect(hasErrorTag(1)).toBe(false);
             });
 
-            it('should not show a badge before a save is attempted, even with invalid fields', () => {
+            it('should not show a tag before a save is attempted, even with invalid fields', () => {
                 makeRequiredAndEmpty('text1');
                 makeRequiredAndEmpty('text11');
                 spectator.detectChanges();
 
-                expect(hasErrorBadge(0)).toBe(false);
-                expect(hasErrorBadge(1)).toBe(false);
+                expect(hasErrorTag(0)).toBe(false);
+                expect(hasErrorTag(1)).toBe(false);
             });
 
-            it('should clear the badge once the tab is fixed, without a second save', () => {
+            it('should clear the tag once the tab is fixed, without a second save', () => {
                 stubPanelsScroll();
                 makeRequiredAndEmpty('text1');
                 makeRequiredAndEmpty('text11');
                 component.fireWorkflowAction(saveAction);
                 spectator.detectChanges();
-                expect(hasErrorBadge(1)).toBe(true);
+                expect(hasErrorTag(1)).toBe(true);
 
                 fillIn('text11');
                 spectator.detectChanges();
 
-                expect(hasErrorBadge(1)).toBe(false);
-                expect(hasErrorBadge(0)).toBe(true);
+                expect(hasErrorTag(1)).toBe(false);
+                expect(hasErrorTag(0)).toBe(true);
             });
 
             it('should show an error toast with a summary and the invalid message', () => {
@@ -1746,7 +1752,7 @@ describe('DotFormComponent', () => {
 
             // Fields hidden by a custom field script keep their validators: the save is still
             // blocked and the toast still explains it, but there is nothing to point at.
-            it('should ignore a hidden field for the badge and the switch, but still block the save', () => {
+            it('should ignore a hidden field for the tag and the switch, but still block the save', () => {
                 const scrollTo = stubPanelsScroll();
                 const fireSpy = vi.spyOn(store, 'fireWorkflowAction');
                 const setActiveTabSpy = vi.spyOn(store, 'setActiveTab');
@@ -1762,7 +1768,7 @@ describe('DotFormComponent', () => {
                 expect(messageService.add).toHaveBeenCalledTimes(1);
                 expect(setActiveTabSpy).not.toHaveBeenCalled();
                 expect(tabHeader(0)).toHaveAttribute('aria-selected', 'true');
-                expect(hasErrorBadge(1)).toBe(false);
+                expect(hasErrorTag(1)).toBe(false);
                 expect(scrollTo).not.toHaveBeenCalled();
             });
 
@@ -1852,9 +1858,9 @@ describe('DotFormComponent', () => {
                 spectator.detectChanges();
 
                 expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
-                expect(hasErrorBadge(1)).toBe(true);
-                expect(hasErrorBadge(2)).toBe(true);
-                expect(hasErrorBadge(0)).toBe(false);
+                expect(hasErrorTag(1)).toBe(true);
+                expect(hasErrorTag(2)).toBe(true);
+                expect(hasErrorTag(0)).toBe(false);
             });
         });
     });

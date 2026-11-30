@@ -29,10 +29,10 @@ import {
 import { Router } from '@angular/router';
 
 import { MessageService } from 'primeng/api';
-import { BadgeModule } from 'primeng/badge';
 import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { TabsModule } from 'primeng/tabs';
+import { TagModule } from 'primeng/tag';
 
 import { filter, take } from 'rxjs/operators';
 
@@ -102,7 +102,7 @@ import { DotEditContentFieldComponent } from '../dot-edit-content-field/dot-edit
     imports: [
         ReactiveFormsModule,
         DotEditContentFieldComponent,
-        BadgeModule,
+        TagModule,
         ButtonModule,
         TabsModule,
         DotContentletStatusBadgeComponent,
@@ -221,7 +221,7 @@ export class DotEditContentFormComponent implements OnInit {
     readonly #$formStatusRevision = signal(0);
 
     /**
-     * Error count of each tab with errors the author can see, shown as a red badge on the tab.
+     * Error count of each tab with errors the author can see, shown as a red tag on the tab.
      * Every broken validation rule counts (see {@link getTabErrorCounts}).
      *
      * Empty until a save has been attempted, the same gate the fields use for their errors, and
@@ -559,7 +559,7 @@ export class DotEditContentFormComponent implements OnInit {
      * Initializes the listeners for the form's value and status changes.
      * Automatically handles cleanup of previous subscriptions to avoid memory leaks.
      *
-     * Status changes bump {@link #$formStatusRevision}, so the tab error badges follow the form's
+     * Status changes bump {@link #$formStatusRevision}, so the tab error tags follow the form's
      * validity. It is also bumped once here, because the form may just have been rebuilt.
      *
      * @private
