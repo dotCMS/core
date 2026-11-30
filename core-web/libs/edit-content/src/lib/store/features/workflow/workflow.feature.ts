@@ -90,18 +90,6 @@ export function withWorkflow() {
             resetActionState: computed(() => !store.currentStep()),
 
             /**
-             * Computed property that determines if the workflow selection warning should be shown.
-             * Shows warning when content is new AND no workflow scheme has been selected yet.
-             *
-             * @returns {boolean} True if warning should be shown, false otherwise
-             */
-            showSelectWorkflowWarning: computed(() => {
-                const currentSchemeId = store.currentSchemeId();
-
-                return !currentSchemeId;
-            }),
-
-            /**
              * Gets the first workflow action that has reset capability and is shown on EDITING.
              *
              * @returns {DotCMSWorkflowAction | undefined} First workflow action with reset capability shown on EDITING
@@ -134,7 +122,7 @@ export function withWorkflow() {
              * Computed property that transforms the workflow schemes into dropdown options
              * @returns Array of options with value (scheme id) and label (scheme name)
              */
-            workflowSchemeOptions: computed<SelectItem[]>(() =>
+            workflowSelectOptions: computed<SelectItem[]>(() =>
                 Object.entries(store.schemes()).map(([id, data]) => ({
                     value: id,
                     label: data.scheme.name

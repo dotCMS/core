@@ -140,20 +140,49 @@
                         </div>
                     }
 
-                    <!-- Workflow actions: full-width, stacked one above another. The divider above
-                         comes from the lock section; the bottom border + padding separate the
-                         actions from the collapsible sections. -->
-                    @if ($store.showWorkflowActions()) {
-                        <dot-workflow-actions
-                            class="border-b border-surface-200 pb-4"
-                            data-testId="sidebar-workflow-actions"
-                            [actions]="$store.getActions()"
-                            [stacked]="true"
-                            [loading]="$store.isSaving()"
-                            [disabled]="
-                                $store.isSaving() || $store.isLocking() || $store.isLoadingActions()
-                            "
-                            (actionFired)="workflowActionFired.emit($event)" />
+                    <!-- Workflow area: the action buttons, a placeholder while the editor or the
+                         lock permission loads, nothing for read-only content, or the selector when
+                         there is no action yet (assign schemes to the type, pick one, or "no
+                         actions"; #38648). The bottom border + padding separate it from the
+                         collapsible sections. -->
+                    @let workflowState = $store.workflowSelectionState();
+                    @switch (workflowState) {
+                        @case ('ok') {
+                            <dot-workflow-actions
+                                class="border-b border-surface-200 pb-4"
+                                data-testId="sidebar-workflow-actions"
+                                [actions]="$store.getActions()"
+                                [stacked]="true"
+                                [loading]="$store.isSaving()"
+                                [disabled]="
+                                    $store.isSaving() ||
+                                    $store.isLocking() ||
+                                    $store.isLoadingActions()
+                                "
+                                (actionFired)="workflowActionFired.emit($event)" />
+                        }
+                        @case ('loading') {
+                            <div
+                                class="flex flex-col gap-2 border-b border-surface-200 pb-4"
+                                data-testId="sidebar-workflow-loading">
+                                <p-skeleton height="2.5rem" />
+                            </div>
+                        }
+                        @case ('none') {}
+                        @default {
+                            <dot-edit-content-sidebar-workflow-selector
+                                class="border-b border-surface-200 pb-4"
+                                [state]="workflowState"
+                                [contentTypeName]="$store.contentType()?.name ?? ''"
+                                [assignOptions]="$store.workflowAssign.options()"
+                                [assignOptionsLoading]="$store.isLoadingWorkflowAssignOptions()"
+                                [assigning]="$store.isAssigningWorkflow()"
+                                [selectOptions]="$store.workflowSelectOptions()"
+                                [canAccessWorkflowSchemes]="$store.canAccessWorkflowSchemes()"
+                                (schemeSelected)="$store.setSelectedWorkflow($event)"
+                                (assign)="$store.assignWorkflowsToContentType($event)"
+                                data-testId="sidebar-workflow-selector" />
+                        }
                     }
 
                     <!-- Content details section -->
@@ -195,9 +224,7 @@
                         [title]="'edit.content.sidebar.workflow.title' | dm"
                         class="[&_.dot-section]:border-b-0">
                         <dot-edit-content-sidebar-workflow
-                            [workflowSelection]="$workflowSelection()"
-                            [(showDialog)]="$showDialog"
-                            (onSelectWorkflow)="$store.setSelectedWorkflow($event)"
+                            [hasSelectedScheme]="!!$store.currentSchemeId()"
                             [resetWorkflowAction]="$store.getResetWorkflowAction()"
                             (onResetWorkflow)="fireResetWorkflowAction($event)"
                             [workflow]="$workflow()"

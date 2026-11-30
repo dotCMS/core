@@ -391,6 +391,8 @@ describe('ContentFeature', () => {
                 'testContentType'
             );
             expect(workflowActionService.getDefaultActions).toHaveBeenCalledWith('testContentType');
+            // The assigned schemes come with the content type: no extra request (#38648).
+            expect(workflowService.getSchemaContentType).not.toHaveBeenCalled();
 
             const parsedSchemes = parseWorkflows(MOCK_SINGLE_WORKFLOW_ACTIONS);
 
@@ -469,6 +471,8 @@ describe('ContentFeature', () => {
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
             expect(store.currentContentActions()).toEqual(parseCurrentActions(mockActions));
             expect(store.state()).toBe(ComponentStatus.LOADED);
+            // The assigned schemes come with the content type: no extra request (#38648).
+            expect(workflowService.getSchemaContentType).not.toHaveBeenCalled();
         }));
 
         // The sidebar opened only for content locked by someone else belongs to that item: a

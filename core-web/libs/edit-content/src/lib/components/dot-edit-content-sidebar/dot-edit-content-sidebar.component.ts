@@ -1,10 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, model, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { DialogModule } from 'primeng/dialog';
-import { SelectModule } from 'primeng/select';
+import { SkeletonModule } from 'primeng/skeleton';
 import { TabsModule } from 'primeng/tabs';
 import { TooltipModule } from 'primeng/tooltip';
 
@@ -19,6 +18,7 @@ import { DotEditContentSidebarLocalesSelectorComponent } from './components/dot-
 import { DotEditContentSidebarNoticeComponent } from './components/dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 import { DotEditContentSidebarSectionComponent } from './components/dot-edit-content-sidebar-section/dot-edit-content-sidebar-section.component';
 import { DotEditContentSidebarWorkflowComponent } from './components/dot-edit-content-sidebar-workflow/dot-edit-content-sidebar-workflow.component';
+import { DotEditContentSidebarWorkflowSelectorComponent } from './components/dot-edit-content-sidebar-workflow-selector/dot-edit-content-sidebar-workflow-selector.component';
 
 import {
     DotHistoryTimelineItemAction,
@@ -44,14 +44,14 @@ import { escapeHtml } from '../../utils/functions.util';
         TooltipModule,
         DotEditContentSidebarSectionComponent,
         ConfirmDialogModule,
-        DialogModule,
-        SelectModule,
         ButtonModule,
         DotEditContentSidebarLocalesSelectorComponent,
         DotEditContentSidebarActivitiesComponent,
         DotEditContentSidebarHistoryComponent,
         DotEditContentSidebarNoticeComponent,
-        DotWorkflowActionsComponent
+        DotEditContentSidebarWorkflowSelectorComponent,
+        DotWorkflowActionsComponent,
+        SkeletonModule
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: {
@@ -100,21 +100,6 @@ export class DotEditContentSidebarComponent {
         contentState: this.$store.initialContentletState(),
         resetAction: this.$store.getResetWorkflowAction()
     }));
-
-    /**
-     * Computed property that returns the workflow selection state.
-     */
-    readonly $workflowSelection = computed(() => ({
-        schemeOptions: this.$store.workflowSchemeOptions(),
-        isWorkflowSelected: this.$store.showSelectWorkflowWarning()
-    }));
-
-    /**
-     * Model for the showDialog property.
-     */
-    readonly $showDialog = model<boolean>(false, {
-        alias: 'showDialog'
-    });
 
     /**
      * Emits the selected workflow action when the user fires one from the Actions tab,

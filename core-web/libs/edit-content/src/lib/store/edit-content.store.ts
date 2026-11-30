@@ -1,6 +1,14 @@
-import { patchState, signalStore, withHooks, withState, withMethods } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    type,
+    withHooks,
+    withState,
+    withMethods
+} from '@ngrx/signals';
 
-import { inject } from '@angular/core';
+import { inject, Signal } from '@angular/core';
 
 import {
     ComponentStatus,
@@ -27,6 +35,7 @@ import { withLock } from './features/lock/lock.feature';
 import { withSidebar } from './features/sidebar/sidebar.feature';
 import { withUI } from './features/ui/ui.feature';
 import { withUser } from './features/user/user.feature';
+import { withWorkflowSelection } from './features/workflow/workflow-selection.feature';
 import { withWorkflow } from './features/workflow/workflow.feature';
 
 import { CurrentContentActionsWithScheme } from '../models/dot-edit-content-field.type';
@@ -75,6 +84,28 @@ export interface EditContentState {
         error: string | null;
     };
     workflowActionSuccess: DotCMSContentlet | null;
+    /**
+     * Assigning workflow schemes to a content type that has none, from the Actions tab
+     * (#38648). Keyed by `contentTypeId`: the options and the denied flag belong to that type
+     * only, so another content type starts clean without any reset in the init paths.
+     */
+    workflowAssign: {
+        /** The content type the options and the denied flag belong to. */
+        contentTypeId: string | null;
+        /** Non-archived schemes offered for assignment, as the backend returns them. */
+        options: DotCMSWorkflow[];
+        /** Load status of `options`: INIT, LOADING, LOADED or ERROR. */
+        optionsStatus: ComponentStatus;
+        /** IDLE, or SAVING while the assign request chain runs. */
+        status: ComponentStatus;
+        /** True once assigning to `contentTypeId` came back 403. */
+        denied: boolean;
+    };
+    /**
+     * Whether the user can open the Workflows portlet, for the link in the "no workflow actions"
+     * message. `null` until asked; asked only when that message shows.
+     */
+    canAccessWorkflowSchemes: boolean | null;
 
     // User state
     currentUser: DotCurrentUser;
@@ -234,6 +265,14 @@ export const initialRootState: EditContentState = {
         error: null
     },
     workflowActionSuccess: null,
+    workflowAssign: {
+        contentTypeId: null,
+        options: [],
+        optionsStatus: ComponentStatus.INIT,
+        status: ComponentStatus.IDLE,
+        denied: false
+    },
+    canAccessWorkflowSchemes: null,
 
     // User state
     currentUser: null,
@@ -330,7 +369,17 @@ export const DotEditContentStore = signalStore(
     withWorkflow(),
     withSidebar(),
     withInformation(),
-    withLock(),
+    // Grouped because signalStore() has a typed limit on the number of features. The workflow
+    // selection reads the read-only and lock-permission computeds, so it comes after withLock.
+    signalStoreFeature(
+        {
+            state: type<EditContentState>(),
+            props: type<{ isLoaded: Signal<boolean> }>(),
+            methods: type<{ openSidebarTemporarily(): void }>()
+        },
+        withLock(),
+        withWorkflowSelection()
+    ),
     withForm(),
     withFieldVisibility(),
     withLocales(),

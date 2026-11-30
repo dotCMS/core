@@ -1,10 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, input, model, output } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
-import { SelectItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { DialogModule } from 'primeng/dialog';
-import { SelectModule } from 'primeng/select';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
@@ -12,79 +8,39 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotWorkflowState } from '../../../../models/dot-edit-content.model';
 
-interface WorkflowSelection {
-    schemeOptions: SelectItem[];
-    isWorkflowSelected: boolean;
-}
-
-const DEFAULT_WORKFLOW_SELECTION: WorkflowSelection = {
-    schemeOptions: [],
-    isWorkflowSelected: false
-} as const;
-
 /**
- * Component that displays the workflow status of a content item.
+ * Component that displays the workflow status of a content item: scheme, step, assignee and
+ * the reset action. Picking a scheme happens in the sidebar Actions tab (#38648).
  *
  * @export
  * @class DotEditContentSidebarWorkflowComponent
  */
 @Component({
     selector: 'dot-edit-content-sidebar-workflow',
-    imports: [
-        DotMessagePipe,
-        SkeletonModule,
-        ButtonModule,
-        DialogModule,
-        SelectModule,
-        FormsModule
-    ],
+    imports: [DotMessagePipe, SkeletonModule, ButtonModule],
     templateUrl: './dot-edit-content-sidebar-workflow.component.html',
     styleUrl: './dot-edit-content-sidebar-workflow.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotEditContentSidebarWorkflowComponent {
-    $workflowSelection = input<WorkflowSelection>(DEFAULT_WORKFLOW_SELECTION, {
-        alias: 'workflowSelection'
-    });
-
     /**
-     * Whether the dialog should be shown.
-     *
-     * @type {boolean}
-     * @memberof DotEditContentSidebarWorkflowComponent
+     * Whether a scheme is selected for the content. Without one the workflow reads "-" and there
+     * is no step or assignee to show yet, so those rows are hidden.
      */
-    readonly $showDialog = model<boolean>(false, {
-        alias: 'showDialog'
-    });
-
-    /**
-     * Output event to select the workflow.
-     *
-     * @type {Output<string>}
-     * @memberof DotEditContentSidebarWorkflowComponent
-     */
-    readonly onSelectWorkflow = output<string>();
+    readonly $hasSelectedScheme = input<boolean>(true, { alias: 'hasSelectedScheme' });
 
     /**
      * Output event to reset the workflow.
      *
-     * @type {Output<DotCMSWorkflowAction>}
+     * @type {Output<string>}
      * @memberof DotEditContentSidebarWorkflowComponent
      */
     readonly onResetWorkflow = output<string>();
 
     /**
-     * The selected workflow.
-     *
-     * @type {string}
-     * @memberof DotEditContentSidebarWorkflowComponent
-     */
-    $selectedWorkflow = model<SelectItem | null>();
-
-    /**
      * The workflow status of the content item.
      *
-     * @type {DotCMSWorkflowStatus}
+     * @type {DotWorkflowState}
      * @memberof DotEditContentSidebarWorkflowComponent
      */
     $workflow = input<DotWorkflowState | null>(null, {
@@ -102,54 +58,12 @@ export class DotEditContentSidebarWorkflowComponent {
     });
 
     /**
-     * Whether the reset action should be shown.
+     * The reset action of the current scheme, if any.
      *
-     * @type {boolean}
+     * @type {DotCMSWorkflowAction | null}
      * @memberof DotEditContentSidebarWorkflowComponent
      */
     $resetWorkflowAction = input<DotCMSWorkflowAction | null>(null, {
         alias: 'resetWorkflowAction'
     });
-
-    /**
-     * Whether the workflow selection dialog should be available.
-     */
-    $showWorkflowSelection = computed(() => {
-        const { schemeOptions } = this.$workflowSelection();
-        const workflow = this.$workflow();
-
-        const hasMultipleWorkflows = schemeOptions.length > 1;
-        const isResetOrNew = workflow.contentState === 'reset' || workflow.contentState === 'new';
-        const hasNoResetAction = !workflow.resetAction;
-
-        return hasMultipleWorkflows && isResetOrNew && hasNoResetAction;
-    });
-
-    /**
-     * Shows the dialog to select the workflow.
-     *
-     * @memberof DotEditContentSidebarWorkflowComponent
-     */
-    showDialog() {
-        this.$showDialog.set(true);
-    }
-
-    /**
-     * Selects the workflow.
-     *
-     * @memberof DotEditContentSidebarWorkflowComponent
-     */
-    selectWorkflow() {
-        this.$showDialog.set(false);
-        this.onSelectWorkflow.emit(this.$selectedWorkflow().value);
-    }
-
-    /**
-     * Closes the dialog.
-     *
-     * @memberof DotEditContentSidebarWorkflowComponent
-     */
-    closeDialog() {
-        this.$showDialog.set(false);
-    }
 }

@@ -1,0 +1,582 @@
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    withComputed,
+    withMethods,
+    withState
+} from '@ngrx/signals';
+import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
+import { NEVER, of, Subject, throwError } from 'rxjs';
+import { expect, Mock, vi } from 'vitest';
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { computed } from '@angular/core';
+
+import { MessageService } from 'primeng/api';
+
+import {
+    DotContentletService,
+    DotContentTypeService,
+    DotCurrentUserService,
+    DotHttpErrorManagerService,
+    DotMessageService,
+    DotRenderMode,
+    DotWorkflowsActionsService,
+    DotWorkflowService
+} from '@dotcms/data-access';
+import {
+    ComponentStatus,
+    DotCMSContentlet,
+    DotCMSContentletWorkflowActions,
+    DotCMSContentType,
+    DotCMSWorkflow
+} from '@dotcms/dotcms-models';
+
+import { withWorkflowSelection } from './workflow-selection.feature';
+
+import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import {
+    MOCK_CONTENTLET_1_TAB,
+    MOCK_CONTENTTYPE_1_TAB,
+    MOCK_WORKFLOW_DATA
+} from '../../../utils/edit-content.mock';
+import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
+import { EditContentState, initialRootState } from '../../edit-content.store';
+import { withLock } from '../lock/lock.feature';
+
+/**
+ * The state the workflow area of the Actions tab shows, and assigning schemes to a content type
+ * that has none, from the editor (#38648).
+ */
+describe('WorkflowSelectionFeature', () => {
+    let spectator: SpectatorService<InstanceType<typeof TestStore>>;
+    let store: InstanceType<typeof TestStore>;
+    let dotContentletService: SpyObject<DotContentletService>;
+    let dotContentTypeService: SpyObject<DotContentTypeService>;
+    let dotWorkflowService: SpyObject<DotWorkflowService>;
+    let workflowActionService: SpyObject<DotWorkflowsActionsService>;
+    let dotHttpErrorManagerService: SpyObject<DotHttpErrorManagerService>;
+    let messageService: SpyObject<MessageService>;
+    let dotCurrentUserService: SpyObject<DotCurrentUserService>;
+
+    /** The shared mock, typed as the API returns it (its `owner` and `metadata` are `null`, not valid values). */
+    const WORKFLOW_DATA: DotCMSContentletWorkflowActions[] = MOCK_WORKFLOW_DATA.map((data) => ({
+        ...data,
+        action: { ...data.action, owner: undefined, metadata: undefined }
+    }));
+    const SYSTEM = MOCK_WORKFLOW_DATA[0].scheme as DotCMSWorkflow;
+    const BLOGS = MOCK_WORKFLOW_DATA[1].scheme as DotCMSWorkflow;
+    const ARCHIVED = { ...BLOGS, id: 'archived-id', name: 'Old', archived: true } as DotCMSWorkflow;
+
+    /** A content type as the render endpoint returns it: rendered fields plus `workflows`. */
+    const RENDERED_TYPE: DotCMSContentType = {
+        ...MOCK_CONTENTTYPE_1_TAB,
+        workflows: [],
+        fields: MOCK_CONTENTTYPE_1_TAB.fields.map((field) => ({
+            ...field,
+            rendered: '<b>rendered</b>'
+        })) as DotCMSContentType['fields']
+    };
+    /** The same type as `GET /api/v1/contenttype/id/{id}` returns it (no render data). */
+    const RAW_TYPE = {
+        ...MOCK_CONTENTTYPE_1_TAB,
+        workflows: [],
+        systemActionMappings: { NEW: 'mapping' }
+    } as unknown as DotCMSContentType;
+
+    const SCHEMES = parseWorkflows(WORKFLOW_DATA);
+    const ONE_SCHEME = parseWorkflows([WORKFLOW_DATA[0]]);
+
+    /** The root state plus what withLock needs from other features: `isLoaded` and `openSidebarTemporarily`. */
+    const withLockInputs = () =>
+        signalStoreFeature(
+            withState<EditContentState>(initialRootState),
+            withComputed((store) => ({
+                isLoaded: computed(() => store.state() === ComponentStatus.LOADED)
+            })),
+            withMethods(() => ({ openSidebarTemporarily: vi.fn<() => void>() }))
+        );
+
+    const TestStore = signalStore(
+        withLockInputs(),
+        withLock(),
+        withWorkflowSelection(),
+        withMethods((store) => ({
+            set: (state: Partial<EditContentState>) => patchState(store, state)
+        }))
+    );
+
+    const createStore = createServiceFactory({
+        service: TestStore,
+        mocks: [
+            DotContentletService,
+            DotContentTypeService,
+            DotCurrentUserService,
+            DotHttpErrorManagerService,
+            DotWorkflowsActionsService,
+            DotWorkflowService,
+            MessageService
+        ],
+        providers: [
+            {
+                provide: DotMessageService,
+                useValue: {
+                    get: vi.fn((key: string, ...args: string[]) =>
+                        args.length ? `${key}:${args.join(',')}` : key
+                    )
+                }
+            },
+            {
+                provide: EDIT_CONTENT_HOST,
+                useValue: { reportLockChanged: vi.fn() }
+            }
+        ]
+    });
+
+    /**
+     * Puts the store in a given state. `canLock` is patched after the effects flush, because
+     * withLock re-checks it whenever the content changes.
+     */
+    const setup = (state: Partial<EditContentState>, canLock: boolean | null = true) => {
+        store.set(state);
+        spectator.flushEffects();
+        store.set({ canLock });
+        spectator.flushEffects();
+    };
+
+    /** New content of a type with no scheme: the main case of the issue. */
+    const NEW_UNASSIGNED: Partial<EditContentState> = {
+        state: ComponentStatus.LOADED,
+        initialContentletState: 'new',
+        contentlet: null,
+        contentType: RENDERED_TYPE,
+        schemes: {},
+        currentSchemeId: null,
+        currentContentActions: {}
+    };
+
+    /** Existing content on a scheme with actions. */
+    const EXISTING_OK: Partial<EditContentState> = {
+        state: ComponentStatus.LOADED,
+        initialContentletState: 'existing',
+        contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet,
+        contentType: MOCK_CONTENTTYPE_1_TAB,
+        schemes: ONE_SCHEME,
+        currentSchemeId: SYSTEM.id,
+        currentContentActions: parseCurrentActions([WORKFLOW_DATA[0].action])
+    };
+
+    beforeEach(() => {
+        spectator = createStore();
+        store = spectator.service;
+        dotContentletService = spectator.inject(DotContentletService);
+        dotContentTypeService = spectator.inject(DotContentTypeService);
+        dotWorkflowService = spectator.inject(DotWorkflowService);
+        workflowActionService = spectator.inject(DotWorkflowsActionsService);
+        dotHttpErrorManagerService = spectator.inject(DotHttpErrorManagerService);
+        messageService = spectator.inject(MessageService);
+        dotCurrentUserService = spectator.inject(DotCurrentUserService);
+        dotCurrentUserService.hasAccessToPortlet.mockReturnValue(of(true));
+
+        dotContentletService.canLock.mockReturnValue(NEVER);
+        dotWorkflowService.getSchemaContentType.mockReturnValue(
+            of({ contentTypeSchemes: [], schemes: [SYSTEM, BLOGS] })
+        );
+    });
+
+    describe('workflowSelectionState', () => {
+        it('should be loading while the editor loads', () => {
+            setup({ ...NEW_UNASSIGNED, state: ComponentStatus.LOADING });
+
+            expect(store.workflowSelectionState()).toBe('loading');
+        });
+
+        it('should be loading while the lock permission of existing content is unknown', () => {
+            setup({ ...EXISTING_OK, currentContentActions: {} }, null);
+
+            expect(store.workflowSelectionState()).toBe('loading');
+        });
+
+        it('should be ok with a current scheme that has actions', () => {
+            setup(EXISTING_OK);
+
+            expect(store.workflowSelectionState()).toBe('ok');
+        });
+
+        it('should stay ok on a historical version that shows actions', () => {
+            setup({ ...EXISTING_OK, isViewingHistoricalVersion: true });
+
+            expect(store.workflowSelectionState()).toBe('ok');
+        });
+
+        it('should be none for read-only content', () => {
+            // `_canlock` false and no action: what the backend answers a user with READ only.
+            setup({ ...EXISTING_OK, contentType: RENDERED_TYPE, currentContentActions: {} }, false);
+
+            expect(store.workflowSelectionState()).toBe('none');
+        });
+
+        it('should be none on a historical version without actions', () => {
+            setup({
+                ...EXISTING_OK,
+                contentType: RENDERED_TYPE,
+                currentContentActions: {},
+                isViewingHistoricalVersion: true
+            });
+
+            expect(store.workflowSelectionState()).toBe('none');
+        });
+
+        it('should be none without a content type', () => {
+            setup({ ...NEW_UNASSIGNED, contentType: null });
+
+            expect(store.workflowSelectionState()).toBe('none');
+        });
+
+        it('should be assign when the content type has no scheme', () => {
+            setup(NEW_UNASSIGNED);
+
+            expect(store.workflowSelectionState()).toBe('assign');
+        });
+
+        it('should be assign for existing content of a type with no scheme', () => {
+            setup({
+                ...EXISTING_OK,
+                contentType: RENDERED_TYPE,
+                schemes: {},
+                currentSchemeId: null,
+                currentContentActions: {}
+            });
+
+            expect(store.workflowSelectionState()).toBe('assign');
+        });
+
+        it('should be assign-denied once assigning to this type came back 403', () => {
+            setup({
+                ...NEW_UNASSIGNED,
+                workflowAssign: {
+                    ...initialRootState.workflowAssign,
+                    contentTypeId: RENDERED_TYPE.id,
+                    denied: true
+                }
+            });
+
+            expect(store.workflowSelectionState()).toBe('assign-denied');
+        });
+
+        it('should be assign when the 403 belongs to another content type', () => {
+            setup({
+                ...NEW_UNASSIGNED,
+                workflowAssign: {
+                    ...initialRootState.workflowAssign,
+                    contentTypeId: 'another-type',
+                    denied: true
+                }
+            });
+
+            expect(store.workflowSelectionState()).toBe('assign');
+        });
+    });
+
+    describe('workflowSelectionState with schemes assigned', () => {
+        it('should be select with no current scheme and two or more usable ones', () => {
+            setup({
+                ...NEW_UNASSIGNED,
+                contentType: { ...RENDERED_TYPE, workflows: [SYSTEM, BLOGS] },
+                schemes: SCHEMES
+            });
+
+            expect(store.workflowSelectionState()).toBe('select');
+        });
+
+        it('should be no-actions when the assigned schemes offer no action', () => {
+            setup({ ...NEW_UNASSIGNED, contentType: { ...RENDERED_TYPE, workflows: [SYSTEM] } });
+
+            expect(store.workflowSelectionState()).toBe('no-actions');
+        });
+
+        it('should be no-actions when the only assigned scheme is archived', () => {
+            setup({ ...NEW_UNASSIGNED, contentType: { ...RENDERED_TYPE, workflows: [ARCHIVED] } });
+
+            expect(store.workflowSelectionState()).toBe('no-actions');
+        });
+
+        it('should be no-actions when the current scheme has no action in this step', () => {
+            setup({ ...EXISTING_OK, currentContentActions: {} });
+
+            expect(store.workflowSelectionState()).toBe('no-actions');
+        });
+    });
+
+    describe('loadWorkflowSchemesPortletAccess', () => {
+        const NO_ACTIONS: Partial<EditContentState> = {
+            ...NEW_UNASSIGNED,
+            contentType: { ...RENDERED_TYPE, workflows: [SYSTEM] }
+        };
+
+        it('should ask once whether the user can open the Workflows portlet, in no-actions', () => {
+            setup(NO_ACTIONS);
+            store.loadWorkflowSchemesPortletAccess();
+
+            expect(dotCurrentUserService.hasAccessToPortlet).toHaveBeenCalledTimes(1);
+            expect(dotCurrentUserService.hasAccessToPortlet).toHaveBeenCalledWith(
+                'workflow-schemes'
+            );
+            expect(store.canAccessWorkflowSchemes()).toBe(true);
+        });
+
+        it('should not ask in any other state', () => {
+            setup(EXISTING_OK);
+
+            expect(dotCurrentUserService.hasAccessToPortlet).not.toHaveBeenCalled();
+            expect(store.canAccessWorkflowSchemes()).toBeNull();
+        });
+
+        it('should treat a failed check as no access', () => {
+            dotCurrentUserService.hasAccessToPortlet.mockReturnValue(
+                throwError(() => new HttpErrorResponse({ status: 500 }))
+            );
+
+            setup(NO_ACTIONS);
+
+            expect(store.canAccessWorkflowSchemes()).toBe(false);
+        });
+    });
+
+    describe('loadWorkflowSchemeOptions', () => {
+        it('should load the options once the state is assign, and store them as given', () => {
+            dotWorkflowService.getSchemaContentType.mockReturnValue(
+                of({ contentTypeSchemes: [], schemes: [SYSTEM, ARCHIVED] })
+            );
+
+            setup(NEW_UNASSIGNED);
+
+            expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledTimes(1);
+            expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledWith(RENDERED_TYPE.id);
+            expect(store.workflowAssign.options()).toEqual([SYSTEM, ARCHIVED]);
+            expect(store.workflowAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
+            expect(store.workflowAssign.contentTypeId()).toBe(RENDERED_TYPE.id);
+        });
+
+        it('should show the loading flag while the options load', () => {
+            dotWorkflowService.getSchemaContentType.mockReturnValue(NEVER);
+
+            setup(NEW_UNASSIGNED);
+
+            expect(store.isLoadingWorkflowAssignOptions()).toBe(true);
+        });
+
+        it('should not load them again for the same content type', () => {
+            setup(NEW_UNASSIGNED);
+            store.set({ hiddenFields: { any: true } });
+            spectator.flushEffects();
+            store.loadWorkflowSchemeOptions();
+
+            expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledTimes(1);
+        });
+
+        it('should not load them in any other state', () => {
+            setup(EXISTING_OK);
+
+            expect(dotWorkflowService.getSchemaContentType).not.toHaveBeenCalled();
+        });
+
+        it('should report an error without touching the editor state', () => {
+            const error = new HttpErrorResponse({ status: 500 });
+            dotWorkflowService.getSchemaContentType.mockReturnValue(throwError(() => error));
+
+            setup(NEW_UNASSIGNED);
+
+            expect(dotHttpErrorManagerService.handle).toHaveBeenCalledWith(error);
+            expect(store.workflowAssign.optionsStatus()).toBe(ComponentStatus.ERROR);
+            expect(store.workflowAssign.options()).toEqual([]);
+            expect(store.state()).toBe(ComponentStatus.LOADED);
+        });
+    });
+
+    describe('assignWorkflowsToContentType', () => {
+        beforeEach(() => {
+            dotContentTypeService.getContentType.mockReturnValue(of(RAW_TYPE));
+            dotContentTypeService.updateContentType.mockReturnValue(of(RAW_TYPE));
+            workflowActionService.getDefaultActions.mockReturnValue(of([WORKFLOW_DATA[0]]));
+        });
+
+        it('should save the raw content type with only the workflow ids added', () => {
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(dotContentTypeService.getContentType).toHaveBeenCalledWith(RENDERED_TYPE.id);
+            expect(dotContentTypeService.updateContentType).toHaveBeenCalledTimes(1);
+            const [id, payload] = (dotContentTypeService.updateContentType as Mock).mock.calls[0];
+            expect(id).toBe(RENDERED_TYPE.id);
+            expect(payload).toEqual({
+                ...RAW_TYPE,
+                workflow: [SYSTEM.id],
+                workflows: undefined
+            });
+            expect('workflows' in payload).toBe(false);
+        });
+
+        it('should keep the rendered content type and add the assigned schemes to it', () => {
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(store.contentType()?.workflows).toEqual([SYSTEM]);
+            expect(store.contentType()?.fields).toEqual(RENDERED_TYPE.fields);
+        });
+
+        it('should load the actions of new content and select its only scheme', () => {
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(workflowActionService.getDefaultActions).toHaveBeenCalledWith(
+                RENDERED_TYPE.variable
+            );
+            expect(store.currentSchemeId()).toBe(SYSTEM.id);
+            expect(store.currentStep()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
+            expect(store.workflowSelectionState()).toBe('ok');
+        });
+
+        it('should load the actions of a translation copy the same way as new content', () => {
+            setup({
+                ...NEW_UNASSIGNED,
+                initialContentletState: 'copy',
+                contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: '' } as DotCMSContentlet
+            });
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(workflowActionService.getDefaultActions).toHaveBeenCalledWith(
+                RENDERED_TYPE.variable
+            );
+        });
+
+        it('should load the actions of existing content for its inode', () => {
+            workflowActionService.getWorkFlowActions.mockReturnValue(of([WORKFLOW_DATA[0]]));
+            workflowActionService.getByInode.mockReturnValue(of([WORKFLOW_DATA[0].action]));
+            setup({
+                ...EXISTING_OK,
+                initialContentletState: 'reset',
+                contentType: RENDERED_TYPE,
+                schemes: {},
+                currentSchemeId: null,
+                currentContentActions: {}
+            });
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(workflowActionService.getWorkFlowActions).toHaveBeenCalledWith(
+                RENDERED_TYPE.variable
+            );
+            expect(workflowActionService.getByInode).toHaveBeenCalledWith(
+                MOCK_CONTENTLET_1_TAB.inode,
+                DotRenderMode.EDITING
+            );
+            expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
+            expect(store.currentSchemeId()).toBe(SYSTEM.id);
+            expect(store.workflowSelectionState()).toBe('ok');
+        });
+
+        it('should leave the pick to the author when two or more schemes result', () => {
+            workflowActionService.getDefaultActions.mockReturnValue(of(WORKFLOW_DATA));
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id, BLOGS.id]);
+
+            expect(store.currentSchemeId()).toBeNull();
+            expect(store.schemes()).toEqual(SCHEMES);
+            expect(store.workflowSelectionState()).toBe('select');
+        });
+
+        it('should say there is no action when no scheme offers one', () => {
+            workflowActionService.getDefaultActions.mockReturnValue(of([]));
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(store.workflowSelectionState()).toBe('no-actions');
+        });
+
+        it('should show a success toast that names the content type', () => {
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'success',
+                    detail: `edit.content.sidebar.workflow.assign.success:${RENDERED_TYPE.name}`
+                })
+            );
+        });
+
+        it('should flag the assignment as saving until it ends, and ignore a second click', () => {
+            const put$ = new Subject<DotCMSContentType>();
+            dotContentTypeService.updateContentType.mockReturnValue(put$);
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(store.isAssigningWorkflow()).toBe(true);
+            expect(dotContentTypeService.updateContentType).toHaveBeenCalledTimes(1);
+
+            put$.next(RAW_TYPE);
+            put$.complete();
+
+            expect(store.isAssigningWorkflow()).toBe(false);
+        });
+
+        it('should switch to assign-denied on a 403, without a toast or a reload', () => {
+            dotContentTypeService.updateContentType.mockReturnValue(
+                throwError(() => new HttpErrorResponse({ status: 403 }))
+            );
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(store.workflowSelectionState()).toBe('assign-denied');
+            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(messageService.add).not.toHaveBeenCalled();
+            expect(dotHttpErrorManagerService.handle).not.toHaveBeenCalled();
+            expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
+        });
+
+        it('should report any other error and stay in assign', () => {
+            const error = new HttpErrorResponse({ status: 400 });
+            dotContentTypeService.updateContentType.mockReturnValue(throwError(() => error));
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(dotHttpErrorManagerService.handle).toHaveBeenCalledWith(error);
+            expect(store.workflowSelectionState()).toBe('assign');
+            expect(store.workflowAssign.denied()).toBe(false);
+            expect(store.isAssigningWorkflow()).toBe(false);
+        });
+
+        // The save went through, so the type has schemes now even though its actions could not
+        // be reloaded: the editor must not offer to assign again (review r1 #3).
+        it('should follow the saved type when only the reload fails', () => {
+            const error = new HttpErrorResponse({ status: 500 });
+            workflowActionService.getDefaultActions.mockReturnValue(throwError(() => error));
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(store.contentType()?.workflows).toEqual([SYSTEM]);
+            expect(store.workflowSelectionState()).toBe('no-actions');
+            expect(store.workflowAssign.denied()).toBe(false);
+            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(dotHttpErrorManagerService.handle).toHaveBeenCalledTimes(1);
+            expect(dotHttpErrorManagerService.handle).toHaveBeenCalledWith(error);
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({ severity: 'success' })
+            );
+        });
+    });
+});

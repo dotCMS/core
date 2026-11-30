@@ -20,7 +20,8 @@ import {
     DotHttpErrorManagerService,
     DotLanguagesService,
     DotMessageService,
-    DotWorkflowsActionsService
+    DotWorkflowsActionsService,
+    DotWorkflowService
 } from '@dotcms/data-access';
 import { ComponentStatus, DotCMSContentlet, DotLanguage } from '@dotcms/dotcms-models';
 import { MOCK_SINGLE_WORKFLOW_ACTIONS } from '@dotcms/utils-testing';
@@ -111,7 +112,8 @@ describe('LocalesFeature', () => {
             DialogService,
             DynamicDialogConfig,
             DynamicDialogRef,
-            DotWorkflowsActionsService
+            DotWorkflowsActionsService,
+            DotWorkflowService
         ],
         providers: [{ provide: EDIT_CONTENT_HOST, useValue: mockHost }]
     });
@@ -245,6 +247,23 @@ describe('LocalesFeature', () => {
             expect(store.formValues()).toEqual(null);
             expect(store.lastTask()).toEqual(null);
             expect(store.isManualTranslation()).toBe(false);
+        }));
+
+        // The schemes assigned to the type come with the content type, so a translation copy
+        // adds no request; the assign options load only when the type has none (#38648).
+        it('should not load the workflow schemes of the type for a translation copy', fakeAsync(() => {
+            vi.spyOn(dialogService, 'open').mockReturnValue({
+                onClose: of('populate')
+            } as DynamicDialogRef);
+
+            spectator.flushEffects();
+            store.switchLocale(MOCK_LANGUAGES[2]);
+            tick();
+
+            expect(store.initialContentletState()).toEqual('copy');
+            expect(
+                spectator.inject(DotWorkflowService).getSchemaContentType
+            ).not.toHaveBeenCalled();
         }));
 
         it('should open dialog, update state for untranslated locale doing manual copy', fakeAsync(() => {
