@@ -631,8 +631,9 @@ public class WebAssetHelperIntegrationTest {
         final Contentlet fileAsset = contentletAPI.findContentletByIdentifierAnyLanguage(assetView.identifier()) ;
         contentletAPI.archive(fileAsset, APILocator.systemUser(), false);
 
-        //Pushing again should unarchive
-        pushFileForLanguageThenValidate(newTestFile, path, language.toString(), live);
+        //Pushing again should unarchive. The identifier is passed so a failure diagnostic can read
+        //the archived asset's workflow state, which a lookup by path cannot find while it is archived.
+        pushFileForLanguageThenValidate(newTestFile, path, language.toString(), live, assetView.identifier());
 
         final Contentlet unarchived = contentletAPI.findContentletByIdentifierAnyLanguage(
                 assetView.identifier());
