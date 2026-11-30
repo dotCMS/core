@@ -625,7 +625,8 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
     }
 
     /**
-     * Identifies the contentlet without formatting its content fields.
+     * Identifies the contentlet by inode and identifier only. Field values are deliberately
+     * omitted to keep logging cheap and avoid exposing content in logs.
      */
     @Override
     public String toString() {
