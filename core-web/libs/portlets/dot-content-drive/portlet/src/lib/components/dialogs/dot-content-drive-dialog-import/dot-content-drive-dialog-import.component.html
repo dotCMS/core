@@ -377,9 +377,7 @@
                         [attr.aria-label]="'content-drive.import.language.label' | dm" />
                     @if ($isMultilingual()) {
                         <small class="p-field-hint" data-testid="import-multilingual-note">
-                            {{ 'In-order-to-import-correctly-a-multilingual-file' | dm }}
-                            {{ 'There-CSV-file-must-have-two-extra-fields' | dm }}
-                            {{ 'A-key-field-must-be-selected' | dm }}
+                            {{ 'content-drive.import.multilingual.note' | dm }}
                         </small>
                     }
                     @if ($fieldErrors().language) {
@@ -440,7 +438,7 @@
                 </div>
 
                 <div class="field">
-                    <label for="import-key-fields">
+                    <label for="import-key-fields" [dotFieldRequired]="$isMultilingual()">
                         {{ 'content-drive.import.match-by.label' | dm }}
                     </label>
                     <p-multiselect
@@ -475,7 +473,7 @@
                     </small>
                     @if ($fieldErrors().fields) {
                         <small class="p-field-error" data-testid="import-error-fields">
-                            {{ 'A-key-field-must-be-selected' | dm }}
+                            {{ 'content-drive.import.match-by.required' | dm }}
                         </small>
                     }
                 </div>
@@ -585,6 +583,11 @@
                             }
                         </ng-template>
                     </p-fileupload>
+                    @if ($rejectedFile(); as name) {
+                        <small class="p-field-error" data-testid="import-error-file-type">
+                            {{ 'content-drive.import.file.not-csv' | dm: [name] }}
+                        </small>
+                    }
                     @if ($fieldErrors().file) {
                         <small class="p-field-error" data-testid="import-error-file">
                             {{ 'content-drive.import.required.file' | dm }}

@@ -437,8 +437,14 @@ export class DotContentDriveDialogImportComponent {
         this.#destroyRef.onDestroy(() => this.#previewRequest?.unsubscribe());
     }
 
+    /** The name of a dropped file the uploader refused for not being a CSV; `null` otherwise. */
+    readonly $rejectedFile = signal<string | null>(null);
+
     /**
-     * Keeps the CSV the user picked. The picker only offers `.csv` files.
+     * Keeps the CSV the user picked. The uploader refuses anything that isn't `.csv` without a
+     * word, which a dropped file never had (the picker only offers CSV files): it still reports the
+     * selection, with no accepted file. That is said under the drop area, and the CSV already
+     * chosen, if any, is kept.
      *
      * @param event the file upload's selection
      */
@@ -448,6 +454,14 @@ export class DotContentDriveDialogImportComponent {
         }
 
         const file = event.currentFiles?.[0] ?? null;
+        const dropped = event.files?.[0];
+        if (!file && dropped) {
+            this.$rejectedFile.set(dropped.name);
+
+            return;
+        }
+
+        this.$rejectedFile.set(null);
         this.importForm.controls.file.setValue(file);
         this.#readFileMeta(file);
     }
@@ -473,6 +487,7 @@ export class DotContentDriveDialogImportComponent {
 
         this.importForm.controls.file.setValue(null);
         this.$fileMeta.set(null);
+        this.$rejectedFile.set(null);
     }
 
     /**

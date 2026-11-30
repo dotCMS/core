@@ -154,6 +154,7 @@ describe('DotContentDriveDialogImportComponent', () => {
                     'content-drive.import.language.multilingual': 'Multilingual file',
                     'content-drive.import.preview.destination.rows': '{0} rows',
                     'content-drive.import.preview.destination.row': '1 row',
+                    'content-drive.import.file.not-csv': 'content-drive.import.file.not-csv ({0})',
                     'content-drive.import.preview.line': 'Line {0}',
                     'content-drive.import.preview.errors-will-be-skipped':
                         'content-drive.import.preview.errors-will-be-skipped ({0})'
@@ -536,7 +537,23 @@ describe('DotContentDriveDialogImportComponent', () => {
             form().language.setValue('-1');
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('import-multilingual-note'))).toBeTruthy();
+            expect(spectator.query(byTestId('import-multilingual-note'))?.textContent).toContain(
+                'content-drive.import.multilingual.note'
+            );
+        });
+
+        it('requires a field to match by only while the file is multilingual', () => {
+            setup();
+            const label = () => spectator.query('label[for="import-key-fields"]');
+            expect(label()?.classList).not.toContain('p-label-input-required');
+
+            form().language.setValue('-1');
+            spectator.detectChanges();
+            expect(label()?.classList).toContain('p-label-input-required');
+
+            form().language.setValue('1');
+            spectator.detectChanges();
+            expect(label()?.classList).not.toContain('p-label-input-required');
         });
     });
 
@@ -548,6 +565,48 @@ describe('DotContentDriveDialogImportComponent', () => {
                 .query(byTestId('import-file-input'))
                 ?.querySelector('input[type="file"]');
             expect(input?.getAttribute('accept')).toContain('.csv');
+        });
+
+        describe('a file that is not a CSV', () => {
+            const select = (files: File[], currentFiles: File[]) => {
+                spectator.triggerEventHandler(FileUpload, 'onSelect', {
+                    originalEvent: new Event('drop'),
+                    files,
+                    currentFiles
+                });
+                spectator.detectChanges();
+            };
+            const notes = () => new File(['hello'], 'notes.txt', { type: 'text/plain' });
+
+            it('says the dropped file was refused, naming it', () => {
+                setup();
+
+                select([notes()], []);
+
+                expect(spectator.query(byTestId('import-error-file-type'))?.textContent).toContain(
+                    'content-drive.import.file.not-csv (notes.txt)'
+                );
+            });
+
+            it('keeps the CSV already chosen', () => {
+                setup();
+                const chosen = csv();
+                select([chosen], [chosen]);
+
+                select([notes()], []);
+
+                expect(form().file.value).toBe(chosen);
+            });
+
+            it('clears the message once a CSV is chosen', () => {
+                setup();
+                select([notes()], []);
+                const chosen = csv();
+
+                select([chosen], [chosen]);
+
+                expect(spectator.query(byTestId('import-error-file-type'))).toBeFalsy();
+            });
         });
 
         it('keeps the CSV the user chose', () => {
@@ -610,7 +669,9 @@ describe('DotContentDriveDialogImportComponent', () => {
             clickPreview();
 
             expect(importService.preview).not.toHaveBeenCalled();
-            expect(spectator.query(byTestId('import-error-fields'))).toBeTruthy();
+            expect(spectator.query(byTestId('import-error-fields'))?.textContent).toContain(
+                'content-drive.import.match-by.required'
+            );
         });
 
         it('shows no message before the user has tried to preview', () => {
