@@ -14,7 +14,6 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.google.common.base.Objects;
 import com.liferay.util.StringPool;
 import io.vavr.Lazy;
-import io.vavr.control.Try;
 import java.io.File;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -44,9 +43,11 @@ public class Logger {
         loggerMap.invalidateAll();
     }
 
-    public static void clearLogger(Class clazz) {
-        final String className = Try.of(() -> clazz.getName()).getOrElse(String.valueOf(clazz));
-        clearLogger(className);
+    /**
+     * Evicts the cached logger for the class, using the legacy "null" name for a null class.
+     */
+    public static void clearLogger(Class<?> clazz) {
+        clearLogger(clazz == null ? "null" : clazz.getName());
     }
 
     public static void clearLogger(String className) {
@@ -62,9 +63,11 @@ public class Logger {
         return loggerMap.get(className, c ->  LogManager.getLogger(c) );
     }
 
-    private static org.apache.logging.log4j.Logger loadLogger(final Class clazz) {
-        final String className = Try.of(() -> clazz.getName()).getOrElse(String.valueOf(clazz));
-        return loadLogger(className);
+    /**
+     * Looks up the logger by class name without constructing a fallback on every call.
+     */
+    private static org.apache.logging.log4j.Logger loadLogger(final Class<?> clazz) {
+        return loadLogger(clazz == null ? "null" : clazz.getName());
     }
 
     public static void info(Class clazz, final Supplier<String> message) {
