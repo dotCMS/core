@@ -523,7 +523,7 @@ public class StructureAjax {
 		} catch (final DotSecurityException e) {
 			throw e;
 		} catch (final NumberFormatException e) {
-			Logger.info(StructureAjax.class,
+			Logger.debug(StructureAjax.class,
 					"Fields were not reordered: every sort order must be a whole number");
 			return "Fields-could-not-be-reorderd";
 		} catch (final Exception e) {
