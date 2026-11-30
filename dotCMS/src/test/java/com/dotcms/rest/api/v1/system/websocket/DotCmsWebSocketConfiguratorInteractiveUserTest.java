@@ -50,7 +50,7 @@ public class DotCmsWebSocketConfiguratorInteractiveUserTest {
         try (MockedStatic<SessionUserResolver> resolver = mockStatic(SessionUserResolver.class)) {
             resolver.when(SessionUserResolver::getInstance).thenReturn(sessionResolver);
             new DotCmsWebSocketConfigurator(mock(WebSocketContainerAPI.class),
-                    mock(JsonWebTokenAuthCredentialProcessor.class), mock(com.dotmarketing.business.UserAPI.class))
+                    mock(JsonWebTokenAuthCredentialProcessor.class))
                     .modifyHandshake(config, request, mock(HandshakeResponse.class));
         }
         return properties;

@@ -22,7 +22,9 @@
 
 package com.liferay.portlet.admin.action;
 
+import com.dotcms.cmsmaintenance.ajax.SessionTermination;
 import com.dotcms.repackage.javax.portlet.ActionRequest;
+import com.dotmarketing.business.APILocator;
 import com.dotcms.repackage.javax.portlet.ActionResponse;
 import com.dotcms.repackage.javax.portlet.PortletConfig;
 import com.dotcms.repackage.org.apache.struts.action.ActionForm;
@@ -107,7 +109,8 @@ public class KillSessionAction extends PortletAction {
 				if ((!req.getPortletSession().getId().equals(sessionId)) &&
 					(companyId.equals(sesCompanyId))) {
 
-					userSession.invalidate();
+					// login tokens first, so a remember-me cookie cannot log the browser back in
+					SessionTermination.end(userSession, APILocator::getUserAPI);
 				}
 			}
 			catch (Exception e) {

@@ -61,7 +61,8 @@ public class UserSessionAjax {
     }
 
     /**
-     * Invalidates a session specified by the token.
+     * Invalidates a session specified by the token, and the login tokens of the session's user (and
+     * of the administrator behind a Login As session), so a remember-me cookie cannot log it back in.
      *
      * @param token the token of the session to invalidate
      * @throws NoSuchUserException
@@ -81,10 +82,9 @@ public class UserSessionAjax {
 
         for (HttpSession session : sm.getUserSessions().values()) {
             if (validateSessionId(session.getId(), csrfToken, token)) {
-                User user = PortalUtil.getUser(session);
                 if (!callingSession.getId().equals(session.getId())) {
-                    session.setAttribute(SessionMonitor.IGNORE_REMEMBER_ME_ON_INVALIDATION, true);
-                    session.invalidate();
+                    // login tokens first: if that fails the session is left as it was, for a retry
+                    SessionTermination.end(session, APILocator::getUserAPI);
                     sessionInvalidated = true;
                     break;
                 } else {
@@ -100,7 +100,8 @@ public class UserSessionAjax {
     }
 
     /**
-     * Invalidates all sessions except for the current user's session.
+     * Invalidates all sessions except for the current user's session, and the login tokens of their
+     * users. A session whose login tokens cannot be invalidated is left as it is and logged.
      *
      * @throws NoSuchUserException
      * @throws DotDataException
@@ -112,8 +113,12 @@ public class UserSessionAjax {
         HttpSession callingSession = WebContextFactory.get().getSession();
         for (HttpSession session : sm.getUserSessions().values()) {
             if (!callingSession.getId().equals(session.getId())) {
-                session.setAttribute(SessionMonitor.IGNORE_REMEMBER_ME_ON_INVALIDATION, true);
-                session.invalidate();
+                try {
+                    SessionTermination.end(session, APILocator::getUserAPI);
+                } catch (DotDataException e) {
+                    Logger.error(this, "Could not invalidate the login tokens of the users of a session,"
+                            + " which is left as it is: " + e.getMessage(), e);
+                }
             }
         }
     }
@@ -139,7 +144,11 @@ public class UserSessionAjax {
             String obfSession = obfuscateSessionId(session.getId(), csrfToken);
             sessionInfo.put("obfSession", obfSession);
             sessionInfo.put("isCurrent", String.valueOf(session.getId().equals(callingSession.getId())));
-            User user = PortalUtil.getUser(session) == null ? APILocator.getUserAPI().getAnonymousUser() : PortalUtil.getUser(session);
+            // resolved without PortalUtil.getUser(session): that call signs out a session whose user was made inactive
+            User user = SessionTermination.sessionUser(session, APILocator::getUserAPI).orElse(null);
+            if (user == null) {
+                user = APILocator.getUserAPI().getAnonymousUser();
+            }
             sessionInfo.put("userId", user.getUserId());
             sessionInfo.put("userEmail", user.getEmailAddress());
             sessionInfo.put("userFullName", user.getFullName());
