@@ -21,7 +21,8 @@ import org.junit.platform.suite.api.Suite;
         JobProcessorDiscoveryTest.class,
     com.dotmarketing.factories.PublishAssetPermissionIT.class,
     com.dotmarketing.portlets.links.action.PublishLinksActionIT.class,
-    com.dotmarketing.portal.struts.PublishWebAssetActionIT.class
+    com.dotmarketing.portal.struts.PublishWebAssetActionIT.class,
+    com.dotcms.rendering.velocity.viewtools.DotCMSMacroWebAPIGalleryTest.class
 })
 public class Junit5Suite1 {
 
