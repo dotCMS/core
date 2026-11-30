@@ -266,13 +266,15 @@ one has to earn its place.
   release frequency.
 - **Check advisories** in OSV.dev, the GitHub Advisory Database and NVD. Record the sources, the
   date checked and whether any advisory applies. Absence of an advisory is not proof of safety.
-  If you cannot reach these sources, say so explicitly in the PR ("advisories not checked") so a
-  reviewer or CI dependency scan covers it — never describe an unchecked version as clean.
+  If you cannot reach these sources, that is a verification blocker: follow the last rule below.
 - **Keep updates scoped.** No unrelated upgrades or forced overrides. Prefer a compatible parent
   library update when a transitive dependency needs remediation. Review release notes for breaking
   changes; if an upgrade turns into a migration, stop and report rather than retrying speculative fixes.
-- **If you cannot verify these requirements, stop and report the blocker.** Do not add or upgrade the
-  dependency unless the developer explicitly accepts the identified risk.
+- **If you cannot verify any of these requirements, stop and report the blocker.** This is the one
+  rule for every unverifiable check, including unreachable advisory sources. Do not add or upgrade the
+  dependency unless the developer explicitly accepts the identified risk; if they do, state in the PR
+  which checks were not done (e.g. "advisories not checked") so a reviewer or CI dependency scan
+  covers them — never describe an unchecked version as clean.
 
 ### Removing
 - **Every library on the core classpath is potential public API.** OSGi plugins can import any
@@ -283,8 +285,8 @@ one has to earn its place.
 - **Confirm non-use beyond grep and `dependency:analyze`.** Check `ServiceLoader`/SPI registration,
   reflection and `Class.forName`, class names in config and the database, OSGi export lists
   (`dotCMS/src/main/resources/osgi/**/osgi-extra.conf`), and bytecode references from other jars.
-  Search with `rg -uu --glob '!*.class'` — some sources contain NUL bytes and are skipped as binary
-  by default. No grep finds class names assembled at runtime (string concatenation, values read
+  Search with `rg -uu -a --glob '!*.class'` — some sources contain NUL bytes, and without `-a`
+  (`--text`) ripgrep skips them as binary in recursive searches, even with `-uu`. No grep finds class names assembled at runtime (string concatenation, values read
   from config or the database), so a zero-hit search is evidence, not proof.
 - **Remove from both places**: the module `pom.xml` entry and the BOM `dependencyManagement` entry —
   unless the BOM entry still pins a transitive version (often for a CVE fix), in which case keep it.
