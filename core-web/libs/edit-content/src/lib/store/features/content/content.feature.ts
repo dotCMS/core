@@ -27,7 +27,7 @@ import {
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { transformFormDataFn } from '../../../utils/functions.util';
+import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
 import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
@@ -157,7 +157,14 @@ export function withContent() {
                     return false;
                 }
 
-                if (!store.uiState().isSidebarOpen || !store.contentlet()?.identifier) {
+                // A sidebar opened only for this item (content locked by someone else) loads its
+                // sections too, so it is waited for like a saved-open one (#38655).
+                const isSidebarOpen = resolveSidebarOpen(
+                    store.sidebarOpenOverride(),
+                    store.uiState().isSidebarOpen
+                );
+
+                if (!isSidebarOpen || !store.contentlet()?.identifier) {
                     return true;
                 }
 
@@ -246,7 +253,10 @@ export function withContent() {
                                             state: ComponentStatus.LOADED,
                                             initialContentletState: 'new',
                                             error: null,
-                                            hiddenFields: {}
+                                            hiddenFields: {},
+                                            // New content has no lock: a sidebar opened only for
+                                            // the previous item goes back to the saved preference.
+                                            sidebarOpenOverride: null
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
@@ -390,7 +400,17 @@ export function withContent() {
                                             url: `/dotAdmin/#/content/${contentlet.inode}`
                                         });
 
+                                        // A sidebar opened only for one item (content locked
+                                        // by someone else) belongs to that item: a different
+                                        // item goes back to the saved preference. A save or a
+                                        // locale switch keeps the identifier, so a sidebar the
+                                        // user closed stays closed (#38655).
+                                        const isSameItem =
+                                            store.contentlet()?.identifier ===
+                                            contentlet.identifier;
+
                                         patchState(store, {
+                                            ...(isSameItem ? {} : { sidebarOpenOverride: null }),
                                             contentType,
                                             currentSchemeId,
                                             schemes: parsedSchemes,

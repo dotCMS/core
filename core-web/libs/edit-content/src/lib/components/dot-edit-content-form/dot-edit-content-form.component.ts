@@ -12,6 +12,7 @@ import {
     effect,
     ElementRef,
     inject,
+    linkedSignal,
     OnInit,
     output,
     signal,
@@ -27,9 +28,11 @@ import {
 } from '@angular/forms';
 import { Router } from '@angular/router';
 
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { TabsModule } from 'primeng/tabs';
+import { TagModule } from 'primeng/tag';
 
 import { filter, take } from 'rxjs/operators';
 
@@ -63,6 +66,7 @@ import { DotEditContentStore } from '../../store/edit-content.store';
 import {
     generatePageEditUrl,
     generatePreviewUrl,
+    getTabErrorCounts,
     isFilteredType,
     isSingleColumnLayout,
     processFieldValue
@@ -98,6 +102,7 @@ import { DotEditContentFieldComponent } from '../dot-edit-content-field/dot-edit
     imports: [
         ReactiveFormsModule,
         DotEditContentFieldComponent,
+        TagModule,
         ButtonModule,
         TabsModule,
         DotContentletStatusBadgeComponent,
@@ -133,6 +138,7 @@ export class DotEditContentFormComponent implements OnInit {
     readonly #dotWorkflowEventHandlerService = inject(DotWorkflowEventHandlerService);
     readonly #dotWizardService = inject(DotWizardService);
     readonly #dotMessageService = inject(DotMessageService);
+    readonly #messageService = inject(MessageService);
     readonly #appRef = inject(ApplicationRef);
 
     /**
@@ -197,6 +203,46 @@ export class DotEditContentFormComponent implements OnInit {
     );
 
     /**
+     * The tab shown by the tabs component.
+     *
+     * Follows the store's `activeTab`, and resets whenever that changes (load, locale switch),
+     * but can also be moved locally. New content needs that: the store pins its `activeTab` to 0
+     * until the first save, so a switch through the store alone would leave the tabs where they
+     * were (#38655).
+     *
+     * @memberof DotEditContentFormComponent
+     */
+    readonly $activeIndex = linkedSignal(() => this.$store.activeTab());
+
+    /**
+     * Bumped on every status change of the form, and when the form is rebuilt. `FormGroup` is
+     * not a signal, so this is what lets {@link $tabErrorCounts} follow the form's validity.
+     */
+    readonly #$formStatusRevision = signal(0);
+
+    /**
+     * Error count of each tab with errors the author can see, shown as a red tag on the tab.
+     * Every broken validation rule counts (see {@link getTabErrorCounts}).
+     *
+     * Empty until a save has been attempted, the same gate the fields use for their errors, and
+     * updated live as the fields are fixed. Fields hidden by a custom field script do not count.
+     *
+     * @memberof DotEditContentFormComponent
+     */
+    readonly $tabErrorCounts = computed<ReadonlyMap<number, number>>(() => {
+        // Read for the dependency only.
+        this.#$formStatusRevision();
+        const tabs = this.$store.tabs();
+        const hiddenFields = this.$store.hiddenFields();
+
+        if (!this.$store.hasAttemptedSubmit() || !this.form) {
+            return new Map<number, number>();
+        }
+
+        return getTabErrorCounts(tabs, this.form, hiddenFields);
+    });
+
+    /**
      * FormGroup instance that contains the form controls for the fields in the content type
      *
      * @type {FormGroup}
@@ -222,6 +268,9 @@ export class DotEditContentFormComponent implements OnInit {
      * @memberof DotEditContentFormComponent
      */
     private formValueSubscription?: Subscription;
+
+    /** Subscription to the status changes of the current form, see {@link #$formStatusRevision}. */
+    #formStatusSubscription?: Subscription;
 
     /**
      * Tracks the last contentlet revision used to build the form (see {@link #revisionKeyOf}).
@@ -507,8 +556,11 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Initializes a listener for form value changes.
+     * Initializes the listeners for the form's value and status changes.
      * Automatically handles cleanup of previous subscriptions to avoid memory leaks.
+     *
+     * Status changes bump {@link #$formStatusRevision}, so the tab error tags follow the form's
+     * validity. It is also bumped once here, because the form may just have been rebuilt.
      *
      * @private
      * @memberof DotEditContentFormComponent
@@ -516,6 +568,12 @@ export class DotEditContentFormComponent implements OnInit {
     private initializeFormListener() {
         // Clean up any existing subscription before creating a new one
         this.formValueSubscription?.unsubscribe?.();
+        this.#formStatusSubscription?.unsubscribe();
+
+        this.#formStatusSubscription = this.form.statusChanges
+            .pipe(takeUntilDestroyed(this.#destroyRef))
+            .subscribe(() => this.#$formStatusRevision.update((revision) => revision + 1));
+        this.#$formStatusRevision.update((revision) => revision + 1);
 
         // Create new subscription
         this.formValueSubscription = this.form.valueChanges
@@ -540,6 +598,10 @@ export class DotEditContentFormComponent implements OnInit {
      * 2. If push publish is required, checks for available environments first
      * 3. For other cases, opens the workflow wizard
      *
+     * An invalid form is not sent. Its errors are shown instead: if the active tab has none, the
+     * first tab that has one is opened, then the editor scrolls to the first error and focuses it,
+     * and an error toast explains why nothing was saved.
+     *
      * @param {DotWorkflowActionParams} params - Parameters needed for the workflow action
      * @param {DotCMSWorkflowAction} params.workflow - The workflow action to execute
      * @param {string} params.inode - The content inode
@@ -560,11 +622,18 @@ export class DotEditContentFormComponent implements OnInit {
             // much the author has tabbed around. See BaseWrapperField.$hasError.
             this.$store.markSubmitAttempted();
             this.form.markAllAsTouched();
+            this.#openFirstTabWithErrors();
+            // The panel to scroll must be visible before anything is measured.
             this.changeDetectorRef.detectChanges();
-            this.$store.setFormStatus('invalid');
             requestAnimationFrame(() => {
                 this.scrollToFirstError();
             });
+            this.#messageService.add({
+                severity: 'error',
+                summary: this.#dotMessageService.get('edit.content.form.invalid.title'),
+                detail: this.#dotMessageService.get('edit.content.form.invalid.message')
+            });
+
             return;
         }
 
@@ -871,7 +940,7 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Updates the active tab index in the store.
+     * Updates the active tab index locally and in the store.
      *
      * This method is triggered by the PrimeNG Tabs component when the active tab changes.
      * It synchronizes the UI state with the store to maintain tab selection across renders.
@@ -884,7 +953,29 @@ export class DotEditContentFormComponent implements OnInit {
         if (isNaN(numberValue)) {
             return;
         }
-        this.$store.setActiveTab(numberValue);
+        this.#selectTab(numberValue);
+    }
+
+    /**
+     * Opens the first tab, left to right, with an error the author can see, unless the active
+     * tab already has one. Nothing moves when every error is in a field hidden by a script.
+     * Called after the save attempt is marked, so {@link $tabErrorCounts} already holds them.
+     */
+    #openFirstTabWithErrors(): void {
+        const tabsWithErrors = [...this.$tabErrorCounts().keys()];
+
+        if (tabsWithErrors.length && !tabsWithErrors.includes(this.$activeIndex())) {
+            this.#selectTab(tabsWithErrors[0]);
+        }
+    }
+
+    /**
+     * Shows a tab. The local signal moves the tabs even for new content, whose store tab is
+     * pinned to 0 (see {@link $activeIndex}); the store keeps the choice in the UI state.
+     */
+    #selectTab(index: number): void {
+        this.$activeIndex.set(index);
+        this.$store.setActiveTab(index);
     }
 
     /**
@@ -976,8 +1067,12 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Scrolls to the first field with validation errors and focuses on it for better accessibility.
-     * Uses smooth scrolling with proper offset calculation and fallback mechanisms.
+     * Scrolls to the first visible field with validation errors and focuses its first control.
+     *
+     * Markers inside a hidden tab panel or a field hidden by a custom field script are skipped:
+     * they measure as zero and would send the scroll to a meaningless position. The focus uses
+     * `preventScroll` so it does not fight the smooth scroll; a field with nothing focusable
+     * (some custom fields, Monaco) is only scrolled to.
      */
     scrollToFirstError(): void {
         // Searched from this form's own element, not the document: the side-panel editor
@@ -989,13 +1084,12 @@ export class DotEditContentFormComponent implements OnInit {
             return;
         }
 
-        const errorElements = host.querySelectorAll<HTMLDivElement>('.field-error-marker');
+        // Tab panels are not lazy, so the inactive ones hold markers too. PrimeNG hides them with
+        // the `hidden` attribute; the template hides fields with the `hidden` class.
+        const firstErrorField = Array.from(
+            host.querySelectorAll<HTMLDivElement>('.field-error-marker')
+        ).find((marker) => !marker.closest('[hidden], .hidden'));
 
-        if (errorElements.length === 0) {
-            return;
-        }
-
-        const firstErrorField = errorElements[0];
         if (!firstErrorField) {
             return;
         }
@@ -1010,6 +1104,21 @@ export class DotEditContentFormComponent implements OnInit {
         }
 
         this.#scrollToElement(firstErrorField, scrollContainer);
+        this.#focusField(firstErrorField);
+    }
+
+    /**
+     * Focuses the first focusable control of the field the error marker belongs to. The marker is
+     * the first child of `dot-card-field`, which wraps the field's label and control.
+     */
+    #focusField(marker: HTMLElement): void {
+        const control = marker
+            .closest('dot-card-field')
+            ?.querySelector<HTMLElement>(
+                'input, textarea, select, button, [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
+            );
+
+        control?.focus({ preventScroll: true });
     }
 
     /**
