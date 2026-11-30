@@ -426,19 +426,28 @@ public class ESContentFactoryImpl implements ContentletFactory {
         return count;
 	}
 
+	/**
+	 * Searches the content database using the supplied structure's field definitions.
+	 */
 	@Override
 	public List<Map<String, Serializable>> DBSearch(Query query, List<Field> fields, String structureInode) throws ValidationException,
 			DotDataException {
 	    Map<String, Field> velVarfieldsMap = null;
         Map<String, Field> fieldsMap = null;
         try {
-            fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+            fieldsMap = new HashMap<>();
+            for (final Field field : fields) {
+                fieldsMap.put(field.getFieldContentlet(), field);
+            }
         } catch (Exception e) {
             Logger.error(ESContentFactoryImpl.class,e.getMessage(),e);
             throw new DotDataException(e.getMessage(), e);
         }
         try {
-            velVarfieldsMap = UtilMethods.convertListToHashMap(fields, "getVelocityVarName", String.class);
+            velVarfieldsMap = new HashMap<>();
+            for (final Field field : fields) {
+                velVarfieldsMap.put(field.getVelocityVarName(), field);
+            }
         } catch (Exception e) {
             Logger.error(ESContentFactoryImpl.class,e.getMessage(),e);
             throw new DotDataException(e.getMessage(), e);
@@ -2439,7 +2448,10 @@ public class ESContentFactoryImpl implements ContentletFactory {
 	            List<Field> fields = FieldsCache.getFieldsByStructureVariableName(st.getVelocityVarName());
 	            Map<String, Field> fieldsMap;
 	            try {
-	                fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+	                fieldsMap = new HashMap<>();
+	                for (final Field field : fields) {
+	                    fieldsMap.put(field.getFieldContentlet(), field);
+	                }
 	            } catch (Exception e) {
 	                Logger.error(ESContentFactoryImpl.class, e.getMessage(), e);
 	                result.setQuery(query);
@@ -2578,7 +2590,10 @@ public class ESContentFactoryImpl implements ContentletFactory {
 
 	        Map<String, Field> fieldsMap;
 	        try {
-	            fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+	            fieldsMap = new HashMap<>();
+	            for (final Field field : fields) {
+	                fieldsMap.put(field.getFieldContentlet(), field);
+	            }
 	        } catch (Exception e) {
 	            Logger.error(ESContentFactoryImpl.class, e.getMessage(), e);
 	            return sortBy;
