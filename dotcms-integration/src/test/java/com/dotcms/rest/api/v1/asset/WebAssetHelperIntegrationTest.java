@@ -245,20 +245,25 @@ public class WebAssetHelperIntegrationTest {
     /**
      * Method to test :  {@link WebAssetHelper#getAssetInfo(String, User)}
      * Given Scenario: Assuming a limited user has no access to sub-folders we want to test that they can't access them.
-     * So we give our limited user Chris access to the parent folder /foo/bar/ but not to the sub-folder /foo/bar/bar2/
-     * then we feed our helper method getAssetInfo with a valid folder path /foo/bar/
-     * Expected Result: We should get access to the root folder but not to the sub-folders
+     * So we give our limited user Chris read access to a parent folder of this test's own, but not to its sub-folder,
+     * then we feed our helper method getAssetInfo with the parent folder path.
+     * The parent folder is not the shared {@code bar}: other methods in this class give Chris read access to
+     * sub-folders of {@code bar}, and the permission check caches that decision for up to a minute
+     * ({@code cache.permissionshortlived.seconds}), so {@code resetPermissionsUnder(bar)} would not hide them yet.
+     * Expected Result: We should get access to the parent folder but not to the sub-folders
      * @throws DotDataException
      * @throws DotSecurityException
      */
     @Test
     public void TestLimitedUserHasNoAccessToSubFolders() throws DotDataException, DotSecurityException {
-        //Create a sub-folder
+        //Create a parent folder only this test uses, with a sub-folder and a sub-sub-folder
+        final Folder parent = new FolderDataGen().site(host)
+                .name(String.format("limited-%s", RandomStringUtils.randomAlphabetic(5))).nextPersisted();
         final String folderName = String.format("bar-%s", RandomStringUtils.randomAlphabetic(5));
-        final Folder subBar = new FolderDataGen().parent(bar).name(folderName).nextPersisted();
+        final Folder subBar = new FolderDataGen().parent(parent).name(folderName).nextPersisted();
         final String subFolderName = String.format("sub-bar-%s", RandomStringUtils.randomAlphabetic(5));
         new FolderDataGen().site(host).parent(subBar).name(subFolderName).nextPersisted();
-        final String folderPath = parentFolderPath();
+        final String folderPath = String.format("//%s/%s/", host.getHostname(), parent.getName());
         //Bring in our limited user
         final User chrisPublisherUser = TestUserUtils.getChrisPublisherUser(host);
         //Give him access to the parent folder
@@ -267,11 +272,11 @@ public class WebAssetHelperIntegrationTest {
         final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
         permissionAPI.save(siteReadPermissions, host, APILocator.systemUser(), false);
 
-        final Permission fooReadPermissions = new Permission(bar.getPermissionId(),
+        final Permission fooReadPermissions = new Permission(parent.getPermissionId(),
                 APILocator.getRoleAPI().getUserRole(chrisPublisherUser).getId(), PermissionAPI.PERMISSION_READ );
-        permissionAPI.save(fooReadPermissions,  bar, APILocator.systemUser(), false);
-        //Here we break the chain by not giving him access to the sub-folder bar2
-        permissionAPI.resetPermissionsUnder(bar);
+        permissionAPI.save(fooReadPermissions, parent, APILocator.systemUser(), false);
+        //Here we break the chain by not giving him access to the sub-folder
+        permissionAPI.resetPermissionsUnder(parent);
 
         Logger.info(this, "TestGetFolderInfo  ::  " +folderPath );
         WebAssetHelper webAssetHelper = WebAssetHelper.newInstance();
@@ -289,7 +294,8 @@ public class WebAssetHelperIntegrationTest {
         FolderView folderView = (FolderView) assetInfo;
         //But no sub-folders should be returned
         Assert.assertNotNull(folderView.subFolders());
-        Assert.assertTrue(folderView.subFolders().isEmpty());
+        Assert.assertTrue("sub-folders the limited user should not see: " + folderView.subFolders(),
+                folderView.subFolders().isEmpty());
     }
 
     /**
