@@ -3046,7 +3046,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 						submitter.submit(() -> {
 
 									if(submitter.isAborting()){
-										Logger.debug(getClass(),()->"Bulk Actions Halted!");
+										Logger.info(getClass(),()->"Bulk Actions Halted!");
 										return;
 									}
 
