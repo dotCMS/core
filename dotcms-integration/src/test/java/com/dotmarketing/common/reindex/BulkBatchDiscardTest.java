@@ -37,6 +37,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -76,6 +77,7 @@ public class BulkBatchDiscardTest {
 
     private static User systemUser;
     private static ContentType contentType;
+    private static final Set<String> createdIdentifiers = new HashSet<>();
     private static ReindexQueueAPI reindexQueueAPI;
     private static ContentletIndexAPI indexAPI;
 
@@ -96,10 +98,38 @@ public class BulkBatchDiscardTest {
                 .nextPersisted();
     }
 
-    /** Restores the reindex thread and clears anything left in the journal. */
+    /**
+     * Removes the journal rows of the contentlets this class created and keeps the worker paused. The oversized
+     * document's failure row stays in the journal on purpose, and the suite's per-test indexer
+     * tracker would otherwise find a non-empty queue, unpause the worker and wait 60 seconds for
+     * rows the worker can never index: it pauses itself on the oversized row.
+     * {@code deleteReindexAndFailedRecords} cannot be used here, it only removes rows at
+     * priority 300 and above, while these rows sit at 100 and 101.
+     */
+    @After
+    public void clearJournal() throws Exception {
+        deleteOwnJournalRows();
+        ReindexThread.pause();
+    }
+
+    /** Deletes every journal row, at any priority, of an identifier this class created. */
+    private static void deleteOwnJournalRows() throws Exception {
+        if (createdIdentifiers.isEmpty()) {
+            return;
+        }
+        final DotConnect dc = new DotConnect().setSQL(
+                "delete from dist_reindex_journal where ident_to_index in ("
+                        + createdIdentifiers.stream().map(id -> "?")
+                        .collect(Collectors.joining(",")) + ")");
+        createdIdentifiers.forEach(dc::addParam);
+        dc.loadResult();
+        createdIdentifiers.clear();
+    }
+
+    /** Restores the reindex thread and clears the journal rows of the contentlets this class created. */
     @AfterClass
     public static void cleanUp() throws Exception {
-        reindexQueueAPI.deleteReindexAndFailedRecords();
+        deleteOwnJournalRows();
         Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false);
         ReindexThread.unpause();
     }
@@ -285,10 +315,12 @@ public class BulkBatchDiscardTest {
 
     /** Creates a contentlet of the test type without indexing it on save. */
     private static Contentlet newContentlet(final String body) {
-        return new ContentletDataGen(contentType)
+        final Contentlet contentlet = new ContentletDataGen(contentType)
                 .setProperty("body", body)
                 .setPolicy(IndexPolicy.DEFER)
                 .nextPersisted();
+        createdIdentifiers.add(contentlet.getIdentifier());
+        return contentlet;
     }
 
     /**
