@@ -1592,7 +1592,38 @@ describe('DotContentDriveShellComponent', () => {
                 expect(messageGet()).toHaveBeenCalledWith(
                     'content-drive.import.toast.failed',
                     'blogs.csv',
-                    'Content type [Blog] not found'
+                    'Content type [Blog] not found',
+                    '0',
+                    '0',
+                    '0'
+                );
+            });
+
+            /**
+             * PR #38054 review (spec FR-020, US5 scenario 3): a failed import still says how many
+             * rows it created, updated and failed before it stopped.
+             */
+            it('should keep the counts when the import failed part way', () => {
+                settle(
+                    imported({
+                        successCount: 12,
+                        createdCount: 10,
+                        updatedCount: 2,
+                        failedCount: 1,
+                        message: 'Connection reset'
+                    })
+                );
+
+                expect(messageService.add).toHaveBeenCalledWith(
+                    expect.objectContaining({ severity: 'error' })
+                );
+                expect(messageGet()).toHaveBeenCalledWith(
+                    'content-drive.import.toast.failed',
+                    'blogs.csv',
+                    'Connection reset',
+                    '10',
+                    '2',
+                    '1'
                 );
             });
         });

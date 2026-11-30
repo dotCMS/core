@@ -34,6 +34,13 @@ import {
 const MAX_UNCLAIMED_IMPORT_COMPLETIONS = 20;
 
 /**
+ * How many reported imports are remembered, so a second announcement of one is ignored. A failed
+ * job is announced twice within moments, so the most recent ones are all that is needed; past this
+ * bound the oldest are forgotten, and the list doesn't grow for as long as the tab stays open.
+ */
+const MAX_SETTLED_IMPORT_JOBS = 50;
+
+/**
  * How often tracked imports are read, in case their completion event is missed (PR #38054
  * review). Slower than the preview's poll: nobody is waiting on the dialog, and the event usually
  * ends the run first.
@@ -98,7 +105,9 @@ export function withImportRuns() {
                 delete remaining[event.jobId];
                 patchState(store, {
                     importJobs: remaining,
-                    settledImportJobs: [...store.settledImportJobs(), event.jobId]
+                    settledImportJobs: [...store.settledImportJobs(), event.jobId].slice(
+                        -MAX_SETTLED_IMPORT_JOBS
+                    )
                 });
 
                 const created = event.created ?? 0;

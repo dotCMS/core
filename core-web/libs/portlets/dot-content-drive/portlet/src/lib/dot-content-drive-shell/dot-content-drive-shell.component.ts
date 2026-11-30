@@ -1161,8 +1161,9 @@ export class DotContentDriveShellComponent implements OnDestroy {
 
     /**
      * The toast for a finished CSV import (#37896): the created, updated and failed counts, as a
-     * success, or a warning when some rows failed; or the server's message, as an error, when the
-     * import failed before it could place any row.
+     * success, or a warning when some rows failed. When the import failed, it is an error that
+     * gives the server's message and still the counts, since rows may have been saved before it
+     * stopped (FR-020).
      *
      * @param result the import's outcome
      */
@@ -1176,7 +1177,10 @@ export class DotContentDriveShellComponent implements OnDestroy {
                 detail: this.#dotMessageService.get(
                     'content-drive.import.toast.failed',
                     result.actionName,
-                    result.message
+                    result.message,
+                    String(result.createdCount ?? 0),
+                    String(result.updatedCount ?? 0),
+                    String(result.failedCount)
                 ),
                 life: ERROR_MESSAGE_LIFE
             };

@@ -143,9 +143,9 @@
                 }
 
                 <!-- Errors first, since they are the rows that will be skipped, then Warnings, then the
-                 server's information; each a
-                 section the user opens and closes on its own, both open at first. A section with nothing in it is left out, and with
-                 neither there is no box at all (FR-012). -->
+                 server's information; each a section the user opens and closes on its own, all
+                 closed at first. A section with nothing in it is left out, and with none there is
+                 no box at all (FR-012). -->
                 @if (
                     $previewErrors().length || $previewWarnings().length || $previewInfo().length
                 ) {

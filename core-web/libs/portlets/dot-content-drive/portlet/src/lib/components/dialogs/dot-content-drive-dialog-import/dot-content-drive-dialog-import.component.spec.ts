@@ -683,8 +683,9 @@ describe('DotContentDriveDialogImportComponent', () => {
         });
     });
 
-    describe('placement notice (FR-011)', () => {
-        it('leaves where rows land to the preview, which knows the file', () => {
+    /** Session 2026-11-30: the form no longer explains placement; the preview shows it. */
+    describe('placement in the form', () => {
+        it('leaves where content is saved to the preview, which knows the file', () => {
             setup();
 
             expect(spectator.query(byTestId('import-placement-notice'))).toBeFalsy();
@@ -963,7 +964,8 @@ describe('DotContentDriveDialogImportComponent', () => {
             ).not.toContain('//demo.dotcms.com/news/');
         });
 
-        describe('rows that land away from the folder being viewed', () => {
+        /** FR-011: the preview says when no row goes to the folder being viewed. */
+        describe('rows saved away from the folder being viewed (FR-011)', () => {
             const elsewhere = () => spectator.query(byTestId('import-destination-elsewhere'));
             const viewing = (path: string | undefined) =>
                 vi.mocked(spectator.inject(DotContentDriveStore).path).mockReturnValue(path);

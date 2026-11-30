@@ -1233,6 +1233,19 @@ describe('withActionExecution', () => {
             expect(readImportOutcome).not.toHaveBeenCalled();
         });
 
+        /** PR #38054 bot review: the list of reported imports must not grow without end. */
+        it('should keep only the most recent reported imports', () => {
+            build();
+
+            Array.from({ length: 80 }, (_, index) => `import-${index}`).forEach((jobId) => {
+                store.startImportRun(jobId, 'blogs.csv');
+                importSocketEvents.next({ ...finished, jobId });
+            });
+
+            expect(store.settledImportJobs().length).toBeLessThanOrEqual(50);
+            expect(store.settledImportJobs()).toContain('import-79');
+        });
+
         it('should stop reading a job once its completion arrived', () => {
             build();
             store.startImportRun('import-1', 'blogs.csv');

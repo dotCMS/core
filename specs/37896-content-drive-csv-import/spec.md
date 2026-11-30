@@ -40,7 +40,9 @@ Other decisions:
 - Q: Can the user import when the preview has errors? → A: Yes, exactly as Content Search: rows
   with errors are skipped, after a warning and confirmation.
 - Q: Which columns does the sample CSV have? → A: The same as legacy. The new endpoint returns the
-  file Content Search produces for that content type.
+  file Content Search produces for that content type. (Changed: there is no new endpoint. Main
+  moved Content Search's download to `/api/v1/content/_import/_template`, and the Drive uses it;
+  see FR-024.)
 - **Workflow actions**: the existing endpoint Content Search's import already uses,
   `GET /api/v1/workflow/initialactions/contenttype/{id}`, is enough. It returns the actions the user
   may run on new content of that type. No new endpoint is created.
@@ -67,7 +69,8 @@ Other decisions:
 - Warnings and errors in the preview are listed **in line-number order**, so a row's problems can be
   found by its line.
 - The sample CSV endpoint is a **REST equivalent** of Content Search's sample download. Content
-  Search keeps its own download unchanged.
+  Search keeps its own download unchanged. (Changed: both now use the same endpoint,
+  `/api/v1/content/_import/_template`; see FR-024.)
 
 ### Session 2026-10-12 (PR #37995 review, second round)
 
@@ -189,6 +192,31 @@ items below are updated to match:
     the field is unique per site and the items are on different sites.
   - The note on unique fields is informational, not a warning.
 
+### Session 2026-11-30 (PR #38054 review)
+
+The spec review of the implementation found decisions the spec didn't record, two gaps in the
+code, and one limitation. They are recorded here and in the items they change:
+
+- **The summary gives one "Will import" count**: the items that will be created plus those that
+  will be updated, with the split shown on hover. It replaces two separate counts.
+- **Content Type is prefilled** from the Drive's content type filter when that filter holds
+  exactly one type and the user can write to it.
+- **The writable content types endpoint leaves out the types the caller names** (`exclude`); it
+  doesn't leave out Host by itself, since other callers may need it. The Drive always names Host.
+- **A failed import still reports its counts.** The toast gives the server's message and the
+  created, updated and failed counts, since rows may have been saved before it stopped (FR-020;
+  the code didn't do this).
+- **A missed completion event no longer leaves the status spinning.** The Drive also reads its
+  running imports every few seconds and ends the status from whichever arrives first.
+- **Known limitation: an import that finishes while the page reloads is not reported.** After a
+  reload, the Drive restores only imports that are still running, so one that ended during the
+  reload shows no summary. Uploads, folder copies and folder deletes have the same gap. It is to be
+  fixed for every kind of background run at once, not for imports alone (dotCMS/core#38378).
+- **Every job queue starts jobs sooner.** The job queue now wakes an idle worker as soon as a job
+  is created, instead of waiting for its next poll (up to 30 seconds after a quiet period). It
+  applies to every queue, not only imports. A job can now finish before the response that created
+  it returns; the Drive keeps such a completion until it tracks the job.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Import a CSV from Content Drive (Priority: P1)
@@ -294,7 +322,8 @@ warning names the unknown column. Nothing is created.
 1. **Given** a complete form, **When** the user clicks Preview, **Then** the dialog shows a loading
    state until the preview is ready, and no content is created.
 2. **Given** the preview is ready, **When** the user reads it, **Then** it shows a summary with
-   rows read, headers matched, key fields used, items to create and items to update.
+   rows read, headers matched, key fields used, and how many items will be imported (created plus
+   updated, the split shown on hover).
 3. **Given** the preview is ready, **When** the user reads the summary, **Then** it shows where the
    rows will land: how many rows go to each site/folder (for example
    "//demo.dotcms.com/news/, 12 rows"), including rows going to the content type's default
@@ -424,7 +453,9 @@ no data rows, the form is still filled in, and replacing the file lets the user 
 - **FR-004**: Content Type MUST use the shared single-select content type selector, which loads
   content types page by page and searches them on the server. It MUST list only the content types
   the user has write permission on, excluding Host, as Content Search's import does. The server MUST
-  provide that list, paged and searchable.
+  provide that list, paged and searchable, leaving out the types the caller names; the Drive names
+  Host. When the Drive is filtered by exactly one type the user can write to, Content Type MUST be
+  prefilled with it.
 - **FR-005**: Language MUST list every language plus a "Multilingual file" option, MUST be
   prefilled with the working language, and the chosen language MUST always be sent to the import
   (never left empty).
@@ -444,7 +475,8 @@ no data rows, the form is still filled in, and replacing the file lets the user 
   manual testing: the form no longer explains placement, because the preview shows it for the
   actual file. See the 2026-11-30 session.)
 - **FR-012**: Preview MUST run the import without writing anything and show a summary (rows read,
-  headers matched, key fields, items to create, items to update), then errors, warnings and info
+  headers matched, key fields, and items that will be imported, created plus updated, with the
+  split on hover), then errors, warnings and info
   notes, in that order, as separate groups with counts. Each entry MUST show its line number, field
   and value when known; the same problem (same code, field and value) on several lines MUST be
   shown once, naming all its lines. Each group MUST be collapsible on its own and start closed; a group with no
@@ -508,7 +540,8 @@ no data rows, the form is still filled in, and replacing the file lets the user 
   as Content Search's preview.
 - **SC-003**: In every preview, warnings and errors appear in ascending line-number order.
 - **SC-004**: A user can keep working in the Drive while an import runs, and after a reload still
-  sees the import running and, when it ends, its summary.
+  sees the import running and, when it ends, its summary. (Not for an import that ends during the
+  reload itself; see the known limitation in the 2026-11-30 PR review session.)
 - **SC-005**: Every failed preview, failed start or failed import tells the user the server's error;
   no failure ends with a blank or stuck dialog or a toast with no message.
 - **SC-006**: In two tabs browsing different sites, each import resolves File and Image references
@@ -522,7 +555,9 @@ no data rows, the form is still filled in, and replacing the file lets the user 
   screens) is the reference. It is not changed or removed. The server's REST import, which already
   powers both validation and import as background jobs, is reused and gains an optional site
   parameter. The importer itself gets the fixes listed in the 2026-11-30 session (message levels,
-  and errors for cases it reported wrongly), which Content Search's import shares. The sample CSV comes from the CSV template endpoint next to it, which Content Search's
+  and errors for cases it reported wrongly), which Content Search's import shares. The job queue
+  wakes an idle worker when a job is created, for every queue (see the 2026-11-30 PR review
+  session). The sample CSV comes from the CSV template endpoint next to it, which Content Search's
   import also downloads from. The Drive's Upload control
   changes: it is always available and becomes a menu in every folder.
 - **Backward-compatibility expectations**: Content Search's import keeps working, with the
