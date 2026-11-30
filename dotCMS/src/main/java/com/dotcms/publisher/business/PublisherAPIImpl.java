@@ -1103,6 +1103,25 @@ public class PublisherAPIImpl extends PublisherAPI{
 		return res;
 	}
 
+	/**
+	 * Starts the bundle's attempts again from zero when its push is scheduled again. Without it, a
+	 * bundle that had used up its attempts before being pushed again would be given up by the audit
+	 * pass as soon as its rows came due, and the new push would never be sent. A bundle with no audit
+	 * row yet has nothing to reset.
+	 *
+	 * @param bundleId the bundle whose push was scheduled again
+	 * @throws DotPublisherException the audit row could not be read or saved
+	 */
+	private void resetAttempts(final String bundleId) throws DotPublisherException {
+		final PublishAuditAPI publishAuditAPI = APILocator.getPublishAuditAPI();
+		final PublishAuditStatus audit = publishAuditAPI.getPublishAuditStatus(bundleId);
+		if (audit != null && audit.getStatus() != null && audit.getStatusPojo() != null
+				&& audit.getStatusPojo().getNumTries() > 0) {
+			audit.getStatusPojo().setNumTries(0);
+			publishAuditAPI.updatePublishAuditStatus(bundleId, audit.getStatus(), audit.getStatusPojo());
+		}
+	}
+
 	@WrapInTransaction
 	@Override
 	public void publishBundleAssets(final String bundleId, final Date publishDate)
@@ -1122,6 +1141,7 @@ public class PublisherAPIImpl extends PublisherAPI{
 			Logger.error(getClass(), "Error updating bundles in publishing queue");
 			throw new DotPublisherException("Error updating bundles in publishing queue", e);
 		}
+		resetAttempts(bundleId);
 	}
 
 	@WrapInTransaction
@@ -1143,6 +1163,7 @@ public class PublisherAPIImpl extends PublisherAPI{
 			Logger.error(getClass(), "Error updating bundles in publishing queue");
 			throw new DotPublisherException("Error updating bundles in publishing queue", e);
 		}
+		resetAttempts(bundleId);
 	}
 
 	@WrapInTransaction

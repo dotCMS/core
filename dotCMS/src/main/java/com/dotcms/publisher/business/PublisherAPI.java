@@ -154,6 +154,7 @@ public abstract class PublisherAPI {
 	/**
 	 * Sets the publish date and the publish operation type to the elements of
 	 * the publishing queue contained in the bundle with the given bundleId.
+	 * The bundle's publish attempts start again from zero, since this schedules a new push.
 	 * 
 	 * @param bundleId
 	 * @param publishDate
@@ -164,6 +165,7 @@ public abstract class PublisherAPI {
 	/**
 	 * Sets the expire date and the unpublish operation type to the elements of
 	 * the publishing queue contained in the bundle with the given bundleId.
+	 * The bundle's publish attempts start again from zero, since this schedules a new push.
 	 * 
 	 * @param bundleId
 	 * @param expireDate
