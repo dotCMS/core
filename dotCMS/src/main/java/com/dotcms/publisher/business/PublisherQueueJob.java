@@ -622,10 +622,10 @@ public class PublisherQueueJob implements StatefulJob {
 
 	/**
 	 * Updates the local Publish Audit History with the information retrieved from a remote
-	 * end-point. When the tracking map is empty there is nothing to aggregate, and the status is
-	 * left as it is. A bundle a receiver refused that only has queue rows for a later date keeps its
-	 * status and attempts, so its scheduled push is not given up before it runs. A refused bundle
-	 * with no queue rows counts an attempt on every pass that leaves it failed, since nothing will
+	 * end-point. When the tracking map is empty there is nothing to aggregate, and the bundle is
+	 * marked {@link Status#FAILED_TO_SEND_TO_ALL_GROUPS} so it is sent again. A bundle a receiver
+	 * refused that only has queue rows for a later date keeps its status and attempts, so its
+	 * scheduled push is not given up before it runs. A refused bundle with no queue rows counts an attempt on every pass that leaves it failed, since nothing will
 	 * send it again.
 	 *
 	 * @param bundleAudit         The {@link PublishAuditStatus} object that contains the audit
@@ -649,7 +649,11 @@ public class PublisherQueueJob implements StatefulJob {
 		final int totalEndpoints = countEndpoints(endpointTrackingMap);
 		if (totalEndpoints == 0) {
 			// No endpoint left to ask (all were deleted or switched to sending). Zero of zero would read
-			// as "publishing on all endpoints" and keep the retry from going to their replacements.
+			// as "publishing on all endpoints". The bundle is marked failed instead, since an in-flight
+			// status would keep it out of the queue query and the retry would never reach the
+			// replacements. The send counts the attempt.
+			pubAuditAPI.updatePublishAuditStatus(bundleAudit.getBundleId(),
+					Status.FAILED_TO_SEND_TO_ALL_GROUPS, bundleAudit.getStatusPojo());
 			return;
 		}
 		final PublishAuditHistory localHistory = bundleAudit.getStatusPojo();

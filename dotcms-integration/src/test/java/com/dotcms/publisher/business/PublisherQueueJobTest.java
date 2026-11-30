@@ -1112,9 +1112,9 @@ public class PublisherQueueJobTest {
      * then deleted and a replacement added to the same environment, so the poll has no endpoint
      * left to ask.
      * <p>
-     * Expected result: with nothing to aggregate the audit status is left as it was, instead of
-     * reading as "publishing on all endpoints", so the re-check after the poll does not skip the
-     * bundle and the retry goes to the replacement endpoint.
+     * Expected result: with nothing to aggregate the bundle is marked failed, instead of reading
+     * as "publishing on all endpoints", so the re-check after the poll does not skip the bundle and
+     * the retry goes to the replacement endpoint.
      */
     @Test
     public void test_execute_trackedEndpointDeleted_retryGoesToReplacement() throws Exception {
@@ -1138,6 +1138,57 @@ public class PublisherQueueJobTest {
                         Status.FAILED_TO_SEND_TO_ALL_GROUPS, history);
                 assertTrue("The failed bundle must be in the list of bundles to send",
                         isBundleQueued(bundle.getId()));
+
+                runJobOnce();
+
+                assertEquals("The retry must be sent to the replacement endpoint", 1, receiver.uploads());
+            } finally {
+                cleanUpAudit(bundle);
+                PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+                PublisherTestUtil.cleanBundleEndpointEnv(bundle, replacement, environment);
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob#execute}
+     * <p>
+     * Given scenario: a bundle was sent to the only endpoint its audit tracks and is waiting for
+     * that endpoint's answer. The endpoint was then deleted and a replacement added to the same
+     * environment, so the poll has no endpoint left to ask.
+     * <p>
+     * Expected result: the first run marks the bundle failed, since its in-flight status keeps it
+     * out of the list of bundles to send, and the next run sends the retry to the replacement.
+     */
+    @Test
+    public void test_execute_inFlightTrackedEndpointDeleted_retryGoesToReplacement() throws Exception {
+        try (AuditStub receiver = new AuditStub(List.of())) {
+            final User user = TestUserUtils.getAdminUser();
+            final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                    .nextPersisted();
+            final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+            final PublishingEndPoint replacement = PublisherTestUtil.createEndpoint(environment);
+            replacement.setPort(String.valueOf(receiver.port()));
+            APILocator.getPublisherEndPointAPI().updateEndPoint(replacement);
+            final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+            try {
+                PublisherAPI.getInstance().addContentsToPublish(
+                        list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+                // The audit tracks an endpoint that no longer exists, still waiting for its answer
+                seedAudit(bundle, environment,
+                        Map.of(java.util.UUID.randomUUID().toString(), Status.BUNDLE_SENT_SUCCESSFULLY));
+                final PublishAuditHistory history = APILocator.getPublishAuditAPI()
+                        .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+                APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                        Status.BUNDLE_SENT_SUCCESSFULLY, history);
+                assertFalse("An in-flight bundle must not be in the list of bundles to send",
+                        isBundleQueued(bundle.getId()));
+
+                runJobOnce();
+
+                assertEquals("The bundle must be marked failed when no tracked endpoint is left",
+                        Status.FAILED_TO_SEND_TO_ALL_GROUPS,
+                        APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatus());
 
                 runJobOnce();
 
