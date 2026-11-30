@@ -253,18 +253,18 @@ public class OpenAIVisionAPIImpl implements AIVisionAPI {
         return Optional.ofNullable(promptCache.get(promptHash, k -> {
             try {
                 JSONObject parsedPromptJson = new JSONObject(parsedPrompt);
-                Logger.debug(this.getClass(), "parsedPromptJson: " + parsedPromptJson.toString());
+                Logger.debug(this.getClass(), () -> "parsedPromptJson: " + parsedPromptJson.toString());
 
                 final JSONObject openAIResponse = APILocator.getDotAIAPI()
                         .getCompletionsAPI()
                         .raw(parsedPromptJson, APILocator.systemUser().getUserId());
 
                 Logger.debug(OpenAIImageTaggingContentListener.class.getName(),
-                        "OpenAI Response: " + openAIResponse.toString());
+                        () -> "OpenAI Response: " + openAIResponse.toString());
 
                 final JSONObject parsedResponse = parseAIResponse(openAIResponse);
                 Logger.debug(OpenAIImageTaggingContentListener.class.getName(),
-                        "parsedResponse: " + parsedResponse.toString());
+                        () -> "parsedResponse: " + parsedResponse.toString());
 
                 return Tuple.of(parsedResponse.getString(AI_VISION_ALT_TEXT_VARIABLE),
                         parsedResponse.getJSONArray(AI_VISION_TAG_FIELD));
@@ -387,7 +387,7 @@ public class OpenAIVisionAPIImpl implements AIVisionAPI {
                         .getDataFile()).getOrElseThrow(DotRuntimeException::new);
 
         Logger.debug(OpenAIImageTaggingContentListener.class.getCanonicalName(),
-                "Transformed file: " + transformedFile.getAbsolutePath());
+                () -> "Transformed file: " + transformedFile.getAbsolutePath());
         try {
             return java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(transformedFile.toPath()));
         } catch (Exception e) {

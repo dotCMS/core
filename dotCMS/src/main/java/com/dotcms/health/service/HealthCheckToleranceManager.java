@@ -49,7 +49,7 @@ public class HealthCheckToleranceManager {
         // CRITICAL: During startup phase, do NOT apply tolerance logic
         // Startup failures should return genuine DOWN status (503) so K8s doesn't route traffic
         if (isInStartupPhase) {
-            Logger.debug(this, String.format(
+            Logger.debug(this, () -> String.format(
                 "Health check '%s' in startup phase - tolerance logic disabled, returning actual status: %s",
                 checkName, originalResult.status()
             ));
@@ -65,7 +65,7 @@ public class HealthCheckToleranceManager {
         // MONITOR_MODE converts DOWN->DEGRADED and we should preserve this conversion
         // Don't apply additional tolerance logic to results that are already converted by monitor mode
         if (originalResult.status() == HealthStatus.DEGRADED && isMonitorModeResult(checkName)) {
-            Logger.debug(this, String.format(
+            Logger.debug(this, () -> String.format(
                 "Health check '%s' already converted to DEGRADED by monitor mode - preserving status",
                 checkName
             ));
@@ -414,7 +414,7 @@ public class HealthCheckToleranceManager {
     public boolean removeFailureWindow(String checkName) {
         HealthCheckFailureWindow removed = failureWindows.remove(checkName);
         if (removed != null) {
-            Logger.debug(this, String.format("Removed failure window for health check: %s", checkName));
+            Logger.debug(this, () -> String.format("Removed failure window for health check: %s", checkName));
             return true;
         }
         return false;

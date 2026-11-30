@@ -932,7 +932,7 @@ public class DotAuthResource {
             final File parent = file.getParentFile();
             if (!file.delete()) {
                 Logger.debug(DotAuthResource.class,
-                        "Unable to remove uploaded dotAuth import file `" + file.getAbsolutePath() + "`");
+                        () -> "Unable to remove uploaded dotAuth import file `" + file.getAbsolutePath() + "`");
             }
             if (parent != null && parent.isDirectory() && parent.getName().startsWith("tmp_upload")) {
                 parent.delete();
