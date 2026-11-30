@@ -23,10 +23,7 @@ import org.immutables.value.Value;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public interface AbstractDriveExportRequestForm {
 
-    /**
-     * The default selection limit: the most folders and contentlets one selection can hold,
-     * together, when {@code CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS} is not set.
-     */
+    /** The most folders and contentlets one selection can hold, together. */
     int MAX_SELECTION_ITEMS = 60;
 
     /**
@@ -35,7 +32,7 @@ public interface AbstractDriveExportRequestForm {
     enum Mode {
         /** Everything the listing shows for one content type: one CSV. */
         FILTER,
-        /** The selected folders and contentlets: a zip with one CSV per content type. */
+        /** The selected folders and contentlets: one CSV for one content type, else a zip. */
         SELECTION
     }
 
@@ -80,17 +77,7 @@ public interface AbstractDriveExportRequestForm {
      *         selection holds more than {@link #MAX_SELECTION_ITEMS} entries, or a contentlet entry
      *         has no identifier or no valid language
      */
-    /**
-     * Checks the request against a configured selection limit and tells which export it asks for.
-     *
-     * @param maxSelectedItems the most entries a selection may hold, folders and contentlets together
-     * @return {@link Mode#SELECTION} when the selection has at least one entry, otherwise
-     *         {@link Mode#FILTER} when a query is present
-     * @throws com.dotcms.rest.exception.BadRequestException when the request asks for neither, the
-     *         selection holds more than {@code maxSelectedItems} entries, or a contentlet entry has
-     *         no identifier or no valid language
-     */
-    default Mode validate(final int maxSelectedItems) {
+    default Mode validate() {
         final ExportSelectionForm selection = selection();
         final int selected = selection == null ? 0
                 : selection.folders().size() + selection.contentlets().size();
@@ -101,9 +88,9 @@ public interface AbstractDriveExportRequestForm {
             }
             return Mode.FILTER;
         }
-        if (selected > maxSelectedItems) {
+        if (selected > MAX_SELECTION_ITEMS) {
             throw new BadRequestException(
-                    "You can export at most " + maxSelectedItems + " items at once.");
+                    "You can export at most " + MAX_SELECTION_ITEMS + " items at once.");
         }
         for (final ExportContentletRefForm contentlet : selection.contentlets()) {
             if (!UtilMethods.isSet(contentlet.identifier()) || contentlet.languageId() <= 0) {
@@ -111,9 +98,5 @@ public interface AbstractDriveExportRequestForm {
             }
         }
         return Mode.SELECTION;
-    }
-
-    default Mode validate() {
-        return validate(MAX_SELECTION_ITEMS);
     }
 }

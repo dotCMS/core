@@ -856,48 +856,4 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         assertEquals("application/zip", header(response, "Content-Type"));
         assertEquals("2", header(response, "X-Export-Files"));
     }
-
-    /**
-     * Method to test: {@link ContentDriveResource#export}
-     * Given Scenario: (p) {@code CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS} set to 5: a selection of 6
-     *                 entries, one of 5, and a filter-mode export of more than 5 rows
-     * ExpectedResult: 6 entries give 400 "You can export at most 5 items at once." and no file; 5
-     * entries export; filter mode is not affected by the selection limit (FR-004a)
-     */
-    @Test
-    public void test_configuredSelectionLimit_appliesToSelectionModeOnly() throws Exception {
-        final int previous = Config.getIntProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY,
-                ContentDriveExportHelper.MAX_SELECTED_ITEMS_DEFAULT);
-        Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, 5);
-        try {
-            final Set<Path> before = exportDirectoryFiles();
-            final List<ExportContentletRefForm> six = new ArrayList<>();
-            for (int i = 0; i < 6; i++) {
-                six.add(ref(blogOne));
-            }
-            final Response over = export(selection(site.getIdentifier(), six).build());
-            assertEquals(400, over.getStatus());
-            assertEquals("You can export at most 5 items at once.", errorMessage(over));
-            final Set<Path> added = new HashSet<>(exportDirectoryFiles());
-            added.removeAll(before);
-            assertEquals("no temp file is left", Set.of(), added);
-
-            final Response atLimit = export(selection(site.getIdentifier(),
-                    six.subList(0, 5)).build());
-            assertEquals(200, atLimit.getStatus());
-
-            final DriveRequestForm query = DriveRequestForm.builder()
-                    .assetPath("//" + site.getHostname() + "/")
-                    .browseScope(BrowseScope.ALL).includeSystemHost(false)
-                    .language(List.of(String.valueOf(defaultLanguage.getId())))
-                    .contentTypes(List.of(blog.variable()))
-                    .build();
-            final Response filter = export(DriveExportRequestForm.builder().query(query).build());
-            assertEquals(200, filter.getStatus());
-            assertTrue("fixture: the filter export holds more than 5 rows",
-                    Integer.parseInt(header(filter, "X-Export-Contentlets")) > 5);
-        } finally {
-            Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, previous);
-        }
-    }
 }

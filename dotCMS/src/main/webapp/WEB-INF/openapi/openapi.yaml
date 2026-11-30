@@ -10665,7 +10665,7 @@ paths:
 
         **Filter mode** (no `selection`): send `query`, the same body the Drive listing sends to `/api/v1/drive/search`, filtered to exactly one content type. Every contentlet the listing matches, across all pages, is returned as one CSV. Paging, sorting, `showFolders`, `showLinks` and `live` are ignored.
 
-        **Selection mode** (`selection` with folders or contentlets, at most `CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS` in all (default 60), plus `siteId`): the selected contentlets in their selected language and every contentlet under the selected folders, in every language, as one CSV when they are all of one content type, otherwise as a zip with one CSV per content type.
+        **Selection mode** (`selection` with folders or contentlets, at most 60 in all, plus `siteId`): the selected contentlets in their selected language and every contentlet under the selected folders, in every language, as one CSV when they are all of one content type, otherwise as a zip with one CSV per content type.
 
         Only the working version of each contentlet is exported, and only what the user can read. Forms and sites are never exported. More than `CONTENT_DRIVE_EXPORT_MAX_ROWS` rows (default 100,000) is refused with a 400. The response headers `X-Export-Contentlets` and `X-Export-Files` give the rows and the CSVs written.
       operationId: postDriveExport

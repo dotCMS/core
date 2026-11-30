@@ -52,13 +52,6 @@ public class ContentDriveExportHelper {
     public static final String MAX_ROWS_KEY = "CONTENT_DRIVE_EXPORT_MAX_ROWS";
     /** The most rows one export may hold when {@link #MAX_ROWS_KEY} is not set. */
     public static final int MAX_ROWS_DEFAULT = 100_000;
-    /**
-     * The configuration key of the most folders and contentlets one selection may hold, together.
-     * Selection mode only; the UI reads the same key.
-     */
-    public static final String MAX_SELECTED_ITEMS_KEY = "CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS";
-    /** The selection limit when {@link #MAX_SELECTED_ITEMS_KEY} is not set or not positive. */
-    public static final int MAX_SELECTED_ITEMS_DEFAULT = 60;
 
     static final String ONE_TYPE_MESSAGE = "Choose exactly one content type you can read to export.";
     static final String FORMS_AND_SITES_MESSAGE = "Forms and sites can't be exported.";
@@ -120,7 +113,7 @@ public class ContentDriveExportHelper {
     public ExportFile export(final DriveExportRequestForm form, final User user,
             final HttpServletRequest request)
             throws DotDataException, DotSecurityException, IOException {
-        if (form.validate(maxSelectedItems()) == Mode.FILTER) {
+        if (form.validate() == Mode.FILTER) {
             return write(resolveFilterMode(form.query(), user), user, request);
         }
         return exportSelection(form, user, request);
@@ -174,18 +167,6 @@ public class ContentDriveExportHelper {
             return fileBuilder.buildCsv(only.getKey(), only.getValue(), user, request);
         }
         return fileBuilder.buildZip(site.getHostname(), inodesByType, user, request);
-    }
-
-    /**
-     * The selection limit, read from {@link #MAX_SELECTED_ITEMS_KEY}. A missing or non-positive
-     * value falls back to {@link #MAX_SELECTED_ITEMS_DEFAULT}.
-     *
-     * @return the most folders and contentlets one selection may hold, together
-     */
-    static int maxSelectedItems() {
-        final int configured = Config.getIntProperty(MAX_SELECTED_ITEMS_KEY,
-                MAX_SELECTED_ITEMS_DEFAULT);
-        return configured > 0 ? configured : MAX_SELECTED_ITEMS_DEFAULT;
     }
 
     /**

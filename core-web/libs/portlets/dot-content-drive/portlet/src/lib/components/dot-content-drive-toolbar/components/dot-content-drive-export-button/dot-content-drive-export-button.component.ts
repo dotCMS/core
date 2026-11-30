@@ -1,20 +1,17 @@
-import { of } from 'rxjs';
-
 import { Component, computed, inject } from '@angular/core';
-import { rxResource, toSignal } from '@angular/core/rxjs-interop';
+import { rxResource } from '@angular/core/rxjs-interop';
 
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { catchError, finalize, map } from 'rxjs/operators';
+import { finalize } from 'rxjs/operators';
 
 import {
     DotContentDriveExportRequest,
     DotContentDriveExportService,
     DotContentTypeService,
-    DotMessageService,
-    DotPropertiesService
+    DotMessageService
 } from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -22,7 +19,6 @@ import { getDownloadLink } from '@dotcms/utils';
 
 import {
     ERROR_MESSAGE_LIFE,
-    MAX_SELECTED_ITEMS_KEY,
     MAX_SELECTION_ITEMS,
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
@@ -69,24 +65,9 @@ export class DotContentDriveExportButtonComponent {
         () => this.#store.selectedItems().length > 0
     );
 
-    /**
-     * The selection limit the server enforces, read from the same configuration key
-     * (`CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`). Until it answers, or when the key is missing or
-     * not a positive whole number, the default applies.
-     */
-    readonly #maxSelectedItems = toSignal(
-        inject(DotPropertiesService)
-            .getKey(MAX_SELECTED_ITEMS_KEY)
-            .pipe(
-                map((value) => toPositiveInteger(value) ?? MAX_SELECTION_ITEMS),
-                catchError(() => of(MAX_SELECTION_ITEMS))
-            ),
-        { initialValue: MAX_SELECTION_ITEMS }
-    );
-
     /** More items are selected than the server accepts in one export. */
     readonly #selectionTooLarge = computed<boolean>(
-        () => this.#store.selectedItems().length > this.#maxSelectedItems()
+        () => this.#store.selectedItems().length > MAX_SELECTION_ITEMS
     );
 
     /** The one content type variable the listing is filtered to, or `undefined` for none or many. */
@@ -163,17 +144,13 @@ export class DotContentDriveExportButtonComponent {
     });
 
     /**
-     * The message that says why the button is disabled, with the configured limit, or an empty
-     * string when there is nothing to say. Only the selection limit is explained: the other
-     * disabled states are either brief (an export running) or visible in the listing itself
-     * (nothing to export).
+     * The message key that says why the button is disabled, or an empty string when there is
+     * nothing to say. Only the selection limit is explained: the other disabled states are either
+     * brief (an export running) or visible in the listing itself (nothing to export).
      */
     protected readonly $tooltip = computed<string>(() =>
         this.$selectionMode() && this.#selectionTooLarge()
-            ? this.#dotMessageService.get(
-                  'content-drive.export.tooltip.max-items',
-                  String(this.#maxSelectedItems())
-              )
+            ? 'content-drive.export.tooltip.max-items'
             : ''
     );
 
@@ -265,21 +242,4 @@ export class DotContentDriveExportButtonComponent {
             }
         };
     }
-}
-
-/**
- * Reads a configuration value as a positive whole number.
- *
- * @param value the value as the configuration endpoint returns it
- * @returns the number, or `null` when the value is missing, not a whole number, or not positive
- */
-function toPositiveInteger(value: string | boolean | null | undefined): number | null {
-    const parsed = Number(value);
-
-    return typeof value === 'string' &&
-        value.trim() !== '' &&
-        Number.isInteger(parsed) &&
-        parsed > 0
-        ? parsed
-        : null;
 }

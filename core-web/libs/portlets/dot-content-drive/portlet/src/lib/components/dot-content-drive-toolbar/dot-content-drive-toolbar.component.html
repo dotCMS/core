@@ -89,6 +89,11 @@
                         animate.leave="toolbar-leave"
                         data-testid="workflow-actions" />
 
+                    <!-- Selection mode (#37900): exports the selected contentlets as a zip. Beside
+                         the workflow actions, since Upload and Add New are hidden while anything
+                         is selected. -->
+                    <dot-content-drive-export-button data-testid="export-button" />
+
                     @if ($displayActionCenter()) {
                         <!-- Refused outright during a run: the dialog would open with every row
                              disabled and then close itself when the run settled. -->
@@ -101,10 +106,6 @@
                             data-testid="action-center-button"
                             (click)="onOpenActionCenter()" />
                     }
-
-                    <!-- Selection mode (#37900): exports the selection. Last, after every other
-                         button, as in filter mode, so Export sits in the same place in both. -->
-                    <dot-content-drive-export-button data-testid="export-button" />
                 }
             </div>
         </div>

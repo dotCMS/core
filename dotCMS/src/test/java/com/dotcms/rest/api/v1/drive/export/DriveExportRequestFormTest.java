@@ -134,37 +134,6 @@ public class DriveExportRequestFormTest {
         assertEquals(TOO_MANY, messageOf(tooMany));
     }
 
-    /**
-     * Method to test: {@link DriveExportRequestForm#validate(int)}
-     * Given Scenario: The selection limit given as a parameter, as the configuration sets it
-     *                 (CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS): 5, then the default 60
-     * ExpectedResult: Exactly the limit is accepted; one more gives 400 with the limit in the
-     * message (FR-004a)
-     */
-    @Test
-    public void test_validate_configuredSelectionLimit() {
-        assertEquals(Mode.SELECTION, selectionOf(2, 3).validate(5));
-        final BadRequestException overFive = assertThrows(BadRequestException.class,
-                () -> selectionOf(3, 3).validate(5));
-        assertEquals("You can export at most 5 items at once.", messageOf(overFive));
-
-        assertEquals(Mode.SELECTION, selectionOf(30, 30).validate(60));
-        final BadRequestException overSixty = assertThrows(BadRequestException.class,
-                () -> selectionOf(30, 31).validate(60));
-        assertEquals(TOO_MANY, messageOf(overSixty));
-    }
-
-    /**
-     * Method to test: {@link DriveExportRequestForm#validate(int)}
-     * Given Scenario: A filter-mode request with a selection limit of 1
-     * ExpectedResult: Filter mode: the selection limit never applies to it
-     */
-    @Test
-    public void test_validate_selectionLimitDoesNotApplyToFilterMode() {
-        assertEquals(Mode.FILTER,
-                DriveExportRequestForm.builder().query(query()).build().validate(1));
-    }
-
     private static DriveExportRequestForm selectionOf(final int folders, final int contentlets) {
         final List<String> folderPaths = new ArrayList<>();
         for (int i = 0; i < folders; i++) {
