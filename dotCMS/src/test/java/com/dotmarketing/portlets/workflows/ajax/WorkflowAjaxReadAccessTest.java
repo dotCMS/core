@@ -62,16 +62,17 @@ class WorkflowAjaxReadAccessTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"workflow-schemes", "workflow", "configuration", "publishing-queue"})
+    @ValueSource(strings = {"workflow-schemes", "workflow", "configuration"})
     void rolesAreReadableWithAnyRolePickerPortlet(final String portletId) throws Exception {
         grantOnly(portletId);
 
         assertTrue(readAccess.canReadRoles(user));
     }
 
-    @Test
-    void rolesRequireOneOfTheRolePickerPortlets() throws Exception {
-        grantOnly("site-browser");
+    @ParameterizedTest
+    @ValueSource(strings = {"site-browser", "publishing-queue"})
+    void rolesRequireOneOfTheRolePickerPortlets(final String portletId) throws Exception {
+        grantOnly(portletId);
 
         assertFalse(readAccess.canReadRoles(user));
     }

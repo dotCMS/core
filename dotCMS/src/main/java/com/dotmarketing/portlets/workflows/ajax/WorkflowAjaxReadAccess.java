@@ -23,12 +23,11 @@ final class WorkflowAjaxReadAccess {
     /**
      * Portlets whose screens use the role picker backed by {@link WfRoleStoreAjax}: the scheme
      * action editor ({@code workflow-schemes}), the Workflow Tasks "Assigned to" filter
-     * ({@code workflow}), the publishing environment dialog ({@code configuration}) and the
-     * bundle editor ({@code publishing-queue}).
+     * ({@code workflow}) and the publishing environment dialog ({@code configuration}).
      */
     static final Set<String> ROLE_PICKER_PORTLETS = Set.of(
             PortletID.WORKFLOW_SCHEMES.toString(), PortletID.WORKFLOW.toString(),
-            PortletID.CONFIGURATION.toString(), PortletID.PUBLISHING_QUEUE.toString());
+            PortletID.CONFIGURATION.toString());
 
     /**
      * Portlets whose screens list the steps of a scheme through {@link WfStepAjax}: Workflow Tasks

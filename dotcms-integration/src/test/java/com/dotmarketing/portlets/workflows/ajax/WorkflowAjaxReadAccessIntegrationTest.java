@@ -115,15 +115,17 @@ public class WorkflowAjaxReadAccessIntegrationTest extends IntegrationTestBase {
 
     /**
      * Method to test: {@link WfRoleStoreAjax#action(HttpServletRequest, HttpServletResponse)}
-     * Given: a back-end user whose only portlet is the Site Browser
+     * Given: a back-end user whose only portlet is the Site Browser or the Publishing Queue
      * Expected: 403 and no role list
      */
     @Test
     public void roleList_withoutRolePickerPortlet_isForbidden() throws Exception {
-        final Result result = roleList(userWithPortlet("site-browser"), Map.of());
+        for (final String portletId : List.of("site-browser", "publishing-queue")) {
+            final Result result = roleList(userWithPortlet(portletId), Map.of());
 
-        assertEquals(HttpServletResponse.SC_FORBIDDEN, result.status);
-        assertEquals("", result.body);
+            assertEquals(portletId, HttpServletResponse.SC_FORBIDDEN, result.status);
+            assertEquals(portletId, "", result.body);
+        }
     }
 
     /**
@@ -133,8 +135,7 @@ public class WorkflowAjaxReadAccessIntegrationTest extends IntegrationTestBase {
      */
     @Test
     public void roleList_withEachRolePickerPortlet_isServed() throws Exception {
-        for (final String portletId : List.of("workflow-schemes", "workflow", "configuration",
-                "publishing-queue")) {
+        for (final String portletId : List.of("workflow-schemes", "workflow", "configuration")) {
             final Result result = roleList(userWithPortlet(portletId), Map.of());
 
             assertEquals(portletId, 0, result.status);

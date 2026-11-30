@@ -50,8 +50,8 @@ public class WfRoleStoreAjax extends WfBaseAction {
     /**
      * Writes the roles matching {@code searchName}, or the single role named by {@code roleId}, as
      * the JSON store the legacy role pickers read. Only back-end users who can open one of the
-     * portlets {@code workflow-schemes}, {@code workflow}, {@code configuration} or
-     * {@code publishing-queue} may read it; anyone else gets a 403.
+     * portlets {@code workflow-schemes}, {@code workflow} or {@code configuration} may read it;
+     * anyone else gets a 403.
      *
      * @param request  the request with the optional {@code searchName}, {@code roleId},
      *                 {@code start}, {@code count} and include flags
