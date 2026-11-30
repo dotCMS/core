@@ -155,12 +155,12 @@ public class MenuHelper implements Serializable {
             final String portletClass = portlet.getPortletClass();
             final Class<?> classs = Class.forName(portletClass);
 
-            Logger.debug(MenuResource.class, "### getPortletId" + menuContext.getPortletId());
-            Logger.debug(MenuResource.class, "### portletClass" + portletClass);
+            Logger.debug(MenuResource.class, () -> "### getPortletId" + menuContext.getPortletId());
+            Logger.debug(MenuResource.class, () -> "### portletClass" + portletClass);
 
             if(UtilMethods.isSet(portlet.getPortletUrl())){
                 final String portletUrl = portlet.getPortletUrl();
-                Logger.debug(MenuResource.class, "### portletUrl" + portletUrl);
+                Logger.debug(MenuResource.class, () -> "### portletUrl" + portletUrl);
                 return portletUrl.startsWith(StringPool.FORWARD_SLASH) ? portletUrl : StringPool.FORWARD_SLASH + portletUrl;
             }
 

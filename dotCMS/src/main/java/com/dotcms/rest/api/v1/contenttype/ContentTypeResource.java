@@ -796,7 +796,7 @@ public class ContentTypeResource implements Serializable {
 			ContentType contentType = contentTypeHelper.evaluateContentTypeRequest(
 					idOrVar, form.getContentType(), user, false
 			);
-			Logger.debug(this, String.format("Updating content type: '%s'", form.getRequestJson()));
+			Logger.debug(this, () -> String.format("Updating content type: '%s'", form.getRequestJson()));
 			checkNotEmpty(contentType.id(), BadRequestException.class,
 					"Content Type 'id' attribute must be set");
 
@@ -963,13 +963,13 @@ public class ContentTypeResource implements Serializable {
 			final List<DiffItem> fieldVariableList = diffPartition.get(Boolean.TRUE);  // field variable diffs
 			final List<DiffItem> fieldList         = diffPartition.get(Boolean.FALSE); // field diffs
 			if (UtilMethods.isSet(fieldList)) {
-				Logger.debug(this, "Updating the field : " + entry.getValue().variable() + " diff: "
+				Logger.debug(this, () -> "Updating the field : " + entry.getValue().variable() + " diff: "
 						+ fieldList);
 				fieldToUpdate.add(entry.getValue());
 			}
 
 			if (UtilMethods.isSet(fieldVariableList)) {
-				Logger.debug(this, "Updating the field - field Variables : " + entry.getValue().variable() + " diff: " + fieldVariableList);
+				Logger.debug(this, () -> "Updating the field - field Variables : " + entry.getValue().variable() + " diff: " + fieldVariableList);
 				fieldVariableToUpdate.add(Tuple.of(entry.getValue(), fieldVariableList));
 			}
 		}
