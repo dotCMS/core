@@ -481,8 +481,8 @@ public class LangChain4jAIClient implements AIClient {
                         "Streaming timed out after " + STREAMING_TIMEOUT_SECONDS + " seconds",
                         new java.util.concurrent.TimeoutException());
             }
-            Logger.debug(LangChain4jAIClient.class,
-                    () -> "Streaming chat completed in " + (System.currentTimeMillis() - start) + "ms");
+            Logger.info(LangChain4jAIClient.class,
+                    "Streaming chat completed in " + (System.currentTimeMillis() - start) + "ms");
         } catch (InterruptedException e) {
             cancelled.set(true);
             Thread.currentThread().interrupt();
@@ -661,8 +661,8 @@ public class LangChain4jAIClient implements AIClient {
             try {
                 final long start = System.currentTimeMillis();
                 final R result = executor.apply(model, modelName);
-                Logger.debug(LangChain4jAIClient.class,
-                        () -> section + " model '" + modelName + "' responded in "
+                Logger.info(LangChain4jAIClient.class,
+                        section + " model '" + modelName + "' responded in "
                         + (System.currentTimeMillis() - start) + "ms");
                 return result;
             } catch (RuntimeException e) {
