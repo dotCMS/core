@@ -24,14 +24,16 @@
     @let topBarHasMessages =
         (isEnabledNewContentEditor && showBetaMessage) ||
         (isReadOnly && !lockedByOther) ||
-        showSelectWorkflowWarning;
+        showSelectWorkflowWarning ||
+        relatingTrail.length >= 2;
     <div
-        class="edit-content-layout__topBar flex flex-col [grid-area:topBar]"
+        class="edit-content-layout__topBar flex flex-col divide-y! divide-surface-200! [grid-area:topBar]"
         [class.border-b]="topBarHasMessages"
-        [class.border-gray-300]="topBarHasMessages"
+        [class.border-surface-200]="topBarHasMessages"
         data-testId="edit-content-layout__topBar">
         @if (isEnabledNewContentEditor && showBetaMessage) {
             <p-message
+                [dt]="bannerTokens"
                 [style.animation]="'slideIn 0.15s ease-out'"
                 severity="info"
                 data-testId="edit-content-layout__beta-message">
@@ -76,12 +78,10 @@
              (severity="info") like the sibling banners so it stays theme-aware and
              inherits the top bar's shared banner sizing. -->
         @if (relatingTrail.length >= 2) {
-            @let betaMessageVisible = isEnabledNewContentEditor && showBetaMessage;
             <p-message
+                [dt]="bannerTokens"
                 severity="secondary"
                 class="edit-content-layout__relating-content"
-                [class.border-t]="betaMessageVisible"
-                [class.border-gray-300]="betaMessageVisible"
                 data-testId="edit-content-layout__relating-content">
                 <ng-template #container>
                     <div class="flex w-full items-center gap-3 text-gray-700">
@@ -100,8 +100,8 @@
              not shown (#38655). -->
         @if (isReadOnly && !lockedByOther) {
             <p-message
+                [dt]="bannerTokens"
                 severity="warn"
-                styleClass="rounded-none! border-x-0! border-y-(--p-yellow-200)!"
                 data-testId="edit-content-layout__read-only-message">
                 <ng-template #container>
                     <div class="flex w-full items-center gap-3 text-(--p-yellow-800)">
@@ -116,6 +116,7 @@
 
         @if (showSelectWorkflowWarning) {
             <p-message
+                [dt]="bannerTokens"
                 [style.animation]="'slideIn 0.15s ease-out'"
                 severity="warn"
                 data-testId="edit-content-layout__select-workflow-warning">
