@@ -85,7 +85,8 @@ Other decisions:
   CSV", instead of opening the file picker straight away.
 - **Preview is never disabled.** Clicking it with something missing shows a clear message for each
   missing or invalid input.
-- **The file picker only accepts `.csv` files**, so there's no error for other file types.
+- **The file picker only accepts `.csv` files**, so there's no error for other file types. (Changed
+  in manual testing: a dropped file can be of any kind. See the 2026-11-30 session.)
 - **The sample CSV reuses the existing behavior** as it is, so this spec doesn't restate its
   content. It only requires the link to be disabled until a content type is picked. (Changed in
   the UI review: see the 2026-10-14 session.)
@@ -126,7 +127,8 @@ developer chose to keep the legacy behavior:
 - **Warnings and errors are collapsible sections**, each opened and closed on its own, both open
   when the preview appears. A section with no entries is not shown, and with neither warnings nor
   errors there is no box at all. The preview scrolls as a whole, with a single scrollbar, however
-  many messages there are.
+  many messages there are. (Changed in manual testing: an Info section joins them, and all start
+  closed. See the 2026-11-30 session.)
 
 ### Session 2026-10-15 (convergence)
 
@@ -135,6 +137,53 @@ developer chose to keep the legacy behavior:
   Search, reports them as errors ("The provided inode/path does not exist or is not associated with
   a valid Site or Folder."). The edge case now says so, and fixing those rows is no longer listed as
   out of scope, since there is nothing to fix.
+
+### Session 2026-11-30 (manual testing)
+
+Testing the dialog against a running instance led to these changes. The code follows them, and the
+items below are updated to match:
+
+- **Key fields are labelled "Match existing content by".** The hint says what matching does: rows
+  that match update that content, the rest are created as new. Unique fields are listed first with
+  a "Unique" badge, since matching by one of them finds at most one item. Nothing is picked by
+  default; the placeholder says that every row is then created as new. It stays a multiselect, as in
+  Content Search.
+- **Multilingual makes "Match existing content by" required.** The note explains the
+  `languageCode` and `countryCode` columns and why a field to match by is needed, and the field is
+  marked required while Multilingual is picked.
+- **The placement notice moves from the form to the preview.** The form no longer explains where
+  rows land. The preview's list of destinations shows it for the actual file, and says when no row
+  goes to the folder being viewed.
+- **The preview has Errors, Warnings and Info sections, in that order, all closed at first,** so a
+  long first section can't hide the others. Info holds the importer's informational notes, without
+  the statistics lines the summary already shows.
+- **Import is blocked when no row would be created or updated.** With at least one valid row it is
+  allowed, errors or not, as before. The "rows will be skipped" wording and the "Import Valid Rows"
+  label follow the failed-row count.
+- **Workflow actions without a save step are left out.** They can't create content, so every row
+  would fail. Content Search lists them; this is the one place the Drive offers less.
+- **A file that isn't a CSV is refused with a message.** The picker only browses `.csv` files, but a
+  file dropped onto it can be anything. The dialog says the file isn't a CSV and keeps the CSV
+  already chosen.
+- **The preview's messages are kept short.** A problem the importer reports on several lines
+  with the same code and field (a missing column fails every row) is listed once, naming its
+  lines ("Lines 2, 3, 5", the first five of a longer list and how many more). The field and value
+  under a message show only when they add something. Two warnings are left out: that no field was
+  picked to match by, which the form already says, and that not all fields match the headers,
+  which names nothing to fix. Info lists only the importer's coded notes, not its tallies. The
+  counts in each section's header count these entries.
+- **Importer fixes shared with Content Search.** Testing found messages at the wrong level and cases
+  the preview reported differently from the import. These are fixed in the importer both screens
+  use, so Content Search gets them too:
+  - An unknown key field and a duplicated column header are warnings (the import goes on), not
+    errors.
+  - A row repeating a unique value already used earlier in the file is an error, and counted as
+    failed, not as imported.
+  - A row whose language doesn't exist is an error, instead of failing with no message.
+  - A workflow action that doesn't exist is reported as such.
+  - A row whose key fields match more than one item and that sets a unique field is an error, unless
+    the field is unique per site and the items are on different sites.
+  - The note on unique fields is informational, not a warning.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -162,7 +211,7 @@ shows both items.
 3. **Given** a folder that pins a default file type, **When** the user opens Upload, **Then** it
    offers that file type and "Import CSV", instead of opening the file picker straight away.
 4. **Given** the user chose "Import CSV", **When** the dialog opens, **Then** it shows Content Type,
-   Language, Workflow Action, Key Fields, a CSV file picker and, once a content type is picked, a
+   Language, Workflow Action, "Match existing content by" (the key fields), a CSV file picker and, once a content type is picked, a
    button to download a sample CSV.
 5. **Given** a complete form and a preview, **When** the user confirms the import and the import
    starts, **Then** the dialog closes and the status toast shows the import running with an
@@ -197,27 +246,27 @@ Pick one: only its permitted workflow actions and its indexed, importable fields
    loads them page by page and searches them on the server, so it works with any number of
    content types.
 2. **Given** a content type is picked, **When** the user opens Workflow Action, **Then** it lists
-   only the actions Content Search's import offers for that type and user, labelled with the action
-   and its workflow scheme.
+   only the actions Content Search's import offers for that type and user, except those without a
+   save step, labelled with the action and its workflow scheme.
 3. **Given** a content type is picked, **When** the user looks at Key Fields, **Then** only that
    type's indexed fields are listed; non-indexed fields, relationship fields, file and image fields,
-   and layout fields are not shown.
+   and layout fields are not shown. Unique fields come first, marked "Unique", and none is picked by
+   default.
 4. **Given** the user changes the content type, **When** the form updates, **Then** the workflow
    action and key fields are reset to match the new type.
 5. **Given** the dialog opens, **When** the user looks at Language, **Then** it is prefilled with the
    language the user is working in in the Drive, and its list offers every language plus a
    "Multilingual file" option.
 6. **Given** the user picks "Multilingual file", **When** the form updates, **Then** it explains
-   that each row needs `languageCode` and `countryCode` columns and that at least one key field is
-   required.
+   that each row needs `languageCode` and `countryCode` columns and why a field to match by is
+   needed, and "Match existing content by" is marked required.
 7. **Given** a required input (content type, language, workflow action, file) is missing, or
    Multilingual is picked without a key field, **When** the user clicks Preview, **Then** no preview
    starts and the form shows a clear message on each input that needs attention.
 8. **Given** the user opens the file picker, **When** they browse for a file, **Then** only `.csv`
    files can be chosen.
-9. **Given** the form, **When** the user reads it, **Then** it states that each row is placed by
-   the CSV's site/folder column, or, when the CSV has no such column, in the content type's default
-   site/folder, and never in the folder the Drive is showing.
+9. **Given** a CSV is chosen, **When** the user drops a file that isn't a CSV onto the picker,
+   **Then** the dialog says the file isn't a CSV, and the CSV already chosen stays.
 
 ---
 
@@ -244,24 +293,27 @@ warning names the unknown column. Nothing is created.
    rows read, headers matched, key fields used, items to create and items to update.
 3. **Given** the preview is ready, **When** the user reads the summary, **Then** it shows where the
    rows will land: how many rows go to each site/folder (for example
-   "12 rows → //demo.dotcms.com/news/"), including rows going to the content type's default
-   site/folder because the CSV has no site/folder column.
-4. **Given** the preview has warnings or errors, **When** the user reads them, **Then** warnings and
-   errors are shown as separate, clearly distinguished groups with their counts, each listed in
-   line-number order, and each entry shows its line number, field and offending value when the
-   result includes them.
-5. **Given** the preview has no warnings, or no errors, **When** the user reads it, **Then** that
-   group is not shown; with neither warnings nor errors, no warnings and errors box is shown.
-6. **Given** the preview shows warnings and errors, **When** the user reads it, **Then** both groups
-   start open, each can be collapsed and expanded on its own, and the whole preview scrolls with a
+   "//demo.dotcms.com/news/, 12 rows"), including rows going to the content type's default
+   site/folder because the CSV has no site/folder column. When no row goes to the folder the Drive
+   is showing, the preview says so.
+4. **Given** the preview has errors, warnings or info notes, **When** the user reads them, **Then**
+   they are shown as separate, clearly distinguished groups (Errors, Warnings, Info, in that order)
+   with their counts, each listed in line-number order, and each entry shows its line number, field
+   and offending value when the result includes them.
+5. **Given** a group has no entries, **When** the user reads the preview, **Then** that group is not
+   shown; with no entries at all, no box is shown.
+6. **Given** the preview shows groups, **When** the user reads it, **Then** all of them start
+   closed, each can be expanded and collapsed on its own, and the whole preview scrolls with a
    single scrollbar however many messages there are.
 7. **Given** the preview is ready, **When** the user changes any form input or the file, **Then**
    the preview is discarded and the user must preview again before importing.
 8. **Given** the preview is ready, **When** the user cancels it, **Then** they return to the form
    with their inputs kept, and no content is created.
-9. **Given** the preview has errors, **When** the user clicks Import, **Then** the import is
-   allowed, as in Content Search: the dialog warns that rows with errors will be skipped, and the
-   user confirms before it starts.
+9. **Given** the preview has failed rows and at least one row to create or update, **When** the user
+   clicks "Import Valid Rows", **Then** the import is allowed, as in Content Search: the dialog warns
+   how many rows will be skipped, and the user confirms before it starts.
+11. **Given** the preview has no row to create or update, **When** the user reads it, **Then**
+   Import is disabled and the preview says there is nothing to import.
 10. **Given** the preview has no errors, **When** the user clicks Import, **Then** the import starts
    after the same confirmation Content Search asks for.
 
@@ -324,6 +376,11 @@ no data rows, the form is still filled in, and replacing the file lets the user 
 - **CSV without a site/folder column.** Rows go to the content type's default site/folder, as in
   Content Search, and the preview says so.
 - **Empty site/folder cell.** The row is an error, as in Content Search.
+- **A unique value repeated in the file.** The later row is an error, and counted as failed.
+- **Key fields matching more than one item.** A row that sets a unique field is an error, since it
+  would give the same value to several items, unless the field is unique per site and the items are
+  on different sites.
+- **A language that doesn't exist** in a multilingual row is a row error.
 - **Rows with a folder that doesn't exist.** The row is an error, as in Content Search: the
   preview names the line and the site/folder value, and the import skips it.
 - **Very large files.** No new size limit; the server's existing upload limit applies. The status
@@ -359,7 +416,7 @@ no data rows, the form is still filled in, and replacing the file lets the user 
   into the current folder. In a folder that pins a default file type, Upload MUST offer that type
   and "Import CSV" instead of opening the file picker straight away.
 - **FR-003**: "Import CSV" MUST open a dialog containing Content Type, Language, Workflow Action,
-  Key Fields, a CSV file picker and, once a content type is picked, a sample CSV download.
+  Key Fields (labelled "Match existing content by"), a CSV file picker and, once a content type is picked, a sample CSV download.
 - **FR-004**: Content Type MUST use the shared single-select content type selector, which loads
   content types page by page and searches them on the server. It MUST list only the content types
   the user has write permission on, excluding Host, as Content Search's import does. The server MUST
@@ -368,23 +425,26 @@ no data rows, the form is still filled in, and replacing the file lets the user 
   prefilled with the working language, and the chosen language MUST always be sent to the import
   (never left empty).
 - **FR-006**: Workflow Action MUST list exactly the actions Content Search's import offers for the
-  selected content type and user, using the endpoint Content Search already calls, and MUST be
-  required.
+  selected content type and user, using the endpoint Content Search already calls, leaving out
+  actions without a save step, and MUST be required.
 - **FR-007**: Key Fields MUST list only the selected type's indexed fields that can be used as keys
-  (no relationship, file, image or layout fields). Non-indexed fields MUST NOT be shown.
+  (no relationship, file, image or layout fields). Non-indexed fields MUST NOT be shown. Unique
+  fields MUST come first and be marked as unique. No key field MUST be picked by default.
 - **FR-008**: Changing the content type MUST reset the workflow action and key fields.
 - **FR-009**: Preview MUST NOT be disabled. When the user clicks it with content type, language,
   workflow action or file missing, or with a multilingual file and no key field, no preview MUST
   start and the form MUST show a clear message on each input that needs attention.
-- **FR-010**: The file picker MUST only accept `.csv` files.
-- **FR-011**: The dialog MUST tell the user that rows are placed by the CSV's site/folder column, or
-  in the content type's default site/folder when the CSV has no such column, and not in the folder
-  the Drive is showing.
+- **FR-010**: The file picker MUST only accept `.csv` files. A file of another kind dropped onto it
+  MUST be refused with a message naming it, keeping the CSV already chosen.
+- **FR-011**: The preview MUST say when no row goes to the folder the Drive is showing. (Changed in
+  manual testing: the form no longer explains placement, because the preview shows it for the
+  actual file. See the 2026-11-30 session.)
 - **FR-012**: Preview MUST run the import without writing anything and show a summary (rows read,
-  headers matched, key fields, items to create, items to update), then warnings and errors as
-  separate groups with counts. Each entry MUST show its line number, field and value when known.
-  Each group MUST be collapsible on its own and start open; a group with no entries MUST NOT be
-  shown. The preview MUST scroll as a whole, with a single scrollbar.
+  headers matched, key fields, items to create, items to update), then errors, warnings and info
+  notes, in that order, as separate groups with counts. Each entry MUST show its line number, field
+  and value when known; a problem repeated on several lines with the same code and field MUST be
+  shown once, naming its lines. Each group MUST be collapsible on its own and start closed; a group with no
+  entries MUST NOT be shown. The preview MUST scroll as a whole, with a single scrollbar.
 - **FR-013**: The preview summary MUST show where the rows will land: the number of rows per
   site/folder, computed the same way the import places them, including rows that go to the content
   type's default site/folder.
@@ -394,9 +454,9 @@ no data rows, the form is still filled in, and replacing the file lets the user 
 - **FR-016**: Any change to the form or the file after a preview MUST discard it and require a new
   preview before importing.
 - **FR-017**: Import MUST use exactly the file and options of the last preview.
-- **FR-018**: Import MUST be allowed whether or not the preview has errors, as in Content Search.
-  When it has errors, the dialog MUST warn that rows with errors will be skipped and ask the user to
-  confirm.
+- **FR-018**: Import MUST be allowed whether or not the preview has errors, as in Content Search,
+  as long as at least one row would be created or updated; otherwise it MUST be disabled. When rows
+  failed, the dialog MUST warn how many will be skipped and ask the user to confirm.
 - **FR-019**: Once the import has started, the dialog MUST close and the import MUST run in the
   background. The status toast MUST show it running with an indefinite loading state, through the
   same mechanism upload and folder copy use, and MUST be restored after a reload or after leaving
@@ -457,10 +517,13 @@ no data rows, the form is still filled in, and replacing the file lets the user 
 - **Existing behavior touched**: Content Search's import (the legacy Struts flow and its JSP
   screens) is the reference. It is not changed or removed. The server's REST import, which already
   powers both validation and import as background jobs, is reused and gains an optional site
-  parameter. The sample CSV comes from the CSV template endpoint next to it, which Content Search's
+  parameter. The importer itself gets the fixes listed in the 2026-11-30 session (message levels,
+  and errors for cases it reported wrongly), which Content Search's import shares. The sample CSV comes from the CSV template endpoint next to it, which Content Search's
   import also downloads from. The Drive's Upload control
   changes: it is always available and becomes a menu in every folder.
-- **Backward-compatibility expectations**: Content Search's import keeps working unchanged. Callers
+- **Backward-compatibility expectations**: Content Search's import keeps working, with the
+  importer fixes above: some messages change level, and a few rows that were imported wrongly or
+  failed silently are now reported as errors. Callers
   of the REST import that don't send a site keep today's behavior; its documentation of `language`
   is corrected. Uploading files from Upload, and drag and drop in the Drive, keep working as today
   for users who can upload into the folder.
