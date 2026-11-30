@@ -10,7 +10,7 @@ import {
     SpyObject
 } from '@openng/spectator/vitest';
 import { MockComponent } from 'ng-mocks';
-import { Observable, of, Subject } from 'rxjs';
+import { NEVER, Observable, of, Subject } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
@@ -44,6 +44,7 @@ import {
     DotCMSContentlet,
     DotCMSWorkflowAction,
     DotContentletCanLock,
+    DotContentletDepths,
     DotCurrentUser,
     DotLanguage
 } from '@dotcms/dotcms-models';
@@ -796,10 +797,11 @@ describe('EditContentLayoutComponent', () => {
                 expect(message).toContainText('edit.content.no.edit.permission');
             }));
 
-            it('should show only the lock banner when another user holds the lock (#38724 review)', fakeAsync(() => {
+            it('should show no top-bar banner when another user holds the lock (#38655)', fakeAsync(() => {
                 // canLock false + no actions is also what an EDIT user blocked by someone
-                // else's lock gets. The form is read-only either way; the lock banner names
-                // the reason, so the no-edit-permission message is not added on top.
+                // else's lock gets. The form is read-only either way; the lock notice in the
+                // sidebar names the reason, so neither the old lock banner nor the
+                // no-edit-permission message shows in the top bar.
                 spectator
                     .inject(DotContentletService, true)
                     .canLock.mockReturnValue(
@@ -834,10 +836,24 @@ describe('EditContentLayoutComponent', () => {
                 spectator.detectChanges();
 
                 expect(store.isReadOnly()).toBe(true);
-                expect(spectator.query(byTestId('edit-content-layout__lock-warning'))).toBeTruthy();
+                expect(spectator.query(byTestId('edit-content-layout__lock-warning'))).toBeNull();
                 expect(
                     spectator.query(byTestId('edit-content-layout__read-only-message'))
                 ).toBeNull();
+            }));
+
+            // The invalid-form banner had borrowed the lock banner's test ids.
+            it('should show the invalid-form banner under its own test ids', fakeAsync(() => {
+                patchState(unprotected(store), { formStatus: 'invalid' });
+                spectator.detectChanges();
+
+                expect(
+                    spectator.query(byTestId('edit-content-layout__invalid-message'))
+                ).toBeTruthy();
+                expect(
+                    spectator.query(byTestId('edit-content-layout__invalid-message-content'))
+                ).toContainText('edit.content.layout.invalid.message');
+                expect(spectator.query(byTestId('edit-content-layout__lock-warning'))).toBeNull();
             }));
 
             it('should not show the no-edit-permission message when the content is editable', fakeAsync(() => {
@@ -849,20 +865,166 @@ describe('EditContentLayoutComponent', () => {
                     spectator.query(byTestId('edit-content-layout__read-only-message'))
                 ).toBeNull();
             }));
-
-            it('should show lock warning message when lockWarningMessage signal returns a message', fakeAsync(() => {
-                // Verify the store's lockWarningMessage is used in the template by checking
-                // that the component renders the topBar when lockWarningMessage returns a value.
-                // The template condition is: topBarHasMessages = ... || lockWarningMessage || ...
-                const mockMessage = 'Content is locked by Other User';
-                vi.spyOn(store, 'lockWarningMessage').mockImplementation(() => mockMessage);
-                spectator.detectChanges();
-                tick();
-
-                // When lockWarningMessage returns a message, the store value should be used
-                expect(store.lockWarningMessage()).toBe(mockMessage);
-            }));
         });
+    });
+
+    // When someone else holds the lock, the notice is in the sidebar, so a sidebar the author
+    // keeps closed opens for that item. It is temporary: the saved preference stays as it was,
+    // the saved tab is kept, and a sidebar the author closes stays closed (#38655).
+    describe('sidebar opened for content locked by someone else', () => {
+        const emptyPage = {
+            entity: [],
+            pagination: null,
+            errors: [],
+            i18nMessagesMap: {},
+            messages: [],
+            permissions: []
+        };
+
+        beforeEach(fakeAsync(() => {
+            dotContentTypeService.getContentTypeWithRender.mockReturnValue(of(CONTENT_TYPE_MOCK));
+            workflowActionsService.getDefaultActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            workflowActionsService.getByInode.mockReturnValue(of([]));
+            workflowActionsService.getWorkFlowActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            spectator
+                .inject(DotWorkflowService, true)
+                .getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+            dotEditContentService.getReferencePages.mockReturnValue(of(0));
+            dotEditContentService.getActivities.mockReturnValue(of([]));
+            dotEditContentService.getVersions.mockReturnValue(of(emptyPage));
+            dotEditContentService.getPushPublishHistory.mockReturnValue(of(emptyPage));
+            store.initializeNewContent('contentTypeName');
+            spectator.detectChanges();
+            tick();
+        }));
+
+        /** Loads an existing content, locked or not, with the sidebar saved open or closed. */
+        const load = (options: {
+            lockedBy?: string;
+            currentUser?: string;
+            identifier?: string;
+            savedOpen: boolean;
+            savedTab?: number;
+        }) => {
+            spectator
+                .inject(DotContentletService, true)
+                .canLock.mockReturnValue(
+                    of({ canLock: false, locked: !!options.lockedBy } as DotContentletCanLock)
+                );
+            patchState(unprotected(store), {
+                currentUser: { userId: options.currentUser ?? 'viewer' } as DotCurrentUser,
+                uiState: {
+                    ...store.uiState(),
+                    isSidebarOpen: options.savedOpen,
+                    activeSidebarTab: options.savedTab ?? 0
+                },
+                contentlet: {
+                    ...MOCK_CONTENTLET_1_TAB,
+                    identifier: options.identifier ?? MOCK_CONTENTLET_1_TAB.identifier,
+                    locked: !!options.lockedBy,
+                    lockedBy: options.lockedBy
+                        ? { userId: options.lockedBy, firstName: 'Ann', lastName: 'Lee' }
+                        : undefined
+                } as unknown as DotCMSContentlet,
+                initialContentletState: 'existing',
+                canLock: null,
+                currentContentActions: {}
+            });
+            spectator.detectChanges();
+            tick();
+            spectator.detectChanges();
+        };
+
+        it('opens a closed sidebar without changing the saved preference or tab', fakeAsync(() => {
+            load({ lockedBy: 'someone-else', savedOpen: false, savedTab: 2 });
+
+            expect(spectator.element).toHaveClass('edit-content--with-sidebar');
+            expect(store.uiState().isSidebarOpen).toBe(false);
+            expect(store.uiState().activeSidebarTab).toBe(2);
+        }));
+
+        it('stays closed for that item once the author closes it', fakeAsync(() => {
+            load({ lockedBy: 'someone-else', savedOpen: false });
+
+            store.toggleSidebar();
+            spectator.detectChanges();
+            tick();
+            spectator.detectChanges();
+
+            expect(spectator.element).not.toHaveClass('edit-content--with-sidebar');
+            expect(store.uiState().isSidebarOpen).toBe(false);
+        }));
+
+        it('goes back to the saved preference when a different, unlocked item loads', fakeAsync(() => {
+            load({ lockedBy: 'someone-else', savedOpen: false });
+            dotEditContentService.getContentById.mockReturnValue(
+                of({ ...MOCK_CONTENTLET_1_TAB, identifier: 'another-item', locked: false })
+            );
+
+            store.initializeExistingContent({
+                inode: 'another-inode',
+                depth: DotContentletDepths.TWO
+            });
+            tick();
+            spectator.detectChanges();
+            tick();
+            spectator.detectChanges();
+
+            expect(spectator.element).not.toHaveClass('edit-content--with-sidebar');
+        }));
+
+        it('changes nothing when the sidebar is saved open', fakeAsync(() => {
+            load({ lockedBy: 'someone-else', savedOpen: true, savedTab: 1 });
+
+            expect(spectator.element).toHaveClass('edit-content--with-sidebar');
+            expect(store.sidebarOpenOverride()).toBe(null);
+            expect(store.uiState().activeSidebarTab).toBe(1);
+        }));
+
+        // A translation copied from a locked source is not locked itself (isContentLocked).
+        it('does not open the sidebar while copying a locale from content locked by someone else', fakeAsync(() => {
+            load({ lockedBy: 'someone-else', savedOpen: true });
+            store.toggleSidebar();
+            patchState(unprotected(store), { initialContentletState: 'copy' });
+            spectator.detectChanges();
+            tick();
+            spectator.detectChanges();
+
+            expect(spectator.element).not.toHaveClass('edit-content--with-sidebar');
+            expect(store.sidebarOpenOverride()).toBe(null);
+        }));
+
+        it('waits for the release permission before opening the sidebar', fakeAsync(() => {
+            spectator.inject(DotContentletService, true).canLock.mockReturnValue(NEVER);
+            patchState(unprotected(store), {
+                currentUser: { userId: 'viewer' } as DotCurrentUser,
+                uiState: { ...store.uiState(), isSidebarOpen: false },
+                contentlet: {
+                    ...MOCK_CONTENTLET_1_TAB,
+                    locked: true,
+                    lockedBy: { userId: 'someone-else', firstName: 'Ann', lastName: 'Lee' }
+                } as unknown as DotCMSContentlet,
+                initialContentletState: 'existing',
+                canLock: null
+            });
+            spectator.detectChanges();
+            tick();
+            spectator.detectChanges();
+
+            expect(store.canLock()).toBe(null);
+            expect(store.sidebarOpenOverride()).toBe(null);
+            expect(spectator.element).not.toHaveClass('edit-content--with-sidebar');
+        }));
+
+        it('does not open the sidebar for content the author locked', fakeAsync(() => {
+            load({ lockedBy: '123', currentUser: '123', savedOpen: false });
+
+            expect(spectator.element).not.toHaveClass('edit-content--with-sidebar');
+        }));
     });
 
     describe('relatedNavItems (Relating content breadcrumb)', () => {

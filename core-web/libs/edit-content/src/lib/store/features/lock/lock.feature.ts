@@ -20,11 +20,47 @@ import {
     DotHttpErrorManagerService,
     DotMessageService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCMSContentlet, DotContentletCanLock } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCMSContentlet,
+    DotContentletCanLock,
+    DotCurrentUser
+} from '@dotcms/dotcms-models';
 
+import { DotContentletState } from '../../../models/dot-edit-content.model';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { escapeHtml, resolveLocker } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
+
+/**
+ * The user holding the lock on the content being edited, when that is someone other than the
+ * current user and the lock applies: a locale being copied is a new translation, not locked
+ * itself (#38655).
+ *
+ * @param contentlet The content on screen.
+ * @param contentletState How the editor holds it (`copy` while translating).
+ * @param currentUser The signed-in user.
+ * @returns The locker, or null when no other user's lock applies.
+ */
+function resolveOtherLocker(
+    contentlet: DotCMSContentlet | null,
+    contentletState: DotContentletState | undefined,
+    currentUser: DotCurrentUser | null
+): { userId: string; displayName: string } | null {
+    const locker = resolveLocker(contentlet);
+
+    if (
+        !contentlet?.locked ||
+        contentletState === 'copy' ||
+        !locker ||
+        !currentUser ||
+        currentUser.userId === locker.userId
+    ) {
+        return null;
+    }
+
+    return locker;
+}
 
 export function withLock() {
     return signalStoreFeature(
@@ -50,8 +86,8 @@ export function withLock() {
              * false and the EDITING action list is empty. That is the answer for a user with
              * READ but no EDIT, and also for an EDIT user blocked by someone else's lock: the
              * backend gives both the same response, and neither can save, so both get the
-             * disabled form. The layout then shows the lock banner instead of the
-             * no-permission message when someone else holds the lock. New content and an
+             * disabled form. When someone else holds the lock, the sidebar's lock notice says
+             * why and the layout leaves out the no-permission message. New content and an
              * unanswered `_canlock` (`null`) are never read-only.
              *
              * @returns boolean - True when the form must render disabled.
@@ -93,40 +129,51 @@ export function withLock() {
             isLocking: computed(() => store.lockStatus() === ComponentStatus.LOADING),
 
             /**
-             * Generates a user-friendly message about who has locked the content
+             * The sidebar's lock notice, shown above the lock button when someone else holds the
+             * lock (#38655): "Content locked by <b>{name}.</b>", or "Content locked" when the
+             * locker's name is unknown. Whether the user may release the lock is not part of it;
+             * the release button's tooltip says so.
              *
-             * @returns string - Localized message indicating who locked the content or empty string if not locked
+             * @returns string | null - The localized notice (HTML), or null when the content is not
+             * locked, is a translation being copied, or is locked by the current user.
              */
-            lockWarningMessage: computed((): string | null => {
-                const userCanLock = store.canLock();
-                const currentUser = store.currentUser();
-                const locker = resolveLocker(store.contentlet());
+            lockNoticeMessage: computed((): string | null => {
+                const locker = resolveOtherLocker(
+                    store.contentlet(),
+                    store.initialContentletState?.(),
+                    store.currentUser()
+                );
 
-                if (!locker || currentUser?.userId === locker.userId) {
+                if (!locker) {
                     return null;
                 }
 
-                // The message keys already bold {0} (`<b>{0}.</b>`) and the banner renders via
-                // [innerHTML], so escape the API-provided name before interpolating it.
+                // The message key already bolds {0} (`<b>{0}.</b>`) and the notice renders via
+                // [innerHTML], so escape the API-provided name before interpolating it. Without a
+                // name the template would read "Content locked by ." — say "Content locked".
                 const safeName = escapeHtml(locker.displayName);
 
-                // If user doesn't have permission to lock, use the no permission message.
-                // Fall back to the name-less key when the locker's display name is unavailable.
-                if (!userCanLock) {
-                    return safeName
-                        ? dotMessageService.get('edit.content.locked.no.permission.user', safeName)
-                        : dotMessageService.get('edit.content.locked.no.permission');
-                }
-
-                // Without a display name, the "Content locked by <b>{name}.</b>" template would
-                // render as "Content locked by ." — suppress the banner instead. The lock switch
-                // UI still indicates the locked state.
-                if (!safeName) {
-                    return null;
-                }
-
-                return dotMessageService.get('edit.content.locked.by.user', safeName);
+                return safeName
+                    ? dotMessageService.get('edit.content.locked.by.user', safeName)
+                    : dotMessageService.get('message.content.locked');
             }),
+
+            /**
+             * Whether someone other than the current user holds the lock on the content being
+             * edited. Ignores the lock while copying a locale (see {@link isContentLocked}): the
+             * new translation is not locked itself. Gates the sidebar's lock notice, the release
+             * button and the sidebar opening on its own (#38655).
+             *
+             * @returns boolean - True when another user's lock applies to this content.
+             */
+            isContentLockedByAnotherUser: computed(
+                (): boolean =>
+                    resolveOtherLocker(
+                        store.contentlet(),
+                        store.initialContentletState?.(),
+                        store.currentUser()
+                    ) !== null
+            ),
 
             /**
              * Display name of the user who locked the content, when it is locked by someone

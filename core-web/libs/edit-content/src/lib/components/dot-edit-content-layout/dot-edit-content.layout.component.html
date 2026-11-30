@@ -14,7 +14,7 @@
 ) {
     @let showSidebar = $store.isSidebarOpen();
     @let showSelectWorkflowWarning = $store.showSelectWorkflowWarning();
-    @let lockWarningMessage = $store.lockWarningMessage();
+    @let lockedByOther = $store.isContentLockedByAnotherUser();
     @let isReadOnly = $store.isReadOnly();
     @let showBetaMessage = $store.isBetaMessageVisible();
     @let view = $store.uiState().view;
@@ -24,8 +24,7 @@
     @let relatingTrail = $relatedNavItems();
     @let topBarHasMessages =
         (isEnabledNewContentEditor && showBetaMessage) ||
-        lockWarningMessage ||
-        isReadOnly ||
+        (isReadOnly && !lockedByOther) ||
         showSelectWorkflowWarning;
     <div
         class="edit-content-layout__topBar flex flex-col [grid-area:topBar]"
@@ -96,33 +95,11 @@
             </p-message>
         }
 
-        @if (lockWarningMessage) {
-            <!-- Lock banner styled per the design: amber top/bottom rules (the warn border is
-                 transparent by default), square corners, compact 13.5px text and a bold amber
-                 name. Orange tokens from the design map to the warn palette's yellow primitives
-                 (orange is not in the preset). -->
-            <p-message
-                severity="warn"
-                styleClass="rounded-none! border-x-0! border-y-(--p-yellow-200)!"
-                data-testId="edit-content-layout__lock-warning">
-                <ng-template #container>
-                    <div
-                        class="flex w-full items-center gap-3 text-(--p-yellow-800) [&_b]:font-semibold [&_b]:text-(--p-yellow-900)">
-                        <i class="pi pi-lock shrink-0 text-[18px] text-(--p-yellow-700)"></i>
-                        <div
-                            class="mr-auto"
-                            data-testId="edit-content-layout__lock-warning-content"
-                            [innerHTML]="lockWarningMessage"></div>
-                    </div>
-                </ng-template>
-            </p-message>
-        }
-
         <!-- Read-only banner: the backend denied the lock and offered no workflow action
-             (READ without EDIT), so the form below is disabled. Same lock-banner styling.
-             When someone else holds the lock, the lock banner above already says why the
-             form is disabled, so this one is not added on top. -->
-        @if (isReadOnly && !lockWarningMessage) {
+             (READ without EDIT), so the form below is disabled. When someone else holds the
+             lock, the sidebar's lock notice says why the form is disabled, so this banner is
+             not shown (#38655). -->
+        @if (isReadOnly && !lockedByOther) {
             <p-message
                 severity="warn"
                 styleClass="rounded-none! border-x-0! border-y-(--p-yellow-200)!"
@@ -169,13 +146,13 @@
         }
 
         @if (showInvalidMessage) {
-            <p-message severity="error" data-testId="edit-content-layout__lock-warning">
+            <p-message severity="error" data-testId="edit-content-layout__invalid-message">
                 <ng-template #container>
                     <div class="flex w-full items-center gap-3">
                         <i class="pi pi-times-circle size-4 shrink-0"></i>
                         <div
                             class="mr-auto flex items-center gap-1"
-                            data-testId="edit-content-layout__lock-warning-content">
+                            data-testId="edit-content-layout__invalid-message-content">
                             {{ 'edit.content.layout.invalid.message' | dm }}
                         </div>
                     </div>

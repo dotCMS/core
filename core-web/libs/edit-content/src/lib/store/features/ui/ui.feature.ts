@@ -13,6 +13,18 @@ import { getStoredUIState, saveStoreUIState } from '../../../utils/functions.uti
 import { EditContentState } from '../../edit-content.store';
 
 /**
+ * Whether the sidebar is open for the current item: the override set for that item when there is
+ * one, otherwise the user's saved preference (#38655).
+ *
+ * @param override The per-item override, or `null` when there is none.
+ * @param saved The saved preference (`uiState.isSidebarOpen`).
+ * @returns True when the sidebar is open.
+ */
+export function resolveSidebarOpen(override: boolean | null, saved: boolean): boolean {
+    return override ?? saved;
+}
+
+/**
  * Feature that manages UI-related state for the content editor
  * This includes tab management and potentially other UI-specific state
  */
@@ -32,9 +44,12 @@ export function withUI() {
                 return initialState === 'new' ? 0 : uiState.activeTab;
             }),
             /**
-             * Computed property that returns the sidebar visibility state
+             * Whether the sidebar is open for the current item: a temporary override for this
+             * item when set (see {@link openSidebarTemporarily}), otherwise the saved preference.
              */
-            isSidebarOpen: computed(() => store.uiState().isSidebarOpen),
+            isSidebarOpen: computed(() =>
+                resolveSidebarOpen(store.sidebarOpenOverride(), store.uiState().isSidebarOpen)
+            ),
             /**
              * Computed property that returns the active sidebar tab
              */
@@ -65,9 +80,17 @@ export function withUI() {
             },
 
             /**
-             * Toggles the sidebar visibility and persists it to localStorage
+             * Toggles the sidebar visibility. While the sidebar is open or closed only for this
+             * item (an override), the toggle flips the override and saves nothing, so the user's
+             * saved preference is untouched; otherwise it is saved to localStorage as before.
              */
             toggleSidebar(): void {
+                if (store.sidebarOpenOverride() !== null) {
+                    patchState(store, { sidebarOpenOverride: !store.sidebarOpenOverride() });
+
+                    return;
+                }
+
                 const newState = {
                     ...store.uiState(),
                     isSidebarOpen: !store.uiState().isSidebarOpen
@@ -98,6 +121,25 @@ export function withUI() {
                 patchState(store, { uiState: newState });
             },
 
+            /**
+             * Opens the sidebar for the current item only, without saving it: content locked by
+             * someone else shows its lock notice there (#38655). Does nothing when the user keeps
+             * the sidebar open, or once this item already has an override, so a sidebar the user
+             * closed stays closed. The active sidebar tab is left as saved.
+             */
+            openSidebarTemporarily(): void {
+                if (store.sidebarOpenOverride() !== null || store.uiState().isSidebarOpen) {
+                    return;
+                }
+
+                patchState(store, { sidebarOpenOverride: true });
+            },
+
+            /**
+             * Sets the locale selector's tab and persists it to localStorage.
+             *
+             * @param tab The tab to show.
+             */
             setLocaleSelectorTab(tab: 'all' | 'translated' | 'pending'): void {
                 patchState(store, {
                     uiState: { ...store.uiState(), localeSelectorTab: tab }

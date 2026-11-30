@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { signalStore, signalStoreFeature, withState } from '@ngrx/signals';
+import { patchState, signalStore, signalStoreFeature, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
@@ -92,6 +92,91 @@ describe('UIFeature', () => {
 
         it('should compute localeSelectorTab from uiState', () => {
             expect(store.localeSelectorTab()).toBe('all');
+        });
+    });
+
+    // Content locked by someone else opens a collapsed sidebar for that item only: a temporary
+    // override that never reaches the saved preference (#38655).
+    describe('temporary sidebar open', () => {
+        const saveClosed = () =>
+            patchState(store, { uiState: { ...store.uiState(), isSidebarOpen: false } });
+
+        it('starts with no override', () => {
+            expect(store.sidebarOpenOverride()).toBe(null);
+        });
+
+        it('opens a sidebar the user keeps closed, without saving it', fakeAsync(() => {
+            saveClosed();
+            spectator.flushEffects();
+            vi.clearAllMocks();
+
+            store.openSidebarTemporarily();
+            spectator.flushEffects();
+
+            expect(store.sidebarOpenOverride()).toBe(true);
+            expect(store.isSidebarOpen()).toBe(true);
+            expect(store.uiState().isSidebarOpen).toBe(false);
+            expect(saveStoreUIState).not.toHaveBeenCalled();
+        }));
+
+        it('does nothing when the saved sidebar is already open', () => {
+            store.openSidebarTemporarily();
+
+            expect(store.sidebarOpenOverride()).toBe(null);
+            expect(store.isSidebarOpen()).toBe(true);
+        });
+
+        it('does nothing when an override is already set', () => {
+            saveClosed();
+            patchState(store, { sidebarOpenOverride: false });
+
+            store.openSidebarTemporarily();
+
+            expect(store.sidebarOpenOverride()).toBe(false);
+            expect(store.isSidebarOpen()).toBe(false);
+        });
+
+        it('closes the temporarily opened sidebar without saving, and it stays closed', fakeAsync(() => {
+            saveClosed();
+            store.openSidebarTemporarily();
+            spectator.flushEffects();
+            vi.clearAllMocks();
+
+            store.toggleSidebar();
+            spectator.flushEffects();
+
+            expect(store.isSidebarOpen()).toBe(false);
+            expect(store.sidebarOpenOverride()).toBe(false);
+            expect(store.uiState().isSidebarOpen).toBe(false);
+            expect(saveStoreUIState).not.toHaveBeenCalled();
+
+            store.openSidebarTemporarily();
+            expect(store.isSidebarOpen()).toBe(false);
+        }));
+
+        it('still saves a toggle when there is no override', fakeAsync(() => {
+            spectator.flushEffects();
+            vi.clearAllMocks();
+
+            store.toggleSidebar();
+            spectator.flushEffects();
+
+            expect(store.uiState().isSidebarOpen).toBe(false);
+            expect(saveStoreUIState).toHaveBeenCalledWith(
+                expect.objectContaining({ isSidebarOpen: false })
+            );
+            expect(saveStoreUIState).not.toHaveBeenCalledWith(
+                expect.objectContaining({ sidebarOpenOverride: expect.anything() })
+            );
+        }));
+
+        it('does not change the saved sidebar tab', () => {
+            store.setActiveSidebarTab(2);
+            saveClosed();
+
+            store.openSidebarTemporarily();
+
+            expect(store.activeSidebarTab()).toBe(2);
         });
     });
 

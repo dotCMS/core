@@ -81,6 +81,12 @@ export interface EditContentState {
 
     // UI state
     uiState: UIState;
+    /**
+     * Opens or closes the sidebar for the current item only, over the saved `uiState.isSidebarOpen`
+     * (`null`: no override). Set when content locked by someone else opens a sidebar the user keeps
+     * closed; kept outside `uiState` so it is never saved to localStorage (#38655).
+     */
+    sidebarOpenOverride: boolean | null;
 
     // Information state
     information: {
@@ -242,6 +248,7 @@ export const initialRootState: EditContentState = {
         isBetaMessageVisible: true,
         localeSelectorTab: 'all'
     },
+    sidebarOpenOverride: null,
 
     // Information state
     information: {

@@ -16,6 +16,7 @@ import { DotEditContentSidebarActivitiesComponent } from './components/dot-edit-
 import { DotEditContentSidebarHistoryComponent } from './components/dot-edit-content-sidebar-history/dot-edit-content-sidebar-history.component';
 import { DotEditContentSidebarInformationComponent } from './components/dot-edit-content-sidebar-information/dot-edit-content-sidebar-information.component';
 import { DotEditContentSidebarLocalesSelectorComponent } from './components/dot-edit-content-sidebar-locales/dot-edit-content-sidebar-locales-selector/dot-edit-content-sidebar-locales-selector.component';
+import { DotEditContentSidebarNoticeComponent } from './components/dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 import { DotEditContentSidebarSectionComponent } from './components/dot-edit-content-sidebar-section/dot-edit-content-sidebar-section.component';
 import { DotEditContentSidebarWorkflowComponent } from './components/dot-edit-content-sidebar-workflow/dot-edit-content-sidebar-workflow.component';
 
@@ -49,6 +50,7 @@ import { escapeHtml } from '../../utils/functions.util';
         DotEditContentSidebarLocalesSelectorComponent,
         DotEditContentSidebarActivitiesComponent,
         DotEditContentSidebarHistoryComponent,
+        DotEditContentSidebarNoticeComponent,
         DotWorkflowActionsComponent
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -146,12 +148,18 @@ export class DotEditContentSidebarComponent {
     /**
      * Handles a click on the lock button.
      *
-     * - Locked by another user (current user has release permission, since the button is only
-     *   rendered when `canLock` is true): ask for confirmation before stealing the lock.
+     * - Locked by another user and the current user may not release it: nothing. The button is
+     *   disabled then (its tooltip says why); this guards a click that gets through anyway.
+     * - Locked by another user, with release permission: ask for confirmation before stealing
+     *   the lock.
      * - Locked by the current user: unlock directly.
      * - Unlocked: lock it for editing.
      */
     onLockAction(): void {
+        if (this.$store.isContentLockedByAnotherUser() && !this.$store.canLock()) {
+            return;
+        }
+
         if (this.$store.isLockedByAnotherUser()) {
             const lockedBy = this.$store.lockedByName();
             this.#confirmationService.confirm({

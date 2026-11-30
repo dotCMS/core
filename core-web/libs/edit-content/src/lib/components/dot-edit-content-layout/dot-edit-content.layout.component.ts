@@ -231,6 +231,20 @@ export class DotEditContentLayoutComponent {
             }
         });
 
+        // Content locked by someone else explains the lock in the sidebar (above the lock
+        // button), so a sidebar the user keeps closed opens for that item, once the release
+        // permission is known. Temporary and once per item: the saved preference is untouched,
+        // and a sidebar the user then closes stays closed (#38655).
+        effect(() => {
+            if (
+                this.$store.isLoaded() &&
+                this.$store.canLock() !== null &&
+                this.$store.isContentLockedByAnotherUser()
+            ) {
+                untracked(() => this.$store.openSidebarTemporarily());
+            }
+        });
+
         // Cache the current content's title so the "Relating content" breadcrumb
         // can label its crumb. The trail itself lives in the URL (rc query param)
         // or in memory (dialog), so there is nothing to reconcile.

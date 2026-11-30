@@ -16,6 +16,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import { ContentletIdentifier } from '../../../models/dot-edit-content-field.type';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EditContentState } from '../../edit-content.store';
+import { resolveSidebarOpen } from '../ui/ui.feature';
 
 /**
  * Feature store for managing activities state
@@ -151,12 +152,16 @@ export function withActivities() {
                  * Reads the `isSidebarOpen` leaf rather than `uiState()`: every writer
                  * replaces that slice wholesale, so depending on the object would refetch
                  * on unrelated UI changes — including the `view` flip that `loadVersions`
-                 * itself performs.
+                 * itself performs. A sidebar opened only for this item (content locked by
+                 * someone else, `sidebarOpenOverride`) counts as open (#38655).
                  */
                 effect(() => {
                     const contentlet = store.contentlet();
                     const identifier = contentlet?.identifier;
-                    const isSidebarOpen = store.uiState.isSidebarOpen();
+                    const isSidebarOpen = resolveSidebarOpen(
+                        store.sidebarOpenOverride(),
+                        store.uiState.isSidebarOpen()
+                    );
 
                     untracked(() => {
                         if (identifier && isSidebarOpen) {
