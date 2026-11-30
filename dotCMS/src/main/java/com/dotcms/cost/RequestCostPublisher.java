@@ -111,8 +111,8 @@ public class RequestCostPublisher {
                     "Request cost push to " + sanitizeUrlForLog(url) + " failed: " + e.getMessage(),
                     FAIL_LOG_INTERVAL_MS);
             Logger.debug(this.getClass(),
-                    "Request cost push to " + sanitizeUrlForLog(url) + " failed with exception",
-                    e);
+                    e,
+                    () -> "Request cost push to " + sanitizeUrlForLog(url) + " failed with exception");
         }
     }
 

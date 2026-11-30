@@ -83,11 +83,11 @@ public class FsFileResource extends FsResource implements CopyableResource, Dele
       try (InputStream in  = contentService.getFileContent(file)){
             if (range != null) {
                 Logger.debug(this.getClass(),
-                        "sendContent: ranged content: " + file.getAbsolutePath());
+                        () -> "sendContent: ranged content: " + file.getAbsolutePath());
                 PartialEntity.writeRange(in, range, out);
             } else {
                 Logger.debug(this.getClass(),
-                        "sendContent: send whole file " + file.getAbsolutePath());
+                        () -> "sendContent: send whole file " + file.getAbsolutePath());
                 IOUtils.copy(in, out);
             }
             out.flush();

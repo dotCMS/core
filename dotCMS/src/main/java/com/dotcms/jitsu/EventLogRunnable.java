@@ -100,7 +100,7 @@ public class EventLogRunnable implements Runnable {
 
         final Collection<EventPayload> payloads = eventPayload.get().payloads();
 
-        Logger.debug(EventLogRunnable.class, "Jitsu Event Payload to be sent: " + payloads);
+        Logger.debug(EventLogRunnable.class, () -> "Jitsu Event Payload to be sent: " + payloads);
 
         if (payloads.isEmpty()){
             Logger.error(EventLogRunnable.class,
@@ -121,7 +121,7 @@ public class EventLogRunnable implements Runnable {
 
         sendEvent(builder, payloads, userAgent).ifPresent(response -> {
 
-            Logger.debug(EventLogRunnable.class, "Jitsu Event Response: " + response.getStatusCode() +
+            Logger.debug(EventLogRunnable.class, () -> "Jitsu Event Response: " + response.getStatusCode() +
              ", message: " + response.getResponse());
 
             if (response.getStatusCode() != HttpStatus.SC_OK) {
