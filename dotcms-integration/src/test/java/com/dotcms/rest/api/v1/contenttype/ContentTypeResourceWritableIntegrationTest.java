@@ -12,7 +12,6 @@ import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.jobs.business.util.JobUtil;
 import com.dotcms.mock.request.MockAttributeRequest;
-import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.rest.EmptyHttpResponse;
@@ -23,9 +22,10 @@ import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.util.WebKeys;
 import com.liferay.portal.model.User;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
@@ -199,16 +199,23 @@ public class ContentTypeResourceWritableIntegrationTest {
         return types.stream().map(ContentTypeSummaryView::variable).collect(Collectors.toList());
     }
 
-    private static HttpServletRequest adminRequest() {
-        final MockHeaderRequest request = new MockHeaderRequest(
-                new MockSessionRequest(
-                        new MockAttributeRequest(
-                                new MockHttpRequestIntegrationTest("localhost", "/").request()
-                        ).request()
+    /**
+     * A request signed in as the admin user through the session, the way a logged-in back-end user
+     * is. Basic authentication with a password is off by default ({@code ALLOW_BASIC_AUTH} only
+     * accepts an API token), so the request carries the user rather than credentials.
+     *
+     * @return a request whose session holds the admin {@link User}
+     */
+    private static HttpServletRequest adminRequest() throws DotDataException {
+        final User admin = TestUserUtils.getAdminUser();
+        final HttpServletRequest request = new MockSessionRequest(
+                new MockAttributeRequest(
+                        new MockHttpRequestIntegrationTest("localhost", "/").request()
                 ).request()
-        );
-        request.setHeader("Authorization",
-                "Basic " + Base64.getEncoder().encodeToString("admin@dotcms.com:admin".getBytes()));
+        ).request();
+        request.setAttribute(WebKeys.CMS_USER, admin);
+        request.getSession().setAttribute(WebKeys.CMS_USER, admin);
+        request.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, admin.getUserId());
         return request;
     }
 

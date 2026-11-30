@@ -67,9 +67,25 @@ export class ImportDialog {
         await expect(this.contentType).toContainText(name);
     }
 
-    async pickWorkflowAction(label: string) {
+    /**
+     * Picks a workflow action by its name and scheme: each option shows the action's name with its
+     * scheme under it, since types can have actions of the same name in several schemes.
+     */
+    async pickWorkflowAction(action: string, scheme: string) {
         await this.workflowAction.click();
-        await this.page.getByRole('option', { name: label }).click();
+        await this.page
+            .getByRole('option')
+            .filter({ hasText: action })
+            .filter({ hasText: scheme })
+            .first()
+            .click();
+        await expect(this.workflowAction).toContainText(action);
+    }
+
+    /** Opens a preview section (they start closed), so its rows are shown. */
+    async openSection(section: 'errors' | 'warnings' | 'info') {
+        const header = this.dialog.getByTestId(`import-${section}-group`).getByRole('button');
+        await header.first().click();
     }
 
     /** Chooses a CSV through the real file chooser the drop area opens. */

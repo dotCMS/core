@@ -343,7 +343,7 @@ describe('DotContentDriveDialogImportComponent', () => {
                 ])
             );
             pickContentType('Blog');
-            spectator.click(spectator.query('[data-testid="import-workflow-action"]'));
+            spectator.click(byTestId('import-workflow-action'));
             spectator.detectChanges();
 
             const schemes = spectator
@@ -385,7 +385,7 @@ describe('DotContentDriveDialogImportComponent', () => {
                 ])
             );
             pickContentType('Blog');
-            spectator.click(spectator.query('[data-testid="import-key-fields"]'));
+            spectator.click(byTestId('import-key-fields'));
             spectator.detectChanges();
 
             const marked = spectator

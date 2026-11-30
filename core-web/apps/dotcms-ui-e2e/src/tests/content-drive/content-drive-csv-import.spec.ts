@@ -28,7 +28,8 @@ import {
 // An import is a queued job, and the suite runs two workers against one instance.
 test.describe.configure({ timeout: 300000 });
 
-const PUBLISH = 'Publish ( System Workflow )';
+const PUBLISH = 'Publish';
+const SYSTEM_WORKFLOW = 'System Workflow';
 
 /** A content type of its own for one test: a required Title and nothing else. */
 const seedContentType = (request: Parameters<typeof createFakeContentType>[0], suffix: string) =>
@@ -68,7 +69,7 @@ test.describe('Content Drive CSV import', () => {
         const dialog = new ImportDialog(adminPage);
         await dialog.open();
         await dialog.pickContentType(contentType.name);
-        await dialog.pickWorkflowAction(PUBLISH);
+        await dialog.pickWorkflowAction(PUBLISH, SYSTEM_WORKFLOW);
         await dialog.chooseCsv(fileName, `title\nFirst ${testSuffix}\nSecond ${testSuffix}\n`);
 
         await dialog.runPreview();
@@ -111,7 +112,7 @@ test.describe('Content Drive CSV import', () => {
         const dialog = new ImportDialog(adminPage);
         await dialog.open();
         await dialog.pickContentType(contentType.name);
-        await dialog.pickWorkflowAction(PUBLISH);
+        await dialog.pickWorkflowAction(PUBLISH, SYSTEM_WORKFLOW);
         // Line 3 has no Title, which the type requires; `color` is no field of the type.
         await dialog.chooseCsv(fileName, `title,color\nKept ${testSuffix},red\n,blue\n`);
 
@@ -119,8 +120,12 @@ test.describe('Content Drive CSV import', () => {
 
         await expect(dialog.errorsBanner).toBeVisible();
         await expect(dialog.errorsCount).toHaveText('1');
+        // The sections start closed, so neither list can hide the other; open them to read them.
+        await dialog.openSection('errors');
+        await expect(dialog.errorItems.first()).toBeVisible();
         await expect(dialog.errorItems.first()).toContainText('Line 3');
-        await expect(dialog.warningItems.filter({ hasText: 'color' })).toHaveCount(1);
+        await dialog.openSection('warnings');
+        await expect(dialog.warningItems.filter({ hasText: 'color' })).toBeVisible();
         await expect(dialog.confirmButton).toContainText('Import Valid Rows');
         expect(await findContentletsOfType(request, contentType.variable)).toHaveLength(0);
 
@@ -129,6 +134,7 @@ test.describe('Content Drive CSV import', () => {
         await expect(dialog.preview).toBeHidden();
         await expect(dialog.contentType).toContainText(contentType.name);
         await expect(dialog.workflowAction).toContainText(PUBLISH);
+        await expect(dialog.workflowAction).toContainText(SYSTEM_WORKFLOW);
         await expect(dialog.fileName).toHaveText(fileName);
     });
 
