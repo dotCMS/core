@@ -270,7 +270,7 @@ public class ImageFilterExporter implements BinaryContentExporter {
         try {
             
             canRun = semaphore.tryAcquire();
-            Logger.debug(getClass(), "Image permits/requests : " + allowedRequests + "/" + (allowedRequests-semaphore.availablePermits()));
+            Logger.debug(getClass(), () -> "Image permits/requests : " + allowedRequests + "/" + (allowedRequests-semaphore.availablePermits()));
             
             if(!canRun) {
                 Logger.warn(getClass(), "Image permits exhausted : " + allowedRequests + "/" + (allowedRequests-semaphore.availablePermits()));
@@ -408,7 +408,7 @@ public class ImageFilterExporter implements BinaryContentExporter {
             Files.copy(localFinal.toPath(), tmp, StandardCopyOption.REPLACE_EXISTING);
             moveIntoPlace(tmp, shared.toPath());
             tmp = null; // moved; nothing to clean up
-            Logger.debug(ImageFilterExporter.class, "published rendition to shared store: " + shared);
+            Logger.debug(ImageFilterExporter.class, () -> "published rendition to shared store: " + shared);
         } catch (Exception e) {
             Logger.warnAndDebug(ImageFilterExporter.class,
                     "failed to publish rendition to shared store " + shared + ": " + e.getMessage(), e);

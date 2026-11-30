@@ -87,7 +87,7 @@ abstract class WfBaseAction extends AjaxAction {
 	 */
 	@VisibleForTesting
 	Method getMethod(String method,  Class<?>... parameterTypes ) throws NoSuchMethodException {
-		Logger.debug(this, "Trying to run method:" + method + " with parameters:" + parameterTypes);
+		Logger.debug(this, () -> "Trying to run method:" + method + " with parameters:" + parameterTypes);
 		return this.getClass().getMethod(method, parameterTypes);
 	}
 

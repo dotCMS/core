@@ -350,7 +350,7 @@ public class OrderMenuAction extends DotPortletAction {
 								}
 							} catch (DotContentletStateException e){ //This exception in case we don't have identifiers for that content.
 								Logger.debug(this.getClass(),
-										"No contents with identifier: " + asset.getIdentifier()
+										() -> "No contents with identifier: " + asset.getIdentifier()
 												+ " for language: " + language.getId());
 							}
 						}*/

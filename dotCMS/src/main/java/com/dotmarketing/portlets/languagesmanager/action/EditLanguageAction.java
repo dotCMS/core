@@ -68,9 +68,9 @@ public class EditLanguageAction extends DotPortletAction {
     	ActionRequestImpl reqImpl = (ActionRequestImpl) req;
 		HttpServletRequest httpReq = reqImpl.getHttpServletRequest();
     	String cmd = httpReq.getParameter(Constants.CMD);
-        Logger.debug(this, "\n\n***********cmd = " + cmd + "***");
+        Logger.debug(this, () -> "\n\n***********cmd = " + cmd + "***");
         String languageId = httpReq.getParameter("id");
-        Logger.debug(this, "id ="+languageId+"*********");
+        Logger.debug(this, () -> "id ="+languageId+"*********");
         
         if(languageId != null && (!languageId.equals("")) ){
         	try {

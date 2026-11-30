@@ -34,7 +34,7 @@ public class ViewLanguageAction extends PortletAction {
 		throws Exception {
 
         Logger.debug(this, "Running ViewLanguageAction!!!!");
-        Logger.debug(this, "req.getContextPath()"+req.getContextPath());
+        Logger.debug(this, () -> "req.getContextPath()"+req.getContextPath());
 		
 		try {
 			if (req.getWindowState().equals(WindowState.NORMAL)) {
