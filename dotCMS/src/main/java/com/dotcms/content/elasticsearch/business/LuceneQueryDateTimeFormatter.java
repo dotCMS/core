@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 
 /**
@@ -72,10 +73,19 @@ public final class LuceneQueryDateTimeFormatter {
 
     private static final List<String> LUCENE_TIME_FORMAT_PATTERNS = new ArrayList<>(
             Arrays.asList("hh:mm:ssa", "hh:mm:ss a", "HH:mm:ss", "hh:mma", "hh:mm a", "HH:mm"));
+
+    // Patterns are shared; each query gets its own mutable matchers.
+    private static final Pattern CONTENT_TYPE_CLAUSE = Pattern.compile("\\S+\\.\\S+:\\S*");
+    private static final Pattern TIME_TOKEN = Pattern.compile("\\d+:\\S*");
+    private static final Pattern RANGE_START_TOKEN = Pattern.compile("\\[\\S*");
+    private static final Pattern RANGE_END_TOKEN = Pattern.compile("\\S*\\]");
+    private static final Pattern SLASH_DATE_TOKEN = Pattern.compile("\\d{1,2}/\\d{1,2}/\\d{4}");
+
     /**
+     * Normalizes date and time values in a Lucene query.
      *
-     * @param query
-     * @return
+     * @param query the query to normalize
+     * @return the query with supported date and time values reformatted
      */
     public static String findAndReplaceQueryDates(final String query) {
         String queryResult = RegEX.replaceAll(query, " ", "\\s{2,}");
@@ -92,19 +102,24 @@ public final class LuceneQueryDateTimeFormatter {
         final String clausesStr = RegEX.replaceAll(queryResult, "", "[\\+\\-\\(\\)]*");
         final String[] tokens = clausesStr.split(" ");
         final List<String> clauses = new ArrayList<>();
+        final var contentTypeClause = CONTENT_TYPE_CLAUSE.matcher("");
+        final var timeToken = TIME_TOKEN.matcher("");
+        final var rangeStartToken = RANGE_START_TOKEN.matcher("");
+        final var rangeEndToken = RANGE_END_TOKEN.matcher("");
+        final var slashDateToken = SLASH_DATE_TOKEN.matcher("");
 
-        for (final String token: tokens) {
-            if (token.matches("\\S+\\.\\S+:\\S*")) {
+        for (final String token : tokens) {
+            if (contentTypeClause.reset(token).matches()) {
                 clauses.add(token);
-            } else if (token.matches("\\d+:\\S*")) {
+            } else if (timeToken.reset(token).matches()) {
                 clauses.set(clauses.size() - 1, clauses.get(clauses.size() - 1) + " " + token);
-            } else if (token.matches("\\[\\S*")) {
+            } else if (rangeStartToken.reset(token).matches()) {
                 clauses.set(clauses.size() - 1, clauses.get(clauses.size() - 1) + token);
-            } else if (token.matches("TO") || token.toLowerCase().matches("am") || token.toLowerCase().matches("pm")) {
+            } else if ("TO".equals(token) || "am".equalsIgnoreCase(token) || "pm".equalsIgnoreCase(token)) {
                 clauses.set(clauses.size() - 1, clauses.get(clauses.size() - 1) + " " + token);
-            } else if (token.matches("\\S*\\]")) {
+            } else if (rangeEndToken.reset(token).matches()) {
                 clauses.set(clauses.size() - 1, clauses.get(clauses.size() - 1) + " " + token);
-            } else if (token.matches("\\d{1,2}/\\d{1,2}/\\d{4}")) {
+            } else if (slashDateToken.reset(token).matches()) {
                 clauses.set(clauses.size() - 1, clauses.get(clauses.size() - 1) + " " + token);
             } else {
                 clauses.add(token);
