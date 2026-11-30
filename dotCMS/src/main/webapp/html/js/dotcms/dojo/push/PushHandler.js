@@ -19,7 +19,6 @@ dojo.declare("dotcms.dojo.push.PushHandler", null, {
     bundleStore : null,
     environmentStore : null,
     roleReadStore :null,
-    roleReadStoreActionId :null,
     user : null,
     whereToSend : [],
     isBundle : false,
@@ -200,10 +199,8 @@ dojo.declare("dotcms.dojo.push.PushHandler", null, {
             this.environmentStore = new dojox.data.JsonRestStore({ target: "/api/environment/loadenvironments/roleId/"+this.user.roleId, labelAttribute:"name", urlPreventCache: true});
         }
 
-        // the assignee list depends on the action, so rebuild the store when another action is fired
-        if(this.roleReadStore == null || this.roleReadStoreActionId !== workflow.actionId) {
+        if(this.roleReadStore == null) {
            this.roleReadStore = new dojox.data.QueryReadStore({url: '/DotAjaxDirector/com.dotmarketing.portlets.workflows.ajax.WfRoleStoreAjax?cmd=assignable&actionId='+workflow.actionId});
-           this.roleReadStoreActionId = workflow.actionId;
         }
 
         this.clear();
