@@ -30,6 +30,8 @@ import com.dotcms.datagen.*;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.FactoryLocator;
+import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.folders.business.FolderAPI;
@@ -42,6 +44,8 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.nio.file.Files;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
 import com.github.rjeschke.txtmark.Run;
@@ -49,6 +53,50 @@ import org.junit.Assert;
 import org.junit.Test;
 
 public class ContentTypeFactoryImplTest extends ContentTypeBaseTest {
+
+	/**
+	 * A write inside a transaction evicts the type from the cache before the commit. When another
+	 * thread reads the type in that window, it caches the version committed before the write.
+	 * Reads later in the same transaction (the type a save returns, or the one a REST endpoint
+	 * answers with) must still see the transaction's own write, and once the transaction has
+	 * committed the old version must no longer be cached.
+	 */
+	@Test
+	public void test_find_inWritingTransaction_ignoresOldVersionCachedByAnotherThread() throws Exception {
+		final ContentType type = new ContentTypeDataGen().nextPersisted();
+		final ExecutorService otherThread = Executors.newSingleThreadExecutor();
+		try {
+			final String committedDescription = contentTypeFactory.find(type.id()).description();
+			final String newDescription = "saved in transaction " + System.currentTimeMillis();
+
+			final ContentType readInTransaction = LocalTransaction.wrapReturn(() -> {
+				final ContentType saved = contentTypeFactory.save(ContentTypeBuilder
+						.builder(contentTypeFactory.find(type.id())).description(newDescription).build());
+				// A later write in the same transaction, as each field save makes, evicts the type again
+				contentTypeFactory.updateModDate(saved);
+
+				final ContentType readByOtherThread = otherThread.submit(() -> {
+					try {
+						return contentTypeFactory.find(type.id());
+					} finally {
+						DbConnectionFactory.closeSilently();
+					}
+				}).get();
+				assertEquals("the other thread reads the committed version",
+						committedDescription, readByOtherThread.description());
+
+				return contentTypeFactory.find(type.id());
+			});
+
+			assertEquals("a read inside the writing transaction sees its own write",
+					newDescription, readInTransaction.description());
+			assertEquals("after the commit the old version is no longer cached",
+					newDescription, contentTypeFactory.find(type.id()).description());
+		} finally {
+			otherThread.shutdownNow();
+			ContentTypeDataGen.remove(type);
+		}
+	}
 
 	@Test
 	public void testDifferentContentTypes() throws Exception {
