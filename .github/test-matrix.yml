@@ -59,6 +59,12 @@ test_types:
         # This job already builds the whole workspace, so they cost almost nothing here.
         maven_args: "test -pl :dotcms-core-web -Pvalidate"
         stage_name: "Frontend Tests"
+        # Bounds the Maven step, not the job: a timed-out step fails the job, while a job that
+        # reaches timeout_minutes ends as "cancelled" (all 15 hung jobs that reached 240 in Nov 2026 did).
+        # Green runs from 11-11 to 11-30 took this step 5.6 to 43.6 min (median 7.7; the
+        # slowest tested 48 projects with an empty Nx cache), so 60 leaves about 40% headroom
+        # and still fails before the merge-queue timeout, which cut hung jobs off at 70+ min.
+        step_timeout_minutes: 60
 
   # === MULTI-SUITE TESTS ===
   

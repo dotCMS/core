@@ -210,7 +210,10 @@ jobs:
           # Make the parity tests assert native capability instead of skipping it.
           echo "DOT_TEST_REQUIRE_LIBVIPS=true" >> "$GITHUB_ENV"
 
+      # step_timeout_minutes (.github/test-matrix.yml) makes a hang a failed step, and so a failed
+      # job, instead of a job cancelled at timeout_minutes. Suites without it keep the job bound.
       - name: Run ${{ matrix.name }}
+        timeout-minutes: ${{ matrix.step_timeout_minutes || matrix.timeout_minutes }}
         uses: ./.github/actions/core-cicd/maven-job
         env:
           # Only frontend uses Nx: PRs use anonymous reads, trusted callers may write.
