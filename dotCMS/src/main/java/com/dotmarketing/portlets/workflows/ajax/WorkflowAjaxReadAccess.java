@@ -87,7 +87,8 @@ final class WorkflowAjaxReadAccess {
 
     /**
      * Tells whether the user may list the users and roles a workflow action can be assigned to.
-     * Only back-end users qualify, and then when they hold USE on the action, can open the
+     * Only actions that ask for an assignee have such a list. Only back-end users qualify, and
+     * then when they hold USE on the action, can open the
      * Workflow Schemes portlet, or the action's "who can use" holds one of the "Anyone who can ..."
      * roles. The request carries no content, and those roles are resolved against the content
      * only when the action is fired, so such an action counts as usable here.
@@ -97,7 +98,7 @@ final class WorkflowAjaxReadAccess {
      * @return {@code true} when the user may list the assignees
      */
     boolean canListAssignees(final User user, final WorkflowAction action) {
-        if (null == action || !isBackendUser(user)) {
+        if (null == action || !action.isAssignable() || !isBackendUser(user)) {
             return false;
         }
         try {

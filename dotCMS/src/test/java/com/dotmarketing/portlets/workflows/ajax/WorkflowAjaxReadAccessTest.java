@@ -46,6 +46,7 @@ class WorkflowAjaxReadAccessTest {
         user = mock(User.class);
         when(user.isBackendUser()).thenReturn(true);
         action = mock(WorkflowAction.class);
+        when(action.isAssignable()).thenReturn(true);
         otherContentRole = mock(Role.class);
         contentRole = mock(Role.class);
         when(roleAPI.findWorkflowSpecialRoles()).thenReturn(List.of(otherContentRole, contentRole));
@@ -146,6 +147,18 @@ class WorkflowAjaxReadAccessTest {
                 .thenReturn(true);
 
         assertTrue(readAccess.canListAssignees(user, action));
+    }
+
+    @Test
+    void assigneesOfActionWithoutAssignmentAreNotListed() throws Exception {
+        grantOnly("workflow-schemes");
+        when(action.isAssignable()).thenReturn(false);
+        when(permissionAPI.doesUserHavePermission(any(WorkflowAction.class), anyInt(), any(User.class),
+                anyBoolean())).thenReturn(true);
+        when(permissionAPI.doesRoleHavePermission(action, PermissionAPI.PERMISSION_USE, contentRole))
+                .thenReturn(true);
+
+        assertFalse(readAccess.canListAssignees(user, action));
     }
 
     @Test

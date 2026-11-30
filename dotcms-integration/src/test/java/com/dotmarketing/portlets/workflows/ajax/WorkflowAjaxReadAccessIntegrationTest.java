@@ -57,6 +57,7 @@ public class WorkflowAjaxReadAccessIntegrationTest extends IntegrationTestBase {
     private static Role actionRole;
     private static WorkflowAction restrictedAction;
     private static WorkflowAction contentRoleAction;
+    private static WorkflowAction unassignableContentRoleAction;
 
     @BeforeClass
     public static void prepare() throws Exception {
@@ -74,6 +75,9 @@ public class WorkflowAjaxReadAccessIntegrationTest extends IntegrationTestBase {
         grantUse(restrictedAction, actionRole);
         contentRoleAction = assignableAction();
         grantUse(contentRoleAction, roleAPI.loadRoleByKey(RoleAPI.WORKFLOW_ANY_WHO_CAN_EDIT_ROLE_KEY));
+        unassignableContentRoleAction = action(false);
+        grantUse(unassignableContentRoleAction,
+                roleAPI.loadRoleByKey(RoleAPI.WORKFLOW_ANY_WHO_CAN_EDIT_ROLE_KEY));
     }
 
     /**
@@ -206,6 +210,21 @@ public class WorkflowAjaxReadAccessIntegrationTest extends IntegrationTestBase {
 
         assertEquals(0, result.status);
         assertTrue(result.body.contains(assigneeRole.getId()));
+    }
+
+    /**
+     * Method to test: {@link WfRoleStoreAjax#assignable(HttpServletRequest, HttpServletResponse)}
+     * Given: an action that does not ask for an assignee, whose "who can use" is "Anyone who can
+     * Edit Content", asked for by a back-end user with no special role
+     * Expected: 403 and no assignees
+     */
+    @Test
+    public void assignees_actionWithoutAssignment_isForbidden() throws Exception {
+        final Result result = assignees(userWithPortlet("site-browser"),
+                unassignableContentRoleAction.getId());
+
+        assertEquals(HttpServletResponse.SC_FORBIDDEN, result.status);
+        assertFalse(result.body.contains(assigneeRole.getId()));
     }
 
     /**
@@ -382,8 +401,12 @@ public class WorkflowAjaxReadAccessIntegrationTest extends IntegrationTestBase {
     }
 
     private static WorkflowAction assignableAction() {
+        return action(true);
+    }
+
+    private static WorkflowAction action(final boolean assignable) {
         return new WorkflowActionDataGen(scheme.getId(), step.getId())
-                .assignable(true)
+                .assignable(assignable)
                 .nextAssign(assigneeRole.getId())
                 .nextPersisted();
     }
