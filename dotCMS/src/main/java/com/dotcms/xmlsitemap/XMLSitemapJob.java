@@ -237,7 +237,7 @@ public class XMLSitemapJob implements Job, StatefulJob {
 						continue;
 					}
 
-					Logger.debug( this, " Creating Site Map for Structure " + stVelocityVarName );
+					Logger.debug( this, () -> " Creating Site Map for Structure " + stVelocityVarName );
 
 					//Search for the content of this structure
 					String hostQuery = "+(conhost:" + host.getIdentifier() + " conhost:SYSTEM_HOST)";
@@ -354,7 +354,7 @@ public class XMLSitemapJob implements Job, StatefulJob {
 
 							Folder folderChild = (Folder) itemChild;
 
-							Logger.debug(this, "Folder Iteration in progress Name [" + folderChild.getName() + "], show on Menu Indicator [" + folderChild.isShowOnMenu() + "]");
+							Logger.debug(this, () -> "Folder Iteration in progress Name [" + folderChild.getName() + "], show on Menu Indicator [" + folderChild.isShowOnMenu() + "]");
 
 							// recursive method here
 							buildSubFolderSiteMapMenu(folderChild, 100, 1, 1);
@@ -408,7 +408,7 @@ public class XMLSitemapJob implements Job, StatefulJob {
 		//The folder have a index page?, if don't we don' need to add it to the site map
 		Identifier indexPageId = identAPI.loadFromCache( host, folderIdent.getURI() + "/" + CMSFilter.CMS_INDEX_PAGE );
 
-		Logger.debug( this, "Performing check for folders [" + (folderIdent.getURI() + "/" + CMSFilter.CMS_INDEX_PAGE) + "], Identifier Check ["
+		Logger.debug( this, () -> "Performing check for folders [" + (folderIdent.getURI() + "/" + CMSFilter.CMS_INDEX_PAGE) + "], Identifier Check ["
 				+ (indexPageId != null) + "], Children Count [" + itemsChildrenList2.size() + "], Host Identifier [" + host.getIdentifier() + "], Identifier " +
 				((indexPageId != null) ? indexPageId.getInode() : "") + "]" );
 
@@ -424,7 +424,7 @@ public class XMLSitemapJob implements Job, StatefulJob {
 					+ "</loc><lastmod>" + modifiedDateStringValue
 					+ "</lastmod><changefreq>daily</changefreq></url>\n";
 
-			Logger.debug( this, "Writing the XMLConfiguration for Folder[" + XMLUtils.xmlEscape( "http://" + host.getHostname() + folderIdent.getURI() ) + "]" );
+			Logger.debug( this, () -> "Writing the XMLConfiguration for Folder[" + XMLUtils.xmlEscape( "http://" + host.getHostname() + folderIdent.getURI() ) + "]" );
 
 			isIndexPageAlreadyConfigured = true;
 
@@ -454,7 +454,7 @@ public class XMLSitemapJob implements Job, StatefulJob {
 								+ modifiedDateStringValue
 								+ "</lastmod><changefreq>daily</changefreq></url>\n";
 
-						Logger.debug( this, "Writing the XMLConfiguration Second Level Check for [" + XMLUtils
+						Logger.debug( this, () -> "Writing the XMLConfiguration Second Level Check for [" + XMLUtils
 								.xmlEscape( "http://"
 										+ host.getHostname()
 										+ childChild2Ident.getURI() ) + "]" );

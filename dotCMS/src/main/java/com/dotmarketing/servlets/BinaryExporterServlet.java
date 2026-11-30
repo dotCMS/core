@@ -362,7 +362,7 @@ public class BinaryExporterServlet extends HttpServlet {
 				try {
 					field = APILocator.getContentTypeFieldAPI().byContentTypeAndVar(type, fieldVarName);
 				} catch (NotFoundInDbException e) {
-					Logger.debug(this,"Field " + fieldVarName + " does not exist within Content Type: " + type.variable());
+					Logger.debug(this,() -> "Field " + fieldVarName + " does not exist within Content Type: " + type.variable());
 					resp.sendError(HttpServletResponse.SC_NOT_FOUND);
 					return;
 				}
@@ -634,7 +634,7 @@ public class BinaryExporterServlet extends HttpServlet {
 					}
 				} catch (Exception e) {
 					Logger.warn(this, e + " Error for = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():"") );
-					Logger.debug(this, "Error serving asset = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():""), e);
+					Logger.debug(this, e, () -> "Error serving asset = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():""));
 
 				}
 			}else{
