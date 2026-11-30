@@ -384,14 +384,22 @@ public class BulkBatchDiscardTest {
                 FIELD_AND_LENGTH.matcher(reason).find());
     }
 
-    /** Journal rows left for the given identifiers, keyed by identifier, valued by reason. */
+    /**
+     * Journal rows left for the given identifiers, keyed by identifier, valued by reason.
+     *
+     * <p>An identifier can have several rows: the save queues one (no reason), claiming queues
+     * another, and only the newest is marked failed with a reason. The rows are read in id order
+     * so the newest one, the one that carries the reason, is the one that is kept. Without the
+     * order, Postgres returns rows in physical order and an older row without a reason could
+     * overwrite it.</p>
+     */
     private static Map<String, String> journalReasons(final List<String> identifiers)
             throws Exception {
         final String placeholders = identifiers.stream().map(id -> "?")
                 .collect(Collectors.joining(","));
         final DotConnect dc = new DotConnect().setSQL(
                 "select ident_to_index, index_val from dist_reindex_journal where ident_to_index in ("
-                        + placeholders + ")");
+                        + placeholders + ") order by id");
         identifiers.forEach(dc::addParam);
         final Map<String, String> reasons = new HashMap<>();
         for (final Map<String, Object> row : dc.loadObjectResults()) {
