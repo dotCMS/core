@@ -213,7 +213,7 @@ public class TailLogResource {
             return sendError(errorMessage);
         }
 
-        Logger.info(this.getClass(), "Requested logFile:" + logFile.getCanonicalPath());
+        Logger.debug(this.getClass(), "Requested logFile:" + logFile.getCanonicalPath());
 
         final String regex = Config.getStringProperty("TAIL_LOG_FILE_REGEX", ".*\\.log$|.*\\.out$");
 

@@ -1050,7 +1050,7 @@ public class MapToContentletPopulator  {
                                     relationship, queryEntry, contentlets);
                         }
 
-                        Logger.info(this, "got " + contentlets.size() + " related contents");
+                        Logger.debug(this, () -> "got " + contentlets.size() + " related contents");
                     } catch (Exception e) {
 
                         Logger.warn(this, e.getMessage(), e);
