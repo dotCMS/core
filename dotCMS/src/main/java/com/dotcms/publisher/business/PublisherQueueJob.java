@@ -244,6 +244,12 @@ public class PublisherQueueJob implements StatefulJob {
 	 * to the next bundle. If a receiver refused that bundle and it is no longer in the publishing queue, nothing
 	 * will send it again, so the failed poll counts as an attempt; once the attempts reach {@link #MAX_NUM_TRIES}
 	 * the bundle is finalized as {@link Status#FAILED_TO_PUBLISH}.
+	 * <p>
+	 * A bundle can also have no endpoint to ask at all: every endpoint it was sent to was deleted (for example
+	 * with its environment), or is a sending ("Receive from") endpoint, which is never polled. Such a bundle
+	 * can never be confirmed, and would otherwise be read as "publishing everywhere" and dropped from the retry
+	 * queue for good. The pass counts one attempt for it and, once the attempts reach {@link #MAX_NUM_TRIES},
+	 * finalizes it as {@link Status#FAILED_TO_PUBLISH} (#36343).
 	 *
 	 * @param bundlesInQueue The list of bundles that are currently in the publishing queue.
 	 *
@@ -264,6 +270,17 @@ public class PublisherQueueJob implements StatefulJob {
 
 					final Map<String, Map<String, EndpointDetail>> endpointTrackingMap =
 							collectEndpointInfoFromRemote(bundleAudit);
+					if (endpointTrackingMap.isEmpty()) {
+						// No endpoint could be asked, so updateBundleStatus() would read "0 publishing out
+						// of 0 endpoints" as "publishing everywhere" and park the bundle for good (#36343).
+						PushPublishLogger.log(this.getClass(), "Status Update: no endpoint to poll for bundle '"
+								+ bundleAudit.getBundleId() + "' (its endpoints were deleted or are not receivers)");
+						countFailedPoll(bundleAudit);
+						if (bundleAudit.getStatusPojo().getNumTries() >= MAX_NUM_TRIES) {
+							finalizeFailedBundle(bundleAudit);
+						}
+						continue;
+					}
 					final GroupPushStats groupPushStats = getGroupStats(endpointTrackingMap);
 					updateBundleStatus(bundleAudit, endpointTrackingMap, groupPushStats, bundlesInQueue);
 				} else {
