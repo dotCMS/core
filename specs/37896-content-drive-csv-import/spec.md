@@ -206,12 +206,13 @@ code, and one limitation. They are recorded here and in the items they change:
 - **A failed import still reports its counts.** The toast gives the server's message and the
   created, updated and failed counts, since rows may have been saved before it stopped (FR-020;
   the code didn't do this).
-- **A missed completion event no longer leaves the status spinning.** The Drive also reads its
-  running imports every few seconds and ends the status from whichever arrives first.
-- **Known limitation: an import that finishes while the page reloads is not reported.** After a
-  reload, the Drive restores only imports that are still running, so one that ended during the
-  reload shows no summary. Uploads, folder copies and folder deletes have the same gap. It is to be
-  fixed for every kind of background run at once, not for imports alone (dotCMS/core#38378).
+- **Known limitation: an import whose end the Drive doesn't see is not reported.** The status ends
+  when the import's completion event arrives. If that event is missed (the events socket was
+  reconnecting), the status keeps spinning; if the import finishes while the page reloads, the
+  Drive restores only imports still running, so it shows no summary. Uploads, folder copies and
+  folder deletes have the same two gaps. They are to be fixed for every kind of background run at
+  once, with one list of the user's running and recently finished runs read on load and when the
+  socket reconnects, rather than a fallback for imports alone (dotCMS/core#38378).
 - **Every job queue starts jobs sooner.** The job queue now wakes an idle worker as soon as a job
   is created, instead of waiting for its next poll (up to 30 seconds after a quiet period). It
   applies to every queue, not only imports. A job can now finish before the response that created
@@ -541,9 +542,12 @@ no data rows, the form is still filled in, and replacing the file lets the user 
 - **SC-003**: In every preview, warnings and errors appear in ascending line-number order.
 - **SC-004**: A user can keep working in the Drive while an import runs, and after a reload still
   sees the import running and, when it ends, its summary. (Not for an import that ends during the
-  reload itself; see the known limitation in the 2026-11-30 PR review session.)
+  reload itself, or whose completion event is missed; see the known limitation in the 2026-11-30
+  PR review session.)
 - **SC-005**: Every failed preview, failed start or failed import tells the user the server's error;
-  no failure ends with a blank or stuck dialog or a toast with no message.
+  no failure ends with a blank or stuck dialog or a toast with no message. (A failed import whose
+  completion event is missed is the known limitation recorded in the 2026-11-30 PR review
+  session.)
 - **SC-006**: In two tabs browsing different sites, each import resolves File and Image references
   against its own tab's site, and rows land where Content Search would place them.
 - **SC-007**: The sample CSV downloaded from the Drive is identical to the one Content Search

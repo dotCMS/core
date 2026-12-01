@@ -2,14 +2,13 @@ import { patchState, signalStore, withState } from '@ngrx/signals';
 import { unprotected } from '@ngrx/signals/testing';
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
 import { Observable, of, Subject, throwError } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
 import {
     AddToBundleService,
     DotBulkRefreshService,
-    DotContentImportService,
     DotEventsSocket,
     DotFolderBulkDeleteService,
     DotFolderBulkDuplicateService,
@@ -29,7 +28,6 @@ import {
 } from '@dotcms/dotcms-models';
 
 import { withActionExecution } from './withActionExecution';
-import { IMPORT_POLL_MS } from './withImportRuns';
 
 import {
     DEFAULT_PAGE,
@@ -99,7 +97,6 @@ describe('withActionExecution', () => {
     let spectator: SpectatorService<InstanceType<typeof actionExecutionStoreMock>>;
     let store: InstanceType<typeof actionExecutionStoreMock>;
 
-    const readImportOutcome = vi.fn();
     const fireDefaultAction = vi.fn();
     const bulkFire = vi.fn();
     const addToBundle = vi.fn();
@@ -141,7 +138,6 @@ describe('withActionExecution', () => {
             mockProvider(DotFolderBulkDuplicateService, { duplicate }),
             mockProvider(DotHttpErrorManagerService, { handle }),
             mockProvider(DotMessageService, { get: (key: string) => key }),
-            mockProvider(DotContentImportService, { readImportOutcome }),
             mockProvider(DotEventsSocket, {
                 on: (type: DotSystemEventType) =>
                     type === DotSystemEventType.BULK_FOLDER_DUPLICATE_COMPLETED
@@ -162,8 +158,6 @@ describe('withActionExecution', () => {
     };
 
     beforeEach(() => {
-        readImportOutcome.mockReset();
-        readImportOutcome.mockReturnValue(of(null));
         fireDefaultAction.mockReset();
         bulkFire.mockReset();
         addToBundle.mockReset();
@@ -1181,80 +1175,24 @@ describe('withActionExecution', () => {
         });
     });
 
-    /**
-     * PR #38054 review: the completion event can be missed (the socket reconnecting, the job
-     * ending on another node), so tracked imports are also read every few seconds.
-     */
-    describe('a CSV import whose completion event is missed', () => {
-        const finished: DotImportCompletedEvent = {
-            jobId: 'import-1',
-            state: 'SUCCESS',
-            cmd: 'publish',
-            created: 3,
-            updated: 1,
-            failed: 2
-        };
+    /** PR #38054 bot review: the list of reported imports must not grow without end. */
+    it('should keep only the most recent reported imports', () => {
+        build();
 
-        beforeEach(() => vi.useFakeTimers());
-        afterEach(() => vi.useRealTimers());
-
-        it('should end the report from a read of the job', () => {
-            build();
-            readImportOutcome.mockReturnValue(of(finished));
-            store.startImportRun('import-1', 'blogs.csv');
-
-            vi.advanceTimersByTime(IMPORT_POLL_MS);
-
-            expect(readImportOutcome).toHaveBeenCalledWith('import-1');
-            expect(store.toolbarRunCount()).toBe(0);
-            expect(store.actionExecutionResult()).toEqual(
-                expect.objectContaining({
-                    actionName: 'blogs.csv',
-                    createdCount: 3,
-                    failedCount: 2
-                })
-            );
-        });
-
-        it('should keep the report while the job still runs', () => {
-            build();
-            store.startImportRun('import-1', 'blogs.csv');
-
-            vi.advanceTimersByTime(IMPORT_POLL_MS);
-
-            expect(store.toolbarRunCount()).toBe(1);
-        });
-
-        it('should not read anything while no import is tracked', () => {
-            build();
-
-            vi.advanceTimersByTime(IMPORT_POLL_MS * 2);
-
-            expect(readImportOutcome).not.toHaveBeenCalled();
-        });
-
-        /** PR #38054 bot review: the list of reported imports must not grow without end. */
-        it('should keep only the most recent reported imports', () => {
-            build();
-
-            Array.from({ length: 80 }, (_, index) => `import-${index}`).forEach((jobId) => {
-                store.startImportRun(jobId, 'blogs.csv');
-                importSocketEvents.next({ ...finished, jobId });
+        Array.from({ length: 80 }, (_, index) => `import-${index}`).forEach((jobId) => {
+            store.startImportRun(jobId, 'blogs.csv');
+            importSocketEvents.next({
+                jobId,
+                state: 'SUCCESS',
+                cmd: 'publish',
+                created: 1,
+                updated: 0,
+                failed: 0
             });
-
-            expect(store.settledImportJobs().length).toBeLessThanOrEqual(50);
-            expect(store.settledImportJobs()).toContain('import-79');
         });
 
-        it('should stop reading a job once its completion arrived', () => {
-            build();
-            store.startImportRun('import-1', 'blogs.csv');
-            importSocketEvents.next(finished);
-
-            vi.advanceTimersByTime(IMPORT_POLL_MS);
-
-            expect(readImportOutcome).not.toHaveBeenCalled();
-        });
+        expect(store.settledImportJobs().length).toBeLessThanOrEqual(50);
+        expect(store.settledImportJobs()).toContain('import-79');
     });
 
     describe('restoring runs in progress after a reload', () => {

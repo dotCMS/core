@@ -6,19 +6,11 @@ import {
     withMethods,
     withState
 } from '@ngrx/signals';
-import { forkJoin, of, timer } from 'rxjs';
 
 import { DestroyRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { catchError, exhaustMap, filter, map } from 'rxjs/operators';
-
-import {
-    DotActiveImport,
-    DotContentImportService,
-    DotEventsSocket,
-    DotSystemEventType
-} from '@dotcms/data-access';
+import { DotActiveImport, DotEventsSocket, DotSystemEventType } from '@dotcms/data-access';
 import { DotImportCompletedEvent } from '@dotcms/dotcms-models';
 
 import {
@@ -39,13 +31,6 @@ const MAX_UNCLAIMED_IMPORT_COMPLETIONS = 20;
  * bound the oldest are forgotten, and the list doesn't grow for as long as the tab stays open.
  */
 const MAX_SETTLED_IMPORT_JOBS = 50;
-
-/**
- * How often tracked imports are read, in case their completion event is missed (PR #38054
- * review). Slower than the preview's poll: nobody is waiting on the dialog, and the event usually
- * ends the run first.
- */
-export const IMPORT_POLL_MS = 5000;
 
 interface WithImportRunsState {
     /**
@@ -223,34 +208,6 @@ export function withImportRuns() {
                     .on<DotImportCompletedEvent>(DotSystemEventType.IMPORT_CONTENTLETS_COMPLETED)
                     .pipe(takeUntilDestroyed(destroyRef))
                     .subscribe((event) => store.reportImportCompleted(event));
-
-                // The event can be missed (the socket reconnecting, the job ending on another
-                // node), so tracked imports are also read now and then. Whichever arrives first
-                // ends the run; the other finds it already reported. One round of reads at a time,
-                // and a read that fails is retried on the next round.
-                const importService = inject(DotContentImportService);
-                timer(IMPORT_POLL_MS, IMPORT_POLL_MS)
-                    .pipe(
-                        map(() => Object.keys(store.importJobs())),
-                        filter((jobIds) => jobIds.length > 0),
-                        exhaustMap((jobIds) =>
-                            forkJoin(
-                                jobIds.map((jobId) =>
-                                    importService
-                                        .readImportOutcome(jobId)
-                                        .pipe(catchError(() => of(null)))
-                                )
-                            )
-                        ),
-                        takeUntilDestroyed(destroyRef)
-                    )
-                    .subscribe((outcomes) =>
-                        outcomes.forEach((outcome) => {
-                            if (outcome) {
-                                store.reportImportCompleted(outcome);
-                            }
-                        })
-                    );
             }
         })
     );

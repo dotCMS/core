@@ -135,61 +135,6 @@ describe('DotContentImportService', () => {
     });
 
     /** #37896 US1: the import itself runs as a background job. */
-    /**
-     * PR #38054 review: an import's completion event can be missed (the socket reconnecting, the
-     * job ending on another node), so the Drive also reads the job. A finished one reads as the
-     * event it would have sent.
-     */
-    describe('readImportOutcome', () => {
-        const read = (job: DotImportJob) => {
-            let outcome: DotImportCompletedEvent | null | undefined;
-            spectator.service.readImportOutcome('import-1').subscribe((value) => (outcome = value));
-            spectator.expectOne(`${IMPORT_URL}/import-1`, HttpMethod.GET).flush({ entity: job });
-
-            return outcome;
-        };
-
-        it('reads a finished import as its completion event', () => {
-            const outcome = read({
-                id: 'import-1',
-                state: 'SUCCESS',
-                result: { data: { summary: { created: 3, updated: 1, failed: 2 } } }
-            });
-
-            expect(outcome).toEqual(
-                expect.objectContaining({
-                    jobId: 'import-1',
-                    state: 'SUCCESS',
-                    cmd: 'publish',
-                    created: 3,
-                    updated: 1,
-                    failed: 2
-                })
-            );
-        });
-
-        it('gives the reason a failed import stopped, not a row error', () => {
-            const outcome = read({
-                id: 'import-1',
-                state: 'FAILED',
-                result: {
-                    error: [
-                        { message: 'Line 3: bad date', row: 3 },
-                        { message: 'Connection reset' }
-                    ]
-                }
-            });
-
-            expect(outcome).toEqual(
-                expect.objectContaining({ state: 'FAILED', message: 'Connection reset' })
-            );
-        });
-
-        it('reads nothing while the import still runs', () => {
-            expect(read({ id: 'import-1', state: 'RUNNING' })).toBeNull();
-        });
-    });
-
     describe('importContent', () => {
         it('posts the CSV and the form to the import endpoint', async () => {
             let jobId: string | undefined;

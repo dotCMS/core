@@ -109,40 +109,6 @@ export class DotContentImportService {
      * @param file the CSV to import
      * @param form the import options; `language` and `site` are always sent
      */
-    /**
-     * Reads an import and, once it has finished, gives it as the completion event the server sends
-     * when it ends: the Drive's fallback for an event it missed (the socket reconnecting, or the
-     * job ending on another node). A failed import's message is the reason the job stopped, which
-     * the server lists after any row errors.
-     *
-     * @param jobId the import's job id
-     * @returns the import's outcome, or `null` while it is still running
-     */
-    readImportOutcome(jobId: string): Observable<DotImportCompletedEvent | null> {
-        return this.readJob(jobId).pipe(
-            map((job) => {
-                if (!FINISHED_JOB_STATES.has(job.state)) {
-                    return null;
-                }
-
-                const summary = job.result?.data?.summary;
-                const jobFailure = [...(job.result?.error ?? [])]
-                    .reverse()
-                    .find((error) => error.row === undefined || error.row === null);
-
-                return {
-                    jobId,
-                    state: job.state,
-                    cmd: 'publish',
-                    created: summary?.created,
-                    updated: summary?.updated,
-                    failed: summary?.failed,
-                    message: job.state === 'SUCCESS' ? undefined : jobFailure?.message
-                };
-            })
-        );
-    }
-
     importContent(file: File, form: DotContentImportForm): Observable<DotImportJobCreated> {
         return this.#http
             .post<
