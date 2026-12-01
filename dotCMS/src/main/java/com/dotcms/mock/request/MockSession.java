@@ -31,7 +31,7 @@ public class MockSession implements HttpSession {
         this.creationTime = System.currentTimeMillis();
         if (sessionIn != null && sessionIn.getAttributeNames() != null) {
             Collections.list(sessionIn.getAttributeNames())
-                    .forEach(k -> valmap.put(k, sessionIn.getAttribute(k)));
+                    .forEach(k -> setAttribute(k, sessionIn.getAttribute(k)));
         }
     }
 
