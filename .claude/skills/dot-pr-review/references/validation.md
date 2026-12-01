@@ -69,13 +69,13 @@ Validation is **routed by domain**, and every route keeps scores of 80 or more:
 - **`domain` is `CI`, `Maven` or `Docs`** → a **Sonnet** validator with its own template (*CI, Maven and Docs findings*, below). These findings rest on a second file the diff does not show (the caller of a removed input, the parent a module overrides, the code a doc describes), and many are no broken data-flow path, so the Logic rubric would score them as no defect.
 - **Every other domain** (code, test, styling, silent-failure, comment, historical, and the Java reviewers' Java, API, Persistence, Security and JavaTest) → one tool-free Haiku per finding (below).
 
-**One validator per finding, recorded, then gated.** Every id in `consolidated.jsonl` gets its own validator launch, on the route above: the orchestrator scores no finding itself and puts no two findings in one validator prompt. As each validator returns, write its answer to `<RUN_DIR>/validation/<id>.txt`: its `SCORE:` and `REASON:` lines verbatim, and `AGENT: <the agentId the Agent tool returned>` (a validator that times out or never ran: `SCORE: 50`, `REASON: no answer (<why>)`, `AGENT: none`). Then:
+**One validator per finding, recorded, then gated.** Every id in `consolidated.jsonl` gets its own validator launch, on the route above: the orchestrator scores no finding itself and puts no two findings in one validator prompt. As each validator returns, write its answer to `<RUN_DIR>/validation/<id>.txt`: its `SCORE:` and `REASON:` lines verbatim, its `SEVERITY:` line verbatim when it gave one (CI, Maven and Docs), and `AGENT: <the agentId the Agent tool returned>` (a validator that times out or never ran: `SCORE: 50`, `REASON: no answer (<why>)`, `AGENT: none`). Then:
 
 ```bash
 bash .claude/skills/dot-pr-review/scripts/validation-gate.sh --findings <RUN_DIR>/merged/consolidated.jsonl --dir <RUN_DIR>/validation --out <RUN_DIR>/merged/validated.jsonl
 ```
 
-Stage 7 starts only after it prints `OK`. Run it on an empty `consolidated.jsonl` too: a review with no findings still passes through the gate, and Stage 7's `review-check.sh` looks for the mark it leaves. On `FAILED`: launch a validator for each `MISSING` id, give each `SHARED` id a validator of its own, rewrite each `MALFORMED` file from its validator's answer, and run the gate again. `validated.jsonl` carries each finding's score, reason and agent into the filter below, Stage 7b and Stage 8's cards.
+Stage 7 starts only after it prints `OK`. Run it on an empty `consolidated.jsonl` too: a review with no findings still passes through the gate, and Stage 7's `review-check.sh` looks for the mark it leaves. On `FAILED`: launch a validator for each `MISSING` id, give each `SHARED` id a validator of its own, rewrite each `MALFORMED` file from its validator's answer, and run the gate again. `validated.jsonl` carries each finding's score, reason and agent into the filter below, Stage 7b and Stage 8's cards, and its `severity`: the reviewer's, raised to the validator's `SEVERITY` when that is higher, never lowered. The report files each finding under that `severity`.
 
 Validators run in the **foreground** too (`run_in_background: false`), for the reason `agents.md` gives under "Launch rules". **At most 20 subagents run at once**; calls past 20 are rejected, not queued. Send the validators in order of value: the Sonnet validators for Logic, CI, Maven and Docs findings and MISSING or contested ACs first, then the Haiku validators for the strongest findings (Critical, then Important, by reviewer confidence), and the rest as slots free up. A finding whose validator times out or never ran scores 50 (below the cut-off), never dropped silently.
 
@@ -177,7 +177,7 @@ Take the first line that fits, in this order, and give its score:
 5. The finding is about style, naming, wording or a preference, with no consequence a rule row below names: 50.
 6. Otherwise the finding is real: 90.
 
-The change states its intended behavior in the intent, its comments and its READMEs; where those and the code disagree, the disagreement is the defect. Severity, how rarely the triggering event happens (a release dispatch, a merge into another branch), whether the outcome might be welcome and the quality of the suggested fix are the author's to weigh; the line you took sets the score.
+The change states its intended behavior in the intent, its comments and its READMEs; where those and the code disagree, the disagreement is the defect. How severe it is, how rarely the triggering event happens (a release dispatch, a merge into another branch), whether the outcome might be welcome and the quality of the suggested fix leave the score alone; the line you took sets it. Severity is a separate answer: the severity the rule row this finding matches gives it, read from the table below, and Critical when the defect breaks the build or every run of a test suite (a failing step, a JVM option or agent every test loses).
 
 Reviewer's rules (the defects this domain covers, one per row):
 <## Rules table>
@@ -194,9 +194,10 @@ Run evidence (CI: how the changed workflow runs; Maven: the effective-POM diff, 
 Diff context:
 <relevant diff chunks>
 
-Respond with exactly two lines:
+Respond with exactly three lines:
 SCORE: <the score of the line you took>
 REASON: <one line: the premise as checked, and the line you took>
+SEVERITY: <Critical | Important | Quality: the severity of the matching rule row, or Critical for a build or test-suite break>
 ```
 
 ### MISSING ACs → Sonnet re-check

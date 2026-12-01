@@ -19,6 +19,8 @@ Do not run `gh pr diff` and do not fetch this PR again: the change is in these f
 
 Judge each line this change adds against the written standards on its own: a new line that breaks one is a finding even when older lines do the same. Older occurrences are context for the fix and never lower the score.
 
+Give each finding the severity your agent definition's rules give the defect when the claim holds; doubt goes in confidence, never in severity. A defect that breaks the build, or that every test run of a module or suite would hit (a failure, a JVM option or agent the tests lose), is Critical.
+
 The PR head is checked out at <HEAD_DIR>. Read full files from <HEAD_DIR>/<path> and run git as `git -C <HEAD_DIR>`, but report repo-relative paths (`<path>:<line>`), never `<HEAD_DIR>/...`. Cite line numbers as they appear in the FILE, never a diff or hunk offset.
 ```
 

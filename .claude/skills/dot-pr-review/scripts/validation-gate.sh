@@ -9,17 +9,21 @@
 #                        REASON: <one line>
 #                        AGENT: <the agentId the Agent tool returned for that validator>
 #                      A validator that timed out or never ran is recorded as SCORE: 50 with
-#                      AGENT: none.
-#   --out <file>       write the findings back with a "validator" object {score, reason, agent}, for
-#                      Stage 6's filter and Stage 8's cards.
+#                      AGENT: none. A CI, Maven or Docs validator also answers
+#                        SEVERITY: <Critical|Important|Quality>
+#                      the severity of the rule row the finding matches.
+#   --out <file>       write the findings back with a "validator" object {score, reason, agent, and
+#                      severity when given}, for Stage 6's filter and Stage 8's cards. A validator
+#                      severity above the reviewer's raises the finding's "severity" and keeps the
+#                      reviewer's as "reviewer_severity"; it never lowers it.
 #
 # Assertions (each failure prints one line and makes the exit code 1):
 #   NOID       a finding has no "id"
 #   DUPID      two findings share an id
 #   MISSING    a finding has no <id>.txt
 #   EXTRA      a <id>.txt belongs to no finding
-#   MALFORMED  a file lacks a SCORE: 0-100, REASON: or AGENT: line, or says AGENT: none with a
-#              score other than 50
+#   MALFORMED  a file lacks a SCORE: 0-100, REASON: or AGENT: line, says AGENT: none with a
+#              score other than 50, or has a SEVERITY: line naming no severity
 #   SHARED     one agent scored more than one finding (validators batched instead of one each)
 #
 # Prints one `VALID <id> score=<n> agent=<agent>` line per finding, then `OK <n>` or `FAILED <n>`.
@@ -94,10 +98,15 @@ while IFS= read -r id; do
     fail "MALFORMED $id (AGENT: none is only for an unanswered validator, recorded as SCORE: 50)"
     continue
   fi
+  severity="$(sed -n 's/^SEVERITY:[[:space:]]*//p' "$file" | head -1 | sed 's/[[:space:]]*$//')"
+  if grep -q '^SEVERITY:' "$file" && [[ "$severity" != "Critical" && "$severity" != "Important" && "$severity" != "Quality" ]]; then
+    fail "MALFORMED $id (SEVERITY: must be Critical, Important or Quality)"
+    continue
+  fi
   [[ "$agent" != "none" ]] && printf '%s %s\n' "$agent" "$id" >> "$work/agents"
-  jq -cn --arg id "$id" --argjson score "$score" --arg reason "$reason" --arg agent "$agent" \
-    '{id: $id, score: $score, reason: $reason, agent: $agent}' >> "$work/results"
-  echo "VALID $id score=$score agent=$agent"
+  jq -cn --arg id "$id" --argjson score "$score" --arg reason "$reason" --arg agent "$agent" --arg severity "$severity" \
+    '{id: $id, score: $score, reason: $reason, agent: $agent} + (if $severity == "" then {} else {severity: $severity} end)' >> "$work/results"
+  echo "VALID $id score=$score agent=$agent${severity:+ severity=$severity}"
 done < <(awk '!seen[$0]++' "$work/ids")
 
 if [[ -d "$DIR" ]]; then
@@ -114,9 +123,16 @@ done < <(awk '{ print $1 }' "$work/agents" | sort | uniq -d)
 
 if [[ -n "$OUT" ]]; then
   jq -c --slurpfile r "$work/results" '
-    . as $f
+    {"Quality": 1, "Important": 2, "Critical": 3} as $rank
+    | . as $f
     | ($r | map(select(.id == $f.id)) | first) as $v
-    | if $v then . + {validator: {score: $v.score, reason: $v.reason, agent: $v.agent}} else . end
+    | if $v then
+        . + {validator: ({score: $v.score, reason: $v.reason, agent: $v.agent}
+                         + (if $v.severity then {severity: $v.severity} else {} end))}
+        | if $v.severity and (($rank[$v.severity] // 0) > ($rank[$f.severity // ""] // 0))
+          then . + {severity: $v.severity, reviewer_severity: ($f.severity // null)}
+          else . end
+      else . end
   ' "$FINDINGS" > "$OUT"
 fi
 

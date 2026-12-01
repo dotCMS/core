@@ -8,7 +8,7 @@ Stage 7 starts after `review-check.sh --run-dir <RUN_DIR>` prints `OK` (SKILL.md
 
 Coverage gaps are written in plain words, the file or area first and then why; `UNREVIEWED`, `LOST` and `SIDECAR_ONLY` are Stage 4b's markers, not report text.
 
-Each finding sits under the severity its reviewer gave it (Critical, Important, Quality); its heading shows the reviewer confidence and the validator score, which grades whether the finding is true, not how much it matters.
+Each finding sits under its `severity` in `validated.jsonl` (Critical, Important, Quality): the reviewer's, raised when its validator named a higher one. Its heading shows the reviewer confidence and the validator score, which grades whether the finding is true, not how much it matters.
 
 ```markdown
 # PR Review: #<N> - <TITLE>
@@ -105,6 +105,8 @@ Each finding sits under the severity its reviewer gave it (Critical, Important, 
 **Approve** | **Approve with Comments** | **Request Changes**
 
 [Clear rationale based on severity distribution AND AC coverage]
+
+**A Critical finding gates the recommendation**: ≥1 Critical finding with a validator score of 80 or more → **Request Changes**, whatever the other counts. A build break or a failure every test run would hit is Critical, and the author fixes it before merge.
 
 **AC coverage gates the recommendation** (evaluated only when `RUN_AC_VALIDATOR` was true):
 - **≥1 CONFIRMED_MISSING AC → Request Changes** (implementation is functionally incomplete), regardless of finding severity.

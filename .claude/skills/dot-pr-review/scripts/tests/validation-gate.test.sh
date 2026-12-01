@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # validation-gate.test.sh — drives scripts/validation-gate.sh on throwaway findings and validator
-# files: the OK path, each assertion, the timed-out validator, an empty review, and --out.
+# files: the OK path, each assertion, the timed-out validator, an empty review, --out, and a
+# validator severity that raises a finding but never lowers it.
 # Run it from anywhere: bash scripts/tests/validation-gate.test.sh
 set -uo pipefail
 
@@ -102,6 +103,22 @@ setup out
 run "$c" --out "$c/validated.jsonl"
 expect "--out carries each validator's score into its finding" \
   "$(jq -r 'select(.id=="F2") | "\(.validator.score) \(.validator.reason) \(.validator.agent)"' "$c/validated.jsonl")" "40 unsure a222"
+
+setup raise
+printf '%s\n' '{"id":"F1","file":"pom.xml","line":4,"severity":"Important","claim":"x"}' '{"id":"F2","file":"b.java","line":9,"severity":"Critical","claim":"y"}' > "$c/findings.jsonl"
+printf 'SCORE: 90\nREASON: real\nSEVERITY: Critical\nAGENT: a111\n' > "$c/validation/F1.txt"
+printf 'SCORE: 85\nREASON: real\nSEVERITY: Important\nAGENT: a222\n' > "$c/validation/F2.txt"
+run "$c" --out "$c/validated.jsonl"
+contains "a validator severity shows on the VALID line" "$out" "VALID F1 score=90 agent=a111 severity=Critical"
+expect "a higher validator severity raises the finding and keeps the reviewer's" \
+  "$(jq -r 'select(.id=="F1") | "\(.severity) \(.reviewer_severity) \(.validator.severity)"' "$c/validated.jsonl")" "Critical Important Critical"
+expect "a lower validator severity never lowers the finding" \
+  "$(jq -r 'select(.id=="F2") | "\(.severity) \(.reviewer_severity)"' "$c/validated.jsonl")" "Critical null"
+
+setup badseverity
+printf 'SCORE: 90\nREASON: real\nSEVERITY: Blocker\nAGENT: a222\n' > "$c/validation/F2.txt"
+run "$c"
+contains "a SEVERITY naming no severity is MALFORMED" "$out" "MALFORMED F2"
 
 bash "$script" --findings "$work/good/findings.jsonl" > /dev/null 2>&1
 expect "a missing --dir is a usage error" "$?" "2"
