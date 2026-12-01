@@ -221,9 +221,10 @@ public class ContentTypeInitializer implements DotInitializer {
      * references of favorites are deleted, the permission cache is cleared and the favorites are
      * queued for reindex again. That runs on this node's permission reference writer, after every
      * reference write this node queued before the commit, so a reference computed from the old rows
-     * is applied first and then deleted. All three are done once more a short time later, so that
-     * rows a lookup read before the commit and cached after the first clear neither stay cached
-     * nor stay in the index. The repair also writes
+     * is applied first and then deleted. All three are done once more a short time later, again on
+     * that writer, so that rows a lookup read before the commit and cached after the first clear
+     * neither stay cached nor stay in the index, and a reference write queued before that later
+     * step is applied first and then deleted too. The repair also writes
      * {@link #FAVORITE_PAGE_PERMISSIONS_CLEANUP_PENDING_KEY} with a value of its own, which is
      * deleted once that later clear and reindex have run, and only if no later repair has written
      * its own value since; a start that still finds it, because the node stopped before they ran,
@@ -255,7 +256,7 @@ public class ContentTypeInitializer implements DotInitializer {
                     // the new rows are committed, and reindex from what is read after the flush.
                     // Run on the permission reference writer, so every reference write this node
                     // queued from the old rows is applied first and then deleted
-                    this.clearPermissionCacheAndReindexAfterQueuedReferenceWrites(savedContentType);
+                    this.runAfterQueuedReferenceWrites(() -> this.clearPermissionCacheAndReindex(savedContentType));
                     // a lookup that read the old rows before the commit caches them with a plain
                     // put on its own thread once its query returns, which the writer does not
                     // order and can land after the clear above, and a reindex in between indexes
@@ -263,8 +264,11 @@ public class ContentTypeInitializer implements DotInitializer {
                     // prune: time-bounded, a lookup stalled longer than the delay can still cache
                     // the old rows, and a reference written by another node's writer after it
                     // stays; fence the cache put and the reference write if that is ever seen
+                    // on the writer as well, so the key is deleted only after the reference writes
+                    // queued until then are applied and their references deleted
                     DotConcurrentFactory.getScheduledThreadPoolExecutor().schedule(
-                            () -> this.finishPermissionCleanup(savedContentType, cleanupId),
+                            () -> this.runAfterQueuedReferenceWrites(
+                                    () -> this.finishPermissionCleanup(savedContentType, cleanupId)),
                             PERMISSION_CACHE_RECLEAR_SECONDS, TimeUnit.SECONDS);
                 }
             } catch (final Throwable e) {
@@ -275,23 +279,23 @@ public class ContentTypeInitializer implements DotInitializer {
     }
 
     /**
-     * Runs {@link #clearPermissionCacheAndReindex} on this node's permission reference writer, after
+     * Runs a step of the permission cleanup on this node's permission reference writer, after
      * every reference write this node queued before the call, so a reference a lookup computed
      * from the rows the repair replaced is applied first and then deleted. Runs it here instead if
      * the task cannot be queued.
      *
-     * @param contentType the favorite page content type
+     * @param cleanup the cleanup step to run
      */
-    private void clearPermissionCacheAndReindexAfterQueuedReferenceWrites(final ContentType contentType) {
+    private void runAfterQueuedReferenceWrites(final Runnable cleanup) {
 
         try {
 
-            PermissionBitFactoryImpl.submitAfterQueuedReferenceWrites(() -> this.clearPermissionCacheAndReindex(contentType));
+            PermissionBitFactoryImpl.submitAfterQueuedReferenceWrites(cleanup);
         } catch (final Throwable e) {
 
             Logger.warnAndDebug(this.getClass(), "Favorite pages: could not queue the permission cleanup behind the"
                     + " permission reference writes, running it now: " + e.getMessage(), e);
-            this.clearPermissionCacheAndReindex(contentType);
+            cleanup.run();
         }
     }
 
@@ -351,8 +355,9 @@ public class ContentTypeInitializer implements DotInitializer {
      * was scheduled with. A repair that committed after that value was read wrote its own, and
      * its own delayed step deletes it, so this one leaves it. The reindex queue is a database
      * table, so once the favorites are queued the step survives a restart. If their references could
-     * not be deleted or they could not be queued, the key stays, and the next start runs the step again. Failures are logged, since
-     * this runs on a scheduler thread.
+     * not be deleted or they could not be queued, the key stays, and the next start runs the step again. The
+     * delayed step runs this on the permission reference writer, so the key is deleted only after the
+     * reference writes queued before the step. Failures are logged, since this runs on a background thread.
      *
      * @param contentType the favorite page content type
      * @param cleanupId   the key's value when this step was scheduled

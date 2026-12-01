@@ -5917,6 +5917,21 @@ public class ESContentletAPIImpl implements ContentletAPI {
         return contentlet.isWorkflowInProgress();
     }
 
+    /**
+     * Saves a contentlet after checking the user may: writes the contentlet and its identifier,
+     * relationships, categories, tags and binaries, refreshes its permission references when it
+     * may have moved, and publishes or reindexes it.
+     *
+     * @param contentlet           the {@link Contentlet} to save
+     * @param contentRelationships its relationships, or {@code null} to keep the current ones
+     * @param categories           its categories, or {@code null} to keep the current ones
+     * @param incomingUser         the {@link User} saving it; the anonymous user when {@code null}
+     * @param respectFrontendRoles whether front-end roles count in the permission checks
+     * @param createNewVersion     whether to save a new version rather than update the given one
+     * @return the saved {@link Contentlet}
+     * @throws DotDataException     if the contentlet cannot be saved
+     * @throws DotSecurityException if the user may not save it
+     */
     @RequestCost(Price.CONTENT_CHECKIN)
     private Contentlet internalCheckin(Contentlet contentlet,
             ContentletRelationships contentRelationships, List<Category> categories,
@@ -6189,8 +6204,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
             if (structureHasAHostField && !isNewContent) {
                 permissionAPI.resetPermissionReferences(contentlet);
             }
-            if (isNewContent && isFavoritePage(contentlet)) {
-                keepFavoriteOwnerOnly(contentlet);
+            if (isFavoritePage(contentlet)) {
+                if (isNewContent) {
+                    keepFavoriteOwnerOnly(contentlet);
+                } else {
+                    // populateHost put it at the System Host root; a reference to where it was
+                    // before would keep it inheriting from there
+                    permissionAPI.resetPermissionReferences(contentlet);
+                }
             }
 
             // Publish once if needed and reindex once if needed. The publish

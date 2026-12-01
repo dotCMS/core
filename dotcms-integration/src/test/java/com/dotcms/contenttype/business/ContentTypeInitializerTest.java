@@ -1041,11 +1041,12 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
      * Given Scenario: The favorites have not been reset yet. A favorite on a site, with no rows of
      * its own and no permission reference, inherits from the site, which passes READ to a role. The
      * permission reference writer is held, and a lookup of the favorite queues a reference to the
-     * site behind it. The repair runs, and its delayed cleanup runs too, before the writer is
-     * released.
-     * ExpectedResult: The cleanup the repair queues on the same writer runs after the late write
-     * and deletes it, so the favorite keeps only its own CMS Owner rows and a user with the role can
-     * neither read it nor find it in a content search.
+     * site behind it. The repair runs, another reference to the site is queued behind the repair's
+     * first cleanup, and the delayed cleanup's time passes, all before the writer is released.
+     * ExpectedResult: The delayed cleanup waits for the writer, so the pending key stays until it
+     * is released. Both cleanups run on the writer after the late writes and delete them, so the
+     * favorite keeps only its own CMS Owner rows and a user with the role can neither read it nor
+     * find it in a content search.
      */
     @Test
     public void test_first_init_deletes_a_reference_queued_before_the_repair_and_written_after_it() throws Exception {
@@ -1097,9 +1098,20 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
                 Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false);
             }
             Assert.assertNotNull("The repair must have run", pendingCleanupValue());
-            waitForPendingCleanupToFinish();
+            // a reference write queued after the repair committed, behind the first cleanup and
+            // before the delayed step, from rows read before the commit
+            final String favoriteId = favorite.getPermissionId();
+            referenceWriter.submit(() -> Try.run(() -> new DotConnect().executeUpdate(
+                    "insert into permission_reference (id, asset_id, reference_id, permission_type)"
+                            + " values (nextval('permission_reference_seq'), ?, ?, ?)",
+                    favoriteId, site.getPermissionId(), Contentlet.class.getCanonicalName())));
+            // past the delayed step's 30 seconds, with the writer still held
+            DateUtil.sleep(45_000);
+            Assert.assertNotNull("The delayed cleanup must wait for the reference writes queued before it",
+                    pendingCleanupValue());
 
             releaseWriter.countDown();
+            waitForPendingCleanupToFinish();
             referenceWriter.submit(() -> { }).get(1, TimeUnit.MINUTES);
             CacheLocator.getPermissionCache().clearCache();
 
@@ -1321,6 +1333,65 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
             UserDataGen.remove(owner);
             UserDataGen.remove(otherBackEndUser);
             UserDataGen.remove(frontEndUser);
+        }
+    }
+
+    /**
+     * Method to test: saving an existing favorite page through the contentlet API.
+     * Given Scenario: The type passes CMS Owner to its contentlets. A favorite with no rows of its
+     * own is on a site, as favorites could be saved before they were kept on the System Host, and
+     * references the site, which passes READ on its content to a role. The favorite is edited.
+     * ExpectedResult: The save puts the favorite at the System Host root and drops its reference
+     * to the site, so it inherits from its content type and the role cannot read it.
+     */
+    @Test
+    public void test_editing_a_favorite_on_a_site_drops_its_reference_to_the_site() throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+        // the delayed cleanup deletes references of favorites to anything but the type
+        waitForPendingCleanupToFinish();
+
+        final Host site = new SiteDataGen().nextPersisted();
+        final Role reader = new RoleDataGen().nextPersisted();
+        Contentlet favorite = null;
+        try {
+
+            permissionAPI.assignPermissions(List.of(new Permission(Contentlet.class.getCanonicalName(),
+                    site.getPermissionId(), reader.getId(), PermissionAPI.PERMISSION_READ, true)),
+                    site, APILocator.systemUser(), false);
+            favorite = moveToSite(new ContentletDataGen(contentType).setPolicy(IndexPolicy.WAIT_FOR)
+                    .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                    .nextPersisted(), site);
+            Assert.assertTrue("Before the edit the favorite inherits from its site: "
+                            + describePermissions(favorite, "favorite"),
+                    permissionAPI.doesRoleHavePermission(favorite, PermissionAPI.PERMISSION_READ, reader));
+
+            final Contentlet edit = APILocator.getContentletAPI()
+                    .checkout(favorite.getInode(), APILocator.systemUser(), false);
+            edit.setProperty("title", "edited");
+            favorite = APILocator.getContentletAPI().checkin(edit, APILocator.systemUser(), false);
+
+            Assert.assertEquals("The edit must put the favorite on the System Host", Host.SYSTEM_HOST,
+                    APILocator.getIdentifierAPI().loadFromDb(favorite.getIdentifier()).getHostId());
+            Assert.assertEquals("The favorite must not reference its old site: "
+                            + describePermissions(favorite, "favorite"), 0,
+                    new DotConnect().setSQL("select count(*) as total from permission_reference"
+                                    + " where asset_id = ? and reference_id = ?")
+                            .addParam(favorite.getPermissionId()).addParam(site.getPermissionId())
+                            .getInt("total"));
+            Assert.assertFalse("The site's role must not read the edited favorite: "
+                            + describePermissions(favorite, "favorite"),
+                    permissionAPI.doesRoleHavePermission(favorite, PermissionAPI.PERMISSION_READ, reader));
+        } finally {
+
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            APILocator.getHostAPI().archive(site, APILocator.systemUser(), false);
+            APILocator.getHostAPI().delete(site, APILocator.systemUser(), false);
+            RoleDataGen.remove(reader, true);
         }
     }
 
