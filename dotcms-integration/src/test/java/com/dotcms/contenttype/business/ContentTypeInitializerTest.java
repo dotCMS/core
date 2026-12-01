@@ -299,6 +299,128 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: saving a favorite page through
+     * {@link WorkflowResource#fireActionDefaultSinglePart}, the call the Favorite Page dialog makes.
+     * Given Scenario: The initializer's repair has not run (DO_DEFAULT_PAGE_PERMISSIONS=false), and
+     * the favorite page content type passes CMS Owner to its contentlets and also passes READ to
+     * another role. A back-end user saves a favorite.
+     * ExpectedResult: The favorite gets its own CMS Owner row, so the other role resolves no READ on
+     * it.
+     */
+    @Test
+    public void test_favorite_saved_while_the_type_passes_another_role_gets_its_own_owner_row()
+            throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final Role otherRole = new RoleDataGen().nextPersisted();
+        final ContentType contentType = typePassingOwnerAndAnotherRole(otherRole);
+        final User owner = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        Contentlet favorite = null;
+        try {
+
+            favorite = saveFavoriteAs(owner);
+            CacheLocator.getPermissionCache().clearCache();
+
+            assertOnlyCMSOwnerRows(favorite);
+            Assert.assertFalse("The type's other role must not read the favorite: "
+                            + describePermissions(favorite, "favorite"),
+                    permissionAPI.doesRoleHavePermission(favorite, PermissionAPI.PERMISSION_READ, otherRole));
+        } finally {
+
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            UserDataGen.remove(owner);
+            permissionAPI.removePermissions(contentType);
+            RoleDataGen.remove(otherRole, true);
+            new ContentTypeInitializer().init();
+        }
+    }
+
+    /**
+     * Method to test: saving an existing favorite page through the contentlet API.
+     * Given Scenario: The initializer's repair has not run. A favorite with no rows of its own was
+     * saved while the type passed only CMS Owner to its contentlets; the type now also passes READ
+     * to another role, which the favorite inherits. The favorite is edited.
+     * ExpectedResult: The save gives the favorite its own CMS Owner row, so the other role resolves
+     * no READ on it.
+     */
+    @Test
+    public void test_editing_a_favorite_while_the_type_passes_another_role_gives_it_its_own_owner_row()
+            throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final Role otherRole = new RoleDataGen().nextPersisted();
+        ContentType contentType = APILocator.getContentTypeAPI(APILocator.systemUser())
+                .find(ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME);
+        permissionAPI.removePermissions(contentType);
+        permissionAPI.assignPermissions(List.of(
+                new Permission(contentType.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
+                new Permission(Contentlet.class.getCanonicalName(), contentType.getPermissionId(),
+                        cmsOwner.getId(), OWNER_BITS, true)),
+                contentType, APILocator.systemUser(), false);
+        Contentlet favorite = null;
+        try {
+
+            favorite = new ContentletDataGen(contentType).host(APILocator.systemHost())
+                    .setPolicy(IndexPolicy.WAIT_FOR)
+                    .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                    .nextPersisted();
+            Assert.assertEquals("A favorite saved while the type passes only CMS Owner has no rows of its own", 0,
+                    new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
+                            .addParam(favorite.getPermissionId()).getInt("total"));
+            contentType = typePassingOwnerAndAnotherRole(otherRole);
+            Assert.assertTrue("Before the edit the favorite inherits the type's other role: "
+                            + describePermissions(favorite, "favorite"),
+                    permissionAPI.doesRoleHavePermission(favorite, PermissionAPI.PERMISSION_READ, otherRole));
+
+            final Contentlet edit = APILocator.getContentletAPI()
+                    .checkout(favorite.getInode(), APILocator.systemUser(), false);
+            edit.setProperty("title", "edited");
+            favorite = APILocator.getContentletAPI().checkin(edit, APILocator.systemUser(), false);
+            CacheLocator.getPermissionCache().clearCache();
+
+            assertOnlyCMSOwnerRows(favorite);
+            Assert.assertFalse("The type's other role must not read the edited favorite: "
+                            + describePermissions(favorite, "favorite"),
+                    permissionAPI.doesRoleHavePermission(favorite, PermissionAPI.PERMISSION_READ, otherRole));
+        } finally {
+
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            permissionAPI.removePermissions(contentType);
+            RoleDataGen.remove(otherRole, true);
+            new ContentTypeInitializer().init();
+        }
+    }
+
+    /**
+     * Gives the favorite page content type its CMS Owner rows plus a READ row for the given role
+     * that its contentlets inherit, as an install can have it while the initializer's repair is
+     * off, clears the permission cache and returns the type.
+     */
+    private static ContentType typePassingOwnerAndAnotherRole(final Role otherRole) throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final ContentType contentType = APILocator.getContentTypeAPI(APILocator.systemUser())
+                .find(ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME);
+        permissionAPI.removePermissions(contentType);
+        permissionAPI.assignPermissions(List.of(
+                new Permission(contentType.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
+                new Permission(Contentlet.class.getCanonicalName(), contentType.getPermissionId(),
+                        cmsOwner.getId(), OWNER_BITS, true),
+                new Permission(Contentlet.class.getCanonicalName(), contentType.getPermissionId(),
+                        otherRole.getId(), PermissionAPI.PERMISSION_READ, true)),
+                contentType, APILocator.systemUser(), false);
+        CacheLocator.getPermissionCache().clearCache();
+        return contentType;
+    }
+
+    /**
      * Method to test: {@link ContentTypeInitializer#init()}
      * Given Scenario: The favorite page content type already has both CMS Owner rows, plus a READ
      * row for CMS Anonymous that its contentlets inherit.
@@ -379,6 +501,7 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
                 .nextPersistedAndPublish();
         try {
 
+            dropOwnRows(favorite);
             final User anonymous = APILocator.getUserAPI().getAnonymousUser();
             final String query = "+contentType:" + ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME
                     + " +identifier:" + favorite.getIdentifier();
@@ -435,6 +558,7 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
                 .nextPersistedAndPublish();
         try {
 
+            dropOwnRows(favorite);
             final User anonymous = APILocator.getUserAPI().getAnonymousUser();
             final String query = "+contentType:" + ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME
                     + " +identifier:" + favorite.getIdentifier();
@@ -518,6 +642,7 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
                 .nextPersistedAndPublish();
         try {
 
+            dropOwnRows(favorite);
             final User anonymous = APILocator.getUserAPI().getAnonymousUser();
             final String query = "+contentType:" + ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME
                     + " +identifier:" + favorite.getIdentifier();
@@ -2257,6 +2382,20 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
             ContentletDataGen.destroy(favorite);
             UserDataGen.remove(sharedWith);
         }
+    }
+
+    /**
+     * Turns a favorite just saved into one stored before saves gave favorites their own CMS Owner
+     * row when the type passes another role: deletes its own rows, resets its permission reference
+     * and reindexes it, so it inherits from its content type and is indexed that way.
+     */
+    private static void dropOwnRows(final Contentlet favorite) throws DotDataException {
+
+        new DotConnect().executeUpdate("delete from permission where inode_id = ?", favorite.getPermissionId());
+        APILocator.getPermissionAPI().resetPermissionReferences(favorite);
+        CacheLocator.getPermissionCache().clearCache();
+        favorite.setIndexPolicy(IndexPolicy.WAIT_FOR);
+        APILocator.getContentletAPI().refresh(favorite);
     }
 
     /**

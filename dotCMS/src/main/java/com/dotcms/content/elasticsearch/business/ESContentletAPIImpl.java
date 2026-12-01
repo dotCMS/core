@@ -6205,13 +6205,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 permissionAPI.resetPermissionReferences(contentlet);
             }
             if (isFavoritePage(contentlet)) {
-                if (isNewContent) {
-                    keepFavoriteOwnerOnly(contentlet);
-                } else {
-                    // populateHost put it at the System Host root; a reference to where it was
-                    // before would keep it inheriting from there
-                    permissionAPI.resetPermissionReferences(contentlet);
-                }
+                keepFavoriteOwnerOnly(contentlet, isNewContent);
             }
 
             // Publish once if needed and reindex once if needed. The publish
@@ -11558,26 +11552,38 @@ public class ESContentletAPIImpl implements ContentletAPI {
     }
 
     /**
-     * Gives a favorite page its own CMS Owner row when its content type does not pass CMS Owner to
-     * its contentlets and the favorite has no rows of its own. That is the state the type stays in
-     * when {@code DO_DEFAULT_PAGE_PERMISSIONS=false} turns the favorite page permission repair off,
-     * and without the row the favorite would inherit from the System Host. The row gets the bits the
-     * repair gives CMS Owner on the type. It is written directly in the saving transaction, as the
-     * repair writes favorite rows, rather than through {@link PermissionAPI#save}, which first reads
-     * the favorite's inherited permissions and can queue a permission reference to the System Host.
+     * Keeps a favorite page that has no rows of its own from inheriting another role's access from
+     * its content type. When the type passes CMS Owner and no other role to its contentlets, the
+     * favorite inherits from it. Otherwise the type either passes nothing, and the favorite would
+     * inherit from the System Host, or passes another role too; both are states the type can be in
+     * when {@code DO_DEFAULT_PAGE_PERMISSIONS=false} turns the favorite page permission repair off.
+     * The favorite then gets its own CMS Owner row, with the bits the repair gives CMS Owner on the
+     * type. The row is written directly in the saving transaction, as the repair writes favorite
+     * rows, rather than through {@link PermissionAPI#save}, which first reads the favorite's
+     * inherited permissions and can queue a permission reference to the System Host. A favorite
+     * that already has rows of its own keeps them. An existing favorite always has its permission
+     * reference reset, since {@link #populateHost(Contentlet)} put it at the System Host root and a
+     * reference to where it was before would keep it inheriting from there.
      *
-     * @param favorite the favorite page just saved, with its identifier set
+     * @param favorite     the favorite page just saved, with its identifier set
+     * @param isNewContent whether the save created the favorite, so it has no reference to reset
      * @throws DotDataException if the permissions cannot be read or the row cannot be written
      */
-    private void keepFavoriteOwnerOnly(final Contentlet favorite) throws DotDataException {
+    private void keepFavoriteOwnerOnly(final Contentlet favorite, final boolean isNewContent)
+            throws DotDataException {
 
         final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
         final List<Permission> inheritable = permissionAPI.getInheritablePermissions(favorite.getContentType(), true);
-        final boolean typePassesOwner = null != inheritable && inheritable.stream().anyMatch(permission ->
-                Contentlet.class.getCanonicalName().equals(permission.getType())
-                        && cmsOwner.getId().equals(permission.getRoleId()));
-        if (typePassesOwner || new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
+        final List<String> passedRoles = null == inheritable ? List.of() : inheritable.stream()
+                .filter(permission -> Contentlet.class.getCanonicalName().equals(permission.getType()))
+                .map(Permission::getRoleId).collect(Collectors.toList());
+        final boolean typePassesOwnerOnly = !passedRoles.isEmpty()
+                && passedRoles.stream().allMatch(cmsOwner.getId()::equals);
+        if (typePassesOwnerOnly || new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
                 .addParam(favorite.getPermissionId()).getInt("total") > 0) {
+            if (!isNewContent) {
+                permissionAPI.resetPermissionReferences(favorite);
+            }
             return;
         }
         new DotConnect().executeUpdate("insert into permission (id, permission_type, inode_id, roleid, permission)"
