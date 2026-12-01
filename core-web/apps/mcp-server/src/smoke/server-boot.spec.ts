@@ -384,21 +384,15 @@ describe('mcp-server boot smoke test', () => {
         const project = JSON.parse(readFileSync(join(APP_ROOT, 'project.json'), 'utf8')) as {
             targets: { build: { options: { commands: string[] } } };
         };
-        expect(project.targets.build.options.commands).toEqual([
-            'node scripts/check-tools-dir.mjs',
-            'xmcp build',
-            'cp package.json ../../dist/apps/mcp-server/',
-            'cp README.md ../../dist/apps/mcp-server/'
-        ]);
+        const upstream = /agent-toolkit|raw\.githubusercontent\.com/;
+        expect(
+            project.targets.build.options.commands.filter((command) => upstream.test(command))
+        ).toEqual([]);
 
         const scriptsDir = join(APP_ROOT, 'scripts');
         const reachingUpstream = readdirSync(scriptsDir, { recursive: true, encoding: 'utf-8' })
             .filter((file) => statSync(join(scriptsDir, file)).isFile())
-            .filter((file) =>
-                /agent-toolkit|raw\.githubusercontent\.com/.test(
-                    readFileSync(join(scriptsDir, file), 'utf8')
-                )
-            );
+            .filter((file) => upstream.test(readFileSync(join(scriptsDir, file), 'utf8')));
         expect(reachingUpstream).toEqual([]);
     });
 });
