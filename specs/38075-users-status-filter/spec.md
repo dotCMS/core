@@ -13,7 +13,7 @@
 ## Context
 
 The Users portlet lists every user account with a search box (name, email or user ID) and a single
-"Filter by" chip that narrows the list by access type (All access, Back-end, Front-end, CMS
+access chip, titled "Filter by" before this change and "Role" after it, that narrows the list by access type (All access, Back-end, Front-end, CMS
 Administrator). Each account is either **active** (can sign in) or **inactive** (deactivated by an
 administrator, cannot sign in). The list already marks inactive accounts with an "Inactive" badge,
 but there is no way to show only one kind: to find the deactivated accounts an administrator has to
@@ -23,8 +23,17 @@ The UX review of the Users portlet (#37955) asked for more filters on the list. 
 covers the one agreed so far: filtering by account status. A UI mock of the chip was shown to Product
 for approval before this spec was written.
 
-Other UI feedback items on the Users portlet that travel on the same branch are **out of scope** for
-this spec.
+### UI adjustments shipped in the same PR (not specified here)
+
+The same PR carries small UI fixes from the same UX review. They are listed for context only; this
+spec does not define or test them:
+
+- The access chip is titled **Role** instead of "Filter by" (options and behaviour unchanged).
+- The create dialog's main button reads **Create** instead of "Create User".
+- Slightly more spacing under the Roles tab header.
+- A taller user dialog whose maximize animates (no animation when the user prefers reduced motion).
+- Placeholder rows while the list loads for the first time.
+- One request per sort click on the list.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -48,7 +57,7 @@ page count match the number of inactive users.
 
 1. **Given** the list shows all users, **When** the administrator chooses "Inactive" in the Status chip, **Then** the list shows only inactive users, the chip reads "Status: Inactive" with a remove button, and the list is on page 1.
 2. **Given** there are more inactive users than fit on one page, **When** "Inactive" is selected, **Then** the pagination counts only inactive users and every page holds only inactive users.
-3. **Given** no user is inactive, **When** "Inactive" is selected, **Then** the list shows its existing empty state (the same one search and "Filter by" show when nothing matches) and the chip stays on "Status: Inactive" so the user can clear it.
+3. **Given** no user is inactive, **When** "Inactive" is selected, **Then** the list shows its existing empty state (the same one search and the Role chip show when nothing matches) and the chip stays on "Status: Inactive" so the user can clear it.
 
 ---
 
@@ -90,7 +99,7 @@ the list equals the unfiltered list and the chip is back to its empty state.
 ### User Story 4 - Combine status with search, access filter and sort (Priority: P3)
 
 The administrator narrows further: for example, inactive back-end users whose name contains "smith",
-sorted by last login. The status filter works together with the search box, the "Filter by" chip and
+sorted by last login. The status filter works together with the search box, the Role chip and
 the column sort; none of them clears the others.
 
 **Why this priority**: Expected behaviour of a filter bar, but the single-filter stories already
@@ -112,7 +121,7 @@ stay applied.
 
 A user who can open the Users portlet but is not a CMS Administrator (for example, someone given
 access to the portlet to manage accounts) opens the list. The filter bar shows the search box and,
-when they are allowed it, the "Filter by" chip, but no Status chip.
+when they are allowed it, the Role chip, but no Status chip.
 
 **Why this priority**: The filter is meant for CMS Administrators only; showing it to anyone else
 is a defect, so this ships with story 1.
@@ -130,7 +139,7 @@ there is.
 
 - A user is deactivated or reactivated from the edit dialog while the list is filtered by status: after saving, the list reloads and the user disappears from (or stays in) the list according to its new status.
 - An administrator deactivates or reactivates several users in a bulk action while filtered: the list reloads under the current filter.
-- The status filter is combined with criteria that match nobody: the list shows its existing empty state, and the chips stay as they are so the user can clear them. A dedicated "no users match" empty state for filtered lists is out of scope (the list has never had one; it would cover search and "Filter by" too).
+- The status filter is combined with criteria that match nobody: the list shows its existing empty state, and the chips stay as they are so the user can clear them. A dedicated "no users match" empty state for filtered lists is out of scope (the list has never had one; it would cover search and the Role chip too).
 - A caller of the list service who is not a CMS Administrator (see FR-008) asks for a status by calling the service directly: the request is rejected, even if the caller can open the Users portlet.
 - A caller sends a status value other than the two allowed: the request is rejected as invalid rather than ignored.
 - Existing callers of the list service that do not send a status (user pickers, the permissions screen, other portlets) get exactly the same results as before this change.
@@ -140,9 +149,9 @@ there is.
 
 ### Functional Requirements
 
-- **FR-001**: The Users list MUST show a "Status" chip filter next to the existing "Filter by" chip to CMS Administrators only. For any other user who can open the Users portlet the Status chip MUST NOT be shown at all (not shown disabled), and the list behaves exactly as it does today.
+- **FR-001**: The Users list MUST show a "Status" chip filter next to the Role chip to CMS Administrators only. For any other user who can open the Users portlet the Status chip MUST NOT be shown at all (not shown disabled), and the list behaves exactly as it does today.
 - **FR-002**: The Status chip MUST offer exactly three options, in this order: "All", "Active", "Inactive". Only one can be selected at a time, and "All" is selected when the list opens.
-- **FR-003**: When "All" is selected the chip MUST show only its title ("Status"), with no value and no remove button, the same way "Filter by" behaves when "All access" is selected. When "Active" or "Inactive" is selected the chip MUST show the title, the selected value and a remove button.
+- **FR-003**: When "All" is selected the chip MUST show only its title ("Status"), with no value and no remove button, the same way the Role chip behaves when "All access" is selected. When "Active" or "Inactive" is selected the chip MUST show the title, the selected value and a remove button.
 - **FR-004**: Choosing "Active" MUST list only users who can sign in; choosing "Inactive" MUST list only users who have been deactivated; choosing "All" or pressing remove MUST list both.
 - **FR-005**: The filtering MUST be done by the server across the whole user set, not on the rows of the current page, so that the total count, the page count and every page reflect the filter.
 - **FR-006**: Changing the status MUST send the list back to page 1 and keep the current search term, access filter and sort.
@@ -177,7 +186,7 @@ there is.
 
 - "Active" and "Inactive" mean the existing account-active flag that the edit dialog toggles and that the list already shows as the "Inactive" badge; no new status (locked, pending, expired) is introduced.
 - Only CMS Administrators see the Status chip (FR-001). Users who reach the Users portlet without being CMS Administrators keep today's filter bar unchanged.
-- The status selection is not stored in the URL or in browser storage, matching the existing "Filter by" chip.
-- Labels are added in English only, the same as the existing "Filter by" labels; other languages fall back to English until translated.
+- The status selection is not stored in the URL or in browser storage, matching the Role chip.
+- Labels are added in English only, the same as the Role chip labels; other languages fall back to English until translated.
 - The filter does not change the row content or the existing "Inactive" badge.
 - Delivery follows Spec-Kit; whether this goes as one PR or the spec-then-implementation pair is decided by the developer and reviewers.
