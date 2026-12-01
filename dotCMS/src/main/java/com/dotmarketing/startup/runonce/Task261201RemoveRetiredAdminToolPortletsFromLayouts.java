@@ -31,7 +31,13 @@ public class Task261201RemoveRetiredAdminToolPortletsFromLayouts implements Star
             "dotai-legacy",
             "html-pages");
 
-    private static final String IN_CLAUSE = "(?, ?, ?, ?, ?)";
+    /** One placeholder per entry of {@link #RETIRED_PORTLET_IDS}. */
+    private static final String COUNT_SQL =
+            "select count(portlet_id) as count from cms_layouts_portlets where portlet_id in (?, ?, ?, ?, ?)";
+
+    /** One placeholder per entry of {@link #RETIRED_PORTLET_IDS}. */
+    private static final String DELETE_SQL =
+            "delete from cms_layouts_portlets where portlet_id in (?, ?, ?, ?, ?)";
 
     /**
      * Tells whether any layout still lists one of the retired portlets. When the check itself
@@ -45,9 +51,7 @@ public class Task261201RemoveRetiredAdminToolPortletsFromLayouts implements Star
     @Override
     public boolean forceRun() {
         try {
-            final DotConnect dotConnect = new DotConnect()
-                    .setSQL("select count(portlet_id) as count from cms_layouts_portlets where portlet_id in "
-                            + IN_CLAUSE);
+            final DotConnect dotConnect = new DotConnect().setSQL(COUNT_SQL);
             RETIRED_PORTLET_IDS.forEach(dotConnect::addParam);
             return dotConnect.getInt("count") > 0;
         } catch (final Exception e) {
@@ -66,8 +70,7 @@ public class Task261201RemoveRetiredAdminToolPortletsFromLayouts implements Star
      */
     @Override
     public void executeUpgrade() throws DotDataException, DotRuntimeException {
-        final DotConnect dotConnect = new DotConnect()
-                .setSQL("delete from cms_layouts_portlets where portlet_id in " + IN_CLAUSE);
+        final DotConnect dotConnect = new DotConnect().setSQL(DELETE_SQL);
         RETIRED_PORTLET_IDS.forEach(dotConnect::addParam);
         dotConnect.loadResult();
 
