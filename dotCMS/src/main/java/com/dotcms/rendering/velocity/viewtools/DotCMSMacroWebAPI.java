@@ -125,7 +125,7 @@ public class DotCMSMacroWebAPI implements ViewTool {
 			}
 			else
 			{
-				Logger.debug(DotCMSMacroWebAPI.class,"Folder:" + folderPath + " was not found");
+				Logger.debug(DotCMSMacroWebAPI.class,() -> "Folder:" + folderPath + " was not found");
 			}
 		}
 		catch(Exception ex)
@@ -343,12 +343,12 @@ public class DotCMSMacroWebAPI implements ViewTool {
 					.toFile().getCanonicalFile().toPath();
 			if (!target.startsWith(root) || target.startsWith(root.resolve("WEB-INF"))
 					|| target.startsWith(root.resolve("META-INF"))) {
-				Logger.debug(DotCMSMacroWebAPI.class, "Folder outside of the allowed location: " + folder);
+				Logger.debug(DotCMSMacroWebAPI.class, () -> "Folder outside of the allowed location: " + folder);
 				return null;
 			}
 			return target.toFile();
 		} catch (final Exception e) {
-			Logger.debug(DotCMSMacroWebAPI.class, "Unable to resolve folder " + folder + ": " + e.getMessage());
+			Logger.debug(DotCMSMacroWebAPI.class, () -> "Unable to resolve folder " + folder + ": " + e.getMessage());
 			return null;
 		}
 	}
