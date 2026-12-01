@@ -90,8 +90,8 @@ Read each stage's reference when you reach that stage, not before.
 | 3 | Classify | buckets (code, CI, Maven, docs), stack gate, specialist triggers, CI exercise and vendored-import checks | `STACK` and every `RUN_*` flag recorded | `classify.md` |
 | 4 | Launch | standards bundles, diff slices, roster, every active reviewer in parallel | `diff-slices.sh` prints `OK`; every active agent launched | `agents.md`, `sidecar-and-budget.md`, `agent-prompts.md` |
 | 4b | Recovery | sidecar check, one resume per silent agent, report-only findings saved | every instance `OK` or `SIDECAR_ONLY`; `COVERAGE_GAPS` recorded | `recovery.md` |
-| 5 | Consolidate | head check, merge, anchors re-derived, origin, dedupe and fold, AC reconciliation, test plan file | one anchored, deduped list | `validation.md` |
-| 6 | Validate | Haiku per finding, Sonnet for logic, CI, Maven and docs, MISSING and contested ACs, at most 20 at once; keep scores of 80 or more (every finding under `SELF_TRIAGE`) | every finding scored and filtered | `validation.md` |
+| 5 | Consolidate | head check, merge, anchors re-derived, origin, dedupe and fold, AC reconciliation, test plan file | `consolidated.jsonl`: one anchored, deduped list, each finding with an id | `validation.md` |
+| 6 | Validate | one validator per finding (Haiku, or Sonnet for logic, CI, Maven and docs), Sonnet for MISSING and contested ACs, at most 20 at once; keep scores of 80 or more (every finding under `SELF_TRIAGE`) | `validation-gate.sh` prints `OK`: one validator answer per finding, none shared; then filtered | `validation.md` |
 | 7 | Report | the structured report, SHA-anchored | report printed | `report-template.md` |
 | 7b | Verify | head and comments refetched, anchors re-checked, duplicates dropped, overlaps become replies; runs in every mode, nothing reaches GitHub without it | gate line printed | `anchors.md` |
 | 8 | Post | AC walk-through as actions; a card per finding with a recommendation, the table and one posting decision; the verdict asked apart | posted, or declined | `posting.md` |

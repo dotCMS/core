@@ -56,7 +56,7 @@ bash .claude/skills/dot-pr-review/scripts/verify-anchors.sh --findings <RUN_DIR>
    - Every entry carries the required fields.
 3. **Dedupe**: when two agents flag the same `file:line` with similar claims, keep the highest-confidence one and note which agents agreed (`merge-sidecars.sh` prints `OVERLAP` for every line flagged with different claims). **Fold** a finding that exists only because of another (a missing test for a branch another finding says should not exist; a log line inside a catch another finding removes) into that finding, as one more point of it. Each merge saves a Stage 6 validator.
 4. **Contradictions** stay as separate findings ("add a null check" next to "this can't be null"): the validator and the user decide.
-5. **Flatten** into one list, sorted by severity (Critical → Important → Quality), then by confidence.
+5. **Flatten** into one list, sorted by severity (Critical → Important → Quality), then by confidence, and write it to `<RUN_DIR>/merged/consolidated.jsonl`, one finding per line with an `id` added in that order (`F1`, `F2`, ...). Stage 6 validates exactly these ids.
 6. **Carry `COVERAGE_GAPS`** from Stage 4b untouched: it is reported, not filtered.
 
 Filtering waits for Stage 6. Every finding keeps its `evidence` through Stages 6-8: Stage 7b cannot verify an anchor without it.
@@ -68,6 +68,14 @@ Validation is **routed by domain**, and every route keeps scores of 80 or more:
 - **`domain == Logic`** → a **Sonnet** validator (*Logic findings*, below): a multi-hop trace needs real reasoning, and Haiku rejects true ones.
 - **`domain` is `CI`, `Maven` or `Docs`** → a **Sonnet** validator with its own template (*CI, Maven and Docs findings*, below). These findings rest on a second file the diff does not show (the caller of a removed input, the parent a module overrides, the code a doc describes), and many are no broken data-flow path, so the Logic rubric would score them as no defect.
 - **Every other domain** (code, test, styling, silent-failure, comment, historical, and the Java reviewers' Java, API, Persistence, Security and JavaTest) → one tool-free Haiku per finding (below).
+
+**One validator per finding, recorded, then gated.** Every id in `consolidated.jsonl` gets its own validator launch, on the route above: the orchestrator scores no finding itself and puts no two findings in one validator prompt. As each validator returns, write its answer to `<RUN_DIR>/validation/<id>.txt`: its `SCORE:` and `REASON:` lines verbatim, and `AGENT: <the agentId the Agent tool returned>` (a validator that times out or never ran: `SCORE: 50`, `REASON: no answer (<why>)`, `AGENT: none`). Then:
+
+```bash
+bash .claude/skills/dot-pr-review/scripts/validation-gate.sh --findings <RUN_DIR>/merged/consolidated.jsonl --dir <RUN_DIR>/validation --out <RUN_DIR>/merged/validated.jsonl
+```
+
+Stage 7 starts only after it prints `OK`. On `FAILED`: launch a validator for each `MISSING` id, give each `SHARED` id a validator of its own, rewrite each `MALFORMED` file from its validator's answer, and run the gate again. `validated.jsonl` carries each finding's score, reason and agent into the filter below, Stage 7b and Stage 8's cards.
 
 Validators run in the **foreground** too (`run_in_background: false`), for the reason `agents.md` gives under "Launch rules". **At most 20 subagents run at once**; calls past 20 are rejected, not queued. Send the validators in order of value: the Sonnet validators for Logic, CI, Maven and Docs findings and MISSING or contested ACs first, then the Haiku validators for the strongest findings (Critical, then Important, by reviewer confidence), and the rest as slots free up. A finding whose validator times out or never ran scores 50 (below the cut-off), never dropped silently.
 
