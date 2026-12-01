@@ -120,7 +120,7 @@ These rules are not in `STYLING_STANDARDS.md`, and they apply all the same.
 
 ## Scope
 
-Changed lines only (the diff), in the files assigned to you. Outside it: `*.spec.ts` (the test reviewer's), edits inside existing legacy components (not new code), an `eslint-disable` that carries a comment, and third-party types.
+Changed lines only (the diff), in the files assigned to you. Outside it: `*.spec.ts` (the test reviewer's), an `eslint-disable` that carries a comment, and third-party types.
 
 ## Confidence Scoring
 

@@ -17,6 +17,8 @@ Read each of these files once, at the start, and never again:
 - the files named under <standards> or <acceptance-criteria> below, when there are any
 Do not run `gh pr diff` and do not fetch this PR again: the change is in these files.
 
+Judge each line this change adds against the written standards on its own: a new line that breaks one is a finding even when older lines do the same. Older occurrences are context for the fix and never lower the score.
+
 The PR head is checked out at <HEAD_DIR>. Read full files from <HEAD_DIR>/<path> and run git as `git -C <HEAD_DIR>`, but report repo-relative paths (`<path>:<line>`), never `<HEAD_DIR>/...`. Cite line numbers as they appear in the FILE, never a diff or hunk offset.
 ```
 
