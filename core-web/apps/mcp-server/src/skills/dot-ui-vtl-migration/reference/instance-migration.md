@@ -60,16 +60,22 @@ vtl-migration/
 
 Read every content type's custom fields through the MCP server, and write them to
 `vtl-migration/scan/part-N.json` as arrays of records. This snippet (run with the MCP
-`execute` tool) returns one slice of the content types; call it again with the next `start` until
-`done` is true, and shrink `count` if the output is cut off:
+`execute` tool) reads one page of the content types straight from the instance; call it again with
+the next `page` until `done` is true. If the output is cut off, lower `perPage` and start again
+from page 1, because a different page size moves every page boundary:
 
 ```js
-const start = 0, count = 25;
+const page = 1, perPage = 25; // pages start at 1
 const CUSTOM = 'com.dotcms.contenttype.model.field.ImmutableCustomField';
 const out = [];
-// `contentTypes` is the instance's preloaded list; on the first run, check its length against
-// the total reported by GET /api/v1/contenttype so no type is missed.
-for (const t of contentTypes.slice(start, start + count)) {
+// Page the endpoint here. The preloaded `contentTypes` global holds only the first 200 types,
+// so on a larger instance it would silently leave the rest out of the scan.
+const list = await api.request({
+  method: 'GET', path: '/api/v1/contenttype',
+  query: { page, per_page: perPage, orderby: 'name' },
+});
+const types = list.entity || [];
+for (const t of types) {
   const res = await api.request({ method: 'GET', path: `/api/v1/contenttype/id/${t.id}` });
   for (const f of res.entity.fields || []) {
     if (f.clazz !== CUSTOM) continue;
@@ -80,10 +86,13 @@ for (const t of contentTypes.slice(start, start + count)) {
     });
   }
 }
-return { done: start + count >= contentTypes.length, records: out };
+// A short page is the last one. A full last page costs one more call, which returns no types.
+return { done: types.length < perPage, types: types.length, records: out };
 ```
 
-Empty `scan/` first (a previous session's parts would be mixed in), write each slice's `records`
+Add up `types` across the pages and tell the customer how many content types were read.
+
+Empty `scan/` first (a previous session's parts would be mixed in), write each page's `records`
 array to its own file there, then:
 
 ```bash
