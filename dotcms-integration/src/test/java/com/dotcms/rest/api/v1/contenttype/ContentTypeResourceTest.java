@@ -749,6 +749,56 @@ public class ContentTypeResourceTest {
         }
     }
 
+    /**
+     * Method to test: {@link ContentTypeResource#getPagesContentTypes}
+     * Given Scenario: a page's container accepts a type whose display name has an apostrophe,
+     * and another type; the palette searches by the first type's display name (#38742)
+     * ExpectedResult: the search finds that type alone, and the total counts only the match
+     */
+    @Test
+    public void test_getPagesContentTypes_filterMatchesADisplayNameWithAnApostrophe() throws Exception {
+
+        final User adminUser = APILocator.getUserAPI().loadUserById("dotcms.org.1");
+        final String displayName = "Editor's Pick " + System.currentTimeMillis();
+
+        final ContentType searchedType = new ContentTypeDataGen().name(displayName).nextPersisted();
+        final ContentType otherType = new ContentTypeDataGen().nextPersisted();
+
+        try {
+            final Container container = new ContainerDataGen()
+                    .withContentType(searchedType, "")
+                    .withContentType(otherType, "")
+                    .nextPersisted();
+            ContainerDataGen.publish(container);
+
+            final Template template = new TemplateDataGen()
+                    .withContainer(container.getIdentifier())
+                    .nextPersisted();
+            APILocator.getVersionableAPI().setLive(template);
+
+            final Host systemHost = APILocator.getHostAPI().findSystemHost(adminUser, false);
+            final Folder folder = new FolderDataGen().site(systemHost).nextPersisted();
+            final HTMLPageAsset page = new HTMLPageDataGen(folder, template).nextPersisted();
+            APILocator.getContentletAPI().publish(page, adminUser, false);
+
+            final ResponseEntityPaginatedDataView response = new ContentTypeResource().getPagesContentTypes(
+                    getHttpRequest(), new EmptyHttpResponse(),
+                    page.getIdentifier(), "-1", displayName, 1, 10, "name", "ASC", null, null);
+
+            @SuppressWarnings("unchecked") final List<Map<String, Object>> contentTypes =
+                    (List<Map<String, Object>>) response.getEntity();
+            final List<String> variables = contentTypes.stream()
+                    .map(ct -> (String) ct.get(ContentTypesPaginator.VARIABLE))
+                    .collect(Collectors.toList());
+
+            assertEquals(List.of(searchedType.variable()), variables);
+            assertEquals(1L, response.getPagination().getTotalEntries());
+        } finally {
+            ContentTypeDataGen.remove(searchedType);
+            ContentTypeDataGen.remove(otherType);
+        }
+    }
+
 	private static class TestHashMap<K, V> extends HashMap<K, V> {
 		@Override
 		public boolean equals(Object o) {

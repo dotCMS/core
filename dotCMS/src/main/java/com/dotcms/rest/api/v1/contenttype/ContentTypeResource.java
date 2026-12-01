@@ -1891,8 +1891,8 @@ public class ContentTypeResource implements Serializable {
 	 *
 	 * @param httpRequest  The current instance of the {@link HttpServletRequest}.
 	 * @param httpResponse The current instance of the {@link HttpServletResponse}.
-	 * @param filter       Filtering parameter used to pass down the Content Types name, Velocity
-	 *                     Variable Name, or Inode. You can pass down part of the characters.
+	 * @param filter       Text that a Content Type's name or Velocity Variable Name must contain,
+	 *                     ignoring case and taken literally; leave blank to keep every type.
 	 * @param page         The selected results page, for pagination purposes.
 	 * @param perPage      The number of results to return per page, for pagination purposes.
 	 * @param orderByParam The column name that will be used to sort the paginated results. For
@@ -2071,10 +2071,12 @@ public class ContentTypeResource implements Serializable {
             //so we need to filter the results by a curated list that includes only content-types within the BaseTypes constraints
 		}
 
+        // No filter goes to the paginator: typeVarNames already holds only the matching types, and
+        // the paginator would SQL-escape the filter before its parameterized LIKE, so a name with
+        // an apostrophe ("Editor's Pick") would never match again (#38742).
         final Builder<Map<String, Object>, PaginatedArrayList<?>> builder = new Builder<>();
         builder.withRequest(httpRequest)
                 .withResponse(httpResponse)
-                .withFilter(filter)
                 .withDirection(OrderDirection.valueOf(direction))
                 .withPerPage(perPage)
                 .withUser(user)
