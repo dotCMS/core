@@ -178,7 +178,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
     });
 
-    describe('assign-denied: assigning came back 403', () => {
+    describe('assign-denied: the user may not edit content types (up front, or after a 403)', () => {
         beforeEach(() => {
             spectator = createSelector({
                 state: 'assign-denied',
@@ -192,10 +192,11 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(notice()).toContainText('edit.content.sidebar.workflow.assign.denied');
         });
 
-        it('should keep the multiselect, disabled, and drop the Assign button', () => {
+        it('should show the multiselect and the Assign button, both disabled', () => {
             expect(multiSelect()).toExist();
             expect(multiSelect()?.$disabled()).toBe(true);
-            expect(assignButton()).toBeNull();
+            expect(assignButton()).toExist();
+            expect(assignButton()?.disabled).toBe(true);
         });
     });
 

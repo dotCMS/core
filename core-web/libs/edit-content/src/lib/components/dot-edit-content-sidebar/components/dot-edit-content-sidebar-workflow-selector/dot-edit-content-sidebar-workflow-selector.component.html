@@ -38,8 +38,9 @@
         </dot-edit-content-sidebar-notice>
     }
 
-    <!-- Assign schemes to a content type that has none. After a 403 the choice stays on
-         screen, disabled, next to the "contact your admin" notice. -->
+    <!-- Assign schemes to a content type that has none. A user who may not edit content types
+         (known up front, or from a 403) sees the controls disabled, next to the "contact your
+         admin" notice. -->
     @if (state === 'assign' || state === 'assign-denied') {
         <div class="form">
             <div class="field">
@@ -63,17 +64,15 @@
             </div>
         </div>
 
-        @if (state === 'assign') {
-            <button
-                pButton
-                type="button"
-                [fluid]="true"
-                [label]="'edit.content.sidebar.workflow.assign.button' | dm"
-                [loading]="$assigning()"
-                [disabled]="$assigning() || !$selectedSchemes().length"
-                (click)="onAssign()"
-                data-testId="sidebar-workflow-assign-button"></button>
-        }
+        <button
+            pButton
+            type="button"
+            [fluid]="true"
+            [label]="'edit.content.sidebar.workflow.assign.button' | dm"
+            [loading]="$assigning()"
+            [disabled]="state === 'assign-denied' || $assigning() || !$selectedSchemes().length"
+            (click)="onAssign()"
+            data-testId="sidebar-workflow-assign-button"></button>
     }
 
     <!-- Pick one of the content's schemes, or switch the current one; picking it is the action,

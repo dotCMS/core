@@ -31,7 +31,11 @@ import {
     DotCMSContentletWorkflowActions,
     DotCMSContentType,
     DotCMSWorkflow,
-    DotCMSWorkflowAction
+    DotCMSWorkflowAction,
+    DotCurrentUser,
+    DotPermissionsType,
+    PermissionsType,
+    UserPermissions
 } from '@dotcms/dotcms-models';
 
 import { withWorkflowSelection } from './workflow-selection.feature';
@@ -89,6 +93,12 @@ describe('WorkflowSelectionFeature', () => {
         workflows: [],
         systemActionMappings: { NEW: 'mapping' }
     } as unknown as DotCMSContentType;
+
+    const CURRENT_USER = { userId: 'author-id' } as DotCurrentUser;
+    /** The user's general content-type permissions, as `_bypermissiontype` returns them. */
+    const structures = (canWrite: boolean): DotPermissionsType => ({
+        STRUCTURES: { canRead: canWrite, canWrite }
+    });
 
     const SCHEMES = parseWorkflows(WORKFLOW_DATA);
     const ONE_SCHEME = parseWorkflows([WORKFLOW_DATA[0]]);
@@ -192,6 +202,8 @@ describe('WorkflowSelectionFeature', () => {
         messageService = spectator.inject(MessageService);
         dotCurrentUserService = spectator.inject(DotCurrentUserService);
         dotCurrentUserService.hasAccessToPortlet.mockReturnValue(of(true));
+        dotCurrentUserService.getCurrentUser.mockReturnValue(of(CURRENT_USER));
+        dotCurrentUserService.getUserPermissions.mockReturnValue(of(structures(true)));
 
         dotContentletService.canLock.mockReturnValue(NEVER);
         dotWorkflowService.getSchemaContentType.mockReturnValue(
@@ -290,6 +302,117 @@ describe('WorkflowSelectionFeature', () => {
             });
 
             expect(store.workflowSelectionState()).toBe('assign');
+        });
+    });
+
+    describe('content-type write permission, checked before offering to assign', () => {
+        it('should ask once for the current user write permission on content types', () => {
+            setup(NEW_UNASSIGNED);
+
+            expect(dotCurrentUserService.getUserPermissions).toHaveBeenCalledTimes(1);
+            expect(dotCurrentUserService.getUserPermissions).toHaveBeenCalledWith(
+                CURRENT_USER.userId,
+                [UserPermissions.WRITE],
+                [PermissionsType.STRUCTURES]
+            );
+            expect(store.canEditContentTypes()).toBe(true);
+        });
+
+        it('should be assign-denied up front, with no options request, when the user may not edit content types', () => {
+            dotCurrentUserService.getUserPermissions.mockReturnValue(of(structures(false)));
+
+            setup(NEW_UNASSIGNED);
+
+            expect(store.canEditContentTypes()).toBe(false);
+            expect(store.workflowSelectionState()).toBe('assign-denied');
+            expect(dotWorkflowService.getSchemaContentType).not.toHaveBeenCalled();
+            expect(dotContentTypeService.updateContentType).not.toHaveBeenCalled();
+        });
+
+        it('should be loading while the permission is unknown, so the picker never shows enabled first', () => {
+            dotCurrentUserService.getUserPermissions.mockReturnValue(NEVER);
+
+            setup(NEW_UNASSIGNED);
+
+            expect(store.workflowSelectionState()).toBe('loading');
+        });
+
+        it('should offer to assign when the check fails, leaving the 403 to decide', () => {
+            dotCurrentUserService.getUserPermissions.mockReturnValue(
+                throwError(() => new HttpErrorResponse({ status: 500 }))
+            );
+
+            setup(NEW_UNASSIGNED);
+
+            expect(store.workflowSelectionState()).toBe('assign');
+            expect(dotHttpErrorManagerService.handle).not.toHaveBeenCalled();
+        });
+
+        it('should offer to assign when the current user cannot be read, leaving the 403 to decide', () => {
+            dotCurrentUserService.getCurrentUser.mockReturnValue(
+                throwError(() => new HttpErrorResponse({ status: 500 }))
+            );
+
+            setup(NEW_UNASSIGNED);
+
+            expect(store.workflowSelectionState()).toBe('assign');
+            expect(dotCurrentUserService.getUserPermissions).not.toHaveBeenCalled();
+            expect(dotHttpErrorManagerService.handle).not.toHaveBeenCalled();
+        });
+
+        it('should not ask again for another content type with no scheme (the permission is not per type)', () => {
+            setup(NEW_UNASSIGNED);
+            setup({ ...NEW_UNASSIGNED, contentType: { ...RENDERED_TYPE, id: 'another-type' } });
+
+            expect(dotCurrentUserService.getUserPermissions).toHaveBeenCalledTimes(1);
+        });
+
+        it('should use the editor current user without asking for it again', () => {
+            setup({ ...NEW_UNASSIGNED, currentUser: { ...CURRENT_USER, userId: 'editor-user' } });
+
+            expect(dotCurrentUserService.getCurrentUser).not.toHaveBeenCalled();
+            expect(dotCurrentUserService.getUserPermissions).toHaveBeenCalledWith(
+                'editor-user',
+                [UserPermissions.WRITE],
+                [PermissionsType.STRUCTURES]
+            );
+        });
+
+        it('should not ask for read-only content of a type with no scheme, and show nothing', () => {
+            setup(
+                {
+                    ...EXISTING_OK,
+                    contentType: RENDERED_TYPE,
+                    schemes: {},
+                    currentSchemeId: null,
+                    currentContentActions: {}
+                },
+                false
+            );
+
+            expect(store.workflowSelectionState()).toBe('none');
+            expect(dotCurrentUserService.getUserPermissions).not.toHaveBeenCalled();
+        });
+
+        it('should not ask on a historical version of a type with no scheme', () => {
+            setup({
+                ...EXISTING_OK,
+                contentType: RENDERED_TYPE,
+                schemes: {},
+                currentSchemeId: null,
+                currentContentActions: {},
+                isViewingHistoricalVersion: true
+            });
+
+            expect(store.workflowSelectionState()).toBe('none');
+            expect(dotCurrentUserService.getUserPermissions).not.toHaveBeenCalled();
+        });
+
+        it('should not ask when the content type already has a scheme', () => {
+            setup(EXISTING_OK);
+
+            expect(dotCurrentUserService.getUserPermissions).not.toHaveBeenCalled();
+            expect(store.canEditContentTypes()).toBeNull();
         });
     });
 

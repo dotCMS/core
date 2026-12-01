@@ -90,8 +90,9 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
   - **A** the type has **no scheme assigned**: a warning naming the type, a multiselect of all non-archived schemes
     (loaded lazily) and an **Assign** button. Assigning saves the schemes to the content type, with no confirmation,
     shows a success toast and reloads the workflow actions.
-  - **A-denied** the assign save returned **403** (optimistic permission): "contact your admin" with the multiselect
-    disabled.
+  - **A-denied** the user may not edit content types (STRUCTURES write permission, checked up front, Q8), or the
+    assign save returned **403** (the fallback, because that permission is general, not per type): "you don't have
+    permission to assign one, contact your admin", with the multiselect and the Assign button disabled.
   - **S** schemes assigned, **2+ usable**, content not on one yet: a warning and a single select that applies the
     choice to this content without saving anything.
   - **N** schemes assigned but **no usable action** in the current state: "no workflow actions available for this
@@ -142,7 +143,12 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
   and the select stays above the buttons so the author can switch (AC-010); with none usable it shows state N.
 - **AC-003**: When the assign save returns 403 (the backend requires the "Edit Permissions" permission on the content
   type to save it, `ContentTypeAPIImpl.save`; `ContentTypeResource.updateType` maps that to 403), state A-denied shows "contact your admin" with the multiselect
-  disabled; no success toast. Any other error shows an error toast and keeps the selection in state A.
+  and the Assign button disabled; no success toast. Any other error shows an error toast and keeps the selection in
+  state A.
+- **AC-013**: For a type with no scheme, the user's content-type write permission (`STRUCTURES` WRITE,
+  `/api/v1/permissions/_bypermissiontype`) is asked once per editor; until it is known the area shows `loading`. A
+  user without it gets A-denied from the start, with no options request and no save. A failed check counts as allowed,
+  so the save's 403 still decides (Q8).
 - **AC-004**: With 2+ usable schemes and no current scheme, state S shows a single select; choosing one selects that
   scheme for this content without saving anything, and the actions appear.
 - **AC-005**: With schemes assigned but no usable action, state N shows "no workflow actions available for this
@@ -203,6 +209,10 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
 - Q7: Can a new translation copy switch too? The old pencil allowed only new and reset content, so a scheme
   pre-selected from memory on a copy could not be changed there. → A: **Yes.** A copy is not saved yet, like new
   content.
+- Q8 (2026-12-01): A user who can't change content types saw Assign enabled and only learned it failed from the 403,
+  with no clear message. → A: **Check the user's content-type write permission up front** and start in A-denied, with
+  the picker and Assign shown disabled and the text "This content type doesn't have a workflow, and you don't have
+  permission to assign one. Contact your admin." The 403 path stays as the fallback, with the same text and controls.
 
 ## Assumptions
 

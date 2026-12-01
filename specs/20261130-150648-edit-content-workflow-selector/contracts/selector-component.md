@@ -12,7 +12,7 @@ switch the current scheme (AC-010, test id `sidebar-workflow-switch`).
 | `contentTypeName` | `string` | `{0}` in the assign message |
 | `assignOptions` | `DotCMSWorkflow[]` | multiselect options, shown as given |
 | `assignOptionsLoading` | `boolean` | multiselect `loading` |
-| `assigning` | `boolean` | Assign button `loading` + disabled |
+| `assigning` | `boolean` | Assign button `loading` + disabled (the button is also disabled in `assign-denied`) |
 | `selectOptions` | `SelectItem[]` | `{ value: schemeId, label: name }` |
 | `canAccessWorkflowSchemes` | `boolean \| null` | link only when `true` |
 | `selectedSchemeId` | `string \| null` | the current scheme when switching; with a value the select shows it and the notice is left out |
@@ -31,7 +31,8 @@ switch the current scheme (AC-010, test id `sidebar-workflow-switch`).
   (`edit.content.sidebar.workflow.assign.label` / `.select.label`).
 - `assign`: `.form .field` with `p-multiSelect` `sidebar-workflow-assign-select` (enabled) + button
   `sidebar-workflow-assign-button` (disabled until a selection exists).
-- `assign-denied`: denied message; multiselect disabled; no button.
+- `assign-denied` (no content-type write permission up front, or a 403): denied message; multiselect and
+  `sidebar-workflow-assign-button` both disabled.
 - `select`: `p-select` `sidebar-workflow-select`, showing `selectedSchemeId` when set, empty otherwise.
 - `no-actions`: message; link `sidebar-workflow-schemes-link` to `/dotAdmin/#/c/workflow-schemes` only when
   `canAccessWorkflowSchemes`, otherwise the "contact your admin" message.

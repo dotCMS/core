@@ -10,6 +10,7 @@
 | `workflowAssign.status` | `ComponentStatus` | `IDLE` | IDLE ↔ SAVING while the assign request chain runs |
 | `workflowAssign.denied` | `boolean` | `false` | The last assign for `contentTypeId` returned 403 |
 | `canAccessWorkflowSchemes` | `boolean \| null` | `null` | Access to the `workflow-schemes` portlet; null until asked |
+| `canEditContentTypes` | `boolean \| null` | `null` | `STRUCTURES` write permission of the user (general, not per type); null until asked, asked once when a type with no scheme is shown; a failed check stores `true` |
 
 Removed: computed `showSelectWorkflowWarning`. Renamed: computed `workflowSchemeOptions` → `workflowSelectOptions`.
 
@@ -35,13 +36,17 @@ status scheme. Unreadable or unavailable storage counts as nothing remembered.
 | 1 | loading | `state() === LOADING`, or `!isPermissionsSettled()` (existing content, `canLock() === null`) |
 | 2 | ok | `currentSchemeId` set and `currentContentActions[currentSchemeId]` non-empty |
 | 3 | none | `isReadOnly()` or `isViewingHistoricalVersion()` or no `contentType()` |
-| 4 | assign-denied | `contentType().workflows` empty, `workflowAssign.denied`, `workflowAssign.contentTypeId === contentType().id` |
-| 5 | assign | `contentType().workflows` empty |
-| 6 | select | no `currentSchemeId`, `Object.keys(schemes()).length >= 2` |
-| 7 | no-actions | otherwise |
+| 4 | loading | computed `awaitsContentTypeWritePermission`: editor and lock permission loaded, `contentType().workflows` empty, not read-only or historical, `canEditContentTypes === null` |
+| 5 | assign-denied | `contentType().workflows` empty, and `canEditContentTypes === false` or (`workflowAssign.denied` and `workflowAssign.contentTypeId === contentType().id`) |
+| 6 | assign | `contentType().workflows` empty |
+| 7 | select | no `currentSchemeId`, `Object.keys(schemes()).length >= 2` |
+| 8 | no-actions | otherwise |
 
 ## Transitions
 
+- `loading` (`awaitsContentTypeWritePermission`) → (effect) `canEditContentTypes` asked once, with the editor's
+  `currentUser` (fetched only if not there yet) → `assign`, or `assign-denied` when
+  false (no options request, no save).
 - `assign` → (effect) options LOADING → LOADED/ERROR (once per type); from ERROR, opening the multiselect loads
   them again.
 - `assign` → Assign → `status: SAVING` → success: `contentType.workflows` = selected, schemes/actions reloaded →

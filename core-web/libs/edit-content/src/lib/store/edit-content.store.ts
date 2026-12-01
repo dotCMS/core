@@ -106,6 +106,12 @@ export interface EditContentState {
      * message. `null` until asked; asked only when that message shows.
      */
     canAccessWorkflowSchemes: boolean | null;
+    /**
+     * Whether the user may edit content types in general (STRUCTURES write permission), so the
+     * assign controls start disabled for users who may not. `null` until asked; asked once, when a
+     * content type with no scheme is shown. Not per type: a 403 on assign still means denied.
+     */
+    canEditContentTypes: boolean | null;
 
     // User state
     currentUser: DotCurrentUser;
@@ -273,6 +279,7 @@ export const initialRootState: EditContentState = {
         denied: false
     },
     canAccessWorkflowSchemes: null,
+    canEditContentTypes: null,
 
     // User state
     currentUser: null,

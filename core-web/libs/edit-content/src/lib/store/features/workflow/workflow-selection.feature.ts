@@ -26,7 +26,13 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCMSContentType, DotCMSWorkflowAction } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCMSContentType,
+    DotCMSWorkflowAction,
+    PermissionsType,
+    UserPermissions
+} from '@dotcms/dotcms-models';
 
 import { WorkflowSelectionState } from '../../../models/dot-edit-content.model';
 import {
@@ -64,6 +70,28 @@ export function withWorkflowSelection() {
         },
         withComputed((store) => ({
             /**
+             * Whether the user's content-type write permission is still needed: an editable
+             * content type with no scheme is shown and the permission is not known yet. The state
+             * is `loading` meanwhile, and the permission is asked for. Read-only content and
+             * historical versions never need it, and nothing is asked before the editor and the
+             * lock permission have loaded.
+             */
+            awaitsContentTypeWritePermission: computed(() => {
+                const contentType = store.contentType();
+
+                return (
+                    store.state() !== ComponentStatus.LOADING &&
+                    store.isPermissionsSettled() &&
+                    !!contentType &&
+                    !contentType.workflows?.length &&
+                    !store.isReadOnly() &&
+                    !store.isViewingHistoricalVersion() &&
+                    store.canEditContentTypes() === null
+                );
+            })
+        })),
+        withComputed((store) => ({
+            /**
              * What the workflow area of the Actions tab shows. First match wins:
              *
              * 1. `loading` while the editor loads, or while the lock permission of existing content
@@ -71,8 +99,10 @@ export function withWorkflowSelection() {
              * 2. `ok` when the current scheme has actions. Checked before read-only so a historical
              *    version keeps showing the actions it shows today.
              * 3. `none` for read-only content, a historical version or no content type.
-             * 4. `assign-denied` / `assign` when the content type has no scheme. The schemes come with
-             *    the content type (render endpoint), so this needs no request.
+             * 4. When the content type has no scheme (the schemes come with the content type, from
+             *    the render endpoint): `loading` until the user's content-type write permission is
+             *    known, then `assign-denied` if the user may not edit content types or assigning to
+             *    this type came back 403, `assign` otherwise.
              * 5. `select` with no current scheme and two or more usable ones.
              * 6. `no-actions` otherwise: schemes are assigned but none offers an action here.
              */
@@ -97,9 +127,16 @@ export function withWorkflowSelection() {
                 }
 
                 if (!contentType.workflows?.length) {
-                    const { denied, contentTypeId } = store.workflowAssign();
+                    if (store.awaitsContentTypeWritePermission()) {
+                        return 'loading';
+                    }
 
-                    return denied && contentTypeId === contentType.id ? 'assign-denied' : 'assign';
+                    const canEditContentTypes = store.canEditContentTypes();
+
+                    const { denied, contentTypeId } = store.workflowAssign();
+                    const deniedForType = denied && contentTypeId === contentType.id;
+
+                    return !canEditContentTypes || deniedForType ? 'assign-denied' : 'assign';
                 }
 
                 if (!currentSchemeId && Object.keys(store.schemes()).length >= 2) {
@@ -279,6 +316,49 @@ export function withWorkflowSelection() {
                     ),
 
                     /**
+                     * Asks once whether the user may edit content types (STRUCTURES write), so
+                     * the assign controls start disabled, with no request, for users who may not.
+                     * A failed check, or an answer without STRUCTURES, counts as allowed: the
+                     * save's 403 still decides.
+                     */
+                    loadContentTypeWritePermission: rxMethod<void>(
+                        pipe(
+                            exhaustMap(() => {
+                                if (store.canEditContentTypes() !== null) {
+                                    return EMPTY;
+                                }
+
+                                // The editor loads the current user at init; ask only if it
+                                // has not arrived yet.
+                                const currentUser = store.currentUser();
+                                const user$ = currentUser
+                                    ? of(currentUser)
+                                    : dotCurrentUserService.getCurrentUser();
+
+                                return user$.pipe(
+                                    switchMap(({ userId }) =>
+                                        dotCurrentUserService.getUserPermissions(
+                                            userId,
+                                            [UserPermissions.WRITE],
+                                            [PermissionsType.STRUCTURES]
+                                        )
+                                    ),
+                                    tapResponse({
+                                        next: (permissions) =>
+                                            patchState(store, {
+                                                canEditContentTypes:
+                                                    permissions?.[PermissionsType.STRUCTURES]
+                                                        ?.canWrite !== false
+                                            }),
+                                        error: () =>
+                                            patchState(store, { canEditContentTypes: true })
+                                    })
+                                );
+                            })
+                        )
+                    ),
+
+                    /**
                      * Loads the schemes that can be assigned to the content type, once per content
                      * type. Archived schemes are already left out by the backend. A failure shows
                      * the error and leaves the list empty; the editor itself is not affected, and
@@ -453,14 +533,20 @@ export function withWorkflowSelection() {
         withHooks({
             onInit(store) {
                 /**
-                 * Loads what the current state needs, when it needs it: the schemes that can be
-                 * assigned (only when the content type has none, once per content type), and
+                 * Loads what the current state needs, when it needs it: the user's content-type
+                 * write permission (when a type with no scheme is shown, once), the schemes that
+                 * can be assigned (only in `assign`, once per content type), and
                  * whether the user can open the Workflows portlet (only for `no-actions`, once).
                  */
                 effect(() => {
                     const state = store.workflowSelectionState();
+                    const awaitsWritePermission = store.awaitsContentTypeWritePermission();
 
                     untracked(() => {
+                        if (awaitsWritePermission) {
+                            store.loadContentTypeWritePermission();
+                        }
+
                         if (state === 'assign') {
                             store.loadWorkflowSchemeOptions();
                         }
