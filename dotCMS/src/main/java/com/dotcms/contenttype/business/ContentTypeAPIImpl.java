@@ -1166,7 +1166,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
         }
       }
     } catch (NotFoundInDbException notThere) {
-      Logger.info(this, "Content type not found with given id: " + contentType.id() + ". Continuing...");
+      Logger.debug(this, "Content type not found with given id: " + contentType.id() + ". Continuing...");
     }
 
     return transactionalSave(newFields, newFieldVariables, contentType);
@@ -1246,7 +1246,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
 
             fieldAPI.delete(oldField);
           } else {
-            Logger.info(this, "Can't delete Field because is fixed: " + oldField.name() + " with ID: " + oldField.id()
+            Logger.debug(this, "Can't delete Field because is fixed: " + oldField.name() + " with ID: " + oldField.id()
                 + ", from Content Type: " + contentTypeToSave.name());
             varNamesCantDelete.put(oldField.variable(), oldField);
           }

@@ -77,7 +77,7 @@ public class OsgiRestartTopic implements DotPubSubTopic {
 
                             final String origin       = (String) event.getPayload().get("sourceNode");
                             final String shortyOrigin = StringUtils.shortify(origin, 10);
-                            Logger.info(this, "Event received: " + event + ", origin node: " + origin);
+                            Logger.debug(this, () -> "Event received: " + event + ", origin node: " + origin);
 
                             // just in case we double check the origin is not itself to avoid double osgi restart
                             if (!OsgiRestartTopic.this.serverId.equals(shortyOrigin)) {
@@ -139,7 +139,7 @@ public class OsgiRestartTopic implements DotPubSubTopic {
     @Override
     public void notify(final DotPubSubEvent event) {
 
-        Logger.info(this.getClass(), () -> "Got CLUSTER_REQ from server:" + event.getOrigin() + ". sending response");
+        Logger.debug(this.getClass(), () -> "Got CLUSTER_REQ from server:" + event.getOrigin() + ". sending response");
 
         this.consumerMap.getOrDefault(event.getType(), doNothing).accept(event);
     }

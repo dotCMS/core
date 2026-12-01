@@ -327,7 +327,7 @@ public class HostBundler implements IBundler {
 		Calendar cal = Calendar.getInstance();
 
 		//Populate wrapper
-		Logger.info(this, "Searching for ContentletVersionInfo. Identifier: " + hostContentlet.getIdentifier() +
+		Logger.debug(this, () -> "Searching for ContentletVersionInfo. Identifier: " + hostContentlet.getIdentifier() +
 				". Language:" + hostContentlet.getLanguageId());
 		Optional<ContentletVersionInfo> info = APILocator.getVersionableAPI().getContentletVersionInfo(hostContentlet.getIdentifier(), hostContentlet.getLanguageId());
 		final Host host = APILocator.getHostAPI().find(hostContentlet.getHost(), APILocator.getUserAPI().getSystemUser(), true);

@@ -184,7 +184,7 @@ public class FileResourceImpl implements FileResource, LockableResource {
 		if(!name.contains(".")){
 			// so far there are no indications of problems moving files without extension
 			// the validation remains for possible problems to help out debugging.
-			Logger.info(this, "You are moving a file without extesion");
+			Logger.debug(this, "You are moving a file without extesion");
 		}
 		if(collRes instanceof TempFolderResourceImpl){
 			TempFolderResourceImpl tr = (TempFolderResourceImpl)collRes;

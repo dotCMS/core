@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
+import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -36,17 +37,91 @@ public class AuthCredentialPushPublishUtilTest extends IntegrationTestBase {
 
     private static final String LOCAL_IP = "127.0.0.1";
 
-    private static Environment environment;
+    private static final String SENDER_ADDRESS = "10.61.72.83";
+    private static final String OTHER_ADDRESS = "10.61.72.84";
+    private static final String SENDER_SUBNET = "10.62.0.0/24";
+    private static final String ADDRESS_IN_SENDER_SUBNET = "10.62.0.9";
+    private static final String IPV6_ADDRESS = "2001:db8:0:0:0:0:0:5";
+    private static final String SENDER_KEY = "sender-key-6172";
+
+    private static Environment keyedEndpointsEnvironment;
+
+    private Environment environment;
+    private PushPublishingEndPoint endpoint;
 
     @BeforeClass
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
-        environment = new EnvironmentDataGen().nextPersisted();
+        keyedEndpointsEnvironment = new EnvironmentDataGen().nextPersisted();
     }
 
     @AfterClass
-    public static void cleanUp() throws Exception {
-        APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+    public static void deleteKeyedEndpointsEnvironment() throws Exception {
+        APILocator.getEnvironmentAPI().deleteEnvironment(keyedEndpointsEnvironment.getId());
+    }
+
+    /**
+     * Removes the sending endpoint and environment a test registered, so later tests of the suite
+     * do not see them when they look a sender up by address.
+     */
+    @After
+    public void cleanUp() throws Exception {
+        try {
+            // deleteEnvironment only removes receiving endpoints, so the sending one goes first
+            if (endpoint != null) {
+                APILocator.getPublisherEndPointAPI().deleteEndPointById(endpoint.getId());
+                endpoint = null;
+            }
+        } finally {
+            if (environment != null) {
+                APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+                environment = null;
+            }
+        }
+    }
+
+    /**
+     * Registers an enabled sending endpoint at the given address (a single address or a subnet in
+     * CIDR form) with {@link #SENDER_KEY} as its key.
+     */
+    private void registerSender(final String address) {
+        environment = new EnvironmentDataGen().nextPersisted();
+        endpoint = new PushPublishingEndPointDataGen()
+                .environment(environment)
+                .address(address)
+                .authKey(SENDER_KEY)
+                .sending(true)
+                .nextPersisted();
+    }
+
+    /**
+     * Builds a request that presents the digest of {@link #SENDER_KEY}, as a sender without an API
+     * token does, over a connection whose address and reported host differ.
+     *
+     * @param remoteAddr the address of the connection
+     * @param remoteHost the host the container reports for the connection
+     */
+    private static HttpServletRequest requestWithSenderKey(final String remoteAddr,
+            final String remoteHost) {
+        return requestWithKey(SENDER_KEY, remoteAddr, remoteHost);
+    }
+
+    /**
+     * Builds a request that presents the digest of the given key, as a sender without an API token
+     * does.
+     *
+     * @param key        the key whose digest the request presents
+     * @param remoteAddr the address of the connection
+     * @param remoteHost the host the container reports for the connection
+     */
+    private static HttpServletRequest requestWithKey(final String key, final String remoteAddr,
+            final String remoteHost) {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getHeader("Authorization"))
+                .thenReturn("Bearer " + PublicEncryptionFactory.digestString(key));
+        when(request.getRemoteAddr()).thenReturn(remoteAddr);
+        when(request.getRemoteHost()).thenReturn(remoteHost);
+        return request;
     }
 
     /**
@@ -74,7 +149,7 @@ public class AuthCredentialPushPublishUtilTest extends IntegrationTestBase {
      */
     private static PublishingEndPoint sendingEndpoint(final String address, final String key) {
         return new PushPublishingEndPointDataGen()
-                .environment(environment)
+                .environment(keyedEndpointsEnvironment)
                 .address(address)
                 .authKey(key)
                 .sending(true)
@@ -174,6 +249,26 @@ public class AuthCredentialPushPublishUtilTest extends IntegrationTestBase {
 
     /**
      * Method to test: {@link AuthCredentialPushPublishUtil#processAuthHeader(HttpServletRequest)}
+     * Given Scenario: A sending endpoint is registered at one address. A request presents that
+     *                 endpoint's key over a connection from a different address, while the host
+     *                 reported for the connection is the endpoint's address.
+     * ExpectedResult: The key is refused as invalid. A sender is identified by the address of the
+     *                 connection, not by the host reported for it.
+     */
+    @Test
+    public void test_processAuthHeader_senderKey_fromAnotherAddress_isReportedAsInvalid() {
+
+        registerSender(SENDER_ADDRESS);
+
+        final PushPublishAuthenticationToken result = AuthCredentialPushPublishUtil.INSTANCE
+                .processAuthHeader(requestWithSenderKey(OTHER_ADDRESS, SENDER_ADDRESS));
+
+        assertTrue("A key presented from another address must be reported as invalid",
+                result.isTokenInvalid());
+    }
+
+    /**
+     * Method to test: {@link AuthCredentialPushPublishUtil#processAuthHeader(HttpServletRequest)}
      * Given Scenario: A sending endpoint is stored with a key made only of spaces, and a request
      *                 from its address presents the digest of that key.
      * ExpectedResult: The request is refused, as for an empty key.
@@ -181,6 +276,27 @@ public class AuthCredentialPushPublishUtilTest extends IntegrationTestBase {
     @Test
     public void test_processAuthHeader_endpointWithBlankKey_isRefused() throws Exception {
         assertKeyIsRefused("192.0.2.102", "   ");
+    }
+
+    /**
+     * Method to test: {@link AuthCredentialPushPublishUtil#processAuthHeader(HttpServletRequest)}
+     * Given Scenario: A sending endpoint is registered at one address. A request presents that
+     *                 endpoint's key over a connection from that address, while the host reported
+     *                 for the connection is a name that does not resolve to it.
+     * ExpectedResult: The key is accepted and identifies the registered endpoint.
+     */
+    @Test
+    public void test_processAuthHeader_senderKey_fromSenderAddress_isAccepted() {
+
+        registerSender(SENDER_ADDRESS);
+
+        final PushPublishAuthenticationToken result = AuthCredentialPushPublishUtil.INSTANCE
+                .processAuthHeader(requestWithSenderKey(SENDER_ADDRESS, "localhost"));
+
+        assertFalse("The sender's key from its own address must be accepted",
+                result.isTokenInvalid());
+        assertFalse(result.isTokenExpired());
+        assertEquals(endpoint.getId(), result.getKey());
     }
 
     /**
@@ -329,5 +445,63 @@ public class AuthCredentialPushPublishUtilTest extends IntegrationTestBase {
             assertTrue("An endpoint holding " + marker + " must not produce a token",
                     AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint).isEmpty());
         }
+    }
+
+    /**
+     * Method to test: {@link AuthCredentialPushPublishUtil#processAuthHeader(HttpServletRequest)}
+     * Given Scenario: A sending endpoint is registered at one address. A request comes over a
+     *                 connection from that address but presents a different key.
+     * ExpectedResult: The key is refused as invalid. A sender needs both its address and its key.
+     */
+    @Test
+    public void test_processAuthHeader_otherKey_fromSenderAddress_isReportedAsInvalid() {
+
+        registerSender(SENDER_ADDRESS);
+
+        final PushPublishAuthenticationToken result = AuthCredentialPushPublishUtil.INSTANCE
+                .processAuthHeader(requestWithKey("other-key-6172", SENDER_ADDRESS,
+                        SENDER_ADDRESS));
+
+        assertTrue("Another key from the sender's address must be reported as invalid",
+                result.isTokenInvalid());
+    }
+
+    /**
+     * Method to test: {@link AuthCredentialPushPublishUtil#processAuthHeader(HttpServletRequest)}
+     * Given Scenario: A sending endpoint is registered as a subnet in CIDR form. A request presents
+     *                 that endpoint's key over a connection from an address inside the subnet,
+     *                 while the host reported for the connection is a name.
+     * ExpectedResult: The key is accepted and identifies the registered endpoint.
+     */
+    @Test
+    public void test_processAuthHeader_senderKey_fromAddressInSenderSubnet_isAccepted() {
+
+        registerSender(SENDER_SUBNET);
+
+        final PushPublishAuthenticationToken result = AuthCredentialPushPublishUtil.INSTANCE
+                .processAuthHeader(requestWithSenderKey(ADDRESS_IN_SENDER_SUBNET, "localhost"));
+
+        assertFalse("The sender's key from an address in its subnet must be accepted",
+                result.isTokenInvalid());
+        assertFalse(result.isTokenExpired());
+        assertEquals(endpoint.getId(), result.getKey());
+    }
+
+    /**
+     * Method to test: {@link AuthCredentialPushPublishUtil#processAuthHeader(HttpServletRequest)}
+     * When: a sending endpoint is registered as an IPv4 subnet in CIDR form, and a request with
+     * that endpoint's key comes from an IPv6 address, which the subnet cannot contain
+     * Should: report the key as invalid instead of failing the request with an exception
+     */
+    @Test
+    public void test_processAuthHeader_senderKey_fromIpv6Address_withSubnetSender_isReportedAsInvalid() {
+
+        registerSender(SENDER_SUBNET);
+
+        final PushPublishAuthenticationToken result = AuthCredentialPushPublishUtil.INSTANCE
+                .processAuthHeader(requestWithSenderKey(IPV6_ADDRESS, IPV6_ADDRESS));
+
+        assertTrue("An address outside the sender's subnet must not be accepted",
+                result.isTokenInvalid());
     }
 }

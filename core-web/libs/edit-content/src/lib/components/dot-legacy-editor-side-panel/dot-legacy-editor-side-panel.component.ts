@@ -128,6 +128,13 @@ export class DotLegacyEditorSidePanelComponent implements DotSidePanelContent {
      */
     readonly lockChanged = output<DotCMSContentlet>();
 
+    /**
+     * Part of the event set both editor panels share, so the opener binds the same outputs to
+     * either. The legacy editor names a new translation's language only on its first save, which
+     * `saved` covers, so this never emits (#38655).
+     */
+    readonly urlLanguageChanged = output<number>();
+
     /** The panel closed, for any reason. Emitted once. */
     readonly closed = output<void>();
 

@@ -217,14 +217,14 @@ public class UserAPIImpl implements UserAPI {
 
             final String defaultMessage = "User already exists with this email";
             final String message = Objects.nonNull(e.getMessage())?e.getMessage():defaultMessage;
-            Logger.info(this, defaultMessage);
+            Logger.debug(this, defaultMessage);
 
             throw new DuplicateUserException(message, e);
         } catch (DuplicateUserIdException e) {
 
             final String defaultMessage = "User already exists with this ID";
             final String message = Objects.nonNull(e.getMessage())?e.getMessage():defaultMessage;
-            Logger.info(this, defaultMessage);
+            Logger.debug(this, defaultMessage);
 
             throw new DuplicateUserException(message, e);
         } catch (Exception e) {

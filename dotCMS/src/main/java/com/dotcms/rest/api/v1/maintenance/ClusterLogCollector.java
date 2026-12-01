@@ -156,7 +156,7 @@ public class ClusterLogCollector {
                 final PeerResponse response = entry.getValue().join();
                 if (response.body != null) {
                     peerLogs.put(label, response.body);
-                    Logger.info(this, "Received log from " + label
+                    Logger.debug(this, () -> "Received log from " + label
                             + " (" + response.body.length + " bytes)");
                 } else {
                     final String hint = httpsScheme && response.possiblyTls
@@ -263,7 +263,7 @@ public class ClusterLogCollector {
                                                       final int readTimeout,
                                                       final Server peer) {
 
-        Logger.info(this, "Requesting log from peer server " + peer.serverId + ": " + url);
+        Logger.debug(this, () -> "Requesting log from peer server " + peer.serverId + ": " + url);
 
         final HttpRequest.Builder requestBuilder;
         try {
