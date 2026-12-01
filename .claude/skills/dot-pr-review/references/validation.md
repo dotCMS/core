@@ -104,6 +104,7 @@ Rubric — score whether the finding is TRUE. How much it matters is the reviewe
 - 25:  The inlined evidence supports the claim only in part.
 - 0:   False positive: the code does not do what the finding says, or the lines are not changed by this PR.
 A true violation of a cited rule scores 80 or more even when its effect looks small: minor is not false.
+Score an added line on its own: older lines that do the same are context and never lower the score.
 
 Finding to validate:
 <finding JSON or markdown>
