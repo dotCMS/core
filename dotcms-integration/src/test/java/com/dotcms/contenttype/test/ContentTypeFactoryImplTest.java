@@ -29,7 +29,9 @@ import com.dotcms.contenttype.model.type.UrlMapable;
 import com.dotcms.datagen.*;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.FactoryLocator;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
@@ -94,6 +96,40 @@ public class ContentTypeFactoryImplTest extends ContentTypeBaseTest {
 					newDescription, contentTypeFactory.find(type.id()).description());
 		} finally {
 			otherThread.shutdownNow();
+			ContentTypeDataGen.remove(type);
+		}
+	}
+
+	/**
+	 * A transaction started and ended through {@link DbConnectionFactory} leaves its commit
+	 * listeners registered on the thread. A later transaction on the same thread must not read a
+	 * type through the earlier transaction's record of written types, which still holds the copy
+	 * read back inside the earlier transaction.
+	 */
+	@Test
+	public void test_find_inLaterTransaction_ignoresRecordLeftByEarlierTransaction() throws Exception {
+		final ContentType type = new ContentTypeDataGen().nextPersisted();
+		try {
+			DbConnectionFactory.closeSilently();
+
+			DbConnectionFactory.startTransactionIfNeeded();
+			contentTypeFactory.save(ContentTypeBuilder.builder(contentTypeFactory.find(type.id()))
+					.description("first " + System.currentTimeMillis()).build());
+			DbConnectionFactory.closeAndCommit();
+
+			final String laterDescription = "later " + System.currentTimeMillis();
+			new DotConnect().setSQL("update structure set description = ? where inode = ?")
+					.addParam(laterDescription).addParam(type.id()).loadResult();
+			CacheLocator.getContentTypeCache2().remove(type);
+
+			DbConnectionFactory.startTransactionIfNeeded();
+			final ContentType readInLaterTransaction = contentTypeFactory.find(type.id());
+			DbConnectionFactory.closeAndCommit();
+
+			assertEquals("a later transaction reads the current row",
+					laterDescription, readInLaterTransaction.description());
+		} finally {
+			DbConnectionFactory.closeSilently();
 			ContentTypeDataGen.remove(type);
 		}
 	}

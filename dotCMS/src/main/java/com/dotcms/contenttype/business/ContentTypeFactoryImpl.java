@@ -49,6 +49,7 @@ import io.vavr.control.Try;
 import org.apache.commons.lang.time.DateUtils;
 
 import javax.validation.constraints.NotNull;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -1971,6 +1972,15 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
      * There is one instance per transaction, registered as a synchronous commit listener by the
      * first write. A rollback discards it with the transaction's other listeners; nothing it read
      * was put in the shared cache, so nothing needs undoing.
+     * <p>
+     * A transaction ended through {@code DbConnectionFactory.closeAndCommit} does not clear the
+     * commit listeners, and {@code DbConnectionFactory.startTransactionIfNeeded} or
+     * {@code DbConnectionFactory.setAutoCommit(false)} start one without clearing them, so a
+     * record can still be registered when a later transaction starts on the same thread. The
+     * record therefore remembers the connection of the transaction it belongs to: it is ignored on
+     * any other connection, and the first write on another connection starts it over. A
+     * transaction committed or rolled back directly on the JDBC connection and then restarted on
+     * that same connection, without going through {@link HibernateUtil}, is not detected.
      */
     private static final class WrittenInTransaction implements Runnable {
 
@@ -1979,33 +1989,55 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
         private final ContentTypeCache2 cache;
         private final Map<String, ContentType> written = new HashMap<>();
         private final Map<String, ContentType> readBack = new HashMap<>();
+        private Connection connection;
 
         private WrittenInTransaction(final ContentTypeCache2 cache) {
             this.cache = cache;
+            this.connection = DbConnectionFactory.getConnection();
         }
 
         /**
          * Returns the current transaction's record of written types, if it has written any.
          * <p>
-         * A transaction ended through {@code DbConnectionFactory.closeAndCommit} or
-         * {@code DbConnectionFactory.rollbackTransaction} does not clear the commit listeners,
-         * so a record can outlive its transaction on a pooled thread. A record is therefore only
-         * used while a transaction is open. The open-transaction check runs only when a record
-         * exists, so a thread that has written nothing pays one map lookup.
+         * A record can outlive its transaction on a pooled thread, see the class description, so
+         * it is only used while a transaction is open on the connection it was recorded on. These
+         * checks run only when a record exists, so a thread that has written nothing pays one map
+         * lookup.
          *
-         * @return the record, empty outside a transaction or before the first write
+         * @return the record, empty outside a transaction, before the first write, or when the
+         * registered record belongs to an earlier transaction
          */
         static Optional<WrittenInTransaction> current() {
             return HibernateUtil.<WrittenInTransaction>getSyncCommitListener(LISTENER_TAG)
-                    .filter(record -> DbConnectionFactory.inTransaction());
+                    .filter(record -> DbConnectionFactory.inTransaction()
+                            && record.belongsToCurrentTransaction());
         }
 
         /**
-         * Records a write of the type and drops any copy read back before it.
+         * Tells whether this record was made in the transaction open on the thread's connection.
+         * The connection wrappers compare by the pooled connection they wrap, and the pool hands
+         * out a new connection object on every checkout, so a connection closed at the end of an
+         * earlier transaction never equals the current one.
+         *
+         * @return true when the record belongs to the current transaction
+         */
+        private boolean belongsToCurrentTransaction() {
+            return this.connection.equals(DbConnectionFactory.getConnection());
+        }
+
+        /**
+         * Records a write of the type and drops any copy read back before it. When the record is
+         * left over from an earlier transaction, what it holds is discarded first and it is bound
+         * to the current one. Only called inside a transaction.
          *
          * @param type the {@link ContentType} that was written
          */
         void add(final ContentType type) {
+            if (!belongsToCurrentTransaction()) {
+                this.written.clear();
+                this.readBack.clear();
+                this.connection = DbConnectionFactory.getConnection();
+            }
             keys(type).forEach(key -> {
                 this.written.put(key, type);
                 this.readBack.remove(key);
