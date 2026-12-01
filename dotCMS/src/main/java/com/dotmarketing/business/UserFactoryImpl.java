@@ -243,6 +243,17 @@ public class UserFactoryImpl implements UserFactory {
         return getCountUsersByName(filter, roles, new UserAPI.FilteringParams.Builder().build());
     }
 
+    /**
+     * Counts the users matching the same criteria as {@link #getUsersByName(String, List, int, int,
+     * UserAPI.FilteringParams)}: name filter, Roles, the include flags and the account status in
+     * {@link UserAPI.FilteringParams#active()}, so the total always agrees with the listed rows.
+     *
+     * @param filter          Text the user ID, names or email must contain, or empty for all.
+     * @param roles           Roles the users must hold any of, or empty for no Role filter.
+     * @param filteringParams The remaining criteria.
+     *
+     * @return The number of matching users.
+     */
     @Override
     public long getCountUsersByName(final String filter, final List<Role> roles,
                                     final UserAPI.FilteringParams filteringParams) {
@@ -257,6 +268,7 @@ public class UserFactoryImpl implements UserFactory {
         if (isFilteredByName) {
             appendUserFilter(baseSql);
         }
+        appendActiveFilter(baseSql, filteringParams.active());
 
         baseSql.append(AND_DELETE_IN_PROGRESS);
         baseSql.append(DbConnectionFactory.getDBFalse());
@@ -306,6 +318,23 @@ public class UserFactoryImpl implements UserFactory {
     private static void addUserFilterParams(final DotConnect dotConnect, final String filter) {
         final String likeParam = "%" + filter.toLowerCase() + "%";
         userFilterExpressions().forEach(expression -> dotConnect.addParam(likeParam));
+    }
+
+    /**
+     * Appends the condition restricting results to one account status. The value is chosen by the
+     * caller's code, never taken from user text, so it is written as the database's boolean literal
+     * (like the {@code delete_in_progress} condition) and needs no bound parameter.
+     *
+     * @param sql    The query being built.
+     * @param active {@code true} for active users only, {@code false} for inactive users only, or
+     *               {@code null} to append nothing.
+     */
+    private static void appendActiveFilter(final StringBuilder sql, final Boolean active) {
+        if (null == active) {
+            return;
+        }
+        sql.append(" AND active_ = ")
+                .append(active ? DbConnectionFactory.getDBTrue() : DbConnectionFactory.getDBFalse());
     }
 
     /**
@@ -425,6 +454,21 @@ public class UserFactoryImpl implements UserFactory {
         return getUsersByName(filter, roles, start, limit, new UserAPI.FilteringParams.Builder().build());
     }
 
+    /**
+     * Returns a page of users matching the name filter, the Roles, the include flags and the account
+     * status in {@link UserAPI.FilteringParams#active()}, in the order the filtering params ask for.
+     * {@link #getCountUsersByName(String, List, UserAPI.FilteringParams)} applies the same criteria.
+     *
+     * @param filter          Text the user ID, names or email must contain, or empty for all.
+     * @param roles           Roles the users must hold any of, or empty for no Role filter.
+     * @param start           First row to return, or {@code -1} for the first.
+     * @param limit           Maximum number of rows, or {@code -1} for no limit.
+     * @param filteringParams The remaining criteria.
+     *
+     * @return The matching users.
+     *
+     * @throws DotDataException If the users cannot be read.
+     */
     @Override
     public List<User> getUsersByName(final String filter, final List<Role> roles, final int start,
                                      final int limit, final UserAPI.FilteringParams filteringParams) throws DotDataException {
@@ -440,6 +484,7 @@ public class UserFactoryImpl implements UserFactory {
         if (isFilteredByName) {
             appendUserFilter(baseSql);
         }
+        appendActiveFilter(baseSql, filteringParams.active());
         baseSql.append(AND_DELETE_IN_PROGRESS).append(DbConnectionFactory.getDBFalse());
 
         baseSql.append(" order by ").append(buildOrderByClause(filteringParams, userFullName));

@@ -182,7 +182,7 @@ public class UserResourceIntegrationTest {
         usersToClean.add(plain);
 
         resource.filter(requestFor(plain), response, unique, 0, 40, null, "ASC",
-                false, false, null, 0, List.of(role.getRoleKey()), null, false);
+                false, false, null, 0, List.of(role.getRoleKey()), null, false, null);
     }
 
     /**
@@ -206,7 +206,7 @@ public class UserResourceIntegrationTest {
         usersToClean.add(delegate);
 
         final Response resourceResponse = resource.filter(requestFor(delegate), response, unique, 0, 40,
-                null, "ASC", false, false, null, 0, List.of(role.getRoleKey()), null, false);
+                null, "ASC", false, false, null, 0, List.of(role.getRoleKey()), null, false, null);
 
         assertEquals(200, resourceResponse.getStatus());
         @SuppressWarnings("unchecked")
@@ -552,7 +552,7 @@ public class UserResourceIntegrationTest {
     private List<String> filterUserIdsByRoleKeys(final String filter, final List<String> roleKeys)
             throws Exception {
         final Response resourceResponse = resource.filter(mockRequest(), response, filter, 0, 40,
-                null, "ASC", false, false, null, 0, roleKeys, null, false);
+                null, "ASC", false, false, null, 0, roleKeys, null, false, null);
         assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
         final List<Map<String, Object>> userMaps = (List<Map<String, Object>>)
                 ((ResponseEntityView<Object>) resourceResponse.getEntity()).getEntity();
@@ -626,7 +626,7 @@ public class UserResourceIntegrationTest {
         usersToClean.add(notGranted);
 
         final List<String> userIds = items(resource.filter(mockRequest(), response, unique, 0, 40, null, "ASC",
-                false, false, null, 0, null, List.of(keyless.getId()), false))
+                false, false, null, 0, null, List.of(keyless.getId()), false, null))
                 .stream().map(item -> item.get("userId").toString()).collect(Collectors.toList());
         assertTrue("granted user must be returned", userIds.contains(granted.getUserId()));
         assertFalse("user without the role must not be returned", userIds.contains(notGranted.getUserId()));
@@ -663,7 +663,7 @@ public class UserResourceIntegrationTest {
             try {
                 resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
                         null, 1, 40, null, "ASC", false, false, null, 0,
-                        entry.getValue()[0], entry.getValue()[1], false);
+                        entry.getValue()[0], entry.getValue()[1], false, null);
                 fail("filtering by [" + entry.getKey() + "] must answer 403 without the Roles+Users privilege");
             } catch (final ForbiddenException e) {
                 // expected
@@ -705,7 +705,7 @@ public class UserResourceIntegrationTest {
                 pair(List.of(Role.CMS_ADMINISTRATOR_ROLE), null), pair(null, List.of(cmsAdminRoleId)));
         for (final List<String>[] filter : filters) {
             final Response allowed = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                    null, 1, 100, null, "ASC", false, false, null, 0, filter[0], filter[1], false);
+                    null, 1, 100, null, "ASC", false, false, null, 0, filter[0], filter[1], false, null);
             assertEquals(Status.OK.getStatusCode(), allowed.getStatus());
             final Map<String, Object> admin = itemFor(items(allowed), adminUser.getUserId());
             assertEquals("a Roles+Users portlet user keeps the admin flag", Boolean.TRUE, admin.get("admin"));
@@ -750,13 +750,13 @@ public class UserResourceIntegrationTest {
 
         final String cmsAdminRoleId = APILocator.getRoleAPI().loadCMSAdminRole().getId();
         final Response allowed = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                null, 1, 100, null, "ASC", false, false, null, 0, List.of(cmsAdminRoleId), null, false);
+                null, 1, 100, null, "ASC", false, false, null, 0, List.of(cmsAdminRoleId), null, false, null);
         assertEquals(Status.OK.getStatusCode(), allowed.getStatus());
         final Map<String, Object> admin = itemFor(items(allowed), adminUser.getUserId());
         assertEquals("a Roles + legacy-Users portlet user keeps the admin flag", Boolean.TRUE, admin.get("admin"));
 
         final Response withRoles = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                null, 1, 100, null, "ASC", false, false, null, 0, List.of(cmsAdminRoleId), null, true);
+                null, 1, 100, null, "ASC", false, false, null, 0, List.of(cmsAdminRoleId), null, true, null);
         assertEquals("includeRoles must be accepted for a Roles + legacy-Users portlet holder",
                 Status.OK.getStatusCode(), withRoles.getStatus());
     }
@@ -797,13 +797,13 @@ public class UserResourceIntegrationTest {
 
         final String cmsAdminRoleId = APILocator.getRoleAPI().loadCMSAdminRole().getId();
         final Response allowed = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                null, 1, 100, null, "ASC", false, false, null, 0, List.of(cmsAdminRoleId), null, false);
+                null, 1, 100, null, "ASC", false, false, null, 0, List.of(cmsAdminRoleId), null, false, null);
         assertEquals(Status.OK.getStatusCode(), allowed.getStatus());
         final Map<String, Object> admin = itemFor(items(allowed), adminUser.getUserId());
         assertEquals("a roles-legacy + users-legacy user keeps the admin flag", Boolean.TRUE, admin.get("admin"));
 
         final Response withRoles = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                null, 1, 100, null, "ASC", false, false, null, 0, List.of(cmsAdminRoleId), null, true);
+                null, 1, 100, null, "ASC", false, false, null, 0, List.of(cmsAdminRoleId), null, true, null);
         assertEquals("includeRoles must be accepted for a roles-legacy + users-legacy holder",
                 Status.OK.getStatusCode(), withRoles.getStatus());
     }
@@ -843,7 +843,7 @@ public class UserResourceIntegrationTest {
                             && layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS.toString(), caller));
 
             final Response allowed = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                    null, 1, 40, null, "ASC", false, false, null, 0, null, null, false);
+                    null, 1, 40, null, "ASC", false, false, null, 0, null, null, false, null);
             assertEquals("a " + portlet + "-only caller must still list users without a role filter",
                     Status.OK.getStatusCode(), allowed.getStatus());
 
@@ -854,7 +854,7 @@ public class UserResourceIntegrationTest {
                 try {
                     resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
                             null, 1, 40, null, "ASC", false, false, null, 0,
-                            entry.getValue()[0], entry.getValue()[1], false);
+                            entry.getValue()[0], entry.getValue()[1], false, null);
                     fail("filtering by [" + entry.getKey() + "] must answer 403 for a " + portlet + "-only caller");
                 } catch (final ForbiddenException e) {
                     // expected
@@ -862,7 +862,7 @@ public class UserResourceIntegrationTest {
             }
             try {
                 resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                        null, 1, 40, null, "ASC", false, false, null, 0, null, null, true);
+                        null, 1, 40, null, "ASC", false, false, null, 0, null, null, true, null);
                 fail("includeRoles=true must answer 403 for a " + portlet + "-only caller");
             } catch (final ForbiddenException e) {
                 // expected
@@ -909,7 +909,7 @@ public class UserResourceIntegrationTest {
         final String query = "admin";
 
         final Response adminResponse = resource.filter(mockRequest(), response,
-                query, 1, 100, null, "ASC", false, false, null, 0, null, null, false);
+                query, 1, 100, null, "ASC", false, false, null, 0, null, null, false, null);
         final List<Map<String, Object>> adminItems = items(adminResponse);
         assertEquals("an administrator must still get the admin flag",
                 Boolean.FALSE, itemFor(adminItems, caller.getUserId()).get("admin"));
@@ -917,7 +917,7 @@ public class UserResourceIntegrationTest {
                 Boolean.TRUE, itemFor(adminItems, adminUser.getUserId()).get("admin"));
 
         final Response plainResponse = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                query, 1, 100, null, "ASC", false, false, null, 0, null, null, false);
+                query, 1, 100, null, "ASC", false, false, null, 0, null, null, false, null);
         final List<Map<String, Object>> plainItems = items(plainResponse);
         for (final String userId : List.of(caller.getUserId(), adminUser.getUserId())) {
             assertFalse("a non role-administrator must not get the admin flag",
@@ -1218,10 +1218,198 @@ public class UserResourceIntegrationTest {
     private Response filter(final String query, final int page, final int perPage,
                             final List<String> roleKeys, final boolean includeRoles) throws Exception {
         return resource.filter(mockRequest(), response, query, page, perPage, null, "ASC",
-                false, false, null, 0, roleKeys, null, includeRoles);
+                false, false, null, 0, roleKeys, null, includeRoles, null);
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * Creates one active and one inactive back-end user sharing a unique first name, so a filter
+     * call can be narrowed to exactly these two. Both are removed after the class.
+     *
+     * @param prefix Unique first name shared by both users.
+     *
+     * @return The active user first, the inactive user second.
+     */
+    private static User[] activeAndInactiveUsers(final String prefix) {
+        final User active = new UserDataGen().firstName(prefix).active(true).nextPersisted();
+        final User inactive = new UserDataGen().firstName(prefix).active(false).nextPersisted();
+        usersToClean.add(active);
+        usersToClean.add(inactive);
+        return new User[] {active, inactive};
+    }
+
+    /**
+     * Calls the filter endpoint as the CMS Administrator, narrowed by name and by status.
+     *
+     * @param nameFilter Text the users' names must contain.
+     * @param status     The status query parameter, or {@code null} to leave it out.
+     *
+     * @return The endpoint response.
+     */
+    private Response filterByStatusAsAdmin(final String nameFilter, final String status) throws Exception {
+        return resource.filter(mockRequest(), response, nameFilter, 0, 40, null, "ASC", false, false, null, 0,
+                null, null, false, status);
+    }
+
+    private static List<String> userIds(final Response resourceResponse) {
+        return items(resourceResponse).stream().map(item -> item.get("userId").toString())
+                .collect(Collectors.toList());
+    }
+
+    private static long totalEntries(final Response resourceResponse) {
+        return ((ResponseEntityView<?>) resourceResponse.getEntity()).getPagination().getTotalEntries();
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
+     * users by that name with {@code status=inactive}.
+     * ExpectedResult: Only the inactive user is returned and the pagination total is 1, so the total
+     * counts the filter and not the unfiltered set.
+     */
+    @Test
+    public void test_filter_byStatusInactive_returnsOnlyInactiveUsers() throws Exception {
+        final String prefix = "statusInactive" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        final Response result = filterByStatusAsAdmin(prefix, "inactive");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
+     * users by that name with {@code status=active}.
+     * ExpectedResult: Only the active user is returned and the pagination total is 1.
+     */
+    @Test
+    public void test_filter_byStatusActive_returnsOnlyActiveUsers() throws Exception {
+        final String prefix = "statusActive" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        final Response result = filterByStatusAsAdmin(prefix, "active");
+
+        assertEquals(List.of(users[0].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
+     * users by that name with {@code status=INACTIVE} (upper case).
+     * ExpectedResult: Same result as the lower-case value: the value is case-insensitive.
+     */
+    @Test
+    public void test_filter_byStatusInactive_isCaseInsensitive() throws Exception {
+        final String prefix = "statusUpper" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        final Response result = filterByStatusAsAdmin(prefix, "INACTIVE");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator sends a status value that is neither active nor inactive.
+     * ExpectedResult: The request is rejected with a {@link BadRequestException} (400) instead of being
+     * ignored.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byStatus_invalidValue_isBadRequest() throws Exception {
+        filterByStatusAsAdmin("statusInvalid" + uniq(), "foo");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
+     * users by that name without a status, then with an empty status.
+     * ExpectedResult: Both users are returned and the total is 2 each time: without a status the
+     * endpoint answers as it did before the parameter existed.
+     */
+    @Test
+    public void test_filter_withoutStatus_returnsActiveAndInactive() throws Exception {
+        final String prefix = "statusNone" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        for (final String status : java.util.Arrays.asList(null, "")) {
+            final Response result = filterByStatusAsAdmin(prefix, status);
+            assertEquals("status [" + status + "]", Set.of(users[0].getUserId(), users[1].getUserId()),
+                    Set.copyOf(userIds(result)));
+            assertEquals("status [" + status + "]", 2, totalEntries(result));
+        }
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: Three users share a unique name: inactive holding a role, inactive without it,
+     * and active holding it. A CMS Administrator lists users by that name, that role key and
+     * {@code status=inactive}.
+     * ExpectedResult: Only the inactive user holding the role is returned and the total is 1: the
+     * status is combined with the name and role filters, not applied instead of them.
+     */
+    @Test
+    public void test_filter_byStatusAndRoleKey_returnsIntersection() throws Exception {
+        final String prefix = "statusRole" + uniq();
+        final Role role = new RoleDataGen().key(prefix + "Key").nextPersisted();
+        rolesToClean.add(role);
+        final User inactiveWithRole = new UserDataGen().firstName(prefix).active(false).roles(role).nextPersisted();
+        final User inactiveWithoutRole = new UserDataGen().firstName(prefix).active(false).nextPersisted();
+        final User activeWithRole = new UserDataGen().firstName(prefix).active(true).roles(role).nextPersisted();
+        usersToClean.add(inactiveWithRole);
+        usersToClean.add(inactiveWithoutRole);
+        usersToClean.add(activeWithRole);
+
+        final Response result = resource.filter(mockRequest(), response, prefix, 0, 40, null, "ASC", false, false,
+                null, 0, List.of(role.getRoleKey()), null, false, "inactive");
+
+        assertEquals(List.of(inactiveWithRole.getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A back-end user with the Users and Roles tools who is NOT a CMS Administrator
+     * lists users with {@code status=inactive}.
+     * ExpectedResult: {@link ForbiddenException} (403): only CMS Administrators may filter by status,
+     * even callers who can open the Users portlet.
+     */
+    @Test(expected = ForbiddenException.class)
+    public void test_filter_byStatus_usersPortletUserNotAdmin_isForbidden() throws Exception {
+        final User manager = newUserManager();
+        resource.filter(requestAs(manager), response, null, 0, 40, null, "ASC", false, false, null, 0,
+                null, null, false, "inactive");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: The same non-administrator sends a status value that is not allowed.
+     * ExpectedResult: {@link ForbiddenException} (403), not a 400: authorization is checked before the
+     * value, so a non-administrator learns nothing about the parameter.
+     */
+    @Test(expected = ForbiddenException.class)
+    public void test_filter_byStatus_nonAdmin_invalidValue_isForbiddenNotBadRequest() throws Exception {
+        final User manager = newUserManager();
+        resource.filter(requestAs(manager), response, null, 0, 40, null, "ASC", false, false, null, 0,
+                null, null, false, "foo");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: The same non-administrator lists users without a status.
+     * ExpectedResult: 200, as before the parameter existed.
+     */
+    @Test
+    public void test_filter_withoutStatus_nonAdmin_isAllowed() throws Exception {
+        final User manager = newUserManager();
+        final Response result = resource.filter(requestAs(manager), response, null, 0, 40, null, "ASC", false,
+                false, null, 0, null, null, false, null);
+        assertEquals(Status.OK.getStatusCode(), result.getStatus());
+    }
+
     private static List<Map<String, Object>> items(final Response resourceResponse) {
         assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
         return (List<Map<String, Object>>) ((ResponseEntityView<?>) resourceResponse.getEntity()).getEntity();
@@ -1395,14 +1583,14 @@ public class UserResourceIntegrationTest {
                         && layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS.toString(), caller));
 
         final Response allowed = resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                caller.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false);
+                caller.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false, null);
         assertEquals("default path must keep working for any back-end user",
                 Status.OK.getStatusCode(), allowed.getStatus());
         assertFalse(itemFor(items(allowed), caller.getUserId()).containsKey("roles"));
 
         try {
             resource.filter(mockRequestAs(caller.getEmailAddress(), password), response,
-                    caller.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, true);
+                    caller.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, true, null);
             fail("includeRoles=true must be forbidden for a non role-administrator");
         } catch (final ForbiddenException e) {
             // expected
@@ -1490,7 +1678,7 @@ public class UserResourceIntegrationTest {
 
         final List<Map<String, Object>> page = items(resource.filter(
                 mockRequestAs(caller.getEmailAddress(), password), response,
-                "", 1, 100, null, "ASC", false, false, null, 0, null, null, false));
+                "", 1, 100, null, "ASC", false, false, null, 0, null, null, false, null));
         assertFalse("the list must not be empty", page.isEmpty());
 
         final Map<String, Object> adminItem = itemFor(page, adminUser.getUserId());
@@ -1524,11 +1712,11 @@ public class UserResourceIntegrationTest {
 
         final Map<String, Object> asPortletHolder = itemFor(items(resource.filter(
                 mockRequestAs(caller.getEmailAddress(), password), response,
-                adminUser.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false)),
+                adminUser.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false, null)),
                 adminUser.getUserId());
         final Map<String, Object> asAdmin = itemFor(items(resource.filter(
                 mockRequest(), response,
-                adminUser.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false)),
+                adminUser.getUserId(), 1, 40, null, "ASC", false, false, null, 0, null, null, false, null)),
                 adminUser.getUserId());
 
         // The account-state fields (minus the admin flag) go to any full-profile caller: the Users-portlet
@@ -1598,7 +1786,7 @@ public class UserResourceIntegrationTest {
     private List<Map<String, Object>> sorted(final String prefix, final String orderBy, final String direction)
             throws Exception {
         return items(resource.filter(mockRequest(), response, prefix, 0, 100, orderBy, direction,
-                false, false, null, 0, null, null, false));
+                false, false, null, 0, null, null, false, null));
     }
 
     /** One field of every item, in response order; {@link Date} values are reduced to epoch millis. */

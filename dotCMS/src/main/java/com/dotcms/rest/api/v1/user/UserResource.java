@@ -140,6 +140,9 @@ public class UserResource implements Serializable {
 	public static final String USER_WITH_USER_ID_MSG = "User with userId '";
 	/** Item key carrying whether the User is a CMS Administrator; returned to Role administrators. */
 	private static final String ADMIN_ITEM_KEY = "admin";
+	/** Values of the {@code status} query parameter of {@link #filter}. */
+	private static final String STATUS_ACTIVE = "active";
+	private static final String STATUS_INACTIVE = "inactive";
 	/**
 	 * The session attributes a Login As writes ({@link #updateLoginAsSessionInfo}, {@link #setImpersonatedUserSite}).
 	 * {@link #loginAs} reads them before it starts, so a request that does not complete can put them back.
@@ -440,12 +443,18 @@ public class UserResource implements Serializable {
 	 *                         Administrator, or access to both the Roles and the Users portlets; otherwise 403.
 	 *                         <p>Each item's {@code admin} flag (whether the User is a CMS Administrator) is only
 	 *                         returned to callers with that same privilege; for anyone else the key is left out.</p>
+	 * @param status           Optional account status the results are restricted to: {@code active} (can sign in)
+	 *                         or {@code inactive} (deactivated), in any letter case. Omitted or blank, both are
+	 *                         returned, as before this parameter existed. CMS Administrator only -- not the Roles and
+	 *                         Users portlet privilege above; otherwise 403, whatever the value.
 	 *
 	 * @return A {@link Response} containing the list of dotCMS users that match the filtering criteria.
 	 *
 	 * @throws ForbiddenException  If {@code includeRoles}, a {@code roleKey} or a {@code roleId} is requested without
-	 *                             the privilege described above.
-	 * @throws BadRequestException If a {@code roleKey} or {@code roleId} matches no Role.
+	 *                             the privilege described above, or a {@code status} by a user who is not a CMS
+	 *                             Administrator.
+	 * @throws BadRequestException If a {@code roleKey} or {@code roleId} matches no Role, or {@code status} is neither
+	 *                             {@code active} nor {@code inactive}.
 	 * @throws DotDataException    An error occurred when resolving the User's portlet access.
 	 */
 	@Operation(
@@ -463,7 +472,8 @@ public class UserResource implements Serializable {
 				+ "flag the payload is unchanged. Results can be restricted to users directly holding any of the "
 				+ "given roles through `roleKey` and/or `roleId`; filtering by role requires that same privilege. The "
 				+ "`admin` flag on each item is only returned to callers with that same privilege; for anyone else "
-				+ "it is left out."
+				+ "it is left out. Results can also be restricted by account status through `status` (`active` or "
+				+ "`inactive`); filtering by status requires being a CMS Administrator."
 	)
 	@io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
 		@ApiResponse(responseCode = "200",
@@ -471,13 +481,13 @@ public class UserResource implements Serializable {
 					content = @Content(mediaType = "application/json",
 									  schema = @Schema(implementation = ResponseEntityListUserView.class))),
 		@ApiResponse(responseCode = "400",
-					description = "Bad request - a provided roleKey or roleId does not match any existing Role",
+					description = "Bad request - a provided roleKey or roleId does not match any existing Role, or status is neither active nor inactive",
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "401",
 					description = "Unauthorized - authentication required",
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "403",
-					description = "Forbidden - insufficient permissions, or includeRoles=true / a role filter requested without CMS Administrator / Roles+Users portlet access",
+					description = "Forbidden - insufficient permissions, or includeRoles=true / a role filter requested without CMS Administrator / Roles+Users portlet access, or a status filter requested without CMS Administrator",
 					content = @Content(mediaType = "application/json"))
 	})
 	@GET
@@ -497,7 +507,8 @@ public class UserResource implements Serializable {
 						   @Parameter(description = "Permission type for asset-based filtering") @QueryParam(UserPaginator.PERMISSION_PARAM) int permission,
 						   @Parameter(description = "Role key(s) to restrict results to users holding any of them; repeatable and/or comma-separated, e.g. roleKey=DOTCMS_BACK_END_USER (exact match). Requires CMS Administrator or Roles+Users portlet access (403 otherwise)") @QueryParam(UserPaginator.ROLE_KEY_PARAM) final List<String> roleKeys,
 						   @Parameter(description = "Role ID(s) to restrict results to users directly holding any of them, combined with roleKey; repeatable and/or comma-separated. Also matches roles created without a key. Requires CMS Administrator or Roles+Users portlet access (403 otherwise)") @QueryParam(UserPaginator.ROLE_ID_PARAM) final List<String> roleIds,
-						   @Parameter(description = "When true, each user carries a `roles` array of its directly assigned roles as {id, name, roleKey}; inherited roles and the user's personal role are excluded. Requires CMS Administrator or Roles+Users portlet access (403 otherwise). Defaults to false (payload unchanged)") @DefaultValue("false") @QueryParam(UserPaginator.INCLUDE_ROLES_PARAM) final boolean includeRoles)
+						   @Parameter(description = "When true, each user carries a `roles` array of its directly assigned roles as {id, name, roleKey}; inherited roles and the user's personal role are excluded. Requires CMS Administrator or Roles+Users portlet access (403 otherwise). Defaults to false (payload unchanged)") @DefaultValue("false") @QueryParam(UserPaginator.INCLUDE_ROLES_PARAM) final boolean includeRoles,
+						   @Parameter(description = "Restrict results to users with this account status: `active` (can sign in) or `inactive` (deactivated), case-insensitive. Omit to include both. Requires CMS Administrator (403 otherwise); any other value returns 400") @QueryParam("status") final String status)
 			throws DotDataException {
 		final InitDataObject initData = new WebResource.InitBuilder(webResource)
 				.requiredBackendUser(true)
@@ -535,6 +546,14 @@ public class UserResource implements Serializable {
 			extraParams.put(UserPaginator.INCLUDE_ROLES_PARAM, true);
 		}
 
+		// Only set when requested, so the Link header of every other caller stays the same
+		if (UtilMethods.isSet(status)) {
+			// Authorization before the value, so a non-administrator gets 403 whatever it sends. CMS Administrator
+			// only: isRoleAdministrator would also admit Roles+Users portlet users, a wider audience than decided
+			requireCmsAdministrator(user, "filter users by status");
+			extraParams.put(UserAPI.FilteringParams.ACTIVE_PARAM, parseStatus(status));
+		}
+
 		// Validated last so an invalid direction never changes the status a rejected request already gets above.
 		// UserPaginator reads ordering from the FilteringParams keys, not from the PaginationUtil orderBy/direction
 		// arguments, so the direction is passed here too (same wiring as RoleResource#loadUsersByRoleId).
@@ -545,6 +564,44 @@ public class UserResource implements Serializable {
 				roleAdministrator ? null : UserResource::withoutAdminFlag;
 		return this.paginationUtil.getPage(request, user, filter, page, perPage, orderBy, orderDirection, extraParams,
 				itemsFunction);
+	}
+
+	/**
+	 * Rejects the request unless the user is a CMS Administrator, recording the refusal in the security log.
+	 *
+	 * @param user   The user making the request.
+	 * @param action What the user tried to do, for the log and the error message.
+	 *
+	 * @throws ForbiddenException If the user is not a CMS Administrator.
+	 */
+	private static void requireCmsAdministrator(final User user, final String action) {
+		if (!user.isAdmin()) {
+			final String message = USER_MSG + user.getUserId() + " must be a CMS Administrator to " + action;
+			SecurityLogger.logInfo(UserResource.class, message);
+			throw new ForbiddenException(message);
+		}
+	}
+
+	/**
+	 * Maps the {@code status} query parameter of {@link #filter} to the account-active flag it filters by.
+	 *
+	 * @param status {@code active} or {@code inactive}, in any letter case.
+	 *
+	 * @return {@code true} for {@code active}, {@code false} for {@code inactive}.
+	 *
+	 * @throws BadRequestException If the value is neither.
+	 */
+	private static boolean parseStatus(final String status) {
+		final String value = status.trim();
+		if (STATUS_ACTIVE.equalsIgnoreCase(value)) {
+			return true;
+		}
+		if (STATUS_INACTIVE.equalsIgnoreCase(value)) {
+			return false;
+		}
+		// The rejected value is not echoed back
+		throw new BadRequestException(String.format("Invalid status: allowed values are '%s' and '%s'",
+				STATUS_ACTIVE, STATUS_INACTIVE));
 	}
 
 	/**

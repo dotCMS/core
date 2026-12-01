@@ -485,11 +485,14 @@ public interface UserAPI {
 
 		private final boolean includeAnonymousUser;
 		private final boolean includeDefaultUser;
+		private final Boolean active;
 
 		public static final String INCLUDE_ANONYMOUS_PARAM = "includeanonymous";
 		public static final String INCLUDE_DEFAULT_PARAM = "includedefault";
 		public static final String ORDER_BY_PARAM = "orderby";
 		public static final String ORDER_DIRECTION_PARAM = "orderdirection";
+		/** Extra-params key of the account-status filter: a {@link Boolean}, absent for no status filter. */
+		public static final String ACTIVE_PARAM = "active";
 
 		/**
 		 * Creates an instance of the filtering params object with the provided criteria.
@@ -501,6 +504,7 @@ public interface UserAPI {
 			this.orderDirection = builder.orderDirection;
 			this.includeAnonymousUser = builder.includeAnonymousUser;
 			this.includeDefaultUser = builder.includeDefaultUser;
+			this.active = builder.active;
 		}
 
 		/**
@@ -553,6 +557,16 @@ public interface UserAPI {
 		}
 
 		/**
+		 * Returns the account status the result list is restricted to.
+		 *
+		 * @return {@code true} for active users only, {@code false} for inactive users only, or {@code null} when
+		 * the list is not filtered by status.
+		 */
+		public Boolean active() {
+			return active;
+		}
+
+		/**
 		 * Internal builder class
 		 */
 		public static final class Builder {
@@ -562,6 +576,7 @@ public interface UserAPI {
 
 			private boolean includeAnonymousUser = false;
 			private boolean includeDefaultUser = false;
+			private Boolean active = null;
 
 			/**
 			 * Specifies the criterion used to order the result list. Keep in mind that only a specific lit of columns
@@ -604,6 +619,16 @@ public interface UserAPI {
 			}
 
 			/**
+			 * Restricts the result list to one account status.
+			 *
+			 * @param active {@code true} for active users only, {@code false} for inactive users only, or
+			 *               {@code null} (the default) to leave the list unfiltered by status.
+			 */
+			public void active(final Boolean active) {
+				this.active = active;
+			}
+
+			/**
 			 * Creates an instance of the {@link FilteringParams} class with the specified filtering criteria.
 			 *
 			 * @return An instance of the {@link FilteringParams} class.
@@ -625,6 +650,7 @@ public interface UserAPI {
 						this.includeAnonymousUser);
 				this.includeDefaultUser = (boolean) extraParams.getOrDefault(INCLUDE_DEFAULT_PARAM,
 						this.includeDefaultUser);
+				this.active = (Boolean) extraParams.getOrDefault(ACTIVE_PARAM, this.active);
 				return new FilteringParams(this);
 			}
 
