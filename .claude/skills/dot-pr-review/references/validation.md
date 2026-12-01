@@ -84,7 +84,7 @@ Validators run in the **foreground** too (`run_in_background: false`), for the r
 Launch one **Haiku** agent per finding, in parallel. It decides from its prompt alone and calls no tool: everything it needs is inlined, and re-reading files would cost the speed it is there for. Inline:
 - The **finding** (file, line, issue, suggested fix, domain, reviewer confidence).
 - The **diff chunk** the finding references, with a few lines of surrounding context.
-- The **cited standard snippet**: only the rule the finding cites (3–10 lines), extracted from the standards bundles; omit it when no standard is cited. A `FORM_STRUCTURE` finding has no standards doc (its rules live in `.claude/agents/dotcms-pr-code-reviewer.md`), so quote the rule from the finding.
+- The **cited standard snippet**: only the rule the finding names (3–10 lines), quoted word for word from the reviewer's standards bundle, `right-test.md` included; omit it when the finding names no rule. A `FORM_STRUCTURE` finding has no standards doc (its rules live in `.claude/agents/dotcms-pr-code-reviewer.md`), so quote the rule from the finding.
 - A **file excerpt** of ~10 lines, only when the finding references a line outside the diff window.
 
 **Haiku prompt template**:
@@ -112,7 +112,7 @@ Diff context (changed lines ± a few lines of surrounding code):
 <relevant diff chunk>
 
 Cited standard snippet (the specific rule, not the full doc):
-<3–10 lines extracted from the relevant *_STANDARDS.md / TESTING_REVIEW_RULES.md — or "not cited" if none>
+<3–10 lines quoted from the relevant *_STANDARDS.md, TESTING_REVIEW_RULES.md or right-test.md — or "not cited" if none>
 
 Relevant file excerpt (only if finding references lines outside the diff window):
 <~10 lines — or "not needed" if the diff above is sufficient>

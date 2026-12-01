@@ -50,7 +50,7 @@ Your sidecar is the file your prompt names. No sidecar path in your prompt means
 
 **Final message.** Text only, one line per finding, highest confidence first: `file:line` · severity · confidence · claim · fix. Nothing found: `NO FINDINGS` and one line on what you covered. Areas you never reached: a last line `UNREVIEWED: <list>`. Where this message and the sidecar disagree, the sidecar wins.
 
-Each claim names what it breaks: the revert test, a tautology, or the `TESTING_REVIEW_RULES.md` rule.
+Each claim names what it breaks: the revert test, a tautology, another right-test rule by its bold name, or the `TESTING_REVIEW_RULES.md` rule. The validator quotes that rule to score the finding.
 
 ## Review Strategy — Priority Order
 

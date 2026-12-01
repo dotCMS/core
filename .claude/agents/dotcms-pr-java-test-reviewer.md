@@ -78,4 +78,6 @@ Your sidecar is the file your prompt names. No sidecar path in your prompt means
 
 **Final message.** Text only, one line per finding, highest confidence first: `file:line` · severity · confidence · claim · fix. Nothing found: `NO FINDINGS` and one line on what you covered. Areas you never reached: a last line `UNREVIEWED: <list>`. Where this message and the sidecar disagree, the sidecar wins.
 
+Each claim names the rule it breaks: a right-test rule by its bold name, or the doc and section from the tables above (`IT § Registering Tests in a MainSuite (CI gate)`). The validator quotes that rule to score the finding.
+
 For a class missing from every suite, `evidence` is the class declaration line and the claim names the suites you searched.
