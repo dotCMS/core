@@ -62,6 +62,7 @@ Flag violations of:
 - **Max 3 levels SCSS nesting**. Important
 - **No `!important`** without a justification comment. Important
 - **Unused custom CSS classes** (cross-reference SCSS ↔ HTML). Quality
+- **A stylesheet with no rules left** (only comments or whitespace) is deleted together with its `styleUrl` / `styleUrls` entry. Quality
 - **`@use`/`@forward` instead of `@import`**. Quality
 
 ### Form Structure — Global Classes (HTML)
