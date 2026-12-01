@@ -61,7 +61,10 @@ import com.tngtech.java.junit.dataprovider.DataProvider;
 import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import com.tngtech.java.junit.dataprovider.UseDataProvider;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -797,6 +800,130 @@ public class ContentTypeResourceTest {
             ContentTypeDataGen.remove(searchedType);
             ContentTypeDataGen.remove(otherType);
         }
+    }
+
+    /**
+     * Method to test: {@link ContentTypeResource#getPagesContentTypes}
+     * Given Scenario: a page's container accepts five types whose names share a search text, created
+     * out of name order, and one type that does not match; the palette reads the results two at a
+     * time, by name, in both directions, with the search text and without it (#38742)
+     * ExpectedResult: reading the pages one after another gives the same list as sorting all the
+     * matches at once, with no type missing or repeated
+     */
+    @Test
+    public void test_getPagesContentTypes_pagesOfASearchFollowTheSortOrder() throws Exception {
+
+        final String searchText = "Paged Search " + System.currentTimeMillis();
+        final List<ContentType> matches = new ArrayList<>();
+        for (final String letter : List.of("C", "A", "E", "B", "D")) {
+            matches.add(new ContentTypeDataGen().name(searchText + " " + letter).nextPersisted());
+        }
+        final ContentType unrelated = new ContentTypeDataGen()
+                .name("Unrelated " + System.currentTimeMillis()).nextPersisted();
+        final List<ContentType> all = new ArrayList<>(matches);
+        all.add(unrelated);
+
+        try {
+            final String pageId = publishPageAccepting(all);
+            final List<String> matchesByName = matches.stream()
+                    .sorted(Comparator.comparing(ContentType::name))
+                    .map(ContentType::variable)
+                    .collect(Collectors.toList());
+            final List<String> allByName = new ArrayList<>(matchesByName);
+            allByName.add(unrelated.variable());
+
+            for (final String direction : List.of("ASC", "DESC")) {
+                for (final String filter : Arrays.asList(searchText, null)) {
+                    final List<String> expected = new ArrayList<>(null == filter ? allByName : matchesByName);
+                    if ("DESC".equals(direction)) {
+                        Collections.reverse(expected);
+                    }
+
+                    final List<String> read = new ArrayList<>();
+                    for (int page = 1; page <= 3; page++) {
+                        final ResponseEntityPaginatedDataView response = new ContentTypeResource()
+                                .getPagesContentTypes(getHttpRequest(), new EmptyHttpResponse(), pageId,
+                                        "-1", filter, page, 2, "name", direction, null, null);
+                        assertEquals("Total for filter '" + filter + "' " + direction,
+                                (long) expected.size(), response.getPagination().getTotalEntries());
+                        read.addAll(variablesOf(response));
+                    }
+
+                    assertEquals("Pages for filter '" + filter + "' " + direction, expected, read);
+                }
+            }
+        } finally {
+            all.forEach(ContentTypeDataGen::remove);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentTypeResource#getPagesContentTypes}
+     * Given Scenario: the palette asks for a page far past the last result, with a search text that
+     * matches three types and without one (#38742)
+     * ExpectedResult: an empty page, not an error
+     */
+    @Test
+    public void test_getPagesContentTypes_pagePastTheEndIsEmpty() throws Exception {
+
+        final String searchText = "Past The End " + System.currentTimeMillis();
+        final List<ContentType> types = new ArrayList<>();
+        for (final String letter : List.of("A", "B", "C")) {
+            types.add(new ContentTypeDataGen().name(searchText + " " + letter).nextPersisted());
+        }
+
+        try {
+            final String pageId = publishPageAccepting(types);
+
+            for (final String filter : Arrays.asList(searchText, null)) {
+                final ResponseEntityPaginatedDataView response = new ContentTypeResource()
+                        .getPagesContentTypes(getHttpRequest(), new EmptyHttpResponse(), pageId,
+                                "-1", filter, 10, 2, "name", "ASC", null, null);
+
+                assertEquals("Page 10 for filter '" + filter + "'",
+                        List.of(), variablesOf(response));
+            }
+        } finally {
+            types.forEach(ContentTypeDataGen::remove);
+        }
+    }
+
+    /**
+     * Publishes a page on the System Host whose only container accepts the given types.
+     *
+     * @param contentTypes the {@link ContentType}s the page's container accepts
+     * @return the page's identifier
+     */
+    private static String publishPageAccepting(final List<ContentType> contentTypes) throws Exception {
+        final User adminUser = APILocator.getUserAPI().loadUserById("dotcms.org.1");
+        final ContainerDataGen containerDataGen = new ContainerDataGen();
+        contentTypes.forEach(type -> containerDataGen.withContentType(type, ""));
+        final Container container = containerDataGen.nextPersisted();
+        ContainerDataGen.publish(container);
+
+        final Template template = new TemplateDataGen()
+                .withContainer(container.getIdentifier())
+                .nextPersisted();
+        APILocator.getVersionableAPI().setLive(template);
+
+        final Host systemHost = APILocator.getHostAPI().findSystemHost(adminUser, false);
+        final Folder folder = new FolderDataGen().site(systemHost).nextPersisted();
+        final HTMLPageAsset page = new HTMLPageDataGen(folder, template).nextPersisted();
+        APILocator.getContentletAPI().publish(page, adminUser, false);
+        return page.getIdentifier();
+    }
+
+    /**
+     * Reads the variable names of the types in a palette response, in the order returned.
+     *
+     * @param response the palette's {@link ResponseEntityPaginatedDataView}
+     * @return the variable names
+     */
+    @SuppressWarnings("unchecked")
+    private static List<String> variablesOf(final ResponseEntityPaginatedDataView response) {
+        return ((List<Map<String, Object>>) response.getEntity()).stream()
+                .map(ct -> (String) ct.get(ContentTypesPaginator.VARIABLE))
+                .collect(Collectors.toList());
     }
 
 	private static class TestHashMap<K, V> extends HashMap<K, V> {

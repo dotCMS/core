@@ -358,10 +358,11 @@ public class ContentTypesPaginatorTest {
      *
      * Given Scenario: Get a paginated list of Content Types, ordered by their names.
      *
-     * Expected Result: Get the second page of results, which must have only 2 Content Types.
+     * Expected Result: Get the second page of results, which holds the types that come after the
+     * first three when all of them are sorted by name.
      */
     @Test
-    public void getPaginatedAllowedContentTypesOrderedByName() {
+    public void getPaginatedAllowedContentTypesOrderedByName() throws DotDataException {
         // Initialization
         final String DEFAULT_ORDER_BY = "UPPER(name)";
         final String NO_FILTER = StringPool.BLANK;
@@ -380,9 +381,16 @@ public class ContentTypesPaginatorTest {
         final PaginatedArrayList<Map<String, Object>> contentTypes =
                 paginator.getItems(user, NO_FILTER, limit, offset, DEFAULT_ORDER_BY, OrderDirection.ASC, extraParams);
 
-        // Assertions
-        assertEquals("There must be 2 Content Types returned by the paginator", 2, contentTypes.size());
-        assertEquals("The 'dotAsset' type must come first", "dotAsset", contentTypes.get(0).get("name").toString());
+        // Assertions: the page is cut from the whole list after sorting it, not from the order the
+        // variable names were given in
+        final List<String> allNamesSorted = APILocator.getContentTypeAPI(user).findAll().stream()
+                .filter(type -> typeVarNames.stream().anyMatch(type.variable()::equalsIgnoreCase))
+                .map(ContentType::name)
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .collect(Collectors.toList());
+        assertEquals("The second page must hold the types after the first three, by name",
+                allNamesSorted.subList(offset, allNamesSorted.size()),
+                contentTypes.stream().map(type -> type.get("name").toString()).collect(Collectors.toList()));
     }
 
     /**
