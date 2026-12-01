@@ -14,6 +14,7 @@ import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.PermissionAPI;
+import com.dotmarketing.business.PermissionBitFactoryImpl;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.Role;
@@ -72,7 +73,7 @@ public class ContentTypeInitializer implements DotInitializer {
     private static final String FAVORITES_OFF_SYSTEM_HOST_SQL = "select i.id, min(c.inode) as inode from identifier i join contentlet c on c.identifier = i.id where c.structure_inode = ? and (i.host_inode <> ? or i.parent_path <> ?) group by i.id";
     private static final String DELETE_OTHER_ROLES_ROWS_SQL = "delete from permission where inode_id = ? and roleid <> ?";
     private static final String DELETE_ROWS_SQL = "delete from permission where inode_id = ?";
-    private static final String DELETE_REFERENCES_OF_FAVORITES_WITH_OWN_ROWS_SQL = "delete from permission_reference where asset_id in (select id from identifier where asset_subtype = ?) and exists (select 1 from permission where permission.inode_id = permission_reference.asset_id)";
+    private static final String DELETE_STALE_REFERENCES_OF_FAVORITES_SQL = "delete from permission_reference where asset_id in (select id from identifier where asset_subtype = ?) and (reference_id <> ? or exists (select 1 from permission where permission.inode_id = permission_reference.asset_id))";
     private static final String INSERT_ROW_SQL = "insert into permission (id, permission_type, inode_id, roleid, permission) values (nextval('permission_seq'), ?, ?, ?, ?)";
     /**
      * Start of every log line that records a permission row the repair deleted, and of the line
@@ -216,10 +217,13 @@ public class ContentTypeInitializer implements DotInitializer {
      * {@code DO_DEFAULT_PAGE_PERMISSIONS=false}. The check and the repair run in one transaction
      * that first takes a database lock, so nodes starting together take turns: a node that finds
      * another node repairing waits for it to commit or roll back, then checks the rows it left and
-     * repairs them itself if they are still wrong. Once a repair commits, the permission cache is
-     * cleared and the favorites are queued for reindex again, and both are done once more a short
-     * time later, so that rows a lookup read before the commit and cached after the first clear
-     * neither stay cached nor stay in the index. The repair also writes
+     * repairs them itself if they are still wrong. Once a repair commits, stale permission
+     * references of favorites are deleted, the permission cache is cleared and the favorites are
+     * queued for reindex again. That runs on this node's permission reference writer, after every
+     * reference write this node queued before the commit, so a reference computed from the old rows
+     * is applied first and then deleted. All three are done once more a short time later, so that
+     * rows a lookup read before the commit and cached after the first clear neither stay cached
+     * nor stay in the index. The repair also writes
      * {@link #FAVORITE_PAGE_PERMISSIONS_CLEANUP_PENDING_KEY} with a value of its own, which is
      * deleted once that later clear and reindex have run, and only if no later repair has written
      * its own value since; a start that still finds it, because the node stopped before they ran,
@@ -248,13 +252,17 @@ public class ContentTypeInitializer implements DotInitializer {
                             : "Favorite pages: finishing the permission cache clear and reindex of an earlier repair");
                     // the repair evicts cached rows before it commits, so a read on this or
                     // another node can cache the old rows again until then; flush them now that
-                    // the new rows are committed, and reindex from what is read after the flush
-                    this.clearPermissionCacheAndReindex(savedContentType);
+                    // the new rows are committed, and reindex from what is read after the flush.
+                    // Run on the permission reference writer, so every reference write this node
+                    // queued from the old rows is applied first and then deleted
+                    this.clearPermissionCacheAndReindexAfterQueuedReferenceWrites(savedContentType);
                     // a lookup that read the old rows before the commit caches them with a plain
-                    // put once its query returns, which can land after the clear above, and a
-                    // reindex in between indexes them; do both again once such lookups are done
+                    // put on its own thread once its query returns, which the writer does not
+                    // order and can land after the clear above, and a reindex in between indexes
+                    // them; do both again once such lookups are done
                     // prune: time-bounded, a lookup stalled longer than the delay can still cache
-                    // the old rows; fence the cache put itself if that is ever seen
+                    // the old rows, and a reference written by another node's writer after it
+                    // stays; fence the cache put and the reference write if that is ever seen
                     DotConcurrentFactory.getScheduledThreadPoolExecutor().schedule(
                             () -> this.finishPermissionCleanup(savedContentType, cleanupId),
                             PERMISSION_CACHE_RECLEAR_SECONDS, TimeUnit.SECONDS);
@@ -267,14 +275,38 @@ public class ContentTypeInitializer implements DotInitializer {
     }
 
     /**
-     * Deletes the permission references of favorites that have their own permission rows, clears
+     * Runs {@link #clearPermissionCacheAndReindex} on this node's permission reference writer, after
+     * every reference write this node queued before the call, so a reference a lookup computed
+     * from the rows the repair replaced is applied first and then deleted. Runs it here instead if
+     * the task cannot be queued.
+     *
+     * @param contentType the favorite page content type
+     */
+    private void clearPermissionCacheAndReindexAfterQueuedReferenceWrites(final ContentType contentType) {
+
+        try {
+
+            PermissionBitFactoryImpl.submitAfterQueuedReferenceWrites(() -> this.clearPermissionCacheAndReindex(contentType));
+        } catch (final Throwable e) {
+
+            Logger.warnAndDebug(this.getClass(), "Favorite pages: could not queue the permission cleanup behind the"
+                    + " permission reference writes, running it now: " + e.getMessage(), e);
+            this.clearPermissionCacheAndReindex(contentType);
+        }
+    }
+
+    /**
+     * Deletes the permission references of favorites that have their own permission rows, and of
+     * favorites that reference anything other than the content type, clears
      * both permission cache groups, the rows and the read decisions, then queues every favorite
      * for reindex, so each index document is rebuilt from permissions read after the clear. A
      * lookup that read a favorite while it still inherited from its site, before the repair
      * committed, writes a reference to that site once it has read it, which can land after the
      * repair deleted the favorite's references; permission loading adds the referenced site's
      * rows to the favorite's own rows, so such a reference would give the favorite its site's
-     * grants back. The repair already queues the favorites for reindex inside its transaction, but
+     * grants back. A favorite without its own rows inherits from the content type, so a reference
+     * from it to anything else was computed before the repair gave the type the row its
+     * contentlets inherit. The repair already queues the favorites for reindex inside its transaction, but
      * that reindex can run before the cache is cleared and index the old permissions. The
      * favorites are queued by identifier rather than with
      * {@link ReindexQueueAPI#addStructureReindexEntries}, which logs a failed insert and returns
@@ -291,10 +323,10 @@ public class ContentTypeInitializer implements DotInitializer {
 
             // committed before the cache clear, so a lookup after the clear cannot read them
             LocalTransaction.wrapReturn(() -> new DotConnect().executeUpdate(
-                    DELETE_REFERENCES_OF_FAVORITES_WITH_OWN_ROWS_SQL, contentType.variable()));
+                    DELETE_STALE_REFERENCES_OF_FAVORITES_SQL, contentType.variable(), contentType.getPermissionId()));
         } catch (final Throwable e) {
 
-            Logger.error(this, "Favorite pages: could not delete the permission references of favorites with their own permissions: "
+            Logger.error(this, "Favorite pages: could not delete the stale permission references of favorites: "
                     + e.getMessage(), e);
             referencesDeleted = false;
         }

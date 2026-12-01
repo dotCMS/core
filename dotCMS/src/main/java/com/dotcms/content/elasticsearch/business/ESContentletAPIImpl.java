@@ -6189,6 +6189,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
             if (structureHasAHostField && !isNewContent) {
                 permissionAPI.resetPermissionReferences(contentlet);
             }
+            if (isNewContent && isFavoritePage(contentlet)) {
+                keepFavoriteOwnerOnly(contentlet);
+            }
 
             // Publish once if needed and reindex once if needed. The publish
             // method reindexes.
@@ -11529,6 +11532,37 @@ public class ESContentletAPIImpl implements ContentletAPI {
                     "Favorite pages can only be at the root of the System Host: "
                             + contentlet.getIdentifier());
         }
+    }
+
+    /**
+     * Gives a favorite page its own CMS Owner row when its content type does not pass CMS Owner to
+     * its contentlets and the favorite has no rows of its own. That is the state the type stays in
+     * when {@code DO_DEFAULT_PAGE_PERMISSIONS=false} turns the favorite page permission repair off,
+     * and without the row the favorite would inherit from the System Host. The row gets the bits the
+     * repair gives CMS Owner on the type. It is written directly in the saving transaction, as the
+     * repair writes favorite rows, rather than through {@link PermissionAPI#save}, which first reads
+     * the favorite's inherited permissions and can queue a permission reference to the System Host.
+     *
+     * @param favorite the favorite page just saved, with its identifier set
+     * @throws DotDataException if the permissions cannot be read or the row cannot be written
+     */
+    private void keepFavoriteOwnerOnly(final Contentlet favorite) throws DotDataException {
+
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final List<Permission> inheritable = permissionAPI.getInheritablePermissions(favorite.getContentType(), true);
+        final boolean typePassesOwner = null != inheritable && inheritable.stream().anyMatch(permission ->
+                Contentlet.class.getCanonicalName().equals(permission.getType())
+                        && cmsOwner.getId().equals(permission.getRoleId()));
+        if (typePassesOwner || new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
+                .addParam(favorite.getPermissionId()).getInt("total") > 0) {
+            return;
+        }
+        new DotConnect().executeUpdate("insert into permission (id, permission_type, inode_id, roleid, permission)"
+                        + " values (nextval('permission_seq'), ?, ?, ?, ?)",
+                PermissionAPI.INDIVIDUAL_PERMISSION_TYPE, favorite.getPermissionId(), cmsOwner.getId(),
+                PermissionAPI.PERMISSION_USE | PermissionAPI.PERMISSION_EDIT
+                        | PermissionAPI.PERMISSION_PUBLISH | PermissionAPI.PERMISSION_EDIT_PERMISSIONS);
+        permissionAPI.resetPermissionReferences(favorite);
     }
 
     /**
