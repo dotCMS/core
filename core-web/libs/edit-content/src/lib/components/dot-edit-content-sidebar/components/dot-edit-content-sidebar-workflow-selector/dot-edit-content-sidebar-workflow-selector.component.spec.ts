@@ -119,12 +119,11 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(multiSelect()?.$disabled()).toBe(false);
         });
 
-        it('should give the multiselect a label', () => {
-            const select = spectator.query(byTestId('sidebar-workflow-assign-select'));
-            const label = spectator.query('label[for="sidebar-workflow-assign-select"]');
-
-            expect(select).toExist();
-            expect(label).toContainText('edit.content.sidebar.workflow.assign.label');
+        // Developer, 2026-12-01: no visible label; the name is kept for screen readers.
+        it('should name the multiselect without a visible label', () => {
+            expect(spectator.query(byTestId('sidebar-workflow-assign-select'))).toExist();
+            expect(spectator.query('label')).toBeNull();
+            expect(multiSelect()?.ariaLabel).toBe('edit.content.sidebar.workflow.assign.label');
         });
 
         it('should not label archived schemes', () => {
@@ -215,13 +214,13 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(notice()).toContainText('edit.content.sidebar.workflow.select.message');
         });
 
-        it('should offer the schemes in a labelled single select', () => {
+        it('should offer the schemes in a single select named without a visible label', () => {
             const select = spectator.query(Select);
-            const label = spectator.query('label[for="sidebar-workflow-select"]');
 
             expect(spectator.query(byTestId('sidebar-workflow-select'))).toExist();
             expect(select?.options).toEqual(OPTIONS);
-            expect(label).toContainText('edit.content.sidebar.workflow.select.label');
+            expect(spectator.query('label')).toBeNull();
+            expect(select?.ariaLabel).toBe('edit.content.sidebar.workflow.select.label');
             expect(multiSelect()).toBeNull();
             expect(assignButton()).toBeNull();
         });
@@ -270,9 +269,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
         it('should not ask the author to pick one', () => {
             expect(notice()).toBeNull();
-            expect(spectator.query('label[for="sidebar-workflow-select"]')).toContainText(
-                'edit.content.sidebar.workflow.select.label'
-            );
+            expect(spectator.query('label')).toBeNull();
         });
 
         it('should emit the other scheme when the author switches', () => {

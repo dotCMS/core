@@ -43,11 +43,10 @@
     @if (state === 'assign' || state === 'assign-denied') {
         <div class="form">
             <div class="field">
-                <label for="sidebar-workflow-assign-select">
-                    {{ 'edit.content.sidebar.workflow.assign.label' | dm }}
-                </label>
+                <!-- No visible label (the notice above says what to do); the name is kept for
+                     screen readers. -->
                 <p-multiSelect
-                    inputId="sidebar-workflow-assign-select"
+                    [ariaLabel]="'edit.content.sidebar.workflow.assign.label' | dm"
                     class="w-full"
                     appendTo="body"
                     optionLabel="name"
@@ -82,11 +81,9 @@
     @if (state === 'select') {
         <div class="form">
             <div class="field">
-                <label for="sidebar-workflow-select">
-                    {{ 'edit.content.sidebar.workflow.select.label' | dm }}
-                </label>
+                <!-- No visible label; the name is kept for screen readers. -->
                 <p-select
-                    inputId="sidebar-workflow-select"
+                    [ariaLabel]="'edit.content.sidebar.workflow.select.label' | dm"
                     class="w-full"
                     appendTo="body"
                     optionLabel="label"
