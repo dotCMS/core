@@ -1515,7 +1515,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         final int totalInodes = subBatches.stream().mapToInt(List::size).sum();
 
         final int batchCount = subBatches.size();
-        Logger.info(this, String.format("ES sub-query limits: splitting %d inodes into %d sub-queries (max %d characters per query)",
+        Logger.debug(this, () -> String.format("ES sub-query limits: splitting %d inodes into %d sub-queries (max %d characters per query)",
             totalInodes, batchCount, maxQueryLength));
 
         // Process sub-batches in parallel
@@ -1551,7 +1551,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             }
 
             final long totalDuration = System.currentTimeMillis() - startTime;
-            Logger.info(this, String.format("Multiple ES queries completed: %d inodes in %d sub-queries → %d matches in %d ms",
+            Logger.debug(this, () -> String.format("Multiple ES queries completed: %d inodes in %d sub-queries → %d matches in %d ms",
                 totalInodes, batchCount, allResults.size(), totalDuration));
 
         } catch (final InterruptedException e) {

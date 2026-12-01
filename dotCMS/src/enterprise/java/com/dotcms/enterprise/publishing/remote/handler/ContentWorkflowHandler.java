@@ -149,7 +149,7 @@ public class ContentWorkflowHandler implements IHandler {
 							existingContentMap.getExistingContentIdentifierAndLangId(sourceAssetIdAndLang);
 					workflowWrapper.getTask().setWebasset(targetAssetIdAndLang.getLeft());
 					workflowWrapper.getTask().setLanguageId(targetAssetIdAndLang.getRight());
-					Logger.info(this,"Workflow task " + workflowWrapper.getTask().getId()
+					Logger.debug(this,() -> "Workflow task " + workflowWrapper.getTask().getId()
 							+ " for asset id " + sourceAssetIdAndLang.getLeft() + ", language " + sourceAssetIdAndLang.getRight()
 							+ " has been mapped to existing asset id " + targetAssetIdAndLang.getLeft()
 							+ ", language " + targetAssetIdAndLang.getRight());

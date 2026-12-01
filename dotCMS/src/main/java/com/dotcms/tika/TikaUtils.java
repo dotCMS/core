@@ -269,7 +269,7 @@ public class TikaUtils {
             objectMapper.writeValue(out, objectMap);
 
             out.flush();
-            Logger.info(this, "Metadata wrote on: " + contentMetaFile);
+            Logger.debug(this, () -> "Metadata wrote on: " + contentMetaFile);
         } catch (IOException e) {
 
             Logger.error(this, e.getMessage(), e);

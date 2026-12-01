@@ -381,9 +381,9 @@ public class IntegrityResource {
             }
 
             if (integrityMetadata.get().getProcessStatus() == ProcessStatus.PROCESSING) {
-                Logger.info(
+                Logger.debug(
                         IntegrityResource.class,
-                        String.format(
+                        () -> String.format(
                                 "Receiver at %s:> integrity data generation for endpoint id %s still ongoing therefore it's not ready and need to wait",
                                 localAddress,
                                 pushPublishAuthenticationToken.getKey()));
@@ -410,9 +410,9 @@ public class IntegrityResource {
                     so.close();
                 };
 
-                Logger.info(
+                Logger.debug(
                         IntegrityResource.class,
-                        String.format(
+                        () -> String.format(
                                 "Receiver at %s:> integrity data generation for endpoint id %s has finished and saved at %s",
                                 localAddress,
                                 pushPublishAuthenticationToken.getKey(),
@@ -506,9 +506,9 @@ public class IntegrityResource {
             return response("Error loading the endpoint for the integrity check", true);
         }
 
-        Logger.info(
+        Logger.debug(
                 IntegrityResource.class,
-                String.format("Endpoint id: %s", endpointId));
+                () -> String.format("Endpoint id: %s", endpointId));
 
         // return if we already have the data
         final IntegrityUtil integrityUtil = new IntegrityUtil();
@@ -1346,7 +1346,7 @@ public class IntegrityResource {
                     }
 
                 } else if (response.getStatus() == HttpStatus.SC_ACCEPTED) {
-                    Logger.info(this.getClass(), "Integrity check is still processing");
+                    Logger.debug(this.getClass(), "Integrity check is still processing");
                 } else {
                     setStatus(session, endpoint.getId(), ProcessStatus.ERROR, null);
                     Logger.error(

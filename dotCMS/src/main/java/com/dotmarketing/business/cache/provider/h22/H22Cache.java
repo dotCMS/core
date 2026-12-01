@@ -350,7 +350,7 @@ public class H22Cache extends CacheProvider {
 	@Override
 	public void removeAll() {
 
-		Logger.info(this, "Start Full Cache Flush in h22");
+		Logger.debug(this, "Start Full Cache Flush in h22");
 		long start = System.nanoTime();
 		int failedThreshold = Config.getIntProperty("cache.h22.rebuild.on.removeAll.failure.threshhold", 1);
 		failedThreshold = (failedThreshold<1) ? 1: failedThreshold;

@@ -5,6 +5,7 @@ import io.vavr.control.Try;
 import java.awt.Dimension;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import javax.imageio.ImageIO;
@@ -56,19 +57,19 @@ public class ResizeImageFilter extends ImageFilter {
 
         final int resample = Try.of(() -> Integer.parseInt(parameters.get(getPrefix() + "ro")[0]))
                 .getOrElse(ImageFilterApiImpl.DEFAULT_RESAMPLE_OPT);
-        final File tmp = new File(result.getAbsolutePath() + "_" + System.nanoTime() + ".tmp");
+        final File tmp = stagingFileFor(result);
         try {
             final BufferedImage image = ImageFilterAPI.apiInstance.get()
                     .intelligentResize(file, target.width, target.height, resample);
             try {
-                ImageIO.write(image, FILE_EXT, tmp);
+                if (!ImageIO.write(image, FILE_EXT, tmp)) {
+                    throw new IOException("unable to encode resized image");
+                }
             } finally {
                 image.flush();
             }
-            if (tmp.renameTo(result)) {
-                return result;
-            }
-            throw new DotRuntimeException("unable to create file: " + result);
+            publishRendition(tmp, result);
+            return result;
         } catch (Exception e) {
             throw new DotRuntimeException("unable to convert file: " + file, e);
         } finally {

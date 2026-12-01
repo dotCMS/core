@@ -24,7 +24,7 @@ when libvips can't do the job.
 | `image.resize.max.width` | 5,000 px | `DOT_IMAGE_RESIZE_MAX_WIDTH` |
 | `image.resize.max.height` | 5,000 px | `DOT_IMAGE_RESIZE_MAX_HEIGHT` |
 | `image.resize.max.pixels` | 16,000,000 pixels per frame | `DOT_IMAGE_RESIZE_MAX_PIXELS` |
-| `IMAGE_GENERATION_SIMULTANEOUS_REQUESTS` | 2 generations per instance | `DOT_IMAGE_GENERATION_SIMULTANEOUS_REQUESTS` |
+| `IMAGE_GENERATION_SIMULTANEOUS_REQUESTS` | 10 generations per instance | `DOT_IMAGE_GENERATION_SIMULTANEOUS_REQUESTS` |
 
 Resize and scale fit oversized outputs proportionally. `IMAGE_MAX_PIXEL_SIZE` (5,000 px
 by default) remains an additional ceiling on both axes. Requests for the same effective

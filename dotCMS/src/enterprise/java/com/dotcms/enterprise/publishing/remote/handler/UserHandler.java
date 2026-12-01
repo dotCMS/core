@@ -120,7 +120,7 @@ public class UserHandler implements IHandler {
                 user = wrapper.getUser();
 
                 if ( this.existsLocally( user ) ) {
-                    Logger.info( this, String.format( "User '%s' already exists on this instance, it is kept as it is",
+                    Logger.debug( this, String.format( "User '%s' already exists on this instance, it is kept as it is",
                             forLog( user.getUserId() ) ) );
                     continue;
                 }

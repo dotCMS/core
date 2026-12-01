@@ -34,7 +34,8 @@ public class SearchForm {
             + "qualified the same way as in `query`.", example = "modDate desc")
     private final String sort;
 
-    @Schema(description = "Maximum number of contentlets to return (page size).", example = "20", defaultValue = "20")
+    @Schema(description = "Maximum number of contentlets to return (page size). Values above the configured "
+            + "maximum (10000 by default) are lowered to it.", example = "20", defaultValue = "20")
     private final int limit;
 
     @Schema(description = "Zero-based result offset for paging.", example = "0", defaultValue = "0")
@@ -52,7 +53,8 @@ public class SearchForm {
             + "`-1` (default) loads none.", example = "1", defaultValue = "-1")
     private final int depth;
 
-    @Schema(description = "Language id to search in. Defaults to the system default language when omitted.",
+    @Schema(description = "Not a filter: results are not limited to this language. Filter by language with "
+            + "`+languageId:<id>` in `query`.",
             example = "1")
     private final long languageId;
 

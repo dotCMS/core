@@ -37,33 +37,42 @@ public class ResizeGifImageFilter extends ImageFilter {
         final int loop = Try.of(() -> Integer.parseInt(parameters.get(prefix + "loop")[0])).getOrElse(0);
         final int frames = Try.of(() -> Integer.parseInt(parameters.get(prefix + "frames")[0]))
                 .getOrElse(Integer.MAX_VALUE);
-        final File tmp = new File(result.getAbsolutePath() + "_" + System.nanoTime() + ".tmp");
+        final File tmp = stagingFileFor(result);
         final ResampleOp resampler = new ResampleOp(target.width, target.height, ResampleOp.FILTER_TRIANGLE);
         try {
             final GifDecoder decoder = new GifDecoder();
-            decoder.read(file.getAbsolutePath());
+            if (decoder.read(file.getAbsolutePath()) != GifDecoder.STATUS_OK) {
+                throw new IOException("unable to fully decode gif: " + file);
+            }
             if (decoder.getFrameCount() == 1) {
                 final BufferedImage frame = resampler.filter(decoder.getFrame(0), null);
                 try {
-                    ImageIO.write(frame, "gif", tmp);
+                    if (!ImageIO.write(frame, "gif", tmp)) {
+                        throw new IOException("unable to encode resized gif");
+                    }
                 } finally {
                     frame.flush();
                 }
             } else {
                 final AnimatedGifEncoder encoder = new AnimatedGifEncoder();
-                encoder.start(tmp.getAbsolutePath());
+                if (!encoder.start(tmp.getAbsolutePath())) {
+                    throw new IOException("unable to start writing gif: " + tmp);
+                }
                 encoder.setDelay(decoder.getDelay(0));
                 encoder.setRepeat(loop);
                 encoder.setSize(target.width, target.height);
                 encoder.setQuality(20);
                 for (int i = 0; i < Math.min(frames, decoder.getFrameCount()); i++) {
-                    encoder.addFrame(resampler.filter(decoder.getFrame(i), null));
+                    if (!encoder.addFrame(resampler.filter(decoder.getFrame(i), null))) {
+                        encoder.finish();
+                        throw new IOException("unable to write gif frame " + i + ": " + tmp);
+                    }
                 }
-                encoder.finish();
+                if (!encoder.finish()) {
+                    throw new IOException("unable to finish writing gif: " + tmp);
+                }
             }
-            if (!tmp.renameTo(result)) {
-                throw new IOException("unable to publish resized GIF");
-            }
+            publishRendition(tmp, result);
             return result;
         } catch (Exception e) {
             throw new DotRuntimeException("unable to convert file: " + file, e);
