@@ -2,16 +2,23 @@ package com.dotmarketing.startup.runonce;
 
 import static com.dotmarketing.startup.runonce.Task261202ReplaceLanguagesPortletWithLocalesInLayouts.LANGUAGES_PORTLET_ID;
 import static com.dotmarketing.startup.runonce.Task261202ReplaceLanguagesPortletWithLocalesInLayouts.LOCALES_PORTLET_ID;
+import static com.dotmarketing.startup.runonce.Task241016AddCustomLanguageVariablesPortletToLayout.LANGUAGE_VARIABLES_CT_VAR_NAME;
+import static com.dotmarketing.startup.runonce.Task241016AddCustomLanguageVariablesPortletToLayout.LANGUAGE_VARIABLES_PORTLET_ID;
+import static com.dotmarketing.startup.runonce.Task241016AddCustomLanguageVariablesPortletToLayout.LANGUAGE_VARIABLES_PORTLET_NAME;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.UUIDUtil;
+import com.liferay.portal.model.Portlet;
 import java.util.List;
+import java.util.Map;
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -19,7 +26,8 @@ import org.junit.Test;
 /**
  * Integration test for {@link Task261202ReplaceLanguagesPortletWithLocalesInLayouts}: a layout
  * listing the retired Languages portlet gets Locales in its place, a layout that already lists
- * Locales just loses the Languages row, and a second run is harmless.
+ * Locales just loses the Languages row, a layout that gets Locales also gets Language Variables,
+ * and a second run is harmless.
  *
  * @author hassandotcms
  */
@@ -28,9 +36,34 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest {
     private static final String LAYOUT_ID = "task261202-layout";
     private static final String OTHER_LAYOUT_ID = "task261202-layout-with-locales";
 
+    /** Whether this test created the Language Variables tool, so it removes it afterwards. */
+    private static boolean createdLanguageVariablesPortlet;
+
     @BeforeClass
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
+        final int stored = new DotConnect()
+                .setSQL("select count(*) as count from portlet where portletid = ?")
+                .addParam(LANGUAGE_VARIABLES_PORTLET_ID)
+                .getInt("count");
+        if (stored == 0) {
+            FactoryLocator.getPortletFactory().insertPortlet(new Portlet(LANGUAGE_VARIABLES_PORTLET_ID,
+                    "SHARED_KEY", "com.liferay.portlet.StrutsPortlet", Map.of(
+                            "name", LANGUAGE_VARIABLES_PORTLET_NAME,
+                            "baseTypes", "",
+                            "dataViewMode", "list",
+                            "view-action", "/ext/contentlet/view_contentlets",
+                            "portletSource", "db",
+                            "contentTypes", LANGUAGE_VARIABLES_CT_VAR_NAME)));
+            createdLanguageVariablesPortlet = true;
+        }
+    }
+
+    @AfterClass
+    public static void removeCreatedPortlet() throws DotDataException {
+        if (createdLanguageVariablesPortlet) {
+            FactoryLocator.getPortletFactory().deletePortlet(LANGUAGE_VARIABLES_PORTLET_ID);
+        }
     }
 
     @Before
@@ -81,8 +114,9 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest {
     /**
      * Method to test: {@link Task261202ReplaceLanguagesPortletWithLocalesInLayouts#executeUpgrade()}
      * Given Scenario: one layout lists Languages without Locales, another lists both
-     * ExpectedResult: the first gets Locales at the position Languages had, the second keeps its
-     * single Locales row, no Languages row is left, and running the task again changes nothing
+     * ExpectedResult: the first gets Locales at the position Languages had and Language Variables
+     * after its last tool, the second keeps its single Locales row and gets no Language Variables,
+     * no Languages row is left, and running the task again changes nothing
      */
     @Test
     public void executeUpgradeReplacesLanguagesWithLocales() throws Exception {
@@ -100,9 +134,12 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest {
         assertEquals(1, count(LAYOUT_ID, LOCALES_PORTLET_ID));
         assertEquals(2, order(LAYOUT_ID, LOCALES_PORTLET_ID));
         assertEquals(1, count(LAYOUT_ID, "content"));
+        assertEquals(1, count(LAYOUT_ID, LANGUAGE_VARIABLES_PORTLET_ID));
+        assertEquals(3, order(LAYOUT_ID, LANGUAGE_VARIABLES_PORTLET_ID));
 
         assertEquals(0, count(OTHER_LAYOUT_ID, LANGUAGES_PORTLET_ID));
         assertEquals(1, count(OTHER_LAYOUT_ID, LOCALES_PORTLET_ID));
+        assertEquals(0, count(OTHER_LAYOUT_ID, LANGUAGE_VARIABLES_PORTLET_ID));
         assertFalse(task.forceRun());
     }
 
