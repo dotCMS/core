@@ -709,8 +709,8 @@ describe('DotEditContentSidebarComponent', () => {
                     expect(selector()?.$state()).toBe('select');
                     expect(selector()?.$selectedSchemeId()).toBe(SYSTEM.id);
                     expect(selector()?.$selectOptions()).toEqual([
-                        { value: SYSTEM.id, label: SYSTEM.name },
-                        { value: BLOGS.id, label: BLOGS.name }
+                        { value: BLOGS.id, label: BLOGS.name },
+                        { value: SYSTEM.id, label: SYSTEM.name }
                     ]);
                 });
 
@@ -831,8 +831,8 @@ describe('DotEditContentSidebarComponent', () => {
 
                 expect(selector()?.$state()).toBe('select');
                 expect(selector()?.$selectOptions()).toEqual([
-                    { value: SYSTEM.id, label: SYSTEM.name },
-                    { value: BLOGS.id, label: BLOGS.name }
+                    { value: BLOGS.id, label: BLOGS.name },
+                    { value: SYSTEM.id, label: SYSTEM.name }
                 ]);
             });
 

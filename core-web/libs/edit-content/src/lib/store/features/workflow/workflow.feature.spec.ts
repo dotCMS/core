@@ -21,7 +21,12 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCMSContentlet, DotCMSContentType } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCMSContentlet,
+    DotCMSContentType,
+    DotCMSWorkflowStatus
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 
 import { withWorkflow } from './workflow.feature';
@@ -173,6 +178,61 @@ describe('WorkflowFeature', () => {
                 const [options] = workflowActionsFireService.fireTo.mock.calls[0];
                 expect(options).not.toHaveProperty('variantName');
             }));
+
+            // Developer, 2026-12-01 (bug 1): the dialog host doesn't reload after an action, so
+            // the editor itself must stop treating the content as new / a copy / reset once it
+            // is in a workflow step; otherwise the scheme switch stays on screen.
+            describe('content state after the action', () => {
+                const fireOn = (initialContentletState: 'new' | 'copy' | 'reset') => {
+                    const savedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
+                    dotEditContentService.getContentById.mockReturnValue(of(savedContentlet));
+                    workflowActionsFireService.fireTo.mockReturnValue(of(savedContentlet));
+                    patchState(store, { initialContentletState });
+
+                    store.fireWorkflowAction(mockOptions);
+                    tick();
+                    flush();
+                };
+
+                it('should be existing for new content now in a workflow step', fakeAsync(() => {
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+
+                    fireOn('new');
+
+                    expect(store.initialContentletState()).toBe('existing');
+                }));
+
+                it('should be existing for a translation copy now in a workflow step', fakeAsync(() => {
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+
+                    fireOn('copy');
+
+                    expect(store.initialContentletState()).toBe('existing');
+                }));
+
+                it('should be existing for reset content now in a workflow step', fakeAsync(() => {
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+
+                    fireOn('reset');
+
+                    expect(store.initialContentletState()).toBe('existing');
+                }));
+
+                it('should be reset when the content is still in no workflow step', fakeAsync(() => {
+                    // The API answers `null` scheme and step for content outside any workflow;
+                    // the model types them as always present.
+                    const statusWithoutStep = {
+                        ...MOCK_WORKFLOW_STATUS,
+                        scheme: null,
+                        step: null
+                    } as unknown as DotCMSWorkflowStatus;
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(statusWithoutStep));
+
+                    fireOn('new');
+
+                    expect(store.initialContentletState()).toBe('reset');
+                }));
+            });
 
             it('should fire workflow action successfully', fakeAsync(() => {
                 const updatedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
@@ -351,6 +411,30 @@ describe('WorkflowFeature', () => {
 
         // Options of the single select shown when 2+ schemes are usable (#38648).
         describe('workflowSelectOptions', () => {
+            // Developer, 2026-12-01 (bug 2): the same order as the assign multiselect, which the
+            // backend sends sorted by name; the actions endpoint sends them in its own order.
+            it('should list the schemes by name', () => {
+                const [data] = MOCK_WORKFLOW_DATA;
+                const entry = (id: string, name: string) => ({
+                    scheme: { ...data.scheme, id, name },
+                    actions: [],
+                    firstStep: data.firstStep
+                });
+                patchState(store, {
+                    schemes: {
+                        system: entry('system', 'System Workflow'),
+                        blogs: entry('blogs', 'Blogs'),
+                        reload: entry('reload', 'Reload Test Workflow')
+                    }
+                });
+
+                expect(store.workflowSelectOptions()).toEqual([
+                    { value: 'blogs', label: 'Blogs' },
+                    { value: 'reload', label: 'Reload Test Workflow' },
+                    { value: 'system', label: 'System Workflow' }
+                ]);
+            });
+
             it('should list the schemes of the parsed actions as value and label', () => {
                 expect(store.workflowSelectOptions()).toEqual([
                     {

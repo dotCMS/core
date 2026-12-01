@@ -77,6 +77,20 @@ export const parseWorkflowsWithDefault = (
 };
 
 /**
+ * The state of saved content from its workflow status: `existing` when it is on a scheme and a
+ * step, otherwise `reset` (outside any workflow step). Used when saved content loads and when an
+ * action has just saved it, so both read it the same way.
+ *
+ * @param status The content's workflow status; the API answers `null` scheme and step for content
+ * outside any workflow.
+ * @returns `'existing'` or `'reset'`.
+ */
+export const getContentletStateFromStatus = (status: {
+    scheme?: DotCMSWorkflow | null;
+    step?: WorkflowStep | null;
+}): 'existing' | 'reset' => (status.scheme && status.step ? 'existing' : 'reset');
+
+/**
  * The localStorage key holding the scheme picked per content type, as `{ [contentTypeId]: schemeId }`.
  */
 export const WORKFLOW_SCHEME_STORAGE_KEY = 'dotcms.edit-content.workflow-schemes';

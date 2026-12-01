@@ -29,6 +29,7 @@ import { DotEditContentService } from '../../../services/dot-edit-content.servic
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
 import {
+    getContentletStateFromStatus,
     getRememberedWorkflowScheme,
     parseCurrentActions,
     parseWorkflowsWithDefault
@@ -404,9 +405,9 @@ export function withContent() {
                                                 ? defaultScheme.firstStep
                                                 : step;
 
-                                        // If there's no scheme or step, content is considered in 'reset' state
+                                        // No scheme or no step: the content is in 'reset' state
                                         const initialContentletState =
-                                            !scheme || !step ? 'reset' : 'existing';
+                                            getContentletStateFromStatus(workflowStatus);
 
                                         const titleString = `${contentlet.title}`;
 

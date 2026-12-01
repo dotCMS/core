@@ -30,7 +30,11 @@ import { ComponentStatus, DotCMSWorkflow, DotContentletDepths } from '@dotcms/do
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { parseCurrentActions, rememberWorkflowScheme } from '../../../utils/workflows.utils';
+import {
+    getContentletStateFromStatus,
+    parseCurrentActions,
+    rememberWorkflowScheme
+} from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
 /**
@@ -119,14 +123,14 @@ export function withWorkflow() {
             }),
 
             /**
-             * Computed property that transforms the workflow schemes into dropdown options
+             * Computed property that transforms the workflow schemes into dropdown options,
+             * sorted by name like the assign multiselect (#38648).
              * @returns Array of options with value (scheme id) and label (scheme name)
              */
             workflowSelectOptions: computed<SelectItem[]>(() =>
-                Object.entries(store.schemes()).map(([id, data]) => ({
-                    value: id,
-                    label: data.scheme.name
-                }))
+                Object.entries(store.schemes())
+                    .map(([id, data]) => ({ value: id, label: data.scheme.name }))
+                    .sort((a, b) => a.label.localeCompare(b.label))
             ),
 
             /**
@@ -348,6 +352,11 @@ export function withWorkflow() {
                                                 contentlet,
                                                 currentContentActions: parsedCurrentActions,
                                                 currentSchemeId: store.currentSchemeId(),
+                                                // The saved content, as loading it would read it: a
+                                                // host that does not reload (the dialog) must not
+                                                // keep treating it as new, a copy or reset (#38648).
+                                                initialContentletState:
+                                                    getContentletStateFromStatus(workflowStatus),
                                                 state: ComponentStatus.LOADED,
                                                 currentStep: step,
                                                 error: null,

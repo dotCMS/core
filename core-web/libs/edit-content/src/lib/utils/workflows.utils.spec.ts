@@ -5,6 +5,7 @@ import { mockWorkflowsActions } from '@dotcms/utils-testing';
 import { MOCK_WORKFLOW_DATA } from './edit-content.mock';
 import { WORKFLOW_MOCKS } from './mocks';
 import {
+    getContentletStateFromStatus,
     getRememberedWorkflowScheme,
     parseWorkflows,
     parseWorkflowsWithDefault,
@@ -133,6 +134,21 @@ describe('Workflow Utils', () => {
             expect(parseWorkflowsWithDefault([only], 'blogs-id').defaultSchemeId).toBe(
                 only.scheme.id
             );
+        });
+    });
+
+    // One rule for loading saved content and for content just saved by an action (#38648).
+    describe('getContentletStateFromStatus', () => {
+        const { scheme, step } = WORKFLOW_MOCKS.EXISTING;
+
+        it('should be existing when the content is on a scheme and a step', () => {
+            expect(getContentletStateFromStatus({ scheme, step })).toBe('existing');
+        });
+
+        it('should be reset without a scheme or without a step', () => {
+            expect(getContentletStateFromStatus({ scheme: null, step })).toBe('reset');
+            expect(getContentletStateFromStatus({ scheme, step: null })).toBe('reset');
+            expect(getContentletStateFromStatus({ scheme: null, step: null })).toBe('reset');
         });
     });
 
