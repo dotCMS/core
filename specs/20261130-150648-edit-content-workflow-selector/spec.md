@@ -213,6 +213,9 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
   with no clear message. → A: **Check the user's content-type write permission up front** and start in A-denied, with
   the picker and Assign shown disabled and the text "This content type doesn't have a workflow, and you don't have
   permission to assign one. Contact your admin." The 403 path stays as the fallback, with the same text and controls.
+- Q9 (2026-12-01): After a 403 the disabled picker kept the refused pick, and the notice looked the same as an
+  up-front denial. → A: **Clear the pick when the state becomes A-denied; after a 403 the notice is soft red (error),
+  while a denial known up front stays yellow.** Same text.
 
 ## Assumptions
 

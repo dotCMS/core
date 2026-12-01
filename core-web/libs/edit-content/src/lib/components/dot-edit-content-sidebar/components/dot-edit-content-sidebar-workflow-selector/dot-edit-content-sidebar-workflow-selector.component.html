@@ -3,8 +3,11 @@
 <div class="flex flex-col gap-3" data-testId="sidebar-workflow-selector-content">
     <!-- Switching a current scheme needs no notice: the select alone is shown. -->
     @if (!$selectedSchemeId()) {
+        <!-- Soft red only when the server refused the assign; a denial known up front stays a
+             yellow warning. -->
         <dot-edit-content-sidebar-notice
             icon="warning"
+            [severity]="state === 'assign-denied' && $assignRejected() ? 'error' : 'warning'"
             data-testId="sidebar-workflow-selector-notice">
             @switch (state) {
                 @case ('assign') {

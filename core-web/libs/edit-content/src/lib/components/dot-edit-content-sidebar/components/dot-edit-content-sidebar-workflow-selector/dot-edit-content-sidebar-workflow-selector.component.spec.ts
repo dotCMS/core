@@ -13,6 +13,7 @@ import { DotEditContentSidebarWorkflowSelectorComponent } from './dot-edit-conte
 
 import { WorkflowSelectionState } from '../../../../models/dot-edit-content.model';
 import { MOCK_WORKFLOW_DATA } from '../../../../utils/edit-content.mock';
+import { DotEditContentSidebarNoticeComponent } from '../dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 
 const SYSTEM = MOCK_WORKFLOW_DATA[0].scheme as DotCMSWorkflow;
 const BLOGS = MOCK_WORKFLOW_DATA[1].scheme as DotCMSWorkflow;
@@ -30,6 +31,7 @@ type SelectorInputs = {
     selectOptions?: SelectItem[];
     canAccessWorkflowSchemes?: boolean | null;
     selectedSchemeId?: string | null;
+    assignRejected?: boolean;
 };
 
 /** Echoes the message key, followed by its arguments, so the texts can be asserted. */
@@ -66,6 +68,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
     const assignButton = () =>
         spectator.query<HTMLButtonElement>('button[data-testid="sidebar-workflow-assign-button"]');
     const notice = () => spectator.query(byTestId('sidebar-workflow-selector-notice'));
+    const noticeComponent = () => spectator.query(DotEditContentSidebarNoticeComponent);
     /** The notice icon is a Material Symbols ligature, so its name is its text. */
     const noticeIcon = () =>
         spectator.query(
@@ -168,6 +171,19 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(multiSelect()?.loading).toBe(true);
         });
 
+        // qa, 2026-12-01: after a 403 the disabled picker still showed the picked schemes.
+        it('should clear the picked schemes when the state becomes assign-denied', async () => {
+            spectator.triggerEventHandler(ASSIGN_SELECT, 'ngModelChange', [SYSTEM, BLOGS]);
+            spectator.detectChanges();
+
+            spectator.setInput('state', 'assign-denied');
+            spectator.detectChanges();
+            await spectator.fixture.whenStable();
+            spectator.detectChanges();
+
+            expect(multiSelect()?.modelValue() ?? []).toEqual([]);
+        });
+
         it('should disable Assign and show it loading while saving', () => {
             spectator.triggerEventHandler(ASSIGN_SELECT, 'ngModelChange', [SYSTEM]);
             spectator.setInput('assigning', true);
@@ -189,6 +205,19 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should tell the author to contact an admin', () => {
+            expect(notice()).toContainText('edit.content.sidebar.workflow.assign.denied');
+        });
+
+        it('should keep the yellow warning notice when the denial is known up front', () => {
+            expect(noticeComponent()?.severity()).toBe('warning');
+        });
+
+        // Developer, 2026-12-01: a 403 after trying is shown as an error, with the same text.
+        it('should show the notice as an error when the server refused the assign', () => {
+            spectator.setInput('assignRejected', true);
+            spectator.detectChanges();
+
+            expect(noticeComponent()?.severity()).toBe('error');
             expect(notice()).toContainText('edit.content.sidebar.workflow.assign.denied');
         });
 

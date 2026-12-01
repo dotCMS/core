@@ -416,6 +416,45 @@ describe('WorkflowSelectionFeature', () => {
         });
     });
 
+    // Developer, 2026-12-01: a 403 after trying shows a red notice; an up-front denial stays yellow.
+    describe('isWorkflowAssignRejected: the server refused the assign', () => {
+        it('should be true after assigning to this type came back 403', () => {
+            setup({
+                ...NEW_UNASSIGNED,
+                workflowAssign: {
+                    ...initialRootState.workflowAssign,
+                    contentTypeId: RENDERED_TYPE.id,
+                    denied: true
+                }
+            });
+
+            expect(store.workflowSelectionState()).toBe('assign-denied');
+            expect(store.isWorkflowAssignRejected()).toBe(true);
+        });
+
+        it('should be false when the denial is known up front, with no request', () => {
+            dotCurrentUserService.getUserPermissions.mockReturnValue(of(structures(false)));
+
+            setup(NEW_UNASSIGNED);
+
+            expect(store.workflowSelectionState()).toBe('assign-denied');
+            expect(store.isWorkflowAssignRejected()).toBe(false);
+        });
+
+        it('should be false when the 403 belongs to another content type', () => {
+            setup({
+                ...NEW_UNASSIGNED,
+                workflowAssign: {
+                    ...initialRootState.workflowAssign,
+                    contentTypeId: 'another-type',
+                    denied: true
+                }
+            });
+
+            expect(store.isWorkflowAssignRejected()).toBe(false);
+        });
+    });
+
     describe('workflowSelectionState with schemes assigned', () => {
         it('should be select with no current scheme and two or more usable ones', () => {
             setup({

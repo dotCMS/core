@@ -16,6 +16,7 @@ switch the current scheme (AC-010, test id `sidebar-workflow-switch`).
 | `selectOptions` | `SelectItem[]` | `{ value: schemeId, label: name }` |
 | `canAccessWorkflowSchemes` | `boolean \| null` | link only when `true` |
 | `selectedSchemeId` | `string \| null` | the current scheme when switching; with a value the select shows it and the notice is left out |
+| `assignRejected` | `boolean` | the server refused the assign (403); the `assign-denied` notice is then soft red (`severity="error"`, role alert) instead of the yellow warning |
 
 ## Outputs
 | Output | Payload | When |
@@ -32,7 +33,8 @@ switch the current scheme (AC-010, test id `sidebar-workflow-switch`).
 - `assign`: `.form .field` with `p-multiSelect` `sidebar-workflow-assign-select` (enabled) + button
   `sidebar-workflow-assign-button` (disabled until a selection exists).
 - `assign-denied` (no content-type write permission up front, or a 403): denied message; multiselect and
-  `sidebar-workflow-assign-button` both disabled.
+  `sidebar-workflow-assign-button` both disabled. Any pick is cleared when the state changes, so a refused pick
+  does not stay in the disabled multiselect. The notice is yellow up front, soft red after a 403.
 - `select`: `p-select` `sidebar-workflow-select`, showing `selectedSchemeId` when set, empty otherwise.
 - `no-actions`: message; link `sidebar-workflow-schemes-link` to `/dotAdmin/#/c/workflow-schemes` only when
   `canAccessWorkflowSchemes`, otherwise the "contact your admin" message.

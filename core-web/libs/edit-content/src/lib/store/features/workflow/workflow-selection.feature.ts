@@ -88,6 +88,23 @@ export function withWorkflowSelection() {
                     !store.isViewingHistoricalVersion() &&
                     store.canEditContentTypes() === null
                 );
+            }),
+
+            /**
+             * Whether the server refused to assign schemes to the shown content type (403). This
+             * tells that denial apart from one known up front, before any request: both are
+             * `assign-denied`, but only this one is shown as an error.
+             */
+            isWorkflowAssignRejected: computed(() => {
+                const contentType = store.contentType();
+                const { denied, contentTypeId } = store.workflowAssign();
+
+                return (
+                    !!contentType &&
+                    !contentType.workflows?.length &&
+                    denied &&
+                    contentTypeId === contentType.id
+                );
             })
         })),
         withComputed((store) => ({
@@ -133,10 +150,9 @@ export function withWorkflowSelection() {
 
                     const canEditContentTypes = store.canEditContentTypes();
 
-                    const { denied, contentTypeId } = store.workflowAssign();
-                    const deniedForType = denied && contentTypeId === contentType.id;
-
-                    return !canEditContentTypes || deniedForType ? 'assign-denied' : 'assign';
+                    return !canEditContentTypes || store.isWorkflowAssignRejected()
+                        ? 'assign-denied'
+                        : 'assign';
                 }
 
                 if (!currentSchemeId && Object.keys(store.schemes()).length >= 2) {

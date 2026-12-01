@@ -54,7 +54,8 @@ status scheme. Unreadable or unavailable storage counts as nothing remembered.
   selected and remembered, with the switch select) or `no-actions` (none usable).
 - `assign` → Assign → PUT succeeds, actions reload fails → `contentType.workflows` = selected, success toast, error
   handled → `no-actions` (the type has schemes; no action is known).
-- `assign` → Assign → 403 → `assign-denied` (sticky for that type id).
+- `assign` → Assign → 403 → `assign-denied` (sticky for that type id); computed `isWorkflowAssignRejected` is true,
+  so the notice is soft red (an up-front denial stays yellow).
 - `assign` → Assign → other error → stays `assign`, error toast.
 - `select` → choose → `setSelectedWorkflow(id)` (remembered for the type) → `ok` or `no-actions`.
 - `ok` with `canSwitchWorkflow` → choose another scheme → `setSelectedWorkflow(id)` → actions and step follow it.

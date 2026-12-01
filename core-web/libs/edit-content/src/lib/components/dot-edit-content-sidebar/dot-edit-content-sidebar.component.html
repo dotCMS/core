@@ -190,6 +190,7 @@
                                 [assigning]="$store.isAssigningWorkflow()"
                                 [selectOptions]="$store.workflowSelectOptions()"
                                 [canAccessWorkflowSchemes]="$store.canAccessWorkflowSchemes()"
+                                [assignRejected]="$store.isWorkflowAssignRejected()"
                                 (schemeSelected)="$store.setSelectedWorkflow($event)"
                                 (assign)="$store.assignWorkflowsToContentType($event)"
                                 (assignOptionsRequested)="$store.loadWorkflowSchemeOptions()"

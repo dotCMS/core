@@ -808,6 +808,7 @@ describe('DotEditContentSidebarComponent', () => {
                 spectator.detectChanges();
 
                 expect(selector()?.$state()).toBe('assign-denied');
+                expect(selector()?.$assignRejected()).toBe(true);
             });
 
             it('should show a placeholder while the lock permission is unknown', () => {

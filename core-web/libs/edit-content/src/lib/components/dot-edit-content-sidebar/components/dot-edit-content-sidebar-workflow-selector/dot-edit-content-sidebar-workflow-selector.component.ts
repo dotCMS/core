@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { SelectItem } from 'primeng/api';
@@ -59,6 +59,12 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
      */
     readonly $selectedSchemeId = input<string | null>(null, { alias: 'selectedSchemeId' });
 
+    /**
+     * Whether the server refused the assign (403), as opposed to a denial known up front. Only
+     * then is the `assign-denied` notice shown as an error.
+     */
+    readonly $assignRejected = input<boolean>(false, { alias: 'assignRejected' });
+
     /** Whether the user can open the Workflows portlet; `null` while unknown. */
     readonly $canAccessWorkflowSchemes = input<boolean | null>(null, {
         alias: 'canAccessWorkflowSchemes'
@@ -93,8 +99,14 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
         )
     );
 
-    /** The schemes picked in the assign multiselect. */
-    protected readonly $selectedSchemes = signal<DotCMSWorkflow[]>([]);
+    /**
+     * The schemes picked in the assign multiselect. Cleared whenever the state changes, so a
+     * denied assign does not leave the refused pick in the disabled multiselect.
+     */
+    protected readonly $selectedSchemes = linkedSignal<WorkflowSelectionState, DotCMSWorkflow[]>({
+        source: this.$state,
+        computation: () => []
+    });
 
     /** Emits the ids of the picked schemes; the button is disabled while none is picked. */
     protected onAssign(): void {
