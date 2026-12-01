@@ -14,17 +14,18 @@
             }
             @case ('no-actions') {
                 <!-- Only users who can open the Workflows portlet get the link; the message
-                     places it where its {0} is. -->
+                     places it where its {0} is. The pieces are bound with textContent, so the
+                     formatter's whitespace never reaches the sentence (Angular drops the
+                     whitespace-only text between elements): no space before the full stop. -->
                 @if ($canAccessWorkflowSchemes()) {
                     @let parts = $noActionsAdminParts();
-                    {{ parts[0] }}
+                    <span [textContent]="parts[0]"></span>
                     <a
                         class="underline"
                         [href]="workflowSchemesUrl"
-                        data-testId="sidebar-workflow-schemes-link">
-                        {{ 'edit.content.sidebar.workflow.no.actions.link' | dm }}
-                    </a>
-                    {{ parts[1] }}
+                        [textContent]="'edit.content.sidebar.workflow.no.actions.link' | dm"
+                        data-testId="sidebar-workflow-schemes-link"></a>
+                    <span [textContent]="parts[1]"></span>
                 } @else {
                     {{ 'edit.content.sidebar.workflow.no.actions' | dm }}
                 }

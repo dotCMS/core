@@ -31,6 +31,10 @@ type SelectorInputs = {
     canAccessWorkflowSchemes?: boolean | null;
 };
 
+/** Echoes the message key, followed by its arguments, so the texts can be asserted. */
+const echoMessage = (key: string, ...args: string[]) =>
+    args.length ? `${key}:${args.join(',')}` : key;
+
 /**
  * The workflow area of the Actions tab when there is no action to show yet (#38648).
  * DotMessageService echoes the key, followed by its arguments, so the texts can be asserted.
@@ -44,9 +48,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             {
                 provide: DotMessageService,
                 useValue: {
-                    get: vi.fn((key: string, ...args: string[]) =>
-                        args.length ? `${key}:${args.join(',')}` : key
-                    )
+                    get: vi.fn(echoMessage)
                 }
             }
         ],
@@ -249,6 +251,33 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(link()).toExist();
             expect(link()?.getAttribute('href')).toBe('/dotAdmin/#/c/workflow-schemes');
             expect(link()).toContainText('edit.content.sidebar.workflow.no.actions.link');
+        });
+
+        // qa final: whitespace around the link rendered "Check your workflow scheme ."
+        it('should read as one sentence around the link, with no stray spaces', () => {
+            const get = vi.mocked(spectator.inject(DotMessageService).get);
+            const texts: Record<string, string> = {
+                'edit.content.sidebar.workflow.no.actions.admin':
+                    'There are no workflow actions available for this step. Check your {0}.',
+                'edit.content.sidebar.workflow.no.actions.link': 'workflow scheme'
+            };
+            get.mockImplementation((key: string, ...args: string[]) =>
+                key in texts ? texts[key] : echoMessage(key, ...args)
+            );
+
+            try {
+                spectator = createSelector({ state: 'no-actions', canAccessWorkflowSchemes: true });
+                spectator.detectChanges();
+
+                const content = spectator.query(
+                    '[data-testid="sidebar-workflow-selector-notice"] [data-testid="sidebar-notice-content"]'
+                );
+                expect(content?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+                    'There are no workflow actions available for this step. Check your workflow scheme.'
+                );
+            } finally {
+                get.mockImplementation(echoMessage);
+            }
         });
 
         it.each([false, null])(
