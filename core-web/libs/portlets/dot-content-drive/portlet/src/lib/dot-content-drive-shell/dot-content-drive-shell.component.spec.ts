@@ -109,7 +109,10 @@ import {
     DotContentDriveSortOrder,
     DotContentDriveStatus
 } from '../shared/models';
-import { DotContentDriveNavigationService } from '../shared/services';
+import {
+    DotContentDriveExportStateService,
+    DotContentDriveNavigationService
+} from '../shared/services';
 import { provideContentDriveFieldFilterHost } from '../store/content-drive-field-filter-host';
 import { provideContentDriveFilterFacade } from '../store/content-drive-filter-facade';
 import { DotContentDriveStore } from '../store/dot-content-drive.store';
@@ -2831,6 +2834,69 @@ describe('DotContentDriveShellComponent', () => {
             spectator.flushEffects();
 
             expect(statusMessages()).toHaveLength(1);
+        });
+    });
+
+    describe('reporting an export in flight (#37900)', () => {
+        // An export builds the whole file before anything downloads, which takes a while for a
+        // large one, so it is reported in the same status toast as every other run.
+        const statusMessages = () =>
+            (messageService.add as unknown as { mock: { calls: unknown[][] } }).mock.calls
+                .map(([message]) => message as { key?: string; summary?: string })
+                .filter((message) => message.key === STATUS_TOAST_KEY);
+
+        afterEach(() => {
+            spectator.inject(DotContentDriveExportStateService).end();
+        });
+
+        it('should report an export while it runs', () => {
+            spectator.detectChanges();
+
+            spectator.inject(DotContentDriveExportStateService).start();
+            spectator.detectChanges();
+            spectator.flushEffects();
+
+            expect(statusMessages()).toEqual([
+                expect.objectContaining({
+                    summary: 'content-drive.export.toast.running',
+                    sticky: true,
+                    closable: false
+                })
+            ]);
+        });
+
+        it('should clear the status once the export answers', () => {
+            spectator.detectChanges();
+            const exportState = spectator.inject(DotContentDriveExportStateService);
+
+            exportState.start();
+            spectator.detectChanges();
+            spectator.flushEffects();
+            (messageService.clear as unknown as { mockClear: () => void }).mockClear();
+
+            exportState.end();
+            spectator.detectChanges();
+            spectator.flushEffects();
+
+            expect(messageService.clear).toHaveBeenCalledWith(STATUS_TOAST_KEY);
+        });
+
+        it('should name the run, not the export, when a run is in flight too', () => {
+            toolbarRunCountSignal.set(1);
+            toolbarRunSignal.set({
+                actionName: 'Upload',
+                total: 3,
+                labelKey: 'content-drive.upload.indicator'
+            } as DotContentDriveActionExecution);
+            spectator.detectChanges();
+
+            spectator.inject(DotContentDriveExportStateService).start();
+            spectator.detectChanges();
+            spectator.flushEffects();
+
+            expect(statusMessages().at(-1)).toEqual(
+                expect.objectContaining({ summary: 'content-drive.upload.indicator' })
+            );
         });
     });
 

@@ -134,6 +134,7 @@ import {
     DOT_CONTENT_DRIVE_VIEW_TYPE
 } from '../shared/models';
 import {
+    DotContentDriveExportStateService,
     DotContentDriveNavigationService,
     provideContentDriveNavigationOverride
 } from '../shared/services';
@@ -241,6 +242,8 @@ type DotFolderUserAccess = { canEdit: boolean; canEditPermissions: boolean };
 })
 export class DotContentDriveShellComponent implements OnDestroy {
     readonly #store = inject(DotContentDriveStore);
+    /** Whether an export is running (#37900), reported in the same status toast as a run. */
+    readonly #exportState = inject(DotContentDriveExportStateService);
 
     readonly #route = inject(ActivatedRoute);
 
@@ -1019,7 +1022,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
     #shownRunLabel: string | undefined;
 
     /**
-     * Mirrors the run in flight into the status toast.
+     * Mirrors the run in flight, or an export being built, into the status toast.
      *
      * The toolbar used to draw this itself, at the end of the filter row. It moved because the row
      * is where the user works — filter chips come and go beside it — and a status that appears and
@@ -1035,8 +1038,13 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * the app's HTTP backend does not report upload progress either.
      */
     readonly runToastSync = effect(() => {
-        const running = this.$hasRunInFlight();
-        const label = this.$actionExecutionLabel();
+        const exporting = this.#exportState.$exporting();
+        const running = this.$hasRunInFlight() || exporting;
+        // A run names itself; an export, which builds its whole file before the download starts,
+        // is reported only when no run is saying anything (#37900).
+        const label =
+            this.$actionExecutionLabel() ||
+            (exporting ? this.#dotMessageService.get('content-drive.export.toast.running') : '');
 
         untracked(() => {
             if (!running) {

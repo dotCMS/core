@@ -5,7 +5,6 @@
         <p-button
             [label]="'content-drive.export.button' | dm"
             [text]="true"
-            [loading]="$exporting()"
             [disabled]="$disabled()"
             data-testid="content-drive-export-button"
             (click)="onExport()" />

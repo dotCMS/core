@@ -371,7 +371,9 @@ describe('DotContentDriveExportButtonComponent', () => {
     });
 
     describe('while running', () => {
-        it('should show loading, stay disabled, and ignore a second click', async () => {
+        // The progress is reported by the shell's status toast, as every other run is, so the
+        // button only stays disabled: no spinner of its own.
+        it('should stay disabled without a spinner, and ignore a second click', async () => {
             // Never answers, so the export stays in flight for the whole test.
             exportService.export.mockReturnValue(new Subject<DotContentDriveExportResult>());
             await render();
@@ -379,7 +381,7 @@ describe('DotContentDriveExportButtonComponent', () => {
             spectator.click(exportButton() as HTMLElement);
             spectator.detectChanges();
 
-            expect(exportButton()).toHaveClass('p-button-loading');
+            expect(exportButton()).not.toHaveClass('p-button-loading');
             expect(exportButton()?.disabled).toBe(true);
 
             spectator.click(exportButton() as HTMLElement);
@@ -492,27 +494,26 @@ describe('DotContentDriveExportButtonComponent', () => {
         });
     });
 
-    // Each case holds the answer back until the button has shown it is loading, so the button is
-    // seen both loading and cleared: an answer that arrived synchronously could not prove that.
-    describe('loading is cleared', () => {
+    // Each case holds the answer back until the button has shown it is busy, so the button is
+    // seen both disabled and enabled again: an answer that arrived synchronously could not prove
+    // that.
+    describe('enabled again', () => {
         let answer: Subject<DotContentDriveExportResult>;
 
-        /** Clicks Export and checks the button is loading while the answer is held back. */
-        const clickAndExpectLoading = async () => {
+        /** Clicks Export and checks the button is disabled while the answer is held back. */
+        const clickAndExpectBusy = async () => {
             await render();
 
             spectator.click(exportButton() as HTMLElement);
             spectator.detectChanges();
 
-            expect(exportButton()).toHaveClass('p-button-loading');
             expect(exportButton()?.disabled).toBe(true);
         };
 
         /** Checks the button is back to its idle state, ready for another export. */
-        const expectNotLoading = () => {
+        const expectIdle = () => {
             spectator.detectChanges();
 
-            expect(exportButton()).not.toHaveClass('p-button-loading');
             expect(exportButton()?.disabled).toBe(false);
         };
 
@@ -521,30 +522,30 @@ describe('DotContentDriveExportButtonComponent', () => {
             exportService.export.mockReturnValue(answer);
         });
 
-        it('should clear loading after a file is downloaded', async () => {
-            await clickAndExpectLoading();
+        it('should be enabled again after a file is downloaded', async () => {
+            await clickAndExpectBusy();
 
             answer.next(FILE_RESULT);
             answer.complete();
 
-            expectNotLoading();
+            expectIdle();
         });
 
-        it('should clear loading when there is nothing to export', async () => {
-            await clickAndExpectLoading();
+        it('should be enabled again when there is nothing to export', async () => {
+            await clickAndExpectBusy();
 
             answer.next(EMPTY_RESULT);
             answer.complete();
 
-            expectNotLoading();
+            expectIdle();
         });
 
-        it('should clear loading when the export fails', async () => {
-            await clickAndExpectLoading();
+        it('should be enabled again when the export fails', async () => {
+            await clickAndExpectBusy();
 
             answer.error(new Error(SERVER_MESSAGE));
 
-            expectNotLoading();
+            expectIdle();
         });
     });
 
@@ -579,10 +580,9 @@ describe('DotContentDriveExportButtonComponent', () => {
             otherFixture.detectChanges();
         };
 
-        /** Checks the new instance shows the running export: loading, and not clickable. */
-        const expectOtherLoading = () => {
+        /** Checks the new instance knows an export is running: it is not clickable. */
+        const expectOtherBusy = () => {
             expect(otherExportButton()).toBeTruthy();
-            expect(otherExportButton()).toHaveClass('p-button-loading');
             expect(otherExportButton()?.disabled).toBe(true);
         };
 
@@ -591,10 +591,10 @@ describe('DotContentDriveExportButtonComponent', () => {
             exportService.export.mockReturnValue(answer);
         });
 
-        it('should show the new button loading and disabled while the export runs', async () => {
+        it('should show the new button disabled while the export runs', async () => {
             await exportThenSelect();
 
-            expectOtherLoading();
+            expectOtherBusy();
         });
 
         it('should not start a second export when the new button is clicked', async () => {
@@ -605,7 +605,7 @@ describe('DotContentDriveExportButtonComponent', () => {
             expect(exportService.export).toHaveBeenCalledTimes(1);
         });
 
-        // Each case first sees the new button loading, so an instance that was never blocked
+        // Each case first sees the new button disabled, so an instance that was never blocked
         // cannot pass by being enabled from the start.
         describe('once the export ends', () => {
             it.each([
@@ -629,12 +629,11 @@ describe('DotContentDriveExportButtonComponent', () => {
                 }
             ])('should enable the new button again when $outcome', async ({ end }) => {
                 await exportThenSelect();
-                expectOtherLoading();
+                expectOtherBusy();
 
                 end();
                 otherFixture.detectChanges();
 
-                expect(otherExportButton()).not.toHaveClass('p-button-loading');
                 expect(otherExportButton()?.disabled).toBe(false);
             });
         });

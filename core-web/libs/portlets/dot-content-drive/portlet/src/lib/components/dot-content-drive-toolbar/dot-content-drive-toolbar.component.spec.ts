@@ -810,10 +810,9 @@ describe('DotContentDriveToolbarComponent', () => {
                 spectator.detectChanges();
             };
 
-            /** Checks the Export button showing now is loading and cannot be clicked. */
+            /** Checks the Export button showing now knows an export runs: it cannot be clicked. */
             const expectExportBlocked = () => {
                 expect(exportButton()).toBeTruthy();
-                expect(exportButton()).toHaveClass('p-button-loading');
                 expect(exportButton()?.disabled).toBe(true);
             };
 
@@ -869,7 +868,6 @@ describe('DotContentDriveToolbarComponent', () => {
                 answer.complete();
                 spectator.detectChanges();
 
-                expect(exportButton()).not.toHaveClass('p-button-loading');
                 expect(exportButton()?.disabled).toBe(false);
             });
         });
