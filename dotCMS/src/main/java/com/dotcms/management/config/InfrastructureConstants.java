@@ -44,14 +44,4 @@ public final class InfrastructureConstants {
          public static final String STRICT_CHECK_PROPERTY = "management.port.strict.check.enabled";
      }
     
-    /**
-     * HTTP headers used for proxy detection.
-     */
-    public static final class Headers {
-        private Headers() {}
-        
-        public static final String X_FORWARDED_PORT = "X-Forwarded-Port";
-        public static final String X_ORIGINAL_PORT = "X-Original-Port";
-    }
-    
 } 

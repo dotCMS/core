@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "7b8ac411-5a81-5339-86e7-c469663d995a",
 		"name": "ManagementEndpoints",
-		"description": "Checks that /dotmgt/* is served only on the management port.\n\n{{serverURL}} is the main port and {{managementURL}} the management port; the runner passes both (postman.server.url and postman.management.url in dotcms-postman/pom.xml).\n\nmanagementPort and regularPort are the ports inside the container (CMS_MANAGEMENT_PORT and the HTTP connector). The server compares X-Forwarded-Port with these, not with the host ports Docker publishes, so they stay 8090 and 8080 whatever host ports the stack uses.\n\nA refused or unknown management request gets dotCMS's generic not-found page (the filter sends a bare 404), so the tests check for that page rather than a specific message.",
+		"description": "Checks that /dotmgt/* is served only on the management port.\n\n{{serverURL}} is the main port and {{managementURL}} the management port; the runner passes both (postman.server.url and postman.management.url in dotcms-postman/pom.xml).\n\nmanagementPort and regularPort are the ports inside the container (CMS_MANAGEMENT_PORT and the HTTP connector). The server decides on the port of the connector that accepted the request, which is the container port, not the host port Docker publishes; request headers naming a port do not change the decision. So they stay 8090 and 8080 whatever host ports the stack uses.\n\nA refused or unknown management request gets dotCMS's generic not-found page (the filter sends a bare 404), so the tests check for that page rather than a specific message.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"item": [
@@ -573,6 +573,43 @@
 							"path": [
 								"dotmgt",
 								"livez"
+							]
+						},
+						"auth": {
+							"type": "noauth"
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "health without auth is unauthorized",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 401\", function () {",
+									"    pm.response.to.have.status(401);",
+									"});",
+									"pm.test(\"Body carries no health data\", function () {",
+									"    pm.expect(pm.response.text()).to.not.include('\"checks\"');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{managementURL}}/dotmgt/health",
+							"host": [
+								"{{managementURL}}"
+							],
+							"path": [
+								"dotmgt",
+								"health"
 							]
 						},
 						"auth": {

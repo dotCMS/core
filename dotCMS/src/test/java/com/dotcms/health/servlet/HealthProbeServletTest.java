@@ -8,7 +8,11 @@ import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.health.config.HealthEndpointConstants;
+import com.dotcms.rest.InitDataObject;
+import com.dotcms.rest.WebResource;
+import com.dotcms.rest.exception.SecurityException;
 import com.dotmarketing.util.Config;
+import com.liferay.portal.model.User;
 import org.junit.Before;
 import org.junit.After;
 import org.junit.Test;
@@ -256,4 +260,152 @@ public class HealthProbeServletTest {
         printWriter.flush();
         assertEquals("not ready", responseWriter.toString());
     }
-} 
+
+    /**
+     * Gives the servlet a {@link WebResource} that resolves every request to the given user, and
+     * turns on the authentication requirement for the detailed health information.
+     *
+     * @param user the user the request resolves to, or {@code null} for none
+     * @return the mocked {@link WebResource}
+     */
+    private WebResource requireAuthenticationResolvingTo(final User user) throws Exception {
+        Config.setProperty("health.detailed.authentication.required", "true");
+        final WebResource webResource = mock(WebResource.class);
+        final InitDataObject initData = mock(InitDataObject.class);
+        when(initData.getUser()).thenReturn(user);
+        when(webResource.init(isNull(), any(HttpServletRequest.class), any(HttpServletResponse.class),
+                anyBoolean(), isNull())).thenReturn(initData);
+        setWebResource(webResource);
+        return webResource;
+    }
+
+    private void setWebResource(final WebResource webResource) throws Exception {
+        final java.lang.reflect.Field field = HealthProbeServlet.class.getDeclaredField("webResource");
+        field.setAccessible(true);
+        field.set(servlet, webResource);
+    }
+
+    private void healthIsUp() {
+        when(healthStateManager.getCurrentHealth()).thenReturn(HealthResponse.builder()
+                .status(HealthStatus.UP)
+                .checks(Collections.emptyList())
+                .timestamp(Instant.now())
+                .build());
+    }
+
+    @Test
+    public void testHealthWithoutAuthenticatedUserIsUnauthorized() throws Exception {
+        // Given the requirement is on and the request carries no credentials
+        final User anonymous = mock(User.class);
+        when(anonymous.isAnonymousUser()).thenReturn(true);
+        requireAuthenticationResolvingTo(anonymous);
+        when(request.getServletPath()).thenReturn(HealthEndpointConstants.Endpoints.HEALTH);
+        healthIsUp();
+
+        // When the detailed information is requested
+        servlet.doManagementGet(request, response);
+
+        // Then it is refused and nothing is built
+        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        verify(healthStateManager, never()).getCurrentHealth();
+    }
+
+    @Test
+    public void testHealthWithNoResolvedUserIsUnauthorized() throws Exception {
+        requireAuthenticationResolvingTo(null);
+        when(request.getServletPath()).thenReturn(HealthEndpointConstants.Endpoints.HEALTH);
+        healthIsUp();
+
+        servlet.doManagementGet(request, response);
+
+        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        verify(healthStateManager, never()).getCurrentHealth();
+    }
+
+    @Test
+    public void testHealthForNonAdministratorIsForbidden() throws Exception {
+        // Given the requirement is on and the request belongs to a user who is not an administrator
+        final User user = mock(User.class);
+        when(user.isAnonymousUser()).thenReturn(false);
+        when(user.isAdmin()).thenReturn(false);
+        requireAuthenticationResolvingTo(user);
+        when(request.getServletPath()).thenReturn(HealthEndpointConstants.Endpoints.HEALTH);
+        healthIsUp();
+
+        servlet.doManagementGet(request, response);
+
+        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
+        verify(healthStateManager, never()).getCurrentHealth();
+    }
+
+    @Test
+    public void testHealthForAdministratorIsServed() throws Exception {
+        final User admin = mock(User.class);
+        when(admin.isAnonymousUser()).thenReturn(false);
+        when(admin.isAdmin()).thenReturn(true);
+        requireAuthenticationResolvingTo(admin);
+        when(request.getServletPath()).thenReturn(HealthEndpointConstants.Endpoints.HEALTH);
+        healthIsUp();
+
+        servlet.doManagementGet(request, response);
+
+        verify(response).setStatus(HttpServletResponse.SC_OK);
+        verify(response).setContentType("application/json");
+        verify(healthStateManager).getCurrentHealth();
+    }
+
+    @Test
+    public void testHealthWithRejectedCredentialsIsUnauthorized() throws Exception {
+        // Given the requirement is on and the credentials sent are not accepted
+        final WebResource webResource = requireAuthenticationResolvingTo(null);
+        when(webResource.init(isNull(), any(HttpServletRequest.class), any(HttpServletResponse.class),
+                anyBoolean(), isNull())).thenThrow(new SecurityException("Invalid credentials"));
+        when(request.getServletPath()).thenReturn(HealthEndpointConstants.Endpoints.HEALTH);
+        healthIsUp();
+
+        servlet.doManagementGet(request, response);
+
+        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        verify(response, never()).setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        verify(healthStateManager, never()).getCurrentHealth();
+    }
+
+    @Test
+    public void testLivenessDoesNotResolveUserWhenAuthenticationRequired() throws Exception {
+        // Given the requirement is on
+        final WebResource webResource = requireAuthenticationResolvingTo(null);
+        when(healthStateManager.getLivenessHealth()).thenReturn(HealthResponse.builder()
+                .status(HealthStatus.UP)
+                .checks(Collections.emptyList())
+                .timestamp(Instant.now())
+                .build());
+        when(request.getServletPath()).thenReturn(HealthEndpointConstants.Endpoints.LIVENESS);
+
+        // When liveness is requested without credentials
+        servlet.doManagementGet(request, response);
+
+        // Then it answers and no user is resolved
+        verify(response).setStatus(HttpServletResponse.SC_OK);
+        verifyNoInteractions(webResource);
+        printWriter.flush();
+        assertEquals(HealthEndpointConstants.Responses.ALIVE_RESPONSE, responseWriter.toString());
+    }
+
+    @Test
+    public void testReadinessDoesNotResolveUserWhenAuthenticationRequired() throws Exception {
+        final WebResource webResource = requireAuthenticationResolvingTo(null);
+        when(healthStateManager.getReadinessHealth()).thenReturn(HealthResponse.builder()
+                .status(HealthStatus.UP)
+                .checks(Collections.emptyList())
+                .timestamp(Instant.now())
+                .build());
+        when(request.getServletPath()).thenReturn(HealthEndpointConstants.Endpoints.READINESS);
+
+        servlet.doManagementGet(request, response);
+
+        verify(response).setStatus(HttpServletResponse.SC_OK);
+        verifyNoInteractions(webResource);
+        printWriter.flush();
+        assertEquals(HealthEndpointConstants.Responses.READY_RESPONSE, responseWriter.toString());
+    }
+}

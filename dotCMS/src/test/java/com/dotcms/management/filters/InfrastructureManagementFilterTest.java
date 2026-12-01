@@ -77,7 +77,6 @@ public class InfrastructureManagementFilterTest extends UnitTestBase {
         String requestURI = HealthEndpointConstants.Endpoints.LIVENESS;
         when(request.getRequestURI()).thenReturn(requestURI);
         when(request.getLocalPort()).thenReturn(InfrastructureConstants.Ports.DEFAULT_APPLICATION_PORT); // Application connector, not the management one
-        when(request.getHeader(InfrastructureConstants.Headers.X_FORWARDED_PORT)).thenReturn(null); // No proxy headers
 
         // Execute
         filter.doFilter(request, response, chain);
@@ -99,7 +98,6 @@ public class InfrastructureManagementFilterTest extends UnitTestBase {
         when(request.getRequestURI()).thenReturn("/x/%2e%2e" + HealthEndpointConstants.Endpoints.LIVENESS);
         when(request.getServletPath()).thenReturn(HealthEndpointConstants.Endpoints.LIVENESS);
         when(request.getLocalPort()).thenReturn(InfrastructureConstants.Ports.DEFAULT_APPLICATION_PORT);
-        when(request.getHeader(InfrastructureConstants.Headers.X_FORWARDED_PORT)).thenReturn(null);
 
         filter.doFilter(request, response, chain);
 

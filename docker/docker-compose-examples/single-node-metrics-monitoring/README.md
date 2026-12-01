@@ -63,9 +63,13 @@ docker-compose logs -f dotcms
 | Service | URL | Credentials              |
 |---------|-----|--------------------------|
 | **dotCMS** | http://localhost:8082 | admin / admin            |
-| **dotCMS Health** | http://localhost:8090/dotmgt/health | N/A (health endpoint)    |
+| **dotCMS Health** | http://localhost:8090/dotmgt/health | CMS Administrator API token |
 | **Prometheus** | http://localhost:9090 | N/A                      |
 | **Grafana** | http://localhost:3000 | admin@dotcms.com / admin |
+
+The detailed health endpoint needs a CMS Administrator API token: create one for the admin user
+(Settings → Users → API Access Tokens) and
+`export ADMIN_API_TOKEN=<token>` before running the `curl` examples below.
 
 ### **4. Validate the Setup**
 ```bash
@@ -75,7 +79,7 @@ docker-compose logs -f dotcms
 # Or test individual endpoints manually
 curl http://localhost:8090/dotmgt/livez    # Should return "alive"
 curl http://localhost:8090/dotmgt/readyz   # Should return "ready" 
-curl http://localhost:8090/dotmgt/health   # JSON health details
+curl -H "Authorization: Bearer $ADMIN_API_TOKEN" http://localhost:8090/dotmgt/health   # JSON health details
 
 # Verify Kubernetes tags are working in metrics
 curl -s http://localhost:8090/dotmgt/metrics | grep k8s_pod
@@ -203,7 +207,7 @@ spec:
 # Test all health endpoints
 curl http://localhost:8090/dotmgt/livez    # "alive" (liveness check)
 curl http://localhost:8090/dotmgt/readyz   # "ready" (readiness check)  
-curl http://localhost:8090/dotmgt/health   # JSON (detailed health)
+curl -H "Authorization: Bearer $ADMIN_API_TOKEN" http://localhost:8090/dotmgt/health   # JSON (detailed health)
 
 # Test timing performance
 curl -w "Time: %{time_total}s\n" http://localhost:8090/dotmgt/livez
@@ -458,7 +462,7 @@ curl -w "Time: %{time_total}s\n" http://localhost:8090/dotmgt/livez
 curl -w "Time: %{time_total}s\n" http://localhost:8090/dotmgt/readyz
 
 # Full health status with timing
-curl -w "Time: %{time_total}s\n" http://localhost:8090/dotmgt/health
+curl -w "Time: %{time_total}s\n" -H "Authorization: Bearer $ADMIN_API_TOKEN" http://localhost:8090/dotmgt/health
 
 # Metrics endpoint (may take a few seconds)
 curl -w "Time: %{time_total}s\n" http://localhost:8090/dotmgt/metrics

@@ -148,8 +148,8 @@ PostgreSQL and OpenSearch publish **no** ports — they are reachable only from 
 network, so running your own Postgres or OpenSearch on the usual ports does not conflict.
 
 > **Why 8090 is loopback-only.** It serves `/dotmgt/livez`, `/dotmgt/readyz`, `/dotmgt/health` and
-> `/dotmgt/metrics`, and dotCMS authorizes those purely by the port a request arrives on — there is
-> no credential check and no IP allow-list. Binding it to `0.0.0.0` would expose your instance's
+> `/dotmgt/metrics`. dotCMS authorizes those by the port a request arrives on; only `/dotmgt/health`
+> also asks for CMS Administrator credentials, and there is no IP allow-list. Binding it to `0.0.0.0` would expose your instance's
 > health and metrics to everyone on your network. It is bound to `127.0.0.1` deliberately; do not
 > "fix" it to a wildcard.
 

@@ -7,7 +7,7 @@ The dotCMS Infrastructure Management System provides **secure, high-performance 
 ### **Key Features**
 - ✅ **Port-Based Security**: All infrastructure endpoints isolated on dedicated management port
 - ✅ **High Performance**: Sub-5ms response times with minimal filter processing
-- ✅ **Docker/Proxy Compatible**: Full support for containerized deployments
+- ✅ **Docker Compatible**: Docker port mapping works; a proxy must forward to the management port itself
 - ✅ **Centralized Constants**: Zero magic strings through hierarchical constants architecture
 - ✅ **Extensible Design**: Easy addition of new management services
 
@@ -23,7 +23,7 @@ The system provides essential monitoring endpoints for Kubernetes and infrastruc
 |------|---------|----------|------|
 | `/dotmgt/livez` | Kubernetes liveness probe | `alive` \| `unhealthy` | 8090 |
 | `/dotmgt/readyz` | Kubernetes readiness probe | `ready` \| `not ready` | 8090 |
-| `/dotmgt/health` | Detailed health status | JSON health details | 8090 |
+| `/dotmgt/health` | Detailed health status (CMS Administrator credentials unless `health.detailed.authentication.required=false`) | JSON health details | 8090 |
 
 ### **Request Flow**
 
@@ -325,7 +325,9 @@ public class HealthProbeServlet extends AbstractManagementServlet {
         }
         
         if (HealthEndpointConstants.Endpoints.HEALTH.equals(endpoint)) {
-            handleFullHealth(request, response);
+            if (requireAuthentication(request, response)) { // CMS Administrator, unless turned off
+                handleFullHealth(request, response);
+            }
             return;
         }
         
@@ -443,7 +445,10 @@ The `InfrastructureManagementFilter` provides:
 # Test infrastructure endpoints on management port
 curl http://localhost:8090/dotmgt/livez   # → "alive"
 curl http://localhost:8090/dotmgt/readyz  # → "ready" 
-curl http://localhost:8090/dotmgt/health  # → JSON health details
+curl -H "Authorization: Bearer $ADMIN_API_TOKEN" http://localhost:8090/dotmgt/health  # → JSON health details
+curl http://localhost:8090/dotmgt/health  # → 401 without credentials
+# Send credentials only over loopback, a private network or TLS: the management connector is plain HTTP.
+# Prefer a dedicated, revocable API token for the monitoring user over a password.
 
 # Verify port isolation (should be blocked)
 curl http://localhost:8080/dotmgt/livez   # → 404 "Management endpoints are only available on the management port"

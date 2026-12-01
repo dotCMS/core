@@ -14,7 +14,7 @@ import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
-import com.dotmarketing.business.APILocator;
+import com.dotcms.rest.exception.SecurityException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -110,7 +110,9 @@ public class HealthProbeServlet extends AbstractManagementServlet {
         }
         
         if (HealthEndpointConstants.Endpoints.HEALTH.equals(endpoint)) {
-            handleFullHealth(request, response);
+            if (requireAuthentication(request, response)) {
+                handleFullHealth(request, response);
+            }
             return;
         }
         
@@ -125,49 +127,68 @@ public class HealthProbeServlet extends AbstractManagementServlet {
     }
     
     /**
-     * Requires authentication for detailed health endpoints.
-     * Non-anonymous users (any authenticated user) can access detailed health information.
-     * 
-     * @param request HTTP request
-     * @param response HTTP response
-     * @return true if authenticated, false if authentication failed (response already set)
-     * @throws IOException if writing error response fails
+     * Decides whether the caller may read the detailed health report. When
+     * {@code health.detailed.authentication.required} is {@code true} (the default), only a CMS
+     * Administrator may read it, as with {@code /api/v1/health}. A request with no user or with
+     * credentials that are not accepted gets 401, and a user who is not a CMS Administrator gets
+     * 403. The liveness and readiness probes never call this.
+     *
+     * @param request  the HTTP request
+     * @param response the HTTP response; its status and body are set when access is refused
+     * @return {@code true} when the report may be written, {@code false} when the response has
+     *         already been set
+     * @throws IOException if writing the refusal fails
      */
-    private boolean requireAuthentication(HttpServletRequest request, HttpServletResponse response) 
+    private boolean requireAuthentication(final HttpServletRequest request, final HttpServletResponse response)
             throws IOException {
-        try {
-            // Check if authentication is disabled via configuration
-            boolean authRequired = Config.getBooleanProperty("health.detailed.authentication.required", true);
-            if (!authRequired) {
-                Logger.debug(this, "Authentication disabled for detailed health endpoints via configuration");
-                return true;
-            }
-            
-            // Initialize authentication
-            InitDataObject initData = webResource.init(null, request, response, false, null);
-            User user = initData.getUser();
-            
-            // Check if user is authenticated (not anonymous)
-            if (user == null || APILocator.getUserAPI().getAnonymousUser().equals(user)) {
-                Logger.debug(this, "Anonymous user attempted to access detailed health endpoint: " + request.getRequestURI());
-                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                response.setContentType("text/plain");
-                response.setCharacterEncoding(CHARSET_UTF8);
-                response.getWriter().write("Authentication required for detailed health information");
-                return false;
-            }
-            
-            Logger.debug(this, "Authenticated user accessing detailed health endpoint: " + user.getEmailAddress());
+        final boolean authRequired = Config.getBooleanProperty("health.detailed.authentication.required", true);
+        if (!authRequired) {
+            Logger.debug(this, "Authentication disabled for detailed health endpoints via configuration");
             return true;
-            
-        } catch (Exception e) {
-            Logger.error(this, "Authentication error for health endpoint: " + e.getMessage(), e);
-            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            response.setContentType("text/plain");
-            response.setCharacterEncoding(CHARSET_UTF8);
-            response.getWriter().write("Authentication service temporarily unavailable");
+        }
+
+        final User user;
+        try {
+            final InitDataObject initData = webResource.init(null, request, response, false, null);
+            user = initData.getUser();
+        } catch (final SecurityException e) {
+            Logger.debug(this, () -> "Credentials not accepted for the detailed health endpoint");
+            writeRefusal(response, HttpServletResponse.SC_UNAUTHORIZED,
+                    "Authentication required for detailed health information");
             return false;
         }
+
+        if (user == null || user.isAnonymousUser()) {
+            Logger.debug(this, () -> "No authenticated user for the detailed health endpoint");
+            writeRefusal(response, HttpServletResponse.SC_UNAUTHORIZED,
+                    "Authentication required for detailed health information");
+            return false;
+        }
+
+        if (!user.isAdmin()) {
+            Logger.debug(this, () -> "User " + user.getUserId() + " is not allowed to read detailed health");
+            writeRefusal(response, HttpServletResponse.SC_FORBIDDEN,
+                    "Administrator access required for detailed health information");
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Writes a plain-text refusal with the given status.
+     *
+     * @param response the HTTP response
+     * @param status   the HTTP status to send
+     * @param message  the body to write
+     * @throws IOException if writing the body fails
+     */
+    private void writeRefusal(final HttpServletResponse response, final int status, final String message)
+            throws IOException {
+        response.setStatus(status);
+        response.setContentType("text/plain");
+        response.setCharacterEncoding(CHARSET_UTF8);
+        response.getWriter().write(message);
     }
     
     /**

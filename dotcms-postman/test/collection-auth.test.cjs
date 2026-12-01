@@ -821,7 +821,7 @@ for (const [file, actor, creation, count] of [
 test('management port denials accept generic HTML or plain 404, never health data', () => {
   const denials = requests.filter((r) => r.file === 'ManagementEndpoints.postman_collection.json' &&
     r.node.event?.some((e) => eventCode(e).includes('generic not-found response')));
-  assert.equal(denials.length, 7, 'Keep all management path denial checks');
+  assert.equal(denials.length, 9, 'Keep all management path denial checks');
   for (const request of denials) {
     const code = request.node.event.filter((e) => e.listen === 'test').map(eventCode).join('\n');
     for (const [body, passes] of [
