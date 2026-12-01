@@ -167,7 +167,7 @@ public class CategoryFullHandler implements IHandler {
 
         PushPublishLogger.log(getClass(), PushPublishHandler.CATEGORY, PushPublishAction.PUBLISH,
                                 object.getIdentifier(), object.getInode(), object.getCategoryName(), config.getId());
-    	Logger.info(this, "* Handled category '"+ object.getInode() +"' ("+ categoryHandledCounter +")");
+    	Logger.debug(this, () -> "* Handled category '"+ object.getInode() +"' ("+ categoryHandledCounter +")");
     }
 
     @WrapInTransaction

@@ -422,7 +422,7 @@ public class PortalRequestProcessor extends TilesRequestProcessor {
 				else{
 					UserUtil.setLastHost(user, null);
 					req.getSession().removeAttribute(com.dotmarketing.util.WebKeys.CMS_SELECTED_HOST_ID);
-					Logger.info(this.getClass(), "user " + user.getUserId() + " does not have permission to host " +req.getParameter("host_id"));
+					Logger.debug(this.getClass(), "user " + user.getUserId() + " does not have permission to host " +req.getParameter("host_id"));
 				}
 			}
 			catch(Exception e){
