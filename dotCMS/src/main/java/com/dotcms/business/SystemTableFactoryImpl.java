@@ -99,7 +99,14 @@ public class SystemTableFactoryImpl  implements SystemTableFactory, CacheableEag
         return CacheableEagerFactory.super.find(key);
     }
 
+    /**
+     * Reloads the cache from the database and closes any connection opened by this call.
+     *
+     * @return all system table entries
+     * @throws DotDataException if the database read fails
+     */
     @Override
+    @CloseDBIfOpened
     public Map<String, Object> findAll() throws DotDataException {
         return CacheableEagerFactory.super.findAll();
     }

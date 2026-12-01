@@ -3,6 +3,7 @@ package com.dotcms.content.elasticsearch.business;
 import static com.dotcms.content.elasticsearch.business.ESMappingAPIImpl.dateFormat;
 import static com.dotcms.content.elasticsearch.business.ESMappingAPIImpl.datetimeFormat;
 
+import com.google.common.base.CharMatcher;
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.cache.FieldsCache;
 import com.dotmarketing.portlets.structure.model.Field;
@@ -74,6 +75,8 @@ public final class LuceneQueryDateTimeFormatter {
     private static final List<String> LUCENE_TIME_FORMAT_PATTERNS = new ArrayList<>(
             Arrays.asList("hh:mm:ssa", "hh:mm:ss a", "HH:mm:ss", "hh:mma", "hh:mm a", "HH:mm"));
 
+    private static final CharMatcher CLAUSE_PUNCTUATION = CharMatcher.anyOf("+-()").precomputed();
+
     // Patterns are shared; each query gets its own mutable matchers.
     private static final Pattern CONTENT_TYPE_CLAUSE = Pattern.compile("\\S+\\.\\S+:\\S*");
     private static final Pattern TIME_TOKEN = Pattern.compile("\\d+:\\S*");
@@ -99,7 +102,8 @@ public final class LuceneQueryDateTimeFormatter {
             queryResult = queryResult.replace(" ]", "]");
         }
 
-        final String clausesStr = RegEX.replaceAll(queryResult, "", "[\\+\\-\\(\\)]*");
+        // Strip punctuation only for tokenization; keep it in the query returned to search.
+        final String clausesStr = CLAUSE_PUNCTUATION.removeFrom(queryResult);
         final String[] tokens = clausesStr.split(" ");
         final List<String> clauses = new ArrayList<>();
         final var contentTypeClause = CONTENT_TYPE_CLAUSE.matcher("");
