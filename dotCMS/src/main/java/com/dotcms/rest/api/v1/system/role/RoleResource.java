@@ -1098,7 +1098,9 @@ public class RoleResource implements Serializable {
 		operationId = "loadRoleByRoleId",
 		summary = "Load role by role ID",
 		description = "Load role based on the role id with optional children roles. Requires the "
-				+ "Roles or Users portlet, or EDIT_PERMISSIONS on the asset named by permissionable."
+				+ "Roles or Users portlet, or EDIT_PERMISSIONS on the asset named by permissionable. "
+				+ "A caller admitted through permissionable may not read personal roles or their "
+				+ "root, and gets 0 for every user count."
 	)
 	@ApiResponses(value = {
 		@ApiResponse(responseCode = "200", 
@@ -1113,9 +1115,10 @@ public class RoleResource implements Serializable {
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "403", 
 					description = "Forbidden - backend user with the Roles or Users portlet, or "
-							+ "EDIT_PERMISSIONS on the permissionable asset, required",
+							+ "EDIT_PERMISSIONS on the permissionable asset, required; personal "
+							+ "roles take the Roles or Users portlet",
 					content = @Content(mediaType = "application/json")),
-		@ApiResponse(responseCode = "404", 
+		@ApiResponse(responseCode = "404",
 					description = "Role not found",
 					content = @Content(mediaType = "application/json"))
 	})
@@ -1135,7 +1138,7 @@ public class RoleResource implements Serializable {
 		final User user = new WebResource.InitBuilder(this.webResource).requiredBackendUser(true)
 				.requiredFrontendUser(false).requestAndResponse(request, response)
 				.rejectWhenNoUser(true).init().getUser();
-		this.checkCanReadRoles(user, permissionable, "GET /v1/roles/{roleid}");
+		final boolean readsRoles = this.checkCanReadRoles(user, permissionable, "GET /v1/roles/{roleid}");
 
 		final Role role = this.roleAPI.loadRoleById(roleId);
 
@@ -1143,9 +1146,15 @@ public class RoleResource implements Serializable {
 
 			throw new DoesNotExistException("The role: " + roleId + " does not exists");
 		}
+		if (!readsRoles && this.isPersonalRoleOrUsersRoot(role)) {
+
+			Logger.warn(this, "User '" + user.getUserId() + "' may not read personal role '"
+					+ roleId + "' through an asset's permissions");
+			throw new ForbiddenException("Reading personal roles requires the Roles or Users portlet");
+		}
 
 		return Response.ok(new ResponseEntityRoleDetailView(
-				this.roleHelper.toRoleViews(List.of(role), loadChildrenRoles, this.roleAPI)
+				this.roleHelper.toRoleViews(List.of(role), loadChildrenRoles, readsRoles, this.roleAPI)
 						.get(0))).build();
 
 	}
@@ -1168,7 +1177,8 @@ public class RoleResource implements Serializable {
 		summary = "Load root roles",
 		description = "Loads the root roles with optional children roles, or with the whole "
 				+ "hierarchy when fullHierarchy is true. Requires the Roles or Users portlet, or "
-				+ "EDIT_PERMISSIONS on the asset named by permissionable."
+				+ "EDIT_PERMISSIONS on the asset named by permissionable. A caller admitted through "
+				+ "permissionable gets 0 for every user count."
 	)
 	@ApiResponses(value = {
 		@ApiResponse(responseCode = "200", 
@@ -1199,13 +1209,13 @@ public class RoleResource implements Serializable {
 		final User user = new WebResource.InitBuilder(this.webResource).requiredBackendUser(true)
 				.requiredFrontendUser(false).requestAndResponse(request, response)
 				.rejectWhenNoUser(true).init().getUser();
-		this.checkCanReadRoles(user, permissionable, "GET /v1/roles");
+		final boolean readsRoles = this.checkCanReadRoles(user, permissionable, "GET /v1/roles");
 
 		final List<Role> rootRoles = this.roleAPI.findRootRoles();
 
 		return Response.ok(new ResponseEntityRoleViewListView(fullHierarchy
-				? this.roleHelper.toRoleHierarchyViews(rootRoles, this.roleAPI)
-				: this.roleHelper.toRoleViews(rootRoles, loadChildrenRoles, this.roleAPI))).build();
+				? this.roleHelper.toRoleHierarchyViews(rootRoles, readsRoles, this.roleAPI)
+				: this.roleHelper.toRoleViews(rootRoles, loadChildrenRoles, readsRoles, this.roleAPI))).build();
 	}
 
 	/**
@@ -1445,19 +1455,39 @@ public class RoleResource implements Serializable {
 	 * @param user           the user making the request
 	 * @param permissionable the id of the asset the caller is editing permissions on, or null
 	 * @param endpoint       the endpoint being called, for the log
+	 * @return {@code true} when the caller holds the Roles or Users portlet (or is an
+	 *         administrator), {@code false} when only the named asset lets them read roles
 	 * @throws ForbiddenException when the caller may not read roles
 	 * @throws DotDataException   if the caller's portlets or permissions cannot be read
 	 */
-	private void checkCanReadRoles(final User user, final String permissionable,
-								   final String endpoint) throws DotDataException {
+	private boolean checkCanReadRoles(final User user, final String permissionable,
+									  final String endpoint) throws DotDataException {
 
-		if (this.roleAPI.canReadRoles(user)
-				|| this.roleHelper.canEditPermissionsOf(permissionable, user)) {
-			return;
+		if (this.roleAPI.canReadRoles(user)) {
+			return true;
+		}
+		if (this.roleHelper.canEditPermissionsOf(permissionable, user)) {
+			return false;
 		}
 		Logger.warn(this, "User '" + user.getUserId() + "' may not read roles through " + endpoint
 				+ ": it takes the Roles or Users portlet, or edit-permissions on the named asset");
 		throw new ForbiddenException("Reading roles requires the Roles or Users portlet");
+	}
+
+	/**
+	 * Whether the role is the root of the personal roles or one user's personal role. Personal
+	 * roles name the users of the system, so a caller who reads roles only to grant them on an
+	 * asset does not get them; the Permissions tab adds a single user through its user selector.
+	 *
+	 * @param role the role being read
+	 * @return {@code true} for the personal roles root and its children
+	 * @throws DotDataException if the personal roles root cannot be loaded
+	 */
+	private boolean isPersonalRoleOrUsersRoot(final Role role) throws DotDataException {
+
+		final Role usersRoot = this.roleAPI.loadRoleByKey(RoleAPI.USERS_ROOT_ROLE_KEY);
+		return null != usersRoot && (usersRoot.getId().equals(role.getId())
+				|| usersRoot.getId().equals(role.getParent()));
 	}
 
 	/**

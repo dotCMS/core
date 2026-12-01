@@ -586,6 +586,26 @@ public class RoleHelper {
     public List<RoleView> toRoleViews(final List<Role> roles, final boolean loadChildrenRoles,
                                       final RoleAPI roleAPI) throws DotDataException {
 
+        return toRoleViews(roles, loadChildrenRoles, true, roleAPI);
+    }
+
+    /**
+     * Builds the {@link RoleView}s for the given roles as {@link #toRoleViews(List, boolean, RoleAPI)}
+     * does, with every user count left at 0 when the counts are not to be shown. How many users
+     * hold a role is role membership, which a caller reading roles only to grant them on an asset
+     * may not see.
+     *
+     * @param roles             the roles to build views for, order is preserved
+     * @param loadChildrenRoles when true, each role's direct children are hydrated as child views
+     * @param includeUserCounts when false, no count is queried and every view carries 0
+     * @param roleAPI           the {@link RoleAPI} used to load children and resolve counts
+     * @return the views in the same order as the given roles
+     * @throws DotDataException if loading a child role or the count query fails
+     */
+    public List<RoleView> toRoleViews(final List<Role> roles, final boolean loadChildrenRoles,
+                                      final boolean includeUserCounts,
+                                      final RoleAPI roleAPI) throws DotDataException {
+
         final List<String> allRoleIds = new ArrayList<>();
         final Map<String, List<Role>> childrenByParentId = new LinkedHashMap<>();
 
@@ -611,7 +631,8 @@ public class RoleHelper {
             }
         }
 
-        final Map<String, Integer> userCounts = roleAPI.countUsersByRoleIds(allRoleIds);
+        final Map<String, Integer> userCounts = includeUserCounts
+                ? roleAPI.countUsersByRoleIds(allRoleIds) : Map.of();
 
         final List<RoleView> views = new ArrayList<>();
         for (final Role role : roles) {
@@ -635,12 +656,15 @@ public class RoleHelper {
      * users themselves. A role already placed in the tree is not placed again, so a damaged
      * hierarchy with a cycle still ends.
      *
-     * @param roles   the roles at the top of the tree, order is preserved
-     * @param roleAPI the {@link RoleAPI} used to load children and resolve counts
+     * @param roles             the roles at the top of the tree, order is preserved
+     * @param includeUserCounts when false, no count is queried and every view carries 0, as
+     *                          for a caller reading roles only to grant them on an asset
+     * @param roleAPI           the {@link RoleAPI} used to load children and resolve counts
      * @return the views in the same order as the given roles, each with its whole subtree
      * @throws DotDataException if loading a child role or the count query fails
      */
     public List<RoleView> toRoleHierarchyViews(final List<Role> roles,
+                                               final boolean includeUserCounts,
                                                final RoleAPI roleAPI) throws DotDataException {
 
         final Map<String, List<Role>> childrenByParentId = new LinkedHashMap<>();
@@ -675,8 +699,9 @@ public class RoleHelper {
             childrenByParentId.put(role.getId(), children);
         }
 
-        final Map<String, Integer> userCounts =
-                roleAPI.countUsersByRoleIds(new ArrayList<>(childrenByParentId.keySet()));
+        final Map<String, Integer> userCounts = includeUserCounts
+                ? roleAPI.countUsersByRoleIds(new ArrayList<>(childrenByParentId.keySet()))
+                : Map.of();
         final List<RoleView> views = new ArrayList<>();
         for (final Role role : roles) {
             if (childrenByParentId.containsKey(role.getId())) {

@@ -2159,6 +2159,91 @@ public class RoleResourceIntegrationTest {
                 findView(defaultRoot.getRoleChildren(), child.getId()).getRoleChildren().isEmpty());
     }
 
+    /**
+     * Given Scenario: A back-end user with only the Content tool holds EDIT_PERMISSIONS on a
+     * folder. Naming that folder, they load the role tree the Permissions tab loads
+     * (fullHierarchy), then by id the root of the personal roles and another user's personal role.
+     * A user with the Users portlet loads the same personal role.
+     * Expected Result: the tree is served and holds no personal roles (the tab adds a single user
+     * through its user selector instead); the two reads by id are refused with 403, since the
+     * folder's permissions do not open the list of users; the Users portlet user is served.
+     */
+    @Test
+    public void testReadRoles_assetPermissionEditor_refusedPersonalRoles() throws Exception {
+        final User editor = backendUserWithOnlyPortlet("content");
+        final String folderId = folderEditableBy(editor).getPermissionId();
+        final User other = trackUser(UserTestUtil.getUser("personal" + uniq(), false, true));
+        final String otherRoleId = roleAPI.getUserRole(other).getId();
+        final Role usersRoot = roleAPI.loadRoleByKey(RoleAPI.USERS_ROOT_ROLE_KEY);
+
+        final Response tree = resource.loadRootRoles(requestFor(editor),
+                new MockHttpResponse().response(), true, true, folderId);
+        assertTrue("the picker tree has no personal roles branch",
+                ((ResponseEntityRoleViewListView) tree.getEntity()).getEntity().stream()
+                        .noneMatch(view -> usersRoot.getId().equals(view.getId())));
+
+        for (final String roleId : List.of(usersRoot.getId(), otherRoleId)) {
+            try {
+                resource.loadRoleByRoleId(requestFor(editor), new MockHttpResponse().response(),
+                        roleId, true, folderId);
+                fail("Role " + roleId + " should have been refused");
+            } catch (final ForbiddenException e) {
+                // expected
+            }
+        }
+
+        final Response asUsersPortlet = resource.loadRoleByRoleId(
+                requestFor(backendUserWithOnlyPortlet("users")),
+                new MockHttpResponse().response(), otherRoleId, false, null);
+        assertEquals(Response.Status.OK.getStatusCode(), asUsersPortlet.getStatus());
+    }
+
+    /**
+     * Given Scenario: A role with one member. A back-end user with only the Content tool, who
+     * holds EDIT_PERMISSIONS on a folder, reads that role by id and in the picker tree, naming the
+     * folder. An administrator reads the same role.
+     * Expected Result: the editor gets a user count of 0 in both, since how many users hold a
+     * role is role membership, which the asset's permissions do not open; the administrator
+     * gets 1.
+     */
+    @Test
+    public void testReadRoles_assetPermissionEditor_getsNoUserCounts() throws Exception {
+        final User editor = backendUserWithOnlyPortlet("content");
+        final String folderId = folderEditableBy(editor).getPermissionId();
+        final Role role = newRole();
+        roleAPI.addRoleToUser(role, trackUser(UserTestUtil.getUser("member" + uniq(), false, true)));
+
+        final Response asAdmin = resource.loadRoleByRoleId(adminRequest(),
+                new MockHttpResponse().response(), role.getId(), false, null);
+        assertEquals("administrator sees the member count", 1,
+                ((ResponseEntityRoleDetailView) asAdmin.getEntity()).getEntity().getUserCount());
+
+        final Response single = resource.loadRoleByRoleId(requestFor(editor),
+                new MockHttpResponse().response(), role.getId(), false, folderId);
+        assertEquals("no member count by id", 0,
+                ((ResponseEntityRoleDetailView) single.getEntity()).getEntity().getUserCount());
+
+        final Response tree = resource.loadRootRoles(requestFor(editor),
+                new MockHttpResponse().response(), true, true, folderId);
+        assertEquals("no member count in the tree", 0, findView(
+                ((ResponseEntityRoleViewListView) tree.getEntity()).getEntity(), role.getId())
+                .getUserCount());
+    }
+
+    /** A folder on a new site, on which the user holds READ and EDIT_PERMISSIONS. */
+    private static com.dotmarketing.portlets.folders.model.Folder folderEditableBy(final User user)
+            throws Exception {
+        final Host site = new SiteDataGen().nextPersisted();
+        createdSites.add(site);
+        final com.dotmarketing.portlets.folders.model.Folder folder =
+                new com.dotcms.datagen.FolderDataGen().site(site).nextPersisted();
+        APILocator.getPermissionAPI().save(new Permission(folder.getPermissionId(),
+                roleAPI.getUserRole(user).getId(),
+                PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT_PERMISSIONS, true),
+                folder, APILocator.systemUser(), false);
+        return folder;
+    }
+
     private static List<RoleView> rootViews(final boolean fullHierarchy) throws Exception {
         final Response response = resource.loadRootRoles(adminRequest(),
                 new MockHttpResponse().response(), true, fullHierarchy, null);
