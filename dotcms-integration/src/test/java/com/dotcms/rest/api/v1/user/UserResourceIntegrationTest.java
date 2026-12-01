@@ -46,6 +46,7 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.business.PermissionAPI;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.PortalUtil;
@@ -1221,7 +1222,6 @@ public class UserResourceIntegrationTest {
                 false, false, null, 0, roleKeys, null, includeRoles, null);
     }
 
-    @SuppressWarnings("unchecked")
     /**
      * Creates one active and one inactive back-end user sharing a unique first name, so a filter
      * call can be narrowed to exactly these two. Both are removed after the class.
@@ -1353,7 +1353,7 @@ public class UserResourceIntegrationTest {
     /**
      * Method to test: {@link UserResource#filter}
      * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
-     * users by that name without a status, then with an empty status.
+     * users by that name without a status, then with an empty status, then with a whitespace-only one.
      * ExpectedResult: Both users are returned and the total is 2 each time: without a status the
      * endpoint answers as it did before the parameter existed.
      */
@@ -1362,7 +1362,7 @@ public class UserResourceIntegrationTest {
         final String prefix = "statusNone" + uniq();
         final User[] users = activeAndInactiveUsers(prefix);
 
-        for (final String status : java.util.Arrays.asList(null, "")) {
+        for (final String status : java.util.Arrays.asList(null, "", "   ")) {
             final Response result = filterByStatusAsAdmin(prefix, status);
             assertEquals("status [" + status + "]", Set.of(users[0].getUserId(), users[1].getUserId()),
                     Set.copyOf(userIds(result)));
@@ -1455,17 +1455,109 @@ public class UserResourceIntegrationTest {
 
     /**
      * Method to test: {@link UserResource#filter}
-     * Given Scenario: The same non-administrator lists users without a status.
-     * ExpectedResult: 200, as before the parameter existed.
+     * Given Scenario: One active and one inactive user share a unique name. A back-end user with the Users
+     * and Roles tools who is not a CMS Administrator lists users by that name without a status.
+     * ExpectedResult: 200 with both users and a total of 2: without a status the list is unfiltered, as
+     * before the parameter existed.
      */
     @Test
-    public void test_filter_withoutStatus_nonAdmin_isAllowed() throws Exception {
+    public void test_filter_withoutStatus_nonAdmin_returnsActiveAndInactive() throws Exception {
+        final String prefix = "statusManagerNone" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
         final User manager = newUserManager();
-        final Response result = resource.filter(requestAs(manager), response, null, 0, 40, null, "ASC", false,
+
+        final Response result = resource.filter(requestAs(manager), response, prefix, 0, 40, null, "ASC", false,
                 false, null, 0, null, null, false, null);
-        assertEquals(Status.OK.getStatusCode(), result.getStatus());
+
+        assertEquals(Set.of(users[0].getUserId(), users[1].getUserId()), Set.copyOf(userIds(result)));
+        assertEquals(2, totalEntries(result));
     }
 
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A back-end user who is not a
+     * CMS Administrator and whose only tool is the Users portlet (no Roles portlet) lists users by that
+     * name with {@code status=inactive}.
+     * ExpectedResult: 200 with only the inactive user: the Users portlet alone is enough.
+     */
+    @Test
+    public void test_filter_byStatus_usersPortletOnlyUser_isAllowed() throws Exception {
+        final String prefix = "statusUsersOnly" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+        final User caller = newToolsUser("users");
+
+        final Response result = resource.filter(requestAs(caller), response, prefix, 0, 40, null, "ASC", false,
+                false, null, 0, null, null, false, "inactive");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A back-end user who is not a CMS Administrator and whose only tool is the Roles
+     * portlet (no Users portlet) lists users with {@code status=inactive}.
+     * ExpectedResult: {@link ForbiddenException} (403): the Roles portlet does not grant the status filter.
+     */
+    @Test(expected = ForbiddenException.class)
+    public void test_filter_byStatus_rolesPortletOnlyUser_isForbidden() throws Exception {
+        final User caller = newToolsUser("roles");
+
+        resource.filter(requestAs(caller), response, null, 0, 40, null, "ASC", false, false, null, 0,
+                null, null, false, "inactive");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator sends the literal text {@code status=null}.
+     * ExpectedResult: {@link BadRequestException} (400), like any other value that is neither active nor
+     * inactive, instead of being treated as an absent status.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byStatus_literalNull_isBadRequest() throws Exception {
+        filterByStatusAsAdmin("statusLiteralNull" + uniq(), "null");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists users
+     * by that name with {@code status=" inactive "} (padded with spaces).
+     * ExpectedResult: Same result as {@code inactive}: the value is trimmed.
+     */
+    @Test
+    public void test_filter_byStatus_paddedValue_isTrimmed() throws Exception {
+        final String prefix = "statusPadded" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+
+        final Response result = filterByStatusAsAdmin(prefix, " inactive ");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: One active user and one user whose {@code active_} column is NULL share a unique name
+     * (dotCMS always writes the column, but imported data may not). The NULL user loads as inactive, so the
+     * list shows it with the Inactive badge. A CMS Administrator lists users by that name with
+     * {@code status=inactive}, then with {@code status=active}.
+     * ExpectedResult: The NULL user is returned for {@code inactive} and not for {@code active}, so the two
+     * statuses add up to the unfiltered list.
+     */
+    @Test
+    public void test_filter_byStatus_nullActiveColumn_countsAsInactive() throws Exception {
+        final String prefix = "statusNullCol" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
+        final User nullActive = users[1];
+        new DotConnect().setSQL("update user_ set active_ = null where userid = ?")
+                .addParam(nullActive.getUserId()).loadResult();
+        CacheLocator.getUserCache().remove(nullActive.getUserId());
+
+        assertEquals(List.of(nullActive.getUserId()), userIds(filterByStatusAsAdmin(prefix, "inactive")));
+        assertEquals(List.of(users[0].getUserId()), userIds(filterByStatusAsAdmin(prefix, "active")));
+    }
+
+    @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> items(final Response resourceResponse) {
         assertEquals(Status.OK.getStatusCode(), resourceResponse.getStatus());
         return (List<Map<String, Object>>) ((ResponseEntityView<?>) resourceResponse.getEntity()).getEntity();
@@ -2007,6 +2099,28 @@ public class UserResourceIntegrationTest {
                 layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS.toString(), manager)
                         && layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES.toString(), manager));
         return manager;
+    }
+
+    /**
+     * Creates a back-end user who is not a CMS Administrator and whose only tools are the given portlets,
+     * with the password {@link #requestAs(User)} signs in with. Registered for cleanup.
+     *
+     * @param portletIds The portlets of the user's only layout, e.g. {@code "users"}.
+     *
+     * @return The persisted user.
+     */
+    private static User newToolsUser(final String... portletIds) throws Exception {
+        final String suffix = uniq();
+        final com.dotmarketing.business.Layout layout = new com.dotcms.datagen.LayoutDataGen()
+                .name("Tools " + String.join("+", portletIds) + " " + suffix).portletIds(portletIds).nextPersisted();
+        final Role toolsRole = new RoleDataGen().layout(layout).nextPersisted();
+        rolesToClean.add(toolsRole);
+        final User user = new UserDataGen().firstName("Tools").lastName("User" + suffix)
+                .emailAddress("toolsuser" + suffix + "@dotcms.com").password(USER_MANAGER_PASSWORD)
+                .roles(TestUserUtils.getBackendRole(), toolsRole).nextPersisted();
+        usersToClean.add(user);
+        assertFalse("precondition: the caller must not be a CMS Administrator", user.isAdmin());
+        return user;
     }
 
     private static HttpServletRequest requestAs(final User user) {

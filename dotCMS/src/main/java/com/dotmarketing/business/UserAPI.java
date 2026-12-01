@@ -497,6 +497,10 @@ public interface UserAPI {
 		 * the extra params, keeps the filter.
 		 */
 		public static final String STATUS_PARAM = "status";
+		/** Value of {@link #STATUS_PARAM} for users who can sign in. */
+		public static final String STATUS_ACTIVE = "active";
+		/** Value of {@link #STATUS_PARAM} for deactivated users. */
+		public static final String STATUS_INACTIVE = "inactive";
 
 		/**
 		 * Creates an instance of the filtering params object with the provided criteria.
@@ -633,6 +637,27 @@ public interface UserAPI {
 			}
 
 			/**
+			 * Maps a {@link #STATUS_PARAM} value to the account-active flag it filters by.
+			 *
+			 * @param status {@link #STATUS_ACTIVE} or {@link #STATUS_INACTIVE}, in any letter case.
+			 *
+			 * @return {@code true} for active, {@code false} for inactive.
+			 *
+			 * @throws IllegalArgumentException If the value is neither, so an unexpected value never silently
+			 *                                  turns into an inactive-only filter.
+			 */
+			private static boolean toActive(final String status) {
+				if (STATUS_ACTIVE.equalsIgnoreCase(status)) {
+					return true;
+				}
+				if (STATUS_INACTIVE.equalsIgnoreCase(status)) {
+					return false;
+				}
+				throw new IllegalArgumentException("Unknown user status: allowed values are '" + STATUS_ACTIVE
+						+ "' and '" + STATUS_INACTIVE + "'");
+			}
+
+			/**
 			 * Creates an instance of the {@link FilteringParams} class with the specified filtering criteria.
 			 *
 			 * @return An instance of the {@link FilteringParams} class.
@@ -655,7 +680,7 @@ public interface UserAPI {
 				this.includeDefaultUser = (boolean) extraParams.getOrDefault(INCLUDE_DEFAULT_PARAM,
 						this.includeDefaultUser);
 				if (extraParams.containsKey(STATUS_PARAM)) {
-					this.active = "active".equalsIgnoreCase(String.valueOf(extraParams.get(STATUS_PARAM)));
+					this.active = toActive(String.valueOf(extraParams.get(STATUS_PARAM)));
 				}
 				return new FilteringParams(this);
 			}

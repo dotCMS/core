@@ -323,7 +323,9 @@ public class UserFactoryImpl implements UserFactory {
     /**
      * Appends the condition restricting results to one account status. The value is chosen by the
      * caller's code, never taken from user text, so it is written as the database's boolean literal
-     * (like the {@code delete_in_progress} condition) and needs no bound parameter.
+     * (like the {@code delete_in_progress} condition) and needs no bound parameter. A NULL
+     * {@code active_} counts as inactive, the way the user loads and the list shows it, so the active
+     * and inactive results always add up to the unfiltered list.
      *
      * @param sql    The query being built.
      * @param active {@code true} for active users only, {@code false} for inactive users only, or
@@ -333,8 +335,11 @@ public class UserFactoryImpl implements UserFactory {
         if (null == active) {
             return;
         }
-        sql.append(" AND active_ = ")
-                .append(active ? DbConnectionFactory.getDBTrue() : DbConnectionFactory.getDBFalse());
+        if (active) {
+            sql.append(" AND active_ = ").append(DbConnectionFactory.getDBTrue());
+        } else {
+            sql.append(" AND (active_ = ").append(DbConnectionFactory.getDBFalse()).append(" OR active_ IS NULL)");
+        }
     }
 
     /**

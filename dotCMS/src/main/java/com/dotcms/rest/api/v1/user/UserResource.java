@@ -140,9 +140,9 @@ public class UserResource implements Serializable {
 	public static final String USER_WITH_USER_ID_MSG = "User with userId '";
 	/** Item key carrying whether the User is a CMS Administrator; returned to Role administrators. */
 	private static final String ADMIN_ITEM_KEY = "admin";
-	/** Values of the {@code status} query parameter of {@link #filter}. */
-	private static final String STATUS_ACTIVE = "active";
-	private static final String STATUS_INACTIVE = "inactive";
+	/** Values of the {@code status} query parameter of {@link #filter}, declared once in {@code FilteringParams}. */
+	private static final String STATUS_ACTIVE = UserAPI.FilteringParams.STATUS_ACTIVE;
+	private static final String STATUS_INACTIVE = UserAPI.FilteringParams.STATUS_INACTIVE;
 	/**
 	 * The session attributes a Login As writes ({@link #updateLoginAsSessionInfo}, {@link #setImpersonatedUserSite}).
 	 * {@link #loginAs} reads them before it starts, so a request that does not complete can put them back.
@@ -509,7 +509,7 @@ public class UserResource implements Serializable {
 						   @Parameter(description = "Role key(s) to restrict results to users holding any of them; repeatable and/or comma-separated, e.g. roleKey=DOTCMS_BACK_END_USER (exact match). Requires CMS Administrator or Roles+Users portlet access (403 otherwise)") @QueryParam(UserPaginator.ROLE_KEY_PARAM) final List<String> roleKeys,
 						   @Parameter(description = "Role ID(s) to restrict results to users directly holding any of them, combined with roleKey; repeatable and/or comma-separated. Also matches roles created without a key. Requires CMS Administrator or Roles+Users portlet access (403 otherwise)") @QueryParam(UserPaginator.ROLE_ID_PARAM) final List<String> roleIds,
 						   @Parameter(description = "When true, each user carries a `roles` array of its directly assigned roles as {id, name, roleKey}; inherited roles and the user's personal role are excluded. Requires CMS Administrator or Roles+Users portlet access (403 otherwise). Defaults to false (payload unchanged)") @DefaultValue("false") @QueryParam(UserPaginator.INCLUDE_ROLES_PARAM) final boolean includeRoles,
-						   @Parameter(description = "Restrict results to users with this account status: `active` (can sign in) or `inactive` (deactivated), case-insensitive. Omit to include both. Requires CMS Administrator or Users portlet access (403 otherwise); any other value returns 400") @QueryParam("status") final String status)
+						   @Parameter(description = "Restrict results to users with this account status: `active` (can sign in) or `inactive` (deactivated), case-insensitive. Omit to include both. Requires CMS Administrator or Users portlet access (403 otherwise); any other value returns 400", schema = @Schema(type = "string", allowableValues = {UserAPI.FilteringParams.STATUS_ACTIVE, UserAPI.FilteringParams.STATUS_INACTIVE})) @QueryParam(UserAPI.FilteringParams.STATUS_PARAM) final String status)
 			throws DotDataException {
 		final InitDataObject initData = new WebResource.InitBuilder(webResource)
 				.requiredBackendUser(true)
@@ -549,7 +549,8 @@ public class UserResource implements Serializable {
 
 		// Only set when requested, so the Link header of every other caller stays the same; stored as the normalized
 		// query value under the query parameter's name, so the Link header's page URLs keep the filter
-		if (UtilMethods.isSet(status)) {
+		// Absent or blank means no status filter; any other text, the word "null" included, is validated below
+		if (status != null && !status.isBlank()) {
 			// Authorization before the value, so a caller without the privilege gets 403 whatever it sends. The
 			// privilege is the one that already shows each item's active flag (UserPaginator#canReadFullProfile), so
 			// the filter never tells a caller which accounts are inactive when the list would not

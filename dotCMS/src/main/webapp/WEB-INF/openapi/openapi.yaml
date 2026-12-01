@@ -20349,6 +20349,9 @@ paths:
         name: status
         schema:
           type: string
+          enum:
+          - active
+          - inactive
       responses:
         "200":
           content:
