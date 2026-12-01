@@ -239,6 +239,12 @@ perform audited actions, and confirm that no audit output is produced.
 - **A session that ends without a sign-out.** A session that expires produces no `auth.logout`
   event, and a "log in as" session that ends by expiry produces no
   `auth.impersonation.end` event. The reference states this.
+- **"Log in as" started from a session that is already acting as someone.** A user being acted
+  as who holds the "log in as" role can start acting as a third user from the same session.
+  The `auth.impersonation.start` event and every event after it name the user who
+  authenticated the session, the user acted as in between and the user now acted as. Ending
+  the inner one returns the session to acting as the user in between, and events from then on
+  again name that user and the user who authenticated.
 - **A lock that ends.** The first version records when a lock takes effect, not when it
   expires or is cleared.
 - **A password reset requested for an address that matches no account.** The event is still
@@ -276,8 +282,10 @@ perform audited actions, and confirm that no audit output is produced.
   itself, or an unauthenticated caller. For a user the event MUST also state how they
   authenticated and, when an API token was used, the token's identifier. The type `system` is
   used only when no user's request caused the action.
-- **FR-004**: When an administrator is acting as another user, every event MUST name both the
-  administrator and the user being acted as.
+- **FR-004**: While a session is acting as another user through "log in as", every event MUST
+  name the user who authenticated the session and the user being acted as. This MUST stay true
+  when "log in as" is started again from a session that is already acting as someone: the user
+  who authenticated is still named, and so is each user acted as in between.
 - **FR-005**: The outcome MUST be one of `success`, `failure` or `denied`, carried as a field
   and not as part of the event name. A `failure` or `denied` event MUST carry a reason taken
   from a documented, fixed list.
@@ -420,8 +428,8 @@ perform audited actions, and confirm that no audit output is produced.
   meaning, its permitted attributes, its reasons and the release that introduced it. It is the
   source of both the product's behaviour and the published reference.
 - **Actor**: Who performed the action: a user (with how they authenticated), the system, or an
-  unauthenticated caller. Separate from the impersonator when one administrator acts as
-  another user.
+  unauthenticated caller. While "log in as" is active, separate from the user who authenticated
+  the session and from any user acted as in between.
 - **Target**: What the action was applied to: a user account, an API token, an export or a
   plugin file, identified by type, identifier and name. For role events the target is the
   user, and the roles are listed as an attribute of the event.
