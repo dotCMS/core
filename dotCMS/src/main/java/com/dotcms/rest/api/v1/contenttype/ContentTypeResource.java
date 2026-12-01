@@ -2072,8 +2072,8 @@ public class ContentTypeResource implements Serializable {
 		}
 
         // No filter goes to the paginator: typeVarNames already holds only the matching types, and
-        // the paginator would SQL-escape the filter before its parameterized LIKE, so a name with
-        // an apostrophe ("Editor's Pick") would never match again (#38742).
+        // the paginator doubles the filter's apostrophes before its parameterized LIKE, so a name
+        // with one ("Editor's Pick") would never match again (#38742).
         final Builder<Map<String, Object>, PaginatedArrayList<?>> builder = new Builder<>();
         builder.withRequest(httpRequest)
                 .withResponse(httpResponse)
