@@ -24,3 +24,8 @@ A tautological test can't fail, because its expected value comes from the same p
 - **A smoke test is the only test** (`should create`, or only constructing the object) for a new component, store, service or class that has logic: **Important**, the logic is untested.
 
 **Severity.** A tautological test that is the **only** coverage of changed behavior is **Critical**: it is coverage theater, and the change has no real test. A tautological test next to real tests is **Important**: delete it, or replace it with the assertion it was trying to make.
+
+## 3. Does it clean up, and does it fit the repo?
+
+- **Restoring shared state runs on its own.** Code that puts back shared state (a journal, a config flag, a system object, a static field) runs in its own `finally`, or its own `@After` / `@AfterClass` / `afterEach` step, independent of every earlier cleanup step. A restore that an earlier step's exception can skip is **Important**: it leaves the state broken for every later test in the suite.
+- **The repo's switch for an environment requirement.** Before accepting a hard requirement on the environment (an `assertTrue(tool.isAvailable())`, a test that fails without a native library, a binary or a service), grep the repo for an existing switch or helper (a `TEST_REQUIRE_*` flag, an assume helper, a skip annotation). A test that hard-fails where the repo already has a switch is **Important**: name the switch in the fix.

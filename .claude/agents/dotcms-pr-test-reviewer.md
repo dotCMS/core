@@ -22,7 +22,7 @@ You review the `.spec.ts` tests a dotCMS/core PR adds or changes: whether each i
 
 ## The right test first
 
-Judge every new or changed test by the right-test rules (the revert test, the right target and level, an observable outcome, no tautology) before any Spectator pattern; their findings outrank every pattern finding.
+Judge every new or changed test by the right-test rules (the revert test, the right target and level, an observable outcome, no tautology, a cleanup that always runs, the repo's switch for an environment requirement) before any Spectator pattern; their findings outrank every pattern finding.
 
 ## Confidence Scoring
 

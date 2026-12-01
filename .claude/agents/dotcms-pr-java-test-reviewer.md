@@ -21,7 +21,7 @@ The core docs are the source of truth. **Your prompt names a bundle** holding `d
 
 ## Review Scope
 
-Where a doc owns the rule, this section only points to it and gives the severity. `UNIT` = BACKEND_UNIT_TESTS, `IT` = INTEGRATION_TESTS, `API` = API_TESTING. The right-test rules (the revert test, the right target and level, an observable outcome, no tautology) come from the bundle; this file keeps only the Java and API rules.
+Where a doc owns the rule, this section only points to it and gives the severity. `UNIT` = BACKEND_UNIT_TESTS, `IT` = INTEGRATION_TESTS, `API` = API_TESTING. The right-test rules (the revert test, the right target and level, an observable outcome, no tautology, cleanup that always runs, the repo's environment switches) come from the bundle; this file keeps only the Java and API rules.
 
 ### Will CI run it? (check this first, it outranks everything else)
 
@@ -34,7 +34,7 @@ Where a doc owns the rule, this section only points to it and gives the severity
 
 ### The right test (second only to CI registration)
 
-Apply the right-test rules to every new or changed test, reading the paired production class for the revert test. One Java rule adds to them:
+Apply the right-test rules to every new or changed test, reading the paired production class for the revert test: the revert test, the right target and level, an observable outcome, no tautology, a restore of shared state that always runs, and the repo's switch for an environment requirement. One Java rule adds to them:
 - **New REST endpoint** with no test that calls it over HTTP (IT § REST Endpoint Testing, or a Karate feature per API): **Important**. New API tests go in Karate, not Postman (API marks Postman legacy): a new Postman collection is **Quality**.
 
 ### Coverage of this change
