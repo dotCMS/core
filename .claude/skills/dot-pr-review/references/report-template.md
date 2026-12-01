@@ -4,6 +4,8 @@ Print the report with SHA-anchored GitHub links. Your own work writes the same r
 
 **Risk Level** goes up one step when `CI_GATE_EVIDENCE` shows a changed workflow that first runs after merge: no check of the PR proves it.
 
+Coverage gaps are written in plain words, the file or area first and then why; `UNREVIEWED`, `LOST` and `SIDECAR_ONLY` are Stage 4b's markers, not report text.
+
 Each finding sits under the severity its reviewer gave it (Critical, Important, Quality); its heading shows the reviewer confidence and the validator score, which grades whether the finding is true, not how much it matters.
 
 ```markdown
@@ -13,7 +15,7 @@ Each finding sits under the severity its reviewer gave it (Critical, Important, 
 <`PR_BRIEF` from Stage 2, verbatim — the 200-300 word What this PR does brief. Do not re-summarize; the only edit allowed is appending one closing sentence with the quality verdict now that the agents have run.>
 
 **Files Reviewed**: <n> of <non-noise total> — <count per non-empty bucket, e.g. "2 java, 1 java_test, 1 maven, 1 docs"> | **Risk Level**: <Low|Medium|High>
-**Coverage**: <"complete" | "PARTIAL — not fully reviewed: <COVERAGE_GAPS from Stage 4b>">
+**Coverage**: <"complete" | "PARTIAL — " then each gap from `COVERAGE_GAPS`, as "<file or area>: <why no reviewer covered it, e.g. its reviewer ran out of turns, its reviewer was lost, no reviewer was assigned>">
 **HEAD commit**: [`<SHORT_SHA>`](https://github.com/dotCMS/core/commit/<HEAD_SHA>)
 **Linked issue**: #<ISSUE_NUMBER> (or "none — AC coverage skipped")
 **CI exercise** (only when `CI_GATE`): <CI_GATE_EVIDENCE: per changed workflow, the check that ran it or "first runs on <event>"; for a gate, whether it ran and which path it exercised>
