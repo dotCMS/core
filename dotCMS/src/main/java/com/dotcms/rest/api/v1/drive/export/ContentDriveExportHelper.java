@@ -64,6 +64,7 @@ public class ContentDriveExportHelper {
     static final String ONE_TYPE_MESSAGE = "Choose exactly one content type you can read to export.";
     static final String FORMS_AND_SITES_MESSAGE = "Forms and sites can't be exported.";
     static final String FOLDER_NOT_FOUND_MESSAGE = "Folder not found.";
+    static final String SITE_NOT_FOUND_MESSAGE = "Site not found.";
 
     private final ContentDriveHelper driveHelper;
     private final BrowserAPI browserAPI;
@@ -208,15 +209,12 @@ public class ContentDriveExportHelper {
      * @param siteId the site identifier from the request
      * @param user   the {@link User} the export runs as
      * @return the site
-     * @throws NotFoundException when the site is missing, does not exist or cannot be read
+     * @throws NotFoundException when the site does not exist or cannot be read
      */
     private Host browsedSite(final String siteId, final User user) {
-        if (!UtilMethods.isSet(siteId)) {
-            throw new NotFoundException(FOLDER_NOT_FOUND_MESSAGE);
-        }
         final Host site = Try.of(() -> hostAPI.find(siteId, user, false)).getOrNull();
         if (site == null || !UtilMethods.isSet(site.getIdentifier())) {
-            throw new NotFoundException(FOLDER_NOT_FOUND_MESSAGE);
+            throw new NotFoundException(SITE_NOT_FOUND_MESSAGE);
         }
         return site;
     }

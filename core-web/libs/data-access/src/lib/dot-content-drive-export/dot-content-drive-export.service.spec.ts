@@ -10,12 +10,15 @@ import {
 } from '@angular/common/http/testing';
 
 import { DotContentDriveSearchRequest } from '@dotcms/dotcms-models';
+import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import {
     DotContentDriveExportRequest,
     DotContentDriveExportResult,
     DotContentDriveExportService
 } from './dot-content-drive-export.service';
+
+import { DotMessageService } from '../dot-messages/dot-messages.service';
 
 const EXPORT_URL = '/api/v1/drive/export';
 
@@ -45,13 +48,8 @@ const FILE_HEADERS = {
     'X-Export-Files': '1'
 };
 
-/**
- * What the export rejects with when the error body carries no message it can read. It is the
- * same sentence the server sends for an unexpected failure, so the user reads one wording for
- * "something went wrong" whichever side noticed it.
- */
-const GENERIC_EXPORT_ERROR =
-    'The export failed. Try again, and contact your administrator if it keeps failing.';
+/** The translated message shown when an error carries no message the user can read. */
+const GENERIC_EXPORT_ERROR = 'Translated generic export error';
 
 /** An error body as the server writes it (contracts/drive-export-api.md), carrying `message`. */
 const errorBody = (errorCode: string, message: string): Blob =>
@@ -71,7 +69,16 @@ describe('DotContentDriveExportService', () => {
 
     const createService = createServiceFactory({
         service: DotContentDriveExportService,
-        providers: [provideHttpClient(), provideHttpClientTesting()]
+        providers: [
+            provideHttpClient(),
+            provideHttpClientTesting(),
+            {
+                provide: DotMessageService,
+                useValue: new MockDotMessageService({
+                    'content-drive.toast.export-error-generic': GENERIC_EXPORT_ERROR
+                })
+            }
+        ]
     });
 
     beforeEach(() => {

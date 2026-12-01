@@ -71,9 +71,9 @@ public interface AbstractDriveExportRequestForm {
      * @param maxSelectedItems the most entries a selection may hold, folders and contentlets together
      * @return {@link Mode#SELECTION} when the selection has at least one entry, otherwise
      *         {@link Mode#FILTER} when a query is present
-     * @throws com.dotcms.rest.exception.BadRequestException when the request asks for neither, the
-     *         selection holds more than {@code maxSelectedItems} entries, or a contentlet entry has
-     *         no identifier or no valid language
+     * @throws com.dotcms.rest.exception.BadRequestException when the request asks for neither, a
+     *         selection names no site, the selection holds more than {@code maxSelectedItems}
+     *         entries, or a contentlet entry has no identifier or no valid language
      */
     default Mode validate(final int maxSelectedItems) {
         final ExportSelectionForm selection = selection();
@@ -85,6 +85,9 @@ public interface AbstractDriveExportRequestForm {
                         "Select items or filter the listing to one content type to export.");
             }
             return Mode.FILTER;
+        }
+        if (siteId() == null || siteId().isBlank()) {
+            throw new BadRequestException("Choose a site to export from.");
         }
         if (selected > maxSelectedItems) {
             throw new BadRequestException(

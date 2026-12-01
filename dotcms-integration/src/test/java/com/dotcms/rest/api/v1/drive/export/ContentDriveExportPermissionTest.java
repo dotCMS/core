@@ -70,6 +70,7 @@ public class ContentDriveExportPermissionTest extends IntegrationTestBase {
     private static User limitedUser;
     private static Role limitedRole;
     private static Host site;
+    private static Host otherSite;
 
     /** Z is readable by another user, not by the limited one; A, B and C are readable by it. */
     private static ContentType zType;
@@ -159,7 +160,7 @@ public class ContentDriveExportPermissionTest extends IntegrationTestBase {
         for (final Contentlet readable : List.of(a1, a2, s1, s2)) {
             grantRead(readable);
         }
-        final Host otherSite = new SiteDataGen().name("drive-export-perm-other-" + unique + ".local")
+        otherSite = new SiteDataGen().name("drive-export-perm-other-" + unique + ".local")
                 .nextPersisted();
         otherSiteFolder = new FolderDataGen().site(otherSite).name("elsewhere").nextPersisted();
         inOtherSite = new ContentletDataGen(selectionType).host(otherSite)
@@ -188,9 +189,16 @@ public class ContentDriveExportPermissionTest extends IntegrationTestBase {
         }
     }
 
+    /**
+     * Restores the permission setting and removes what the class created. Deleting a site also
+     * deletes its folders, content types and content.
+     */
     @AfterClass
     public static void restore() {
         Config.setProperty("PERMISSION_REFERENCES_UPDATE_ASYNC", asyncReferencesOldValue);
+        SiteDataGen.remove(site);
+        SiteDataGen.remove(otherSite);
+        UserDataGen.removeReplacingWithAdmin(limitedUser);
     }
 
     private static ContentType titledType(final String name, final String unique) {

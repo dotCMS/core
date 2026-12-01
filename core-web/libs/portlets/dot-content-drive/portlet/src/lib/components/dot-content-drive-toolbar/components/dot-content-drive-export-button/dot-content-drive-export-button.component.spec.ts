@@ -180,6 +180,7 @@ describe('DotContentDriveExportButtonComponent', () => {
 
     const messageServiceSpy = { add: vi.fn(), clear: vi.fn() };
     const anchorClick = vi.fn();
+    const DOWNLOAD_HREF = 'blob:http://localhost/export-file';
 
     const createComponent = createComponentFactory({
         component: DotContentDriveExportButtonComponent,
@@ -248,7 +249,7 @@ describe('DotContentDriveExportButtonComponent', () => {
     };
 
     beforeEach(() => {
-        (getDownloadLink as Mock).mockReturnValue({ click: anchorClick });
+        (getDownloadLink as Mock).mockReturnValue({ click: anchorClick, href: DOWNLOAD_HREF });
         spectator = createComponent();
         exportService = spectator.inject(DotContentDriveExportService);
         // The mock is shared by every test and clearAllMocks keeps a return value a test set, so
@@ -395,6 +396,23 @@ describe('DotContentDriveExportButtonComponent', () => {
 
             expect(getDownloadLink).toHaveBeenCalledWith(FILE_RESULT.blob, FILE_RESULT.fileName);
             expect(anchorClick).toHaveBeenCalledTimes(1);
+        });
+
+        it('should release the downloaded file from memory once the download started', async () => {
+            // The test DOM has no revokeObjectURL, so one is put in place for this test only
+            const original = URL.revokeObjectURL;
+            const revokeObjectURL = vi.fn();
+            URL.revokeObjectURL = revokeObjectURL;
+
+            try {
+                await render();
+
+                spectator.click(exportButton() as HTMLElement);
+
+                await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith(DOWNLOAD_HREF));
+            } finally {
+                URL.revokeObjectURL = original;
+            }
         });
 
         it('should show a success toast with the number of exported items', async () => {

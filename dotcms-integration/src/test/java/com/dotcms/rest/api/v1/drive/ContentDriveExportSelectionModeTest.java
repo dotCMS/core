@@ -71,6 +71,7 @@ import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.StreamingOutput;
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -84,6 +85,7 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
 
     private static final String TOO_MANY = "You can export at most 60 items at once.";
     private static final String FOLDER_NOT_FOUND = "Folder not found.";
+    private static final String SITE_NOT_FOUND = "Site not found.";
 
     /** Calls the endpoint: a REST request never runs as the system user. */
     private static User adminUser;
@@ -162,6 +164,18 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     public void clearLimits() {
         Config.setProperty(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, null);
         Config.setProperty(ContentDriveExportHelper.MAX_ROWS_KEY, null);
+    }
+
+    /**
+     * Removes what the class created. Deleting a site also deletes its folders, content types and
+     * content, which includes the rows those types have in System Host.
+     */
+    @AfterClass
+    public static void cleanup() {
+        SiteDataGen.remove(site);
+        SiteDataGen.remove(otherSite);
+        List.of(adminUser, limitedUser, folderReader).forEach(UserDataGen::removeReplacingWithAdmin);
+        LanguageDataGen.remove(secondLanguage);
     }
 
     @BeforeClass
@@ -616,7 +630,8 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
     /**
      * Method to test: {@link ContentDriveResource#export}
      * Given Scenario: (l) A {@code siteId} that does not exist, and one the user cannot read
-     * ExpectedResult: 404 "Folder not found." both times, with the same message (FR-014)
+     * ExpectedResult: 404 "Site not found." both times, with the same message, so the response
+     * never tells which applied (FR-014)
      */
     @Test
     public void test_missingOrUnreadableSite_isNotFound() {
@@ -625,9 +640,9 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         final Response unreadable = export(selectionOf(blogOne), limitedUser);
 
         assertEquals(404, missing.getStatus());
-        assertEquals(FOLDER_NOT_FOUND, errorMessage(missing));
+        assertEquals(SITE_NOT_FOUND, errorMessage(missing));
         assertEquals(404, unreadable.getStatus());
-        assertEquals(FOLDER_NOT_FOUND, errorMessage(unreadable));
+        assertEquals(SITE_NOT_FOUND, errorMessage(unreadable));
     }
     // ---------------------------------------------------------------------------------------------
     // folders (User Story 3)

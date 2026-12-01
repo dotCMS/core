@@ -73,6 +73,7 @@ import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.StreamingOutput;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.function.ThrowingRunnable;
@@ -136,6 +137,18 @@ public class ContentDriveExportFilterModeTest extends IntegrationTestBase {
     private static Contentlet inSubFolder;
     private static Contentlet atSiteRoot;
     private static Contentlet inSystemHost;
+
+    /**
+     * Removes what the class created. Deleting a site also deletes its folders, content types and
+     * content, which includes the rows those types have in System Host.
+     */
+    @AfterClass
+    public static void cleanup() {
+        SiteDataGen.remove(site);
+        List.of(adminUser, limitedUser, siteReader, limitReader).forEach(UserDataGen::removeReplacingWithAdmin);
+        LanguageDataGen.remove(secondLanguage);
+        WorkflowDataGen.remove(scheme);
+    }
 
     @BeforeClass
     public static void prepare() throws Exception {

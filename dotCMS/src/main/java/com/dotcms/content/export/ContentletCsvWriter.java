@@ -117,8 +117,9 @@ public class ContentletCsvWriter {
      * <p>
      * Each row is loaded as {@code user}. A row the user can no longer read, or that no longer
      * exists, is skipped and not counted. A field whose value cannot be formatted is written as an
-     * empty cell. Any other failure stops the write and is thrown, so the caller never sends a
-     * partial file. No websocket messages are sent.
+     * empty cell. Any other failure stops the write and is thrown. Both callers write to a temp
+     * file and send it only once it is complete, so a failure never reaches the user as a file
+     * that stops short. No websocket messages are sent.
      *
      * @param contentType    the {@link ContentType} every inode belongs to; it decides the columns
      * @param inodes         the contentlet versions to write, in output order

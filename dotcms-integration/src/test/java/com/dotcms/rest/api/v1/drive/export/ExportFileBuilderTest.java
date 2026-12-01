@@ -39,6 +39,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.core.StreamingOutput;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -56,6 +57,16 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
     private static HttpServletRequest request;
     private static ContentType blog;
     private static ContentType news;
+
+    /**
+     * Removes what the class created. Deleting a site also deletes its folders, content types and
+     * content, which includes the rows those types have in System Host.
+     */
+    @AfterClass
+    public static void cleanup() {
+        ContentTypeDataGen.remove(blog);
+        ContentTypeDataGen.remove(news);
+    }
 
     @BeforeClass
     public static void prepare() throws Exception {
@@ -80,14 +91,29 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
 
         private final int reportedRows;
         private final boolean fail;
+        private final ContentType unreadableType;
 
         FakeWriter() {
             this(-1, false);
         }
 
         FakeWriter(final int reportedRows, final boolean fail) {
+            this(reportedRows, fail, null);
+        }
+
+        /**
+         * @param unreadableType a type whose rows all became unreadable: only its header is written
+         *                       and no row is reported
+         */
+        FakeWriter(final ContentType unreadableType) {
+            this(-1, false, unreadableType);
+        }
+
+        private FakeWriter(final int reportedRows, final boolean fail,
+                final ContentType unreadableType) {
             this.reportedRows = reportedRows;
             this.fail = fail;
+            this.unreadableType = unreadableType;
         }
 
         @Override
@@ -97,6 +123,9 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
             out.write(contentType.variable() + " header\r\n");
             if (fail) {
                 throw new DotDataException("writer failed halfway");
+            }
+            if (unreadableType != null && unreadableType.id().equals(contentType.id())) {
+                return 0;
             }
             for (final String inode : inodes) {
                 out.write(inode + "\r\n");
@@ -176,6 +205,43 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
                     entries.get(expectedNames.get(blog.id())));
             assertEquals(news.variable() + " header\r\nnews-1\r\n",
                     entries.get(expectedNames.get(news.id())));
+        } finally {
+            Files.deleteIfExists(file.path());
+        }
+    }
+
+    /**
+     * Method to test: {@link ExportFileBuilder#buildZip}
+     * Given Scenario: Two content types, where every row of one became unreadable while the zip
+     *                 was written
+     * ExpectedResult: The zip holds only the other type's CSV, not one with only a header row, and
+     * reports 1 file and that type's rows
+     */
+    @Test
+    public void test_buildZip_leavesOutATypeWithNoRowsWritten() throws Exception {
+        final Path directory = Files.createTempDirectory("drive-export-zip-empty");
+        final Map<ContentType, List<String>> rows = new LinkedHashMap<>();
+        rows.put(news, List.of("news-1"));
+        rows.put(blog, List.of("blog-1", "blog-2"));
+
+        final ExportFile file = new ExportFileBuilder(new FakeWriter(news), directory)
+                .buildZip("demo.dotcms.com", rows, user, request);
+        try {
+            assertEquals(2, file.contentlets());
+            assertEquals(1, file.files());
+
+            final Map<String, String> expectedNames = ExportFileNames.csvNames(List.of(
+                    new ExportFileNames.TypeName(news.id(), news.name(), news.variable()),
+                    new ExportFileNames.TypeName(blog.id(), blog.name(), blog.variable())), new Date());
+            final List<String> entries = new ArrayList<>();
+            try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(file.path()))) {
+                for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                    entries.add(entry.getName());
+                }
+            }
+            assertEquals(List.of(expectedNames.get(blog.id())), entries);
+            assertEquals("only the zip is left in the directory", List.of(file.path()),
+                    filesIn(directory));
         } finally {
             Files.deleteIfExists(file.path());
         }

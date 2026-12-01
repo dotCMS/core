@@ -54,6 +54,7 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
     private static boolean asyncReferencesOldValue;
 
     private static User limitedUser;
+    private static Host site;
     private static ContentType contentType;
 
     /** Readable through an individual READ grant to the limited user's role. */
@@ -77,7 +78,7 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
         Config.setProperty("PERMISSION_REFERENCES_UPDATE_ASYNC", false);
 
         final String unique = String.valueOf(System.currentTimeMillis());
-        final Host site = new SiteDataGen().name("readable-rows-" + unique + ".local").nextPersisted();
+        site = new SiteDataGen().name("readable-rows-" + unique + ".local").nextPersisted();
         final Folder openFolder = new FolderDataGen().site(site).name("open-" + unique).nextPersisted();
         contentType = new ContentTypeDataGen().host(site)
                 .field(new FieldDataGen().type(TextField.class).name("title").velocityVarName("title").next())
@@ -131,9 +132,15 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
                         limitedUser, false));
     }
 
+    /**
+     * Restores the permission setting and removes what the class created. Deleting the site also
+     * deletes its folder, content type and content.
+     */
     @AfterClass
     public static void restore() {
         Config.setProperty("PERMISSION_REFERENCES_UPDATE_ASYNC", asyncReferencesOldValue);
+        SiteDataGen.remove(site);
+        UserDataGen.removeReplacingWithAdmin(limitedUser);
     }
 
     private static Contentlet contentlet(final Host site, final Folder folder, final String title) {

@@ -30,8 +30,9 @@ import { isFolder } from '../../../../utils/functions';
 
 /**
  * The toolbar's Export button. With nothing selected it downloads the listing as a CSV when the
- * listing is filtered to one content type (filter mode); with anything selected it downloads the
- * selected contentlets as a zip with one CSV per content type (selection mode).
+ * listing is filtered to one content type (filter mode). With anything selected it downloads the
+ * selected folders and contentlets (selection mode): one CSV when every row is of one content
+ * type, otherwise a zip with one CSV per content type.
  *
  * It reads the store, and shares whether an export is running with the other Export button
  * through `DotContentDriveExportStateService`; it adds nothing to the store, which is at the
@@ -202,7 +203,12 @@ export class DotContentDriveExportButtonComponent {
                         return;
                     }
 
-                    getDownloadLink(result.blob, result.fileName).click();
+                    const link = getDownloadLink(result.blob, result.fileName);
+                    link.click();
+                    // The download has started; release the file, which otherwise stays in
+                    // memory until the page is closed. Revoking on the next tick lets every
+                    // browser pick the file up first.
+                    setTimeout(() => URL.revokeObjectURL(link.href));
 
                     this.#messageService.add({
                         severity: 'success',

@@ -47,12 +47,14 @@ import com.dotmarketing.util.Config;
 import com.liferay.portal.model.User;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -104,6 +106,17 @@ public class BrowserAPIExportTest extends IntegrationTestBase {
     private static Contentlet inSystemHost;
     private static Contentlet formEntry;
     private static final List<Contentlet> bulk = new ArrayList<>();
+
+    /**
+     * Removes what the class created. Deleting a site also deletes its folders, content types and
+     * content, which includes the rows those types have in System Host.
+     */
+    @AfterClass
+    public static void cleanup() {
+        SiteDataGen.remove(site);
+        LanguageDataGen.remove(secondLanguage);
+        WorkflowDataGen.remove(scheme);
+    }
 
     @BeforeClass
     public static void prepare() throws Exception {
@@ -300,22 +313,18 @@ public class BrowserAPIExportTest extends IntegrationTestBase {
     }
 
     /**
-     * Runs an action with browser settings changed, restoring each to its default afterwards.
+     * Runs an action with browser settings changed, restoring each to the value it had before, so
+     * a value set for the whole suite is kept for the tests that run after this one.
      */
     private static void withSettings(final Map<String, Object> settings, final Action action)
             throws Exception {
+        final Map<String, String> previous = new HashMap<>();
+        settings.keySet().forEach(key -> previous.put(key, Config.getStringProperty(key, null)));
         settings.forEach(Config::setProperty);
         try {
             action.run();
         } finally {
-            Config.setProperty(BrowserAPIImpl.BROWSER_DB_MAX_SCAN_ROWS_KEY,
-                    BrowserAPIImpl.BROWSER_DB_MAX_SCAN_ROWS_DEFAULT);
-            Config.setProperty(BrowserAPIImpl.BROWSER_CONTENT_CHUNK_SIZE_KEY,
-                    BrowserAPIImpl.BROWSER_CONTENT_CHUNK_SIZE_DEFAULT);
-            Config.setProperty(BrowserAPIImpl.BROWSER_DB_MAX_SCAN_TIME_MILLIS_KEY,
-                    BrowserAPIImpl.BROWSER_DB_MAX_SCAN_TIME_MILLIS_DEFAULT);
-            Config.setProperty(BrowserAPIImpl.BROWSER_SINGLE_PASS_CHUNK_SIZE_KEY,
-                    BrowserAPIImpl.BROWSER_SINGLE_PASS_CHUNK_SIZE_DEFAULT);
+            previous.forEach(Config::setProperty);
         }
     }
 

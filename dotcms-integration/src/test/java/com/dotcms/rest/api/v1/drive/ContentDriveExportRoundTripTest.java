@@ -50,6 +50,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.StreamingOutput;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -72,6 +73,16 @@ public class ContentDriveExportRoundTripTest extends IntegrationTestBase {
     private static Contentlet inFolder;
     private static Contentlet atSiteRoot;
     private static Contentlet inSystemHost;
+
+    /**
+     * Removes what the class created. Deleting a site also deletes its folders, content types and
+     * content, which includes the rows those types have in System Host.
+     */
+    @AfterClass
+    public static void cleanup() {
+        SiteDataGen.remove(site);
+        UserDataGen.removeReplacingWithAdmin(adminUser);
+    }
 
     @BeforeClass
     public static void prepare() throws Exception {

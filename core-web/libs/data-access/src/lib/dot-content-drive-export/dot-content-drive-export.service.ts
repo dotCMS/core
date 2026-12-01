@@ -7,15 +7,17 @@ import { catchError, map, switchMap } from 'rxjs/operators';
 
 import { DotContentDriveSearchRequest } from '@dotcms/dotcms-models';
 
+import { DotMessageService } from '../dot-messages/dot-messages.service';
+
 /** The endpoint that builds the export file. */
 const EXPORT_URL = '/api/v1/drive/export';
 
 /**
- * Shown when an error carries no message the user can read: the same sentence the server sends for
- * an unexpected failure, so the user reads one wording whichever side noticed it.
+ * The message key shown when an error carries no message the user can read. Its English text is
+ * the sentence the server sends for an unexpected failure, so the user reads one wording whichever
+ * side noticed it.
  */
-const GENERIC_EXPORT_ERROR =
-    'The export failed. Try again, and contact your administrator if it keeps failing.';
+const GENERIC_EXPORT_ERROR_KEY = 'content-drive.toast.export-error-generic';
 
 /**
  * Body of `POST /api/v1/drive/export` in filter mode: the same request the listing sends to
@@ -79,6 +81,7 @@ export type DotContentDriveExportResult = DotContentDriveExportFile | DotContent
 })
 export class DotContentDriveExportService {
     readonly #http = inject(HttpClient);
+    readonly #dotMessageService = inject(DotMessageService);
 
     /**
      * Asks the server to build the export file for the given request.
@@ -100,9 +103,12 @@ export class DotContentDriveExportService {
             .pipe(
                 map((response) => toExportResult(response)),
                 catchError((error: unknown) =>
-                    from(readErrorMessage(error)).pipe(
-                        switchMap((message) => throwError(() => new Error(message)))
-                    )
+                    from(
+                        readErrorMessage(
+                            error,
+                            this.#dotMessageService.get(GENERIC_EXPORT_ERROR_KEY)
+                        )
+                    ).pipe(switchMap((message) => throwError(() => new Error(message))))
                 )
             );
     }
@@ -165,10 +171,13 @@ function readCount(headers: HttpHeaders, name: string): number {
  * Reads the message out of an export error: the `errors[0].message` of the JSON body the server
  * sends as a blob. A network error, a body that is not JSON, or JSON without a message gives the
  * generic message.
+ *
+ * @param error The error the request failed with.
+ * @param genericMessage The translated message used when the error carries no readable message.
  */
-async function readErrorMessage(error: unknown): Promise<string> {
+async function readErrorMessage(error: unknown, genericMessage: string): Promise<string> {
     if (!(error instanceof HttpErrorResponse) || !(error.error instanceof Blob)) {
-        return GENERIC_EXPORT_ERROR;
+        return genericMessage;
     }
 
     try {
@@ -177,8 +186,8 @@ async function readErrorMessage(error: unknown): Promise<string> {
         };
         const message = parsed?.errors?.[0]?.message;
 
-        return typeof message === 'string' && message.trim() ? message : GENERIC_EXPORT_ERROR;
+        return typeof message === 'string' && message.trim() ? message : genericMessage;
     } catch {
-        return GENERIC_EXPORT_ERROR;
+        return genericMessage;
     }
 }

@@ -127,24 +127,60 @@ public class ExportFileBuilder {
         final Path file = newTempFile(".zip");
         try {
             int rows = 0;
+            int files = 0;
             try (ZipOutputStream zip = new ZipOutputStream(
                     new BufferedOutputStream(Files.newOutputStream(file)), StandardCharsets.UTF_8)) {
-                // One writer per entry, never closed: closing it would close the zip
                 for (final Map.Entry<String, String> entry : entryNames.entrySet()) {
                     final ContentType type = typesById.get(entry.getKey());
-                    zip.putNextEntry(new ZipEntry(entry.getValue()));
-                    final Writer out = new OutputStreamWriter(zip, StandardCharsets.UTF_8);
-                    rows += writer.write(type, inodesByType.get(type), user, request,
-                            HostFolderMode.LOCATION, out);
-                    out.flush();
-                    zip.closeEntry();
+                    final int written = addEntry(zip, entry.getValue(), type,
+                            inodesByType.get(type), user, request);
+                    if (written > 0) {
+                        rows += written;
+                        files++;
+                    }
                 }
             }
             return finish(file, ExportFileNames.zipName(hostname, date), ZIP_MEDIA_TYPE, rows,
-                    entryNames.size());
+                    files);
         } catch (final DotDataException | IOException | RuntimeException e) {
             deleteQuietly(file);
             throw e;
+        }
+    }
+
+    /**
+     * Writes one content type's CSV to a temp file and adds it to the zip when it holds at least one
+     * row. Every row of a type can become unreadable while the zip is written; that type then gets
+     * no entry, instead of a CSV holding only the header row.
+     *
+     * @param zip       the zip being written
+     * @param entryName the CSV's name in the zip
+     * @param type      the {@link ContentType} of every inode
+     * @param inodes    the rows, in output order
+     * @param user      the {@link User} the rows are loaded as
+     * @param request   the request used for binary links
+     * @return the rows written; zero when the entry was left out
+     * @throws DotDataException if the CSV cannot be written
+     * @throws IOException      if the temp file or the zip cannot be written
+     */
+    private int addEntry(final ZipOutputStream zip, final String entryName,
+            final ContentType type, final List<String> inodes, final User user,
+            final HttpServletRequest request) throws DotDataException, IOException {
+        final Path part = newTempFile(".csv");
+        try {
+            final int written;
+            try (Writer out = new OutputStreamWriter(
+                    new BufferedOutputStream(Files.newOutputStream(part)), StandardCharsets.UTF_8)) {
+                written = writer.write(type, inodes, user, request, HostFolderMode.LOCATION, out);
+            }
+            if (written > 0) {
+                zip.putNextEntry(new ZipEntry(entryName));
+                Files.copy(part, zip);
+                zip.closeEntry();
+            }
+            return written;
+        } finally {
+            deleteQuietly(part);
         }
     }
 

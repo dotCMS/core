@@ -28,6 +28,7 @@ public class DriveExportRequestFormTest {
             "Select items or filter the listing to one content type to export.";
     private static final String TOO_MANY = "You can export at most 60 items at once.";
     private static final String BAD_CONTENTLET = "Invalid contentlet in the selection.";
+    private static final String NO_SITE = "Choose a site to export from.";
 
     /**
      * The message the client receives. {@code getMessage()} is WebApplicationException's
@@ -87,6 +88,24 @@ public class DriveExportRequestFormTest {
                 .build();
 
         assertEquals(Mode.SELECTION, form.validate(DEFAULT_LIMIT));
+    }
+
+    /**
+     * Method to test: {@link DriveExportRequestForm#validate(int)}
+     * Given Scenario: A selection with no site, or a blank one, as when Drive has no site loaded
+     * ExpectedResult: Refused as a bad request that asks for a site, not as a missing folder
+     */
+    @Test
+    public void test_validate_selectionWithoutSite_isRejected() {
+        for (final String siteId : new String[] {null, "", "  "}) {
+            final DriveExportRequestForm form = DriveExportRequestForm.builder().siteId(siteId)
+                    .selection(ExportSelectionForm.builder().addContentlets(ref("abc", 1)).build())
+                    .build();
+
+            final BadRequestException error = assertThrows(BadRequestException.class,
+                    () -> form.validate(DEFAULT_LIMIT));
+            assertEquals(NO_SITE, messageOf(error));
+        }
     }
 
     /**

@@ -120,9 +120,12 @@ import javax.ws.rs.core.HttpHeaders;
 import javax.ws.rs.core.MediaType;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.Reader;
 import java.io.Writer;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.text.DateFormat;
 import java.text.DecimalFormat;
@@ -1916,6 +1919,24 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 	 *             The Content Type could not be read.
 	 */
 	public void downloadToExcel(final HttpServletResponse response, final User user, final List<Map<String, String>> contentletsToExport, final String contentTypeInode) throws DotSecurityException, DotDataException {
+		downloadToExcel(response, user, contentletsToExport, contentTypeInode, new ContentletCsvWriter());
+	}
+
+	/**
+	 * Writes the Content Search CSV export with the given writer. Tests use it to make a row fail.
+	 *
+	 * @param response            the response the CSV file is sent to
+	 * @param user                the {@link User} performing the export
+	 * @param contentletsToExport the contentlets to export, in the list shape Content Search builds
+	 * @param contentTypeInode    the Content Type Inode of the contentlets
+	 * @param csvWriter           writes the CSV rows
+	 * @throws DotSecurityException if the Content Type cannot be read by the user
+	 * @throws DotDataException     if the Content Type cannot be read
+	 */
+	@VisibleForTesting
+	public void downloadToExcel(final HttpServletResponse response, final User user,
+			final List<Map<String, String>> contentletsToExport, final String contentTypeInode,
+			final ContentletCsvWriter csvWriter) throws DotSecurityException, DotDataException {
 		// Empty input writes nothing, not even a header row, as it always has
 		if (!contentletsToExport.isEmpty()) {
 			Logger.info(this, String.format("Generating CSV data. Mapping content list of type '%s'", contentTypeInode));
@@ -1931,16 +1952,24 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
             final ContentType contentType = APILocator.getContentTypeAPI(user).find(contentTypeInode);
             final String csvFileName = contentType.name() + "_contents_" + UtilMethods.dateToHTMLDate(new java
                     .util.Date(), "M_d_yyyy") + ".csv";
+			// The whole file is written to a temp file before anything is sent, so a failure
+			// partway sends nothing instead of a file that stops short
+			Path csvFile = null;
 			try {
+				csvFile = Files.createTempFile("content-search-export-", ".csv");
+				try (final Writer out = Files.newBufferedWriter(csvFile, StandardCharsets.UTF_8)) {
+					// The Content Drive export writes the same file through the same writer
+					totalSize = csvWriter.write(contentType, contentletInodes, user,
+							HttpServletRequestThreadLocal.INSTANCE.getRequest(), HostFolderMode.IDENTIFIER,
+							out);
+				}
                 response.setContentType(MediaType.APPLICATION_OCTET_STREAM + "; " + MediaType.CHARSET_PARAMETER + "="
                         + StandardCharsets.UTF_8.name());
                 response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + csvFileName +"\"");
 				// The headers are set before the writer is taken, so its charset is UTF-8
-				try (final PrintWriter writer = response.getWriter()) {
-					// The Content Drive export writes the same file through the same writer
-					totalSize = new ContentletCsvWriter().write(contentType, contentletInodes, user,
-							HttpServletRequestThreadLocal.INSTANCE.getRequest(), HostFolderMode.IDENTIFIER,
-							writer);
+				try (final PrintWriter writer = response.getWriter();
+						final Reader in = Files.newBufferedReader(csvFile, StandardCharsets.UTF_8)) {
+					in.transferTo(writer);
 				}
 				HibernateUtil.closeSession();
 			} catch (final Exception p) {
@@ -1951,6 +1980,10 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
                         .SIMPLE_MESSAGE).setSeverity(MessageSeverity.ERROR).setLife(10000).create();
                 SystemMessageEventUtil.getInstance().pushMessage(systemMessage, ImmutableList.of(user.getUserId()));
                 Logger.error(this, errorMsg, p);
+				// No success message after a failure (FR-020a)
+				return;
+			} finally {
+				deleteQuietly(csvFile);
 			}
             final DecimalFormat decimalFormat = new DecimalFormat("###,###");
             final String endMsg = String.format("A total of %s contents of type '%s' [%s] have been successfully " +
@@ -1962,6 +1995,24 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
             SystemMessageEventUtil.getInstance().pushMessage(systemMessage, ImmutableList.of(user.getUserId()));
             Logger.info(this, endMsg);
         }
+	}
+
+	/**
+	 * Deletes the temp file of a Content Search export, logging instead of throwing when it cannot
+	 * be deleted.
+	 *
+	 * @param csvFile the temp file, or {@code null} when it was never created
+	 */
+	private void deleteQuietly(final Path csvFile) {
+		if (null == csvFile) {
+			return;
+		}
+		try {
+			Files.deleteIfExists(csvFile);
+		} catch (final IOException e) {
+			Logger.warn(this, String.format("Unable to delete the export file '%s': %s", csvFile,
+					e.getMessage()));
+		}
 	}
 
 	/**

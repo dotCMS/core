@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -377,6 +378,29 @@ public class ContentletCsvWriterTest extends IntegrationTestBase {
         final List<List<String>> rows = parseCsv(out.toString());
         final Identifier pageId = APILocator.getIdentifierAPI().find(page.getIdentifier());
         assertEquals(pageId.getPath(), asMap(rows.get(0), rows.get(1)).get("url"));
+    }
+
+    /**
+     * Method to test: {@link EditContentletAction#downloadToExcel(HttpServletResponse, User, List, String, ContentletCsvWriter)}
+     * Given Scenario: The legacy export of two contentlets, where loading the second one fails with
+     *                 a data error after the first row was written
+     * ExpectedResult: Nothing is sent, so Content Search never downloads a file that stops partway
+     * (FR-020a)
+     */
+    @Test
+    public void test_legacyDownloadToExcel_dataFailureSendsNoPartialFile() throws Exception {
+        final ContentletAPI failing = spy(APILocator.getContentletAPI());
+        doThrow(new DotDataException("database unavailable")).when(failing)
+                .find(eq(atSiteRoot.getInode()), any(User.class), anyBoolean());
+        final ContentletCsvWriter writer = new ContentletCsvWriter(failing,
+                APILocator.getCategoryAPI(), APILocator.getTagAPI(), APILocator.getIdentifierAPI(),
+                APILocator.getHostAPI(), APILocator.getFolderAPI());
+
+        final StringWriter out = new StringWriter();
+        new EditContentletAction().downloadToExcel(responseWriting(out), systemUser,
+                legacyList(List.of(inFolder, atSiteRoot)), contentType.inode(), writer);
+
+        assertEquals("", out.toString());
     }
 
     // ---------------------------------------------------------------------------------------------
