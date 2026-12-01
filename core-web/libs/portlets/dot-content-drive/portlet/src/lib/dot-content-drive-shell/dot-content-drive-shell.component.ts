@@ -873,6 +873,19 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * and holding the route would contradict the message that just said so.
      */
     canLeaveRoute(): boolean {
+        // An export's file comes back in its own response, and leaving would lose the toasts that
+        // report its result, an error included (#37900)
+        if (this.#exportState.$exporting()) {
+            this.#messageService.add({
+                severity: 'warn',
+                summary: this.#dotMessageService.get('content-drive.export.button'),
+                detail: this.#dotMessageService.get('content-drive.export.leave-in-progress'),
+                life: WARNING_MESSAGE_LIFE
+            });
+
+            return false;
+        }
+
         if (!this.#uploadsInFlight()) {
             return true;
         }
@@ -888,7 +901,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
     }
 
     /**
-     * Asks before the page is unloaded while a batch still has bytes in flight.
+     * Asks before the page is unloaded while a batch still has bytes in flight, or while an
+     * export is being built.
      *
      * The one moment the interface can intervene. Until the handle comes back there is no run: if
      * the page goes, the request dies with it, nothing is recorded and nobody is notified, so there
@@ -900,7 +914,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * the legacy assignment is what older ones read.
      */
     protected onBeforeUnload(event: BeforeUnloadEvent): void {
-        if (!this.#uploadsInFlight()) {
+        // An export is a single request whose response is the file: a reload loses it (#37900)
+        if (!this.#uploadsInFlight() && !this.#exportState.$exporting()) {
             return;
         }
 

@@ -2881,6 +2881,46 @@ describe('DotContentDriveShellComponent', () => {
             expect(messageService.clear).toHaveBeenCalledWith(STATUS_TOAST_KEY);
         });
 
+        // The file comes back in the export's own response, so a reload loses it: nothing runs
+        // on the server to come back to. Leaving Drive keeps the request but loses the toasts that
+        // report its result, an error included. Both are guarded as an upload's bytes are.
+        it('should warn before the page unloads while an export runs', () => {
+            spectator.detectChanges();
+            spectator.inject(DotContentDriveExportStateService).start();
+
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it('should refuse to leave the route while an export runs, and say why', () => {
+            spectator.detectChanges();
+            spectator.inject(DotContentDriveExportStateService).start();
+
+            expect(spectator.component.canLeaveRoute()).toBe(false);
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'warn',
+                    summary: 'content-drive.export.button',
+                    detail: 'content-drive.export.leave-in-progress'
+                })
+            );
+        });
+
+        it('should let the author leave once the export has answered', () => {
+            spectator.detectChanges();
+            const exportState = spectator.inject(DotContentDriveExportStateService);
+            exportState.start();
+            exportState.end();
+
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+
+            expect(spectator.component.canLeaveRoute()).toBe(true);
+            expect(event.defaultPrevented).toBe(false);
+        });
+
         it('should name the run, not the export, when a run is in flight too', () => {
             toolbarRunCountSignal.set(1);
             toolbarRunSignal.set({
