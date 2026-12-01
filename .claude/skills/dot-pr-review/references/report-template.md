@@ -2,6 +2,8 @@
 
 Print the report with SHA-anchored GitHub links. Your own work writes the same report to a file, with the changes listed in `local-mode.md`.
 
+Stage 7 starts after `review-check.sh --run-dir <RUN_DIR>` prints `OK` (SKILL.md, "The agents review; you run the stages"); without that line there is no report to write.
+
 **Risk Level** goes up one step when `CI_GATE_EVIDENCE` shows a changed workflow that first runs after merge: no check of the PR proves it.
 
 Coverage gaps are written in plain words, the file or area first and then why; `UNREVIEWED`, `LOST` and `SIDECAR_ONLY` are Stage 4b's markers, not report text.
@@ -14,6 +16,7 @@ Each finding sits under the severity its reviewer gave it (Critical, Important, 
 ## Summary
 <`PR_BRIEF` from Stage 2, verbatim — the 200-300 word What this PR does brief. Do not re-summarize; the only edit allowed is appending one closing sentence with the quality verdict now that the agents have run.>
 
+**Review run**: `<the review-check.sh line, verbatim: OK reviewers=<n> validated=<n>>`
 **Files Reviewed**: <n> of <non-noise total> — <count per non-empty bucket, e.g. "2 java, 1 java_test, 1 maven, 1 docs"> | **Risk Level**: <Low|Medium|High>
 **Coverage**: <"complete" | "PARTIAL — " then each gap from `COVERAGE_GAPS`, as "<file or area>: <why no reviewer covered it, e.g. its reviewer ran out of turns, its reviewer was lost, no reviewer was assigned>">
 **HEAD commit**: [`<SHORT_SHA>`](https://github.com/dotCMS/core/commit/<HEAD_SHA>)

@@ -208,6 +208,7 @@ Proposals only, never edits; each keeps behavior the same and cites a specific r
 ```markdown
 ## Review Summary
 
+- **Review run**: {the review-check.sh line, verbatim; or "NOT A REVIEW: <each failed line>", with no counts and no recommendation below}
 - **Findings total**: {total after confidence filter}
 - **Comments posted**: {posted_count}
 - **Comments edited**: {edited_count}

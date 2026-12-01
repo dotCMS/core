@@ -23,6 +23,8 @@
 #   SHARED     one agent scored more than one finding (validators batched instead of one each)
 #
 # Prints one `VALID <id> score=<n> agent=<agent>` line per finding, then `OK <n>` or `FAILED <n>`.
+# On OK it writes <dir>/validation-gate.ok (creating <dir> when there were no findings), which
+# review-check.sh reads; every run deletes it first, so a failed gate leaves none.
 # Exit codes: 0 every assertion holds, 1 an assertion failed or jq is missing, 2 usage error.
 
 set -euo pipefail
@@ -46,6 +48,8 @@ done
 [[ -n "$FINDINGS" && -n "$DIR" ]] || { echo "ERROR: --findings and --dir are required" >&2; usage; }
 [[ -f "$FINDINGS" ]] || { echo "ERROR: $FINDINGS is not a file" >&2; exit 2; }
 command -v jq > /dev/null || { echo "ERROR: jq is required" >&2; exit 1; }
+
+rm -f "$DIR/validation-gate.ok"
 
 failures=0
 fail() { echo "$1"; failures=$((failures + 1)); }
@@ -119,6 +123,8 @@ fi
 count="$(awk '!seen[$0]++' "$work/ids" | wc -l | tr -d ' ')"
 if [[ "$failures" -eq 0 ]]; then
   echo "OK $count"
+  mkdir -p "$DIR"
+  echo "OK $count" > "$DIR/validation-gate.ok"
   exit 0
 fi
 echo "FAILED $failures"

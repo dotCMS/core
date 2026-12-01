@@ -4,7 +4,7 @@ The "your own work" use, entered two ways:
 - **`LOCAL`** (`/dot-pr-review local`): reviews the working tree of the current branch, before or after its PR exists.
 - **`OWN_PR`** (`/dot-pr-review <N>` on a PR you opened): reviews the PR head, checked out from GitHub, against the PR base.
 
-Both run the same reviewers, standards and validation as a PR review, and write the report to disk. Read this file once, right after parsing; it lists everything that differs from reviewing someone else's PR, stage by stage, and the stage references apply wherever it does not replace them.
+Both run every stage, with the same reviewers, standards and validation as a PR review, and write the report to disk. Read this file once, right after parsing; it lists everything that differs from reviewing someone else's PR, stage by stage, and the stage references apply wherever it does not replace them.
 
 - **Read-only on GitHub:** nothing is commented, reviewed, labeled or edited, and nothing is asked. The `gh` calls are reads: the PR's data, comments and reviews (`OWN_PR`, or the branch's open PR under `LOCAL`), `gh issue view` for the issue, and the historical reviewer's searches of past PRs.
 - With a private issue (`dotCMS/private-issues#N`), the private-issue rules of this skill hold: the report stays local, and nothing describing the defect leaves the machine.
@@ -131,8 +131,9 @@ Local verification: <kept>/<total> findings anchored — <stale> stale anchors d
 ## Stage 8: write the report, post nothing (both entries)
 
 No `AskUserQuestion`, and 8a does not run; the caller acts on the report.
-- Write the Stage 7 report to `REPORT_PATH`. Every finding carries its severity, `path:line`, its origin (ADDED-BY-THIS-PR or PRE-EXISTING), what is wrong, why it matters and the suggested fix, with the reviewer confidence and the validator score. The AC coverage and test design sections carry the gaps 8a would have walked.
-- Print the table of `posting.md` without its Recommendation column, headed `## Findings — <BRANCH> (HEAD <SHORT_SHA>)`, then the "Not in report" line (stale anchors, duplicates, below the confidence cut-off), the coverage gaps and `Report: <REPORT_PATH>`. Go to Stage 10.
+- `review-check.sh --run-dir <RUN_DIR>` printed `OK` before Stage 7 (SKILL.md, "The agents review; you run the stages"). On `NOT A REVIEW`, no report is written: print `NOT A REVIEW: <each failed line>` and what stopped the stage, and go to Stage 10.
+- Write the Stage 7 report to `REPORT_PATH`, with the check's `OK` line in its header. Every finding carries its severity, `path:line`, its origin (ADDED-BY-THIS-PR or PRE-EXISTING), what is wrong, why it matters and the suggested fix, with the reviewer confidence and the validator score. The AC coverage and test design sections carry the gaps 8a would have walked.
+- Print the check's `OK` line, then the table of `posting.md` without its Recommendation column, headed `## Findings — <BRANCH> (HEAD <SHORT_SHA>)`, then the "Not in report" line (stale anchors, duplicates, below the confidence cut-off), the coverage gaps and `Report: <REPORT_PATH>`. Go to Stage 10.
 
 ## Stages 9 and 10
 

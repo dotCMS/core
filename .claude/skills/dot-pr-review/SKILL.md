@@ -25,6 +25,18 @@ Decide first which one the request is. `local` is your own work. A PR number or 
 
 All three run the same reviewers, standards, validation and anchor checks; `references/local-mode.md` says what changes for your own work, including your own open PR.
 
+## The agents review; you run the stages
+
+A review here is the reviewer agents' findings, each scored by a validator of its own. Your part is the stages: parse, fetch, classify, launch, merge, validate, report. Every stage runs for every change, a small one included: a diff short enough to read in one pass still goes to the roster, because the reviewers bring the standards, the history and the second file a finding rests on, and the validators bring a score that is not yours. The Agent tool's advice to do small work yourself does not hold here: launching these agents is what this skill is for.
+
+Reading the diff yourself and writing up what you see gives a report that reads like a review and is not one: on a 17-file change it recommended "Ready" and missed the line that broke every integration test shard. So before Stage 7 writes anything, run:
+
+```bash
+bash .claude/skills/dot-pr-review/scripts/review-check.sh --run-dir <RUN_DIR>
+```
+
+It prints `OK reviewers=<n> validated=<n>` only when Stage 4 wrote the roster, `diff-slices.sh` printed `OK` and `validation-gate.sh` printed `OK` (on an empty finding list too). The report and the printed summary carry that line verbatim. On `NOT A REVIEW`, run the stages it names and check again. When a stage cannot run, write no report, post nothing and give no recommendation: print `NOT A REVIEW: <each failed line>` and what stopped the stage.
+
 ## Arguments
 
 | Token | Meaning |
@@ -88,14 +100,14 @@ Read each stage's reference when you reach that stage, not before.
 | 1 | Eligibility | Haiku checks state, draft, bot author, a review of yours at this head; on `SKIP` print the reason and stop, unless `FORCE` or `DRY_RUN` (then warn and go on) | `ELIGIBLE`, or a `SKIP` that `force` / `dry-run` overrides | `pr-data.md` |
 | 2 | Fetch | metadata, base and head, diff, file list; PR head checked out; existing-feedback digest; linked issue and ACs; the brief | brief printed, `HEAD_DIR` ready | `pr-data.md`, `issue-and-ac.md` |
 | 3 | Classify | buckets (code, CI, Maven, docs), stack gate, specialist triggers, CI exercise and vendored-import checks | `STACK` and every `RUN_*` flag recorded | `classify.md` |
-| 4 | Launch | standards bundles, diff slices, roster, every active reviewer in parallel | `diff-slices.sh` prints `OK`; every active agent launched | `agents.md`, `sidecar-and-budget.md`, `agent-prompts.md` |
+| 4 | Launch | standards bundles, diff slices, roster, every active reviewer in parallel | `diff-slices.sh` prints `OK`; every active agent launched and named in `roster.txt` | `agents.md`, `sidecar-and-budget.md`, `agent-prompts.md` |
 | 4b | Recovery | sidecar check, one resume per silent agent, report-only findings saved | every instance `OK` or `SIDECAR_ONLY`; `COVERAGE_GAPS` recorded | `recovery.md` |
 | 5 | Consolidate | head check, merge, anchors re-derived, origin, dedupe and fold, AC reconciliation, test plan file | `consolidated.jsonl`: one anchored, deduped list, each finding with an id | `validation.md` |
 | 6 | Validate | one validator per finding (Haiku, or Sonnet for logic, CI, Maven and docs), Sonnet for MISSING and contested ACs, at most 20 at once; keep scores of 80 or more (every finding under `SELF_TRIAGE`) | `validation-gate.sh` prints `OK`: one validator answer per finding, none shared; then filtered | `validation.md` |
-| 7 | Report | the structured report, SHA-anchored | report printed | `report-template.md` |
+| 7 | Report | `review-check.sh`, then the structured report, SHA-anchored | `review-check.sh` printed `OK`; the report printed with that line | `report-template.md` |
 | 7b | Verify | head and comments refetched, anchors re-checked, duplicates dropped, overlaps become replies; runs in every mode, nothing reaches GitHub without it | gate line printed | `anchors.md` |
 | 8 | Post | AC walk-through as actions; a card per finding with a recommendation, the table and one posting decision; the verdict asked apart | posted, or declined | `posting.md` |
 | 9 | Simplifier | optional proposals, never edits | answered or skipped | `posting.md` |
 | 10 | Summary | summary, PR head checkout removed | summary printed | `posting.md` |
 
-Stages 1-6 are automatic; 8-10 are interactive unless `auto` or `dry-run`. For your own work (`LOCAL` or `OWN_PR`), `local-mode.md` changes Stages 2, 7, 7b, 8 and 10, and Stages 1 and 9 are skipped.
+Stages 1-6 are automatic, and Stages 2 to 6 run whatever the size of the change: Stage 7 checks that they did. Stages 8-10 are interactive unless `auto` or `dry-run`. For your own work (`LOCAL` or `OWN_PR`), `local-mode.md` changes Stages 2, 7, 7b, 8 and 10, and Stages 1 and 9 are skipped.

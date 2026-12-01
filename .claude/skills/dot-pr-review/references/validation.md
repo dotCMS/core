@@ -75,7 +75,7 @@ Validation is **routed by domain**, and every route keeps scores of 80 or more:
 bash .claude/skills/dot-pr-review/scripts/validation-gate.sh --findings <RUN_DIR>/merged/consolidated.jsonl --dir <RUN_DIR>/validation --out <RUN_DIR>/merged/validated.jsonl
 ```
 
-Stage 7 starts only after it prints `OK`. On `FAILED`: launch a validator for each `MISSING` id, give each `SHARED` id a validator of its own, rewrite each `MALFORMED` file from its validator's answer, and run the gate again. `validated.jsonl` carries each finding's score, reason and agent into the filter below, Stage 7b and Stage 8's cards.
+Stage 7 starts only after it prints `OK`. Run it on an empty `consolidated.jsonl` too: a review with no findings still passes through the gate, and Stage 7's `review-check.sh` looks for the mark it leaves. On `FAILED`: launch a validator for each `MISSING` id, give each `SHARED` id a validator of its own, rewrite each `MALFORMED` file from its validator's answer, and run the gate again. `validated.jsonl` carries each finding's score, reason and agent into the filter below, Stage 7b and Stage 8's cards.
 
 Validators run in the **foreground** too (`run_in_background: false`), for the reason `agents.md` gives under "Launch rules". **At most 20 subagents run at once**; calls past 20 are rejected, not queued. Send the validators in order of value: the Sonnet validators for Logic, CI, Maven and Docs findings and MISSING or contested ACs first, then the Haiku validators for the strongest findings (Critical, then Important, by reviewer confidence), and the rest as slots free up. A finding whose validator times out or never ran scores 50 (below the cut-off), never dropped silently.
 

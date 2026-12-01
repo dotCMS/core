@@ -33,6 +33,8 @@
 #
 # Prints `NORMALIZED <n>` when glued headers were fixed, one `SLICE <name>.patch files=<n> lines=<n>`
 # line per slice, then `OK` or `FAILED <n>`.
+# On OK it writes <out>/diff-slices.ok, which review-check.sh reads; every run deletes it first, so a
+# failed re-slice leaves none.
 # Exit codes: 0 every assertion holds, 1 an assertion failed or git failed, 2 usage error.
 
 set -euo pipefail
@@ -68,6 +70,7 @@ fi
 [[ -z "$EXPECT" || -r "$EXPECT" ]] || { echo "ERROR: cannot read $EXPECT" >&2; exit 1; }
 
 mkdir -p "$OUT/.work/lists"
+rm -f "$OUT/diff-slices.ok"
 WORK="$OUT/.work"
 rm -f "$WORK"/lists/*.list  # a reused --out must not carry an earlier run's lists
 FULL="$OUT/full.patch"
@@ -208,6 +211,10 @@ while IFS= read -r p; do
   if [[ "$STRICT" -eq 1 ]]; then fail "UNSLICED $p"; else echo "UNSLICED $p"; fi
 done < <(LC_ALL=C comm -23 "$WORK/expect.sorted" "$WORK/sliced.sorted")
 
-if [[ "$FAILS" -eq 0 ]]; then echo "OK"; exit 0; fi
+if [[ "$FAILS" -eq 0 ]]; then
+  echo "OK"
+  echo "OK slices=${#LISTS[@]}" > "$OUT/diff-slices.ok"
+  exit 0
+fi
 echo "FAILED $FAILS"
 exit 1
