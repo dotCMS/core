@@ -13,6 +13,19 @@
 
 Removed: computed `showSelectWorkflowWarning`. Renamed: computed `workflowSchemeOptions` → `workflowSelectOptions`.
 
+New computed `canSwitchWorkflow` (AC-010): a current scheme, 2+ parsed schemes, `initialContentletState` is `new`,
+`copy` or `reset`, no `getResetWorkflowAction()`, not `isReadOnly()`, not `isViewingHistoricalVersion()`. When true,
+the `ok` state shows the scheme select above the action buttons.
+
+## Remembered scheme (outside the store, AC-011)
+
+`localStorage['dotcms.edit-content.workflow-schemes']` (`WORKFLOW_SCHEME_STORAGE_KEY`) holds
+`{ [contentTypeId]: schemeId }`, per browser. Written by `setSelectedWorkflow` and by Assign when it picks one of 2+.
+Read through `parseWorkflowsWithDefault(data, preferredSchemeId)`: the only scheme wins, else the remembered one if
+the type still has it, else none. Applied on new content, translation copies, reset content (no workflow status
+scheme; its `firstStep` becomes `currentStep`) and the post-assign reload. Content already in a step keeps its
+status scheme. Unreadable or unavailable storage counts as nothing remembered.
+
 ## Derived: `workflowSelectionState`
 
 `'loading' | 'ok' | 'none' | 'assign-denied' | 'assign' | 'select' | 'no-actions'`, first match wins:
@@ -29,12 +42,15 @@ Removed: computed `showSelectWorkflowWarning`. Renamed: computed `workflowScheme
 
 ## Transitions
 
-- `assign` → (effect) options LOADING → LOADED/ERROR (once per type).
+- `assign` → (effect) options LOADING → LOADED/ERROR (once per type); from ERROR, opening the multiselect loads
+  them again.
 - `assign` → Assign → `status: SAVING` → success: `contentType.workflows` = selected, schemes/actions reloaded →
-  `ok` (one scheme with actions, auto-selected), `select` (2+ usable) or `no-actions` (none usable).
+  `ok` (one scheme with actions, auto-selected; or 2+ usable: the first assigned one in the options' list order is
+  selected and remembered, with the switch select) or `no-actions` (none usable).
 - `assign` → Assign → PUT succeeds, actions reload fails → `contentType.workflows` = selected, success toast, error
   handled → `no-actions` (the type has schemes; no action is known).
 - `assign` → Assign → 403 → `assign-denied` (sticky for that type id).
 - `assign` → Assign → other error → stays `assign`, error toast.
-- `select` → choose → `setSelectedWorkflow(id)` → `ok` or `no-actions`.
+- `select` → choose → `setSelectedWorkflow(id)` (remembered for the type) → `ok` or `no-actions`.
+- `ok` with `canSwitchWorkflow` → choose another scheme → `setSelectedWorkflow(id)` → actions and step follow it.
 - `no-actions` → (effect) portlet access loaded once.

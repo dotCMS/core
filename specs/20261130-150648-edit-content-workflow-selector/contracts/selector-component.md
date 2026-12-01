@@ -1,7 +1,9 @@
 # UI contract: `dot-edit-content-sidebar-workflow-selector`
 
 Presentational; no store injection. Rendered in the sidebar Actions tab, below the lock section, for the states
-`assign`, `assign-denied`, `select`, `no-actions`.
+`assign`, `assign-denied`, `select`, `no-actions`. It is also rendered in state `select`, with `selectedSchemeId`
+set, above the action buttons in the `ok` state when the store's `canSwitchWorkflow` is true, so the author can
+switch the current scheme (AC-010, test id `sidebar-workflow-switch`).
 
 ## Inputs
 | Input | Type | Notes |
@@ -13,18 +15,23 @@ Presentational; no store injection. Rendered in the sidebar Actions tab, below t
 | `assigning` | `boolean` | Assign button `loading` + disabled |
 | `selectOptions` | `SelectItem[]` | `{ value: schemeId, label: name }` |
 | `canAccessWorkflowSchemes` | `boolean \| null` | link only when `true` |
+| `selectedSchemeId` | `string \| null` | the current scheme when switching; with a value the select shows it and the notice is left out |
 
 ## Outputs
 | Output | Payload | When |
 |---|---|---|
 | `assign` | `string[]` scheme ids | Assign clicked with a non-empty selection; no confirmation |
 | `schemeSelected` | `string` scheme id | A scheme is chosen in the single select (once per change). Not named `select`: that native DOM event bubbles from text selection inside the host. |
+| `assignOptionsRequested` | none | Every time the assign multiselect opens, so options that failed to load are asked for again; the store ignores it while they are loading or loaded. |
 
 ## Rendering per state (test ids)
-- Notice `sidebar-workflow-selector-notice` (yellow `dot-edit-content-sidebar-notice`) with the state's message.
-- `assign`: `.form .field` with label + `p-multiSelect` `sidebar-workflow-assign-select` (enabled) + button
+- Notice `sidebar-workflow-selector-notice` (yellow `dot-edit-content-sidebar-notice`) with the state's message;
+  left out when `selectedSchemeId` is set.
+- Controls have no visible label (developer decision); each is named for screen readers with `ariaLabel`
+  (`edit.content.sidebar.workflow.assign.label` / `.select.label`).
+- `assign`: `.form .field` with `p-multiSelect` `sidebar-workflow-assign-select` (enabled) + button
   `sidebar-workflow-assign-button` (disabled until a selection exists).
 - `assign-denied`: denied message; multiselect disabled; no button.
-- `select`: label + `p-select` `sidebar-workflow-select`.
+- `select`: `p-select` `sidebar-workflow-select`, showing `selectedSchemeId` when set, empty otherwise.
 - `no-actions`: message; link `sidebar-workflow-schemes-link` to `/dotAdmin/#/c/workflow-schemes` only when
   `canAccessWorkflowSchemes`, otherwise the "contact your admin" message.
