@@ -1094,6 +1094,29 @@ public class HibernateUtil {
         return Optional.of((T) ((DotSyncRunnable) registered).getRunnable());
     }
 
+    /**
+     * Returns the synchronous commit listener that
+     * {@link #getOrAddSyncCommitListener(String, Supplier)} registered under {@code tag} in the
+     * current transaction, without registering one when there is none. Use it on paths that only
+     * need to know what the transaction has done so far, so a read does not leave a listener behind
+     * in every transaction it runs in.
+     *
+     * @param tag identifies the listener within the transaction
+     * @param <T> the listener's type
+     * @return the listener registered under the tag; empty when there is none. This looks only at
+     * the thread's listener map: a transaction ended without going through this class (for
+     * example {@code DbConnectionFactory.closeAndCommit}) leaves its listeners in place, so a
+     * caller that must not act on a finished transaction's listener also checks
+     * {@link DbConnectionFactory#inTransaction()}
+     */
+    @SuppressWarnings("unchecked")
+    public static <T extends Runnable> Optional<T> getSyncCommitListener(final String tag) {
+        final Runnable registered = syncCommitListeners.get().get(tag);
+        return registered instanceof DotSyncRunnable
+                ? Optional.of((T) ((DotSyncRunnable) registered).getRunnable())
+                : Optional.empty();
+    }
+
     public static void addRollbackListener(Runnable listener) {
         addRollbackListener(UUIDGenerator.generateUuid(), listener);
     }

@@ -194,6 +194,19 @@ export interface EditContentHost {
     reportLanguage?(languageId: number): void;
 
     /**
+     * Names in the URL the language the editor is in, for a refresh or a shared link: `pending`
+     * when what is on screen has no saved version in that language yet (a new translation, or new
+     * content); not pending when it shows a saved version (the translation dialog was dismissed
+     * over existing content). Unlike
+     * {@link reportLanguage}, it never reaches the opener's `languageChanged`, because the editor
+     * shows no version in that language yet (#38655). A host with no URL leaves it undefined.
+     *
+     * @param languageId The language the URL should name.
+     * @param pending Whether that language has no saved version yet.
+     */
+    reportUrlLanguage?(languageId: number, pending: boolean): void;
+
+    /**
      * The related-content breadcrumb trail for this editor's presentation. URL-derived
      * for the router host (shared, reflects the `rc` param); a per-instance in-memory
      * signal for the dialog host (so an overlay never disturbs a full-screen editor's
