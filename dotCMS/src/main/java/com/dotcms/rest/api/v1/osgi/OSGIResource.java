@@ -20,6 +20,7 @@ import com.liferay.util.StringPool;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vavr.Tuple2;
@@ -634,11 +635,11 @@ public class OSGIResource {
      * and {@code OSGI_BUNDLES_LOADED} system events for completion, and {@code OSGI_BUNDLES_UPLOAD_FAILED}
      * for asynchronous failures.
      *
-     * @param request
-     * @param response
-     * @param multipart
-     * @return Response
-     * @throws IOException
+     * @param request the current request, used to check the caller can manage plugins
+     * @param response the current response
+     * @param multipart multipart form whose {@code file} parts are the plugin JARs
+     * @return the names of the JAR files that were accepted
+     * @throws IOException when a JAR cannot be copied into the upload folder
      */
     @POST
     @JSONP
@@ -668,6 +669,12 @@ public class OSGIResource {
             })
     public final Response uploadBundles(@Context final HttpServletRequest request,
                                               @Context final HttpServletResponse response,
+                                              @RequestBody(
+                                                      description = OsgiBundleUploadSchema.DESCRIPTION,
+                                                      required = true,
+                                                      content = @Content(
+                                                              mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                              schema = @Schema(implementation = OsgiBundleUploadSchema.class)))
                                               final FormDataMultiPart multipart) throws IOException {
 
         checkUserPermissions(request, response, PortletID.DYNAMIC_PLUGINS.toString());

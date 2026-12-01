@@ -20,6 +20,7 @@ import com.dotcms.rest.annotation.SwaggerCompliant;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.rest.tag.RestTag;
+import com.dotcms.rest.tag.TagImportFileSchema;
 import com.dotcms.rest.tag.TagsResourceHelper;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DoesNotExistException;
@@ -1067,9 +1068,11 @@ public class TagResource {
     public final ResponseEntityTagOperationView importTags(
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response,
-            @RequestBody(description = "CSV file with tag data in format: tag_name,host_id",
+            @RequestBody(description = TagImportFileSchema.DESCRIPTION,
                     required = true,
-                    content = @Content(mediaType = "multipart/form-data"))
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA,
+                            schema = @Schema(implementation = TagImportFileSchema.class)))
             final FormDataMultiPart form
     ) throws DotDataException, IOException, DotSecurityException {
         final InitDataObject initDataObject = getInitDataObject(request, response);
