@@ -41,7 +41,7 @@ Infrastructure Request Flow:
                                 │                   └─────────────────────┘
                                 ▼
                     ✅ Port validation (8090 vs 8080)
-                    ✅ Proxy header support  
+                    ✅ Decided on the accepting connector
                     ✅ Filter chain bypass for performance
 ```
 
@@ -216,41 +216,19 @@ private int getManagementPortFromEnvironment() {
 
 ### **Port Validation Logic**
 
-The filter validates requests using multiple methods:
+The filter allows a management request when one of these holds:
 
-```java
-private boolean isManagementAccessAuthorized(HttpServletRequest request) {
-    int serverPort = request.getServerPort();
-    int managementPort = getManagementPortFromEnvironment();
+1. **The connector that accepted the request is the management connector**
+   (`request.getLocalPort()` equals `CMS_MANAGEMENT_PORT`). The server port that the
+   container reports is not used, because on a connector without a proxy port it comes from the `Host`
+   header. A Docker port mapping (host `9090` to container `8090`) still works: inside the
+   container the request arrives on `8090`.
+2. **Strict checking is off** (`management.port.strict.check.enabled=false`), which allows every
+   request and is meant for development only.
 
-    // Direct port match
-    if (serverPort == managementPort) {
-        return true;
-    }
-
-    // Docker/proxy header support
-    String forwardedPort = request.getHeader(InfrastructureConstants.Headers.X_FORWARDED_PORT);
-    if (forwardedPort != null) {
-        try {
-            int proxyPort = Integer.parseInt(forwardedPort);
-            return proxyPort == managementPort;
-        } catch (NumberFormatException e) { /* ignore */ }
-    }
-
-    // Alternative proxy header support
-    String originalPort = request.getHeader(InfrastructureConstants.Headers.X_ORIGINAL_PORT);
-    if (originalPort != null) {
-        try {
-            int proxyPort = Integer.parseInt(originalPort);
-            return proxyPort == managementPort;
-        } catch (NumberFormatException e) { /* ignore */ }
-    }
-
-    // Strict checking can be disabled for complex Docker setups
-    boolean strictChecking = Config.getBooleanProperty(InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
-    return !strictChecking;
-}
-```
+Everything else answers `404`. Request headers such as `X-Forwarded-Port` or `X-Original-Port`
+are not used for this decision: a proxy or load balancer that needs these endpoints forwards to
+the management connector (`CMS_MANAGEMENT_PORT`) instead of the application port.
 
 ### **Docker & Kubernetes Support**
 
@@ -451,7 +429,7 @@ The infrastructure monitoring system cannot use the standard WebInterceptor patt
 The `InfrastructureManagementFilter` provides:
 - ✅ **Early execution** at position 4 in filter chain
 - ✅ **Complete filter bypass** for infrastructure endpoints
-- ✅ **Port-based security** with proxy header support
+- ✅ **Port-based security** on the connector that accepted the request
 - ✅ **Database independence** during startup/shutdown
 - ✅ **Sub-5ms response times** for monitoring tools
 
@@ -475,12 +453,15 @@ curl http://localhost:8080/dotmgt/livez   # → 404 "Management endpoints are on
 
 ```bash
 # Test with Docker port mapping
-curl -H "X-Forwarded-Port: 9090" http://localhost:8080/dotmgt/livez  # → "alive"
+curl http://localhost:9090/dotmgt/livez  # host port 9090 mapped to the container's 8090 → "alive"
+
+# Forwarded-port headers on the application port are not used
+curl -H "X-Forwarded-Port: 8090" http://localhost:8080/dotmgt/livez  # → 404
 ```
 
 ### **Unit Test Coverage**
 
-- ✅ **InfrastructureManagementFilter**: Port validation, proxy headers, forwarding
+- ✅ **InfrastructureManagementFilter**: Port validation on the accepting connector, forwarding
 - ✅ **HealthProbeServlet**: Endpoint routing, error handling, responses  
 - ✅ **AbstractManagementServlet**: Path validation, security enforcement
 - ✅ **HealthEndpointConstants**: Constants validation, prefix construction
@@ -495,7 +476,7 @@ curl -H "X-Forwarded-Port: 9090" http://localhost:8080/dotmgt/livez  # → "aliv
 # Management port (uses CMS_MANAGEMENT_PORT environment variable)
 CMS_MANAGEMENT_PORT=8090
 
-# Disable strict port checking for complex Docker setups
+# Set to false to allow every request on any port (development only)
 management.port.strict.check.enabled=true
 ```
 
@@ -510,9 +491,9 @@ management.port.strict.check.enabled=true
 Error: "Management endpoints are only available on the management port"
 Solutions:
 1. Check Docker port mapping: -p 9090:8090
-2. Configure proxy headers: X-Forwarded-Port
+2. Point the proxy or load balancer at the management port (CMS_MANAGEMENT_PORT), not the application port
 3. Verify CMS_MANAGEMENT_PORT environment variable
-4. Disable strict checking: management.port.strict.check.enabled=false
+4. For development only: management.port.strict.check.enabled=false allows every request on any port
 ```
 
 #### Endpoint Not Found
@@ -550,14 +531,14 @@ log4j.logger.com.dotcms.management.servlet.AbstractManagementServlet=DEBUG
 | **Zero Magic Strings** | Centralized constants hierarchy | **100% type safety** |
 | **Port-Based Security** | Dedicated management port (8090) | **Complete isolation** |
 | **High Performance** | Filter chain bypass | **Sub-5ms responses** |
-| **Docker Support** | Proxy header validation | **Container-ready** |
+| **Docker Support** | Connector port check (works with port mapping) | **Container-ready** |
 | **Extensible Design** | Constants + servlet pattern | **Easy service addition** |
 
 ### **Operational Benefits**
 
 1. ✅ **High Performance**: Sub-5ms response times, no database dependencies
 2. ✅ **High Availability**: Independent of application state and health
-3. ✅ **Secure Isolation**: Dedicated port with comprehensive proxy support
+3. ✅ **Secure Isolation**: Dedicated port; proxies and load balancers forward to it directly
 4. ✅ **Easy Maintenance**: Centralized constants, no magic strings
 5. ✅ **Container Optimized**: First-class Docker/Kubernetes support
 6. ✅ **Type Safe**: Compile-time safety through constants architecture
@@ -586,7 +567,7 @@ The infrastructure supports easy addition of new management services:
    - ✅ Port validation handled by `InfrastructureManagementFilter`
    - ✅ Path security enforced by `AbstractManagementServlet`
    - ✅ High performance through filter bypass
-   - ✅ Docker/proxy support included
+   - ✅ Works with Docker port mapping; proxies target the management port
 
 ### **Future Enhancements**
 

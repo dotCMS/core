@@ -320,6 +320,92 @@
 						}
 					},
 					"response": []
+				},
+				{
+					"name": "livez with X-Forwarded-Port of the management port is refused",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 404\", function () {",
+									"    pm.response.to.have.status(404);",
+									"});",
+									"pm.test(\"Body is the generic dotCMS not-found page\", function () {",
+									"    const body = pm.response.text().trim();",
+									"    pm.expect(body === '404' || body.includes('dotCMS: Page not found (404 error)'), 'generic not-found response').to.eql(true);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "X-Forwarded-Port",
+								"value": "{{managementPort}}"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/dotmgt/livez",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"dotmgt",
+								"livez"
+							]
+						},
+						"auth": {
+							"type": "noauth"
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "readyz with X-Forwarded-Port of the management port is refused",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 404\", function () {",
+									"    pm.response.to.have.status(404);",
+									"});",
+									"pm.test(\"Body is the generic dotCMS not-found page\", function () {",
+									"    const body = pm.response.text().trim();",
+									"    pm.expect(body === '404' || body.includes('dotCMS: Page not found (404 error)'), 'generic not-found response').to.eql(true);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "X-Forwarded-Port",
+								"value": "{{managementPort}}"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/dotmgt/readyz",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"dotmgt",
+								"readyz"
+							]
+						},
+						"auth": {
+							"type": "noauth"
+						}
+					},
+					"response": []
 				}
 			]
 		},
