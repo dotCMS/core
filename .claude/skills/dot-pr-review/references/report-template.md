@@ -31,7 +31,7 @@ Each finding sits under the severity its reviewer gave it (Critical, Important, 
 | AC2 | "..." | PARTIAL | ❌ | <gap> |
 | AC3 | "..." | MISSING | — | <where you looked> |
 
-**Coverage: <COVERED>/<total> COVERED · <PARTIAL> PARTIAL · <MISSING> MISSING · <UNTESTABLE> UNTESTABLE**
+**Coverage: <COVERED>/<total> COVERED · <PARTIAL> PARTIAL · <MISSING> MISSING · <UNTESTABLE> UNTESTABLE · <OUT_OF_SCOPE> OUT OF SCOPE**
 
 ### Out-of-Scope Implementation (not tied to any AC)
 
@@ -104,7 +104,7 @@ Each finding sits under the severity its reviewer gave it (Critical, Important, 
 **AC coverage gates the recommendation** (evaluated only when `RUN_AC_VALIDATOR` was true):
 - **≥1 CONFIRMED_MISSING AC → Request Changes** (implementation is functionally incomplete), regardless of finding severity.
 - **≥1 PARTIAL AC (no MISSING) → at most Approve with Comments** — cannot be a clean Approve.
-- All ACs COVERED / UNTESTABLE → coverage does not block; fall back to severity distribution.
+- All ACs COVERED / UNTESTABLE / OUT OF SCOPE → coverage does not block; fall back to severity distribution. An OUT OF SCOPE AC (the spec, the PR body or a sibling sub-issue scopes it out) never gates the recommendation on its own.
 - Out-of-scope changes **never** block the recommendation; they are surfaced for confirmation only.
 
 **Test design gates it too** (only when `RUN_TEST_DESIGNER` was true):

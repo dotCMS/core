@@ -205,7 +205,7 @@ A `MISSING` verdict drives the Stage 7 recommendation to **Request Changes**, so
 **Sonnet MISSING-AC re-check prompt template**:
 
 ```
-An AC-coverage validator claims this acceptance criterion is NOT implemented in PR #<N>. Try to DISPROVE that — search the repo for code that satisfies it.
+An AC-coverage validator claims this acceptance criterion is NOT implemented in PR #<N>. Try to DISPROVE that — search the repo for code that satisfies it, and read the linked spec and the PR body for a statement that this AC is out of scope or deferred.
 
 Acceptance criterion:
 <AC text>
@@ -213,16 +213,23 @@ Acceptance criterion:
 Changed files in the PR:
 <file-list>
 
+Linked spec (read it), or "none":
+<specs/*<ISSUE_NUMBER>*/spec.md path>
+
+PR body (local mode: the commit messages):
+<text>
+
 Decide:
 - CONFIRMED_MISSING — no code anywhere satisfies this AC (or it lives elsewhere but this PR was required to change it and didn't).
 - FALSE_MISSING — the behavior exists (cite file:line); either pre-existing and untouched, or implemented in a file the validator overlooked.
+- OUT_OF_SCOPE — the spec or the PR body declares this AC out of scope or deferred (quote it).
 
 Respond with exactly two lines:
-VERDICT: CONFIRMED_MISSING | FALSE_MISSING
-REASON: <one line, cite file:line if FALSE_MISSING>
+VERDICT: CONFIRMED_MISSING | FALSE_MISSING | OUT_OF_SCOPE
+REASON: <one line, cite file:line if FALSE_MISSING, the quote if OUT_OF_SCOPE>
 ```
 
-Downgrade each `FALSE_MISSING` AC to COVERED ("pre-existing/overlooked") in `AC_COVERAGE`; only `CONFIRMED_MISSING` stays MISSING. PARTIAL, UNTESTABLE and out-of-scope rows are not re-checked: they never block.
+Downgrade each `FALSE_MISSING` AC to COVERED ("pre-existing/overlooked") and each `OUT_OF_SCOPE` one to OUT OF SCOPE (with the quote) in `AC_COVERAGE`; only `CONFIRMED_MISSING` stays MISSING. PARTIAL, UNTESTABLE and out-of-scope rows are not re-checked: they never block.
 
 ### Contested ACs → one Sonnet validator
 

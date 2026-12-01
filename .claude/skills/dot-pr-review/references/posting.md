@@ -215,7 +215,7 @@ Proposals only, never edits; each keeps behavior the same and cites a specific r
 - **Simplifications proposed**: {count or "not requested"}
 
 **AC coverage** (issue #<ISSUE_NUMBER>, or "no linked issue"):
-- {COVERED}/{total} COVERED · {PARTIAL} PARTIAL · {MISSING} MISSING · {UNTESTABLE} UNTESTABLE
+- {COVERED}/{total} COVERED · {PARTIAL} PARTIAL · {MISSING} MISSING · {UNTESTABLE} UNTESTABLE · {OUT_OF_SCOPE} OUT OF SCOPE
 - Out-of-scope items: {count by bucket, or "none"}
 - Walk-through decisions: {e.g. "AC3 acknowledged as missing; extra retry logic flagged for separate PR"} (or "not discussed")
 

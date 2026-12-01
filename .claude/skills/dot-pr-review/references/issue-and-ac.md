@@ -24,7 +24,10 @@ gh issue view <ISSUE_N> --repo "$ISSUE_REPO" --json number,title,body,labels,iss
 
    - **`issueType.name`** (`Bug`, `Task`, `Spike`, `Epic`, …): a `Bug` must show the defect is fixed, so a PR with no regression test is a real finding. A `Spike` is exploratory: missing tests and incomplete ACs are not findings on one. The AC index carries `issueType.name` to every AC-aware reviewer. When `issueType` is `null` (older issues), use the labels.
    - **`parent`**: on a sub-issue, the parent's title is the wider goal. Include `parent.number` and `parent.title` in the AC block, so work the epic scopes is not flagged as out of scope.
-   - **`subIssues`**: an issue with open children expects a **partial** PR. Record that; the ac-validator reports ACs that belong to sibling sub-issues as out of this PR, never as MISSING.
+   - **`subIssues`**: an issue with open children expects a **partial** PR. Record that, and mark the ACs that belong to sibling sub-issues OUT OF SCOPE.
+   - **Scoped out or deferred**: read the linked spec, `specs/*<ISSUE_NUMBER>*/spec.md` at the reviewed revision when one exists (its out-of-scope, deferred and non-goals parts), and the PR body (local mode: the commit messages). An AC either one declares out of scope or deferred gets `— OUT OF SCOPE: <the file or the body, quoted>` on its index line.
+
+   An OUT OF SCOPE AC is reported with where that is said, never as MISSING, and never gates the recommendation on its own.
 4. With no issue found, or a failed fetch, set `ACCEPTANCE_CRITERIA = NO_LINKED_ISSUE` and continue; the logic reviewer then skips its AC-traceability pass.
 5. `RUN_AC_VALIDATOR = (ACCEPTANCE_CRITERIA != NO_LINKED_ISSUE)`. Store `ISSUE_NUMBER` for the report.
 6. `RUN_TEST_DESIGNER = RUN_AC_VALIDATOR && issueType != "Spike"`, whether or not the PR contains tests: a PR with no tests is where the test plan matters most.

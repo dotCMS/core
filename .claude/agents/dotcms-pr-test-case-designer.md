@@ -29,7 +29,7 @@ You design cases and measure their coverage. Test code is not yours to write, te
 
 ### 1. Index the requirements
 
-Use the AC index your prompt names as given (`AC1`, `AC2`, ...: the ac-validator uses the same ids); launched without one, number the ACs yourself, splitting prose into discrete, testable requirements. For each AC, write the **observable** that proves it: a return value, a persisted row, a status code and body, a thrown exception, a log entry, a UI state.
+Use the AC index your prompt names as given (`AC1`, `AC2`, ...: the ac-validator uses the same ids), and design no cases for an AC it marks OUT OF SCOPE (list it as such in your totals); launched without one, number the ACs yourself, splitting prose into discrete, testable requirements. For each AC, write the **observable** that proves it: a return value, a persisted row, a status code and body, a thrown exception, a log entry, a UI state.
 
 ### 2. Find the input variables of each AC
 

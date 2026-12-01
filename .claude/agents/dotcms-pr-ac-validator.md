@@ -1,6 +1,6 @@
 ---
 name: dotcms-pr-ac-validator
-description: Checks, AC by AC, whether the linked issue's acceptance criteria are implemented (COVERED / PARTIAL / MISSING / UNTESTABLE) and lists the changes tied to no AC. Returns a coverage report, not line findings. Launched by dot-pr-review when the PR has a linked issue.
+description: Checks, AC by AC, whether the linked issue's acceptance criteria are implemented (COVERED / PARTIAL / MISSING / UNTESTABLE / OUT_OF_SCOPE) and lists the changes tied to no AC. Returns a coverage report, not line findings. Launched by dot-pr-review when the PR has a linked issue.
 model: sonnet
 color: green
 tools: Read, Grep, Glob, Bash
@@ -53,7 +53,7 @@ For each AC, build an evidence chain and assign a status:
 
 ```
 AC<N>: "<text>"
-  - Status: COVERED | PARTIAL | MISSING | UNTESTABLE
+  - Status: COVERED | PARTIAL | MISSING | UNTESTABLE | OUT_OF_SCOPE
   - Evidence:
     - File: <path>
     - Location: <function/method/component/template section>
@@ -67,6 +67,7 @@ AC<N>: "<text>"
 | PARTIAL | Some aspects implemented, but the AC is not fully satisfied |
 | MISSING | No code found in the changed files that addresses this AC |
 | UNTESTABLE | Cannot be verified from code alone (visual look, perf under load, copy wording) — flag, don't block |
+| OUT_OF_SCOPE | The AC index marks it OUT OF SCOPE, or the linked spec or the PR body declares it out of scope or deferred, or it belongs to a sibling sub-issue — say where, don't block |
 
 An AC is **COVERED only if the code clearly and fully implements it**; between COVERED and PARTIAL, choose PARTIAL. If an AC is too ambiguous to judge, mark it `⚠ AMBIGUOUS_AC` and explain why.
 
@@ -97,7 +98,7 @@ Your sidecar is the file your prompt names. No sidecar path in your prompt means
 **Write one row per AC the moment you settle its status**, in the AC-coverage shape (you emit no line-level findings):
 
 ```
-{"ac":"AC3","status":"COVERED|PARTIAL|MISSING|UNTESTABLE","evidence":"<file:line and the verbatim line that implements it, or where you searched>","note":"<one sentence>"}
+{"ac":"AC3","status":"COVERED|PARTIAL|MISSING|UNTESTABLE|OUT_OF_SCOPE","evidence":"<file:line and the verbatim line that implements it, or where you searched>","note":"<one sentence>"}
 ```
 
 Append with `echo '<json>' >> <sidecar>`, where `<sidecar>` is the full path your prompt names, written out exactly (a bare file name lands in the repo root, where no one reads it), one row per append. `echo` is the only writer: a hook can reject an interpreter or heredoc call, and an agent whose write was rejected tends to stop writing. The sidecar is the only file you write.
@@ -121,7 +122,7 @@ Return exactly this structure. This is your return value — raw data for the or
 | AC2 | "Error shows within 3s" | PARTIAL | Timeout path not handled |
 | AC3 | "Admin sees audit log" | MISSING | No code found |
 
-**Totals:** COVERED <x> · PARTIAL <y> · MISSING <z> · UNTESTABLE <w>
+**Totals:** COVERED <x> · PARTIAL <y> · MISSING <z> · UNTESTABLE <w> · OUT_OF_SCOPE <v>
 
 ### Detailed Evidence
 
@@ -160,13 +161,13 @@ Return exactly this structure. This is your return value — raw data for the or
 ### Verdict: PASS | PARTIAL | FAIL
 - **FAIL** — one or more ACs are MISSING (implementation incomplete)
 - **PARTIAL** — no MISSING, but one or more ACs are PARTIAL
-- **PASS** — every AC is COVERED or UNTESTABLE
+- **PASS** — every AC is COVERED, UNTESTABLE or OUT_OF_SCOPE
 ```
 
 ## Rules
 
 - Cite a specific `file:function` or `file:line` for every COVERED or PARTIAL claim; a MISSING claim states where you looked.
-- A MISSING verdict is high-stakes: before declaring it, `Grep`/`Glob` beyond the changed files to confirm the behavior does not already live elsewhere. If it does and this PR did not need to change it, mark it COVERED (pre-existing) and say so.
+- A MISSING verdict is high-stakes: before declaring it, check the AC index, the linked spec and the PR body for an out-of-scope or deferred note (then it is OUT_OF_SCOPE), and `Grep`/`Glob` beyond the changed files to confirm the behavior does not already live elsewhere. If it does and this PR did not need to change it, mark it COVERED (pre-existing) and say so.
 - Out-of-scope ≠ bad. Only `SCOPE_CREEP` and `RISK` warrant action; `ENABLER` is expected and `HIDDEN_REQUIREMENT` is a documentation suggestion.
 - Line-level style, type and test-quality defects belong to the other reviewers; one you happen to spot stays out of your report.
 - Spend your budget reading the changed files, not searching: you already have the file list.
