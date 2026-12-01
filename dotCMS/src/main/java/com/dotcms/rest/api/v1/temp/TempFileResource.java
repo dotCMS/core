@@ -277,7 +277,7 @@ public class TempFileResource {
 
                 try {
 
-                    Logger.info(this, "Recovering the result " + (i + 1) + " of " + futures.size());
+                    Logger.debug(this, "Recovering the result " + (i + 1) + " of " + futures.size());
                     objectMapper.writeValue(outputStream, completionService.take().get());
 
                     if (i < futures.size()-1) {

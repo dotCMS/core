@@ -585,9 +585,16 @@ public class ContentMap implements Serializable {
 		return result;
 	}
 
-	private Field retriveField(String fieldVariableName) throws Exception{
-		if(fieldMap == null){
-			fieldMap = UtilMethods.convertListToHashMap(fields, "getVelocityVarName", String.class);
+	/**
+	 * Looks up a field by its Velocity name, indexing fields on first use.
+	 */
+	private Field retriveField(String fieldVariableName) {
+		if (fieldMap == null) {
+			final Map<String, Field> index = new HashMap<>();
+			for (final Field field : fields) {
+				index.put(field.getVelocityVarName(), field);
+			}
+			fieldMap = index;
 		}
 		return fieldMap.get(fieldVariableName);
 	}

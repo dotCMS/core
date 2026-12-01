@@ -291,7 +291,7 @@ public class ImportStarterUtil {
                 ident.setParentPath(ident.getParentPath());
                 ident.setAssetName(ident.getAssetName());
             }
-            Logger.info(this, "Importing folder path " + ident.getParentPath() + ident.getAssetName());
+            Logger.debug(this, () -> "Importing folder path " + ident.getParentPath() + ident.getAssetName());
             if(FolderAPI.OLD_SYSTEM_FOLDER_ID.equals(ident.getId())) {
                 ident.setId(FolderAPI.SYSTEM_FOLDER);
             }
@@ -629,7 +629,7 @@ public class ImportStarterUtil {
                         u.setUserId(u1.getUserId());
                         u.setEmailAddress(u.getEmailAddress());
                     } catch (DuplicateUserException e) {
-                        Logger.info(this, "user already exists going to update");
+                        Logger.debug(this, "user already exists going to update");
                         u = loadUserFromIdOrEmail(u);
                     }
 
@@ -724,7 +724,7 @@ public class ImportStarterUtil {
                 _dh = new HibernateUtil(Role.class);
                 if(UtilMethods.isSet(role.getRoleKey())) {
                     List<Map<String,Object>>  matches= new DotConnect().setSQL("select * from cms_role where role_key =?").addParam(role.getRoleKey()).loadObjectResults();
-                    Logger.info(this.getClass(), "roleKey:" +role.getRoleKey() + " = " + matches.size() );
+                    Logger.debug(this.getClass(), () -> "roleKey:" +role.getRoleKey() + " = " + matches.size() );
                 }
 
                 _dh.saveWithPrimaryKey(role, role.getId());
@@ -906,7 +906,7 @@ public class ImportStarterUtil {
         try {
             user = APILocator.getUserAPI().loadUserById(u.getUserId(), APILocator.getUserAPI().getSystemUser(), false);
         } catch (Exception e1) {
-            Logger.info(this, "couldn't find user by ID going to lookup by email address");
+            Logger.debug(this, "couldn't find user by ID going to lookup by email address");
             user = APILocator.getUserAPI().loadByUserByEmail(u.getEmailAddress(), APILocator.getUserAPI().getSystemUser(), false);
         }
 

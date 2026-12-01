@@ -2137,7 +2137,7 @@ public class BrowserAjax {
     	UserWebAPI userWebAPI = WebAPILocator.getUserWebAPI();
     	WebContext ctx = WebContextFactory.get();
         User user = userWebAPI.getLoggedInUser(ctx.getHttpServletRequest());
-		Logger.info(this,"currentLoggedUser: " + user.getFullName()+" - id"+user.getUserId());
+		Logger.debug(this,() -> "currentLoggedUser: " + user.getFullName()+" - id"+user.getUserId());
         Role[] roles = new Role[]{};
 		try {
 			roles = com.dotmarketing.business.APILocator.getRoleAPI().loadRolesForUser(user.getUserId()).toArray(new Role[0]);
@@ -2335,7 +2335,7 @@ public class BrowserAjax {
 	@CloseDBIfOpened
 	public List<Map<String, Object>> getFolderSubfolders(final String parentFolderId) throws DotDataException, DotSecurityException {
 		final User user = this.getLoggedInUser();
-		Logger.info(this, "subFoldersUSer" + user.getUserId());
+		Logger.debug(this, () -> "subFoldersUSer" + user.getUserId());
 		final Role[] roles = DwrUtil.getUserRoles(user);
 		final Folder parentFolder = this.folderAPI.find(parentFolderId, user, false);
 		final List<Folder> subFolders = this.folderAPI.findSubFolders(parentFolder, user, false);
