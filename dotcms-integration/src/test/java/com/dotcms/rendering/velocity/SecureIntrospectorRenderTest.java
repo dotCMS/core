@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import com.dotcms.business.SystemTable;
 import com.dotcms.datagen.ContainerDataGen;
 import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.contenttype.model.field.Field;
@@ -23,6 +24,7 @@ import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.portlets.containers.model.Container;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -35,8 +37,11 @@ import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -49,7 +54,6 @@ import javax.servlet.http.Part;
 import org.apache.velocity.context.Context;
 import org.apache.velocity.tools.generic.MathTool;
 import org.apache.velocity.tools.generic.SortTool;
-import org.apache.velocity.util.introspection.SecureUberspector;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -355,6 +359,50 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
+     * Template code cannot change a mutable value a model object holds, a date or a map or list nested in its
+     * field map, through any read: the field map, {@code get}, the typed field getters or a date property. What it
+     * reads is its own copy, which it may still change locally.
+     */
+    @Test
+    public void template_cannot_change_values_a_model_object_holds() throws Exception {
+        final Date modDate = new Date(1_000_000L);
+        final Map<String, Object> keyValue = new LinkedHashMap<>();
+        keyValue.put("k", "original");
+        keyValue.put("list", new ArrayList<>(List.of("original")));
+        final Contentlet content = new Contentlet();
+        content.setModDate(modDate);
+        content.getMap().put("kv", keyValue);
+        content.setDisabledWysiwyg(new ArrayList<>(List.of("original")));
+        final Identifier identifier = new Identifier();
+        final Date createDate = new Date(2_000_000L);
+        identifier.setCreateDate(createDate);
+
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("c", content);
+        ctx.put("id", identifier);
+        final String rendered = VelocityUtil.eval("$c.modDate.setTime(0)"
+                + "$c.getModDate().setTime(0)"
+                + "$c.getDateProperty('modDate').setTime(0)"
+                + "$c.map.modDate.setTime(0)"
+                + "$c.get('kv').put('k', 'changed')"
+                + "$c.getKeyValueProperty('kv').put('k', 'changed')"
+                + "$c.map.kv.put('k', 'changed')"
+                + "$c.getMap().get('kv').get('list').add('changed')"
+                + "$c.get('kv').list.clear()"
+                + "$c.disabledWysiwyg.add('changed')"
+                + "$id.createDate.setTime(0)"
+                + "#set($local = $c.get('kv'))#if($local.put('k', 'local'))#end|$local.k", ctx);
+
+        assertTrue("a template still changes its own copy; rendered: " + rendered, rendered.trim().endsWith("|local"));
+        assertEquals(1_000_000L, content.getModDate().getTime());
+        assertSame(modDate, content.getModDate());
+        assertEquals("original", keyValue.get("k"));
+        assertEquals(List.of("original"), keyValue.get("list"));
+        assertEquals(List.of("original"), content.getDisabledWysiwyg());
+        assertEquals(2_000_000L, identifier.getCreateDate().getTime());
+    }
+
+    /**
      * With the switch on, template code changes model objects as it did before.
      */
     @Test
@@ -365,16 +413,42 @@ public class SecureIntrospectorRenderTest {
         ctx.put("c", content);
 
         Config.setProperty(FeatureFlagName.FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS, true);
-        SecureUberspector.reloadModelMutatorSetting();
         try {
             VelocityUtil.eval("$c.setModUser('after')$c.map.put('note', 'set')", ctx);
         } finally {
             Config.setProperty(FeatureFlagName.FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS, false);
-            SecureUberspector.reloadModelMutatorSetting();
         }
 
         assertEquals("after", content.getModUser());
         assertEquals("set", content.get("note"));
+    }
+
+    /**
+     * A change to the switch made at runtime, here through the system table, applies to the next render without a
+     * restart, in both directions.
+     */
+    @Test
+    public void switch_change_at_runtime_applies_to_the_next_render() throws Exception {
+        final Contentlet content = new Contentlet();
+        content.setModUser("before");
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("c", content);
+        final SystemTable systemTable = APILocator.getSystemAPI().getSystemTable();
+
+        try {
+            VelocityUtil.eval("$c.setModUser('refused')", ctx);
+            assertEquals("before", content.getModUser());
+
+            systemTable.set(FeatureFlagName.FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS, "true");
+            VelocityUtil.eval("$c.setModUser('allowed')", ctx);
+            assertEquals("allowed", content.getModUser());
+
+            systemTable.delete(FeatureFlagName.FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS);
+            VelocityUtil.eval("$c.setModUser('refused-again')", ctx);
+            assertEquals("allowed", content.getModUser());
+        } finally {
+            systemTable.delete(FeatureFlagName.FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS);
+        }
     }
 
     /**

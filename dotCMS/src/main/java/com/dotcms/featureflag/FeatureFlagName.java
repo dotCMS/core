@@ -261,9 +261,10 @@ public interface FeatureFlagName {
      * Lets template code change content, site, container, template, folder and identifier objects:
      * call their setters and other changing methods, assign their properties with {@code #set}, and
      * write into a content object's field map. Off by default: these objects are read-only in
-     * templates, the changing call is ignored and logged once, and the field map a template gets
-     * from a content object is its own copy. The content a workflow action is processing stays
-     * editable from the action's Velocity either way.
+     * templates, the changing call is ignored and logged once, and a date, map, list or array a
+     * template reads from one of them (a content object's field map, for instance) is its own
+     * copy. The content a workflow action is processing stays editable from the action's Velocity
+     * either way. Read on each call, so a change made at runtime applies without a restart.
      *
      * @see org.apache.velocity.util.introspection.SecureUberspector
      */

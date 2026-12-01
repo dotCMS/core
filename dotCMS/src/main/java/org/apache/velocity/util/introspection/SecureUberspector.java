@@ -19,8 +19,13 @@ package org.apache.velocity.util.introspection;
  * under the License.    
  */
 
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Date;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,7 +36,6 @@ import org.apache.velocity.util.RuntimeServicesAware;
 
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
-import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 
@@ -105,7 +109,8 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * Resolves a method call. On content, site, container, template, folder and identifier objects, a call that would
      * change the object is resolved to a method that ignores the call, unless the object is the one
      * {@link TemplateEditableObject} names or {@link FeatureFlagName#FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS} is on.
-     * A content object's {@code getMap()} returns a copy of its field map on the same terms.
+     * On the same terms, a read method on these objects that returns a date, map, collection or array, such as a
+     * content object's {@code getMap()}, returns a copy of it; see {@link #readOnlyValue(Object, Object)}.
      *
      * @param obj object the method is called on
      * @param methodName name of the method
@@ -125,16 +130,16 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         {
             return new ReadOnlyModelMethod(method, i);
         }
-        if (obj instanceof Contentlet && FIELD_MAP_GETTER.equals(methodName))
+        if (SecureIntrospectorImpl.isModelType(obj.getClass()))
         {
-            return new FieldMapCopyMethod(method);
+            return new ModelReadMethod(method);
         }
         return method;
     }
 
     /**
-     * Resolves a property read. Reading {@code map} on a content object returns a copy of its field map, as
-     * {@link #getMethod(Object, String, Object[], Info)} does for {@code getMap()}.
+     * Resolves a property read. On the model types the value read is copied on the same terms as the result of a read
+     * method; see {@link #getMethod(Object, String, Object[], Info)}.
      *
      * @param obj object the property is read from
      * @param identifier property name
@@ -145,9 +150,9 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     public VelPropertyGet getPropertyGet(Object obj, String identifier, Info i) throws Exception
     {
         final VelPropertyGet getter = super.getPropertyGet(obj, identifier, i);
-        if (getter != null && obj instanceof Contentlet && FIELD_MAP_GETTER.equals(getter.getMethodName()))
+        if (getter != null && SecureIntrospectorImpl.isModelType(obj.getClass()))
         {
-            return new FieldMapCopyGetter(getter);
+            return new ModelReadGetter(getter);
         }
         return getter;
     }
@@ -173,9 +178,6 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         return setter;
     }
 
-    /** The content object method that returns its own field map. */
-    private static final String FIELD_MAP_GETTER = "getMap";
-
     /** Class and method pairs already logged, so each refusal is logged once. */
     private static final Set<String> LOGGED_REFUSALS = ConcurrentHashMap.newKeySet();
 
@@ -191,33 +193,16 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         return TemplateEditableObject.isEditable(target) || allowsModelMutators();
     }
 
-    /** The value of {@link FeatureFlagName#FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS}; {@code null} until read. */
-    private static volatile Boolean allowModelMutators;
-
     /**
-     * Reads {@link FeatureFlagName#FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS} once and keeps the value, since it is
-     * consulted on every model method call and field map read a template makes.
+     * Reads {@link FeatureFlagName#FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS} on every call, so a change made at
+     * runtime (in the system table, for instance) applies to the next template call. {@link Config} serves the value
+     * from memory, and the flag is read only for a changing call or for a read that returns a value to copy.
      *
      * @return {@code true} if templates may change model objects
      */
     private static boolean allowsModelMutators()
     {
-        Boolean allow = allowModelMutators;
-        if (allow == null)
-        {
-            allow = Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS, false);
-            allowModelMutators = allow;
-        }
-        return allow;
-    }
-
-    /**
-     * Makes the next model method call read {@link FeatureFlagName#FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS} again,
-     * for a change made at runtime through {@link Config#setProperty(String, Object)}.
-     */
-    public static void reloadModelMutatorSetting()
-    {
-        allowModelMutators = null;
+        return Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS, false);
     }
 
     /**
@@ -340,39 +325,109 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
-     * Returns a copy of a field map unless the content object it came from may be changed.
+     * Returns what a read method on a model object returned, or a copy of it when the value could be changed in place
+     * and the object may not be changed. Dates, maps, collections and arrays are copied, including those nested
+     * inside them, so a template cannot reach the object's own values through what it reads; it can still change
+     * its copy. Other values are returned as they are: strings, numbers and booleans cannot be changed, and model
+     * objects are read-only through this class. A read that returns none of the copied types costs a few type checks;
+     * a copied value costs one pass over what it holds.
      *
-     * @param target the content object
-     * @param map the map {@code getMap()} returned
-     * @return the map itself, or a copy of it
+     * @param target the model object read from
+     * @param value  what the read returned
+     * @return the value itself, or a copy of it
      */
-    private static Object fieldMapFor(final Object target, final Object map)
+    private static Object readOnlyValue(final Object target, final Object value)
     {
-        return map instanceof Map && !mayChange(target) ? new HashMap<>((Map<?, ?>) map) : map;
+        if (!isCopied(value) || mayChange(target))
+        {
+            return value;
+        }
+        return copyOf(value, new IdentityHashMap<>());
     }
 
-    /** {@code getMap()} on a content object, returning a copy of the field map. */
-    private static final class FieldMapCopyMethod implements VelMethod
+    /**
+     * Tells whether {@link #readOnlyValue(Object, Object)} copies a value of this type.
+     *
+     * @param value a value read from a model object
+     * @return {@code true} for a date, map, collection or array of objects
+     */
+    private static boolean isCopied(final Object value)
+    {
+        return value instanceof Date || value instanceof Map || value instanceof Collection
+                || value instanceof Object[];
+    }
+
+    /**
+     * Copies a value and the values nested in it. A container met twice is copied once, so shared and circular
+     * references stay shared in the copy rather than being followed without end.
+     *
+     * @param value  the value to copy
+     * @param copies the containers already copied, by identity
+     * @return the copy, or the value itself if it is not of a copied type
+     */
+    private static Object copyOf(final Object value, final Map<Object, Object> copies)
+    {
+        if (value instanceof Date)
+        {
+            return ((Date) value).clone();
+        }
+        if (!isCopied(value))
+        {
+            return value;
+        }
+        final Object copied = copies.get(value);
+        if (copied != null)
+        {
+            return copied;
+        }
+        if (value instanceof Map)
+        {
+            final Map<Object, Object> copy = new LinkedHashMap<>();
+            copies.put(value, copy);
+            ((Map<?, ?>) value).forEach((key, nested) -> copy.put(key, copyOf(nested, copies)));
+            return copy;
+        }
+        if (value instanceof Collection)
+        {
+            final Collection<Object> copy = value instanceof Set ? new LinkedHashSet<>() : new ArrayList<>();
+            copies.put(value, copy);
+            for (final Object nested : (Collection<?>) value)
+            {
+                copy.add(copyOf(nested, copies));
+            }
+            return copy;
+        }
+        final Object[] copy = ((Object[]) value).clone();
+        copies.put(value, copy);
+        for (int n = 0; n < copy.length; n++)
+        {
+            copy[n] = copyOf(copy[n], copies);
+        }
+        return copy;
+    }
+
+    /** A read method on a model object, whose result goes through {@link #readOnlyValue(Object, Object)}. */
+    private static final class ModelReadMethod implements VelMethod
     {
         private final VelMethod method;
 
-        FieldMapCopyMethod(final VelMethod method)
+        ModelReadMethod(final VelMethod method)
         {
             this.method = method;
         }
 
         /**
-         * Calls {@code getMap()} and copies the result unless the object may be changed.
+         * Calls the method and copies the result if it could otherwise be used to change the object.
          *
-         * @param o the content object
-         * @param params the arguments (none)
-         * @return the field map or its copy
-         * @throws Exception as {@code getMap()} throws it
+         * @param o the model object
+         * @param params the arguments
+         * @return the result or its copy
+         * @throws Exception as the method throws it
          */
         @Override
         public Object invoke(final Object o, final Object[] params) throws Exception
         {
-            return fieldMapFor(o, method.invoke(o, params));
+            return readOnlyValue(o, method.invoke(o, params));
         }
 
         /** @return whether the wrapped method may be reused */
@@ -397,27 +452,27 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         }
     }
 
-    /** The {@code map} property of a content object, returning a copy of the field map. */
-    private static final class FieldMapCopyGetter implements VelPropertyGet
+    /** A property read on a model object, whose value goes through {@link #readOnlyValue(Object, Object)}. */
+    private static final class ModelReadGetter implements VelPropertyGet
     {
         private final VelPropertyGet getter;
 
-        FieldMapCopyGetter(final VelPropertyGet getter)
+        ModelReadGetter(final VelPropertyGet getter)
         {
             this.getter = getter;
         }
 
         /**
-         * Reads the field map and copies it unless the object may be changed.
+         * Reads the property and copies the value if it could otherwise be used to change the object.
          *
-         * @param o the content object
-         * @return the field map or its copy
-         * @throws Exception as {@code getMap()} throws it
+         * @param o the model object
+         * @return the value or its copy
+         * @throws Exception as the getter throws it
          */
         @Override
         public Object invoke(final Object o) throws Exception
         {
-            return fieldMapFor(o, getter.invoke(o));
+            return readOnlyValue(o, getter.invoke(o));
         }
 
         /** @return whether the wrapped getter may be reused */
