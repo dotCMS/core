@@ -86,6 +86,7 @@ import org.junit.runners.Suite;
         Task230630CreateRunningIdsExperimentFieldIntegrationTest.class,
         TotalSizeOfFilesPerThemeMetricTypeTest.class,
         com.dotmarketing.startup.runonce.Task261112WidenSiteSearchAuditTextColumnsTest.class,
+    com.dotmarketing.startup.runonce.Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest.class,
         TimeMachineUtilTest.class,
         Task250604UpdateFolderInodesTest.class,
         com.dotcms.rendering.js.FileJavascriptReaderTest.class,

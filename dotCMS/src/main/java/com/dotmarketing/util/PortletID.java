@@ -29,7 +29,6 @@ public enum PortletID {
     FORMS, 
     HTML_PAGES,
     JOBS,
-    LANGUAGES, 
     LEGACY_PAGE_VIEWS,
     LINKS,
     LINK_CHECKER,

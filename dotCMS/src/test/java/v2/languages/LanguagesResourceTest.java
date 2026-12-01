@@ -320,8 +320,7 @@ public class LanguagesResourceTest {
     }
 
     /**
-     * Given a user with the Locales portlet (and no Languages portlet),
-     * saveLanguage() must pass both portlet IDs to WebResource so the OR-check grants access.
+     * saveLanguage() must require the Locales portlet, the only tool that manages languages.
      * Refs: #34685
      */
     @Test
@@ -346,12 +345,12 @@ public class LanguagesResourceTest {
         final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
         verify(webResource).init(captor.capture());
         final Set<String> portlets = captor.getValue().getRequiredPortlets();
-        Assert.assertTrue("languages portlet must be required", portlets.contains(PortletID.LANGUAGES.toString()));
-        Assert.assertTrue("locales portlet must also be accepted", portlets.contains(PortletID.LOCALES.toString()));
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
     }
 
     /**
-     * saveFromLanguageTag() must also include both portlet IDs.
+     * saveFromLanguageTag() must require the Locales portlet.
      * Refs: #34685
      */
     @Test
@@ -373,12 +372,12 @@ public class LanguagesResourceTest {
         final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
         verify(webResource).init(captor.capture());
         final Set<String> portlets = captor.getValue().getRequiredPortlets();
-        Assert.assertTrue("languages portlet must be required", portlets.contains(PortletID.LANGUAGES.toString()));
-        Assert.assertTrue("locales portlet must also be accepted", portlets.contains(PortletID.LOCALES.toString()));
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
     }
 
     /**
-     * updateLanguage() must include both portlet IDs.
+     * updateLanguage() must require the Locales portlet.
      * Refs: #34685
      */
     @Test
@@ -405,12 +404,12 @@ public class LanguagesResourceTest {
         final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
         verify(webResource).init(captor.capture());
         final Set<String> portlets = captor.getValue().getRequiredPortlets();
-        Assert.assertTrue("languages portlet must be required", portlets.contains(PortletID.LANGUAGES.toString()));
-        Assert.assertTrue("locales portlet must also be accepted", portlets.contains(PortletID.LOCALES.toString()));
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
     }
 
     /**
-     * deleteLanguage() must include both portlet IDs.
+     * deleteLanguage() must require the Locales portlet.
      * Refs: #34685
      */
     @Test
@@ -432,8 +431,8 @@ public class LanguagesResourceTest {
         final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
         verify(webResource).init(captor.capture());
         final Set<String> portlets = captor.getValue().getRequiredPortlets();
-        Assert.assertTrue("languages portlet must be required", portlets.contains(PortletID.LANGUAGES.toString()));
-        Assert.assertTrue("locales portlet must also be accepted", portlets.contains(PortletID.LOCALES.toString()));
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
     }
 
 }
