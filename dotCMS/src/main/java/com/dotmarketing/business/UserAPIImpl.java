@@ -783,7 +783,7 @@ public class UserAPIImpl implements UserAPI {
                     + ", entry=" + PasswordRejectionReason.sanitizeForLog(entryPoint)
                     + ", rule=" + reason);
         } catch (final RuntimeException e) {
-            Logger.debug(UserAPIImpl.class, "Could not log the rejected password: " + e.getMessage());
+            Logger.debug(UserAPIImpl.class, () -> "Could not log the rejected password: " + e.getMessage());
         }
     }
 

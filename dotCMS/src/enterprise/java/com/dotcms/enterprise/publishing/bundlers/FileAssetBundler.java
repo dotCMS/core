@@ -176,7 +176,7 @@ public class FileAssetBundler implements IBundler {
 			luceneQuery.append(" ) ");
 		}
 		
-		Logger.debug(FileAssetBundler.class,luceneQuery.toString());
+		Logger.debug(FileAssetBundler.class,() -> luceneQuery.toString());
 		for (final Long languageId : getSortedConfigLanguages(this.config, this.langAPI.getDefaultLanguage().getId())){
 			processFileAssets(output, luceneQuery.toString() + " +languageid:" + languageId + " ", status);
 		}
