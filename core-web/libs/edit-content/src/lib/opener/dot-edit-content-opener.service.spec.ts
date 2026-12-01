@@ -1142,8 +1142,9 @@ describe('DotEditContentOpenerService', () => {
             expect(update).not.toHaveBeenCalled();
         });
 
-        // Switching to a language the content lacks reports no language: the new translation's
-        // first save is the first the URL hears of it. Content Drive did this itself until #38303.
+        // A switch to a language the content lacks is named in the URL as soon as the author
+        // confirms it (`urlLanguageChanged`). The first save still renames it as a fallback, for an
+        // editor that never reports it (the legacy one). Content Drive did this itself until #38303.
         it('names the language of a new translation in place when it is first saved', async () => {
             const ref = spectator.service.open(EDIT_REQUEST, { injector, url: {} });
             const { config } = await lastOpen();
@@ -1160,6 +1161,59 @@ describe('DotEditContentOpenerService', () => {
             const [updatedRef, params] = update.mock.calls[0];
             expect(updatedRef === ref).toBe(true);
             expect(params).toEqual({ editContent: 'id-1', editContentLang: '2' });
+        });
+
+        // The URL-only report: a new, unsaved translation (or back to the shown language when its
+        // dialog is dismissed). It reaches the URL but not the surface, whose `languageChanged`
+        // means "the editor now shows an existing version" (UVE reloads its page on it).
+        describe('the URL-only language report', () => {
+            it('rewrites the language in place without telling the caller', async () => {
+                const languageChanged = vi.fn();
+                const ref = spectator.service.open(EDIT_REQUEST, {
+                    injector,
+                    languageChanged,
+                    url: {}
+                });
+                const { config } = await lastOpen();
+
+                config.outputs?.['urlLanguageChanged'](3 as never);
+
+                expect(update).toHaveBeenCalledTimes(1);
+                const [updatedRef, params] = update.mock.calls[0];
+                expect(updatedRef === ref).toBe(true);
+                expect(params).toEqual({ editContent: 'id-1', editContentLang: '3' });
+                expect(languageChanged).not.toHaveBeenCalled();
+            });
+
+            it('is not wired when the panel is not written to the URL, and never reaches the caller', async () => {
+                const languageChanged = vi.fn();
+                spectator.service.open(EDIT_REQUEST, { injector, languageChanged });
+                const { config } = await lastOpen();
+
+                expect(config.outputs?.['urlLanguageChanged']).toBeUndefined();
+                expect(languageChanged).not.toHaveBeenCalled();
+                expect(update).not.toHaveBeenCalled();
+            });
+
+            it('does not rename again when the translation it named is first saved', async () => {
+                spectator.service.open(EDIT_REQUEST, { injector, url: {} });
+                const { config } = await lastOpen();
+
+                config.outputs?.['urlLanguageChanged'](3 as never);
+                config.outputs?.['saved'](
+                    createFakeContentlet({
+                        inode: 'abc-it',
+                        identifier: 'id-1',
+                        languageId: 3
+                    }) as never
+                );
+
+                expect(update).toHaveBeenCalledTimes(1);
+                expect(update.mock.calls[0][1]).toEqual({
+                    editContent: 'id-1',
+                    editContentLang: '3'
+                });
+            });
         });
 
         // Related content opened in place inside the panel saves under another identifier.

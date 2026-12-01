@@ -91,7 +91,7 @@ public class URLMapBundler implements IBundler {
         if ( LicenseUtil.getLevel() < LicenseLevel.STANDARD.level ) {
             throw new RuntimeException( "Need an enterprise license to run this bundler" );
         }
-        Logger.info(URLMapBundler.class,"Start bundler");
+        Logger.debug(URLMapBundler.class,"Start bundler");
         try {
             //Get APIs
             final User systemUser = APILocator.getUserAPI().getSystemUser();
@@ -200,7 +200,7 @@ public class URLMapBundler implements IBundler {
                 }
                 luceneQuery.append(" ) ");
             }
-            Logger.info( this.getClass(), luceneQuery.toString() );
+            Logger.debug( this.getClass(), luceneQuery.toString() );
 
             for (final Long languageId : getSortedConfigLanguages(this.config, this.langAPI.getDefaultLanguage().getId())){
                 processURLMaps(output, status, systemUser, luceneQuery.toString() + " +languageid:" + languageId + " ");
@@ -208,7 +208,7 @@ public class URLMapBundler implements IBundler {
         } catch (final Exception e) {
             status.addFailure();
         }
-        Logger.info(URLMapBundler.class,"End bundler");
+        Logger.debug(URLMapBundler.class,"End bundler");
     }
 
     /**

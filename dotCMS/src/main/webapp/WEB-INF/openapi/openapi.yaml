@@ -832,7 +832,8 @@ paths:
         required: true
         schema:
           type: string
-      - description: Maximum number of results to return
+      - description: Maximum number of results to return. Values above the configured
+          maximum (10000 by default) are lowered to it
         in: path
         name: limit
         required: true
@@ -6970,11 +6971,12 @@ paths:
           | **Property**         | **Type**   | **Required** | **Default** | **Description** |
           |----------------------|------------|--------------|-------------|-----------------|
           | `contentType`        | String     | ✅ Yes        | –           | Content Type variable or ID to import data into. |
-          | `language`           | String     | ❌ No         | Default language | Language code (e.g., `en-US`) or language ID. |
+          | `language`           | String     | ❌ No         | Multilingual | Language code (e.g., `en-US`) or language ID. Leaving it out, or sending `-1`, imports a multilingual file: each row carries its language in `languageCode` and `countryCode` columns, and at least one key field is required. |
           | `workflowActionId`   | String     | ✅ Yes        | –           | Workflow Action UUID to apply to imported content. |
           | `fields`             | String[]   | ❌ No         | –           | List of field variables or IDs used as keys for content updates. |
           | `stopOnError`        | Boolean    | ❌ No         | `false`     | Whether to stop import on first validation error. |
           | `commitGranularity`  | Integer    | ❌ No         | `100`       | Number of rows to commit in each transaction batch. |
+          | `site`               | String     | ❌ No         | Session site | Site identifier or hostname the import runs against, in place of the session's site. It resolves in-row references such as File and Image values; it does not change where rows are placed. An unknown site is refused with 400, a site the user can't read with 403. |
 
           **Example `form` value:**
 
@@ -6985,7 +6987,8 @@ paths:
             "workflowActionId": "b9d89c80-3d88-4311-8365-187323c96436",
             "fields": ["title"],
             "stopOnError": false,
-            "commitGranularity": 100
+            "commitGranularity": 100,
+            "site": "demo.dotcms.com"
           }
           ```
         required: true
@@ -7076,11 +7079,12 @@ paths:
           | **Property**         | **Type**   | **Required** | **Default** | **Description** |
           |----------------------|------------|--------------|-------------|-----------------|
           | `contentType`        | String     | ✅ Yes        | –           | Content Type variable or ID to import data into. |
-          | `language`           | String     | ❌ No         | Default language | Language code (e.g., `en-US`) or language ID. |
+          | `language`           | String     | ❌ No         | Multilingual | Language code (e.g., `en-US`) or language ID. Leaving it out, or sending `-1`, imports a multilingual file: each row carries its language in `languageCode` and `countryCode` columns, and at least one key field is required. |
           | `workflowActionId`   | String     | ✅ Yes        | –           | Workflow Action UUID to apply to imported content. |
           | `fields`             | String[]   | ❌ No         | –           | List of field variables or IDs used as keys for content updates. |
           | `stopOnError`        | Boolean    | ❌ No         | `false`     | Whether to stop import on first validation error. |
           | `commitGranularity`  | Integer    | ❌ No         | `100`       | Number of rows to commit in each transaction batch. |
+          | `site`               | String     | ❌ No         | Session site | Site identifier or hostname the import runs against, in place of the session's site. It resolves in-row references such as File and Image values; it does not change where rows are placed. An unknown site is refused with 400, a site the user can't read with 403. |
 
           **Example `form` value:**
 
@@ -7091,7 +7095,8 @@ paths:
             "workflowActionId": "b9d89c80-3d88-4311-8365-187323c96436",
             "fields": ["title"],
             "stopOnError": false,
-            "commitGranularity": 100
+            "commitGranularity": 100,
+            "site": "demo.dotcms.com"
           }
           ```
         required: true
@@ -7586,6 +7591,13 @@ paths:
       description: |-
         Performs a comprehensive content search using [Lucene query syntax](https://dev.dotcms.com/docs/content-search-syntax). Supports filtering, sorting, pagination, and depth-based relationship loading. Returns structured JSON with search metadata and contentlet results.
 
+        **What a query returns:**
+
+        - **Unpublished content too.** Called as a back-end user (API token or session), results include working (unpublished) versions. Add `+live:true` to get published content only; a draft that is not in that result still exists.
+        - **One entry per language version.** Content that exists in two languages comes back twice, with the same `identifier`. Filter with `+languageId:<id>` **in the query**: a `languageId` property in the request body does not filter.
+        - **Fields by type.** Query a content type's field as `+<ContentTypeVar>.<fieldVar>:value`, e.g. `+Blog.author:"Ada"`, together with `+contentType:<ContentTypeVar>`.
+        - **Relationships.** With `depth: 1`, relationship fields come back as the related contentlets, resolved in each result's language.
+
         > **Note:** This is a wrapper around the former `api/content/_search`. Both paths remain valid for backwards compatibility, but the `v1` path is preferred.
       operationId: wrapperLuceneSearch
       parameters:
@@ -7846,10 +7858,10 @@ paths:
         | `orderBy`                       | String  | Sort criteria (defaults to \"\
         score,modDate desc\")    |\n| `page`                          | Integer |\
         \ Page number for pagination                            |\n| `perPage`   \
-        \                    | Integer | Results per page                        \
-        \              |\n\nWhen using `searchableFieldsByContentType`, different\
-        \ fields may require different string types:\n\n| Field Type             \
-        \     | Description                                 |\n|-----------------------------|---------------------------------------------|\n\
+        \                    | Integer | Results per page. Values above the configured\
+        \ maximum (10000 by default) are lowered to it |\n\nWhen using `searchableFieldsByContentType`,\
+        \ different fields may require different string types:\n\n| Field Type   \
+        \               | Description                                 |\n|-----------------------------|---------------------------------------------|\n\
         | title, textArea, wysiwyg    | Text search                              \
         \   |\n| category                    | Comma-separated category IDs      \
         \          |\n| checkbox, multiSelect       | Comma-separated values (not\
@@ -8606,7 +8618,7 @@ paths:
           - `host` *(string)* — site identifier UUID or the literal `SYSTEM_HOST` (defaults to the default site)
           - `folder` *(string)* — folder identifier UUID or the literal `SYSTEM_FOLDER` (defaults to `SYSTEM_FOLDER`)
           - `description` *(string)*
-          - `workflow` *(array of workflow scheme UUIDs)* — e.g. `["d61a59e1-a49c-46f2-a929-db2b4bfa88b2"]` for System Workflow. ⚠️ **Note:** this is `workflow` (singular) in the request. GET responses return `workflows` (plural, array of objects) — clients round-tripping an object must rename this key.
+          - `workflow` *(array of workflow scheme UUIDs)* — e.g. `["d61a59e1-a49c-46f2-a929-db2b4bfa88b2"]` for System Workflow. GET responses return `workflows` (plural, array of scheme objects); that key is read-only and ignored on write, so send `workflow` to set the schemes. Accepted values: an array of scheme ids, variable names or scheme objects; a string with one id or variable name, or several comma-separated; `null` or `[]` for no schemes. Any other type is rejected with a 400.
           - `fields` *(array of field objects)* — see field schema below (`ContentTypeFieldView`)
           - `metadata` *(object)* — known keys: `CONTENT_EDITOR2_ENABLED` (boolean), `DOT_STYLE_EDITOR_SCHEMA` (JSON string)
           - `systemActionMappings` *(object)* — maps system actions (`NEW`, `EDIT`, `PUBLISH`, `UNPUBLISH`, `ARCHIVE`, `UNARCHIVE`, `DELETE`, `DESTROY`) to workflow action UUIDs
@@ -8752,6 +8764,59 @@ paths:
         "500":
           description: Internal Server Error
       summary: Filters content types
+      tags:
+      - Content Type
+  /v1/contenttype/_writable:
+    get:
+      description: "Returns, a page at a time, the content types the current user\
+        \ has WRITE permission on, sorted by name, in a short form (id, variable,\
+        \ name, base type, icon). Unlike the general listing, which filters by READ,\
+        \ it only offers types the user can create content in. The permission rule\
+        \ and the exclusions are applied before paging, so the total counts matching\
+        \ types exactly."
+      operationId: getWritableContentTypes
+      parameters:
+      - description: "Text the content type's name or variable must contain, ignoring\
+          \ case."
+        in: query
+        name: filter
+        schema:
+          type: string
+      - description: "The page to return, starting at 1."
+        in: query
+        name: page
+        schema:
+          type: integer
+          format: int64
+          default: 1
+      - description: How many content types a page holds.
+        in: query
+        name: per_page
+        schema:
+          type: integer
+          format: int64
+          default: 40
+      - description: "Comma-separated variables of content types to leave out, ignoring\
+          \ case (for example `Host`)."
+        in: query
+        name: exclude
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityContentTypeSummaryListView"
+          description: A page of the content types the user can write to (possibly
+            empty).
+        "400":
+          description: "Bad Request: page or per_page is below 1."
+        "401":
+          description: "Unauthorized: Invalid or missing user authentication."
+        "500":
+          description: "Internal Server Error: The content types could not be read."
+      summary: Lists the content types the user can write to
       tags:
       - Content Type
   /v1/contenttype/basetypes:
@@ -8900,11 +8965,13 @@ paths:
       description: |-
         Updates the content type based on the given ID or Velocity variable name.
 
-        ⚠️ **Destructive semantics.** (with one exception). This endpoint treats the request body as the full desired state. Any editable property (including items in `fields[]`) absent from the body will be removed. **Exception: `metadata`** — if the `metadata` key is absent from the request body, the server preserves the existing metadata unchanged. To explicitly clear all metadata, send `"metadata": null`.
+        ⚠️ **Destructive semantics.** (with two exceptions). This endpoint treats the request body as the full desired state. Any editable property (including items in `fields[]`) absent from the body will be removed. **Exception: `metadata`** — if the `metadata` key is absent from the request body, the server preserves the existing metadata unchanged. To explicitly clear all metadata, send `"metadata": null`.
+
+        **Exception: workflow schemes** — only `workflow` (array of scheme UUIDs or scheme objects) sets them. If `workflow` is absent, the existing schemes are preserved unchanged; the `workflows` array GET returns is read-only and ignored on write. Accepted `workflow` values: an array of scheme ids, variable names or scheme objects; a string with one id or variable name, or several comma-separated (`"a,b"`); `null` or `[]` to remove every scheme. Any other type (number, boolean, object) is rejected with a 400.
 
         **Recommended update pattern:**
         1. `GET /api/v1/contenttype/id/{idOrVar}` to fetch the current object.
-        2. Mutate the returned object in place. Rename `workflows` (array of objects) → `workflow` (array of UUIDs) before sending.
+        2. Mutate the returned object in place. To change the schemes, send `workflow` (see accepted values above); editing `workflows` has no effect.
         3. PUT the entire mutated object back.
 
         This is also the only supported way to add, remove, or modify individual fields — the `/api/v1/contenttype/{typeId}/fields/**` family is deprecated in favor of this full-CT PUT.
@@ -8948,7 +9015,7 @@ paths:
           | Property | Value | Description |
           |-|-|-|
           | `systemActionMappings` | JSON Object | Maps [Default Workflow Actions](https://www.dotcms.com/docs/latest/managing-workflows#DefaultActions) (as keys) to workflow action identifiers (as values) for this content type.|
-          | `workflow` | List of Strings | A list of identifiers of workflow schemes to be associated with the content type.
+          | `workflow` | List of Strings, String or null | A list of identifiers of workflow schemes to be associated with the content type. When absent, the current schemes are kept; `workflows` (the scheme objects GET returns) is ignored. Also accepts a single id or variable name, a comma-separated string of them, or `null` (no schemes); any other type is rejected with a 400.|
         required: true
       responses:
         "200":
@@ -9492,12 +9559,14 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ContentTypeFieldView"
-        description: "A SINGLE field object to create on the content type. This endpoint\
-          \ creates exactly one field: if you pass a JSON array, only the first element\
-          \ is saved (it returns 200 and silently drops the rest). To add multiple\
-          \ fields at once, use PUT /api/v1/contenttype/{typeId}/fields (which takes\
-          \ an array), or include them inline as the 'fields' array when creating\
-          \ the content type via POST /api/v1/contenttype."
+        description: "A SINGLE field object to create on the content type. The content\
+          \ type is the one in the path; `contentTypeId` in the body can be omitted,\
+          \ and a different one is rejected with 400. This endpoint creates exactly\
+          \ one field: if you pass a JSON array, only the first element is saved (it\
+          \ returns 200 and silently drops the rest). To add multiple fields at once,\
+          \ use PUT /api/v1/contenttype/{typeId}/fields (which takes an array), or\
+          \ include them inline as the 'fields' array when creating the content type\
+          \ via POST /api/v1/contenttype."
         required: true
       responses:
         "200":
@@ -10975,12 +11044,27 @@ paths:
       - Search Index
   /v1/esindex/failed:
     delete:
+      description: "Deletes every parked reindex record (one whose retries ran out)\
+        \ and logs who cleared, how many and the identifiers. Records still being\
+        \ retried are kept. The cleared content stays out of the index until it is\
+        \ saved again or a full reindex runs; to index it instead, use POST /api/v1/index/failed/retry.\
+        \ The response entity is {\"cleared\": true, \"count\": N}; before #37270\
+        \ it was a bare true. Requires the CMS Administrator role and access to the\
+        \ Maintenance portlet."
       operationId: deleteFailedRecords
       responses:
-        default:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityClearedFailedRecordsView"
+          description: Parked records cleared
+        "401":
           content:
             application/json: {}
-          description: default response
+          description: "Unauthorized - not authenticated, or the user lacks the CMS\
+            \ Administrator role or access to the Maintenance portlet"
+      summary: Clear parked reindex records
       tags:
       - Search Index
     get:
@@ -12135,16 +12219,17 @@ paths:
       - Health
   /v1/index/failed:
     get:
-      description: "Returns every reindex journal entry that exhausted its retries,\
-        \ with the index-document limits and retry policy they are measured against.\
-        \ Each record identifies the content (identifier, inode, title, content type\
-        \ variable, language), what the index still owes for it (reindex or delete),\
-        \ how many attempts failed, the last failure reason and, when the document\
-        \ exceeded a document limit, which limit, field, actual value and allowed\
-        \ value. Unknown values are explicit nulls. Content field values are never\
-        \ included, so the response size does not depend on the size of the failed\
-        \ content. Requires the CMS Administrator role and access to the Maintenance\
-        \ portlet. Replaces the deprecated GET /api/v1/esindex/failed."
+      description: "Returns every reindex journal entry that failed at least once,\
+        \ whether it gave up (parked) or will be tried again (retrying), with the\
+        \ index-document limits and retry policy they are measured against. Each record\
+        \ identifies the content (identifier, inode, title, content type variable,\
+        \ language), what the index still owes for it (reindex or delete), how many\
+        \ attempts failed, the last failure reason and, when the document exceeded\
+        \ a document limit, which limit, field, actual value and allowed value. Unknown\
+        \ values are explicit nulls. Content field values are never included, so the\
+        \ response size does not depend on the size of the failed content. Requires\
+        \ the CMS Administrator role and access to the Maintenance portlet. Replaces\
+        \ the deprecated GET /api/v1/esindex/failed."
       operationId: listFailedReindexRecords
       responses:
         "200":
@@ -12159,6 +12244,34 @@ paths:
           description: "Unauthorized - not authenticated, or the user lacks the CMS\
             \ Administrator role or access to the Maintenance portlet"
       summary: List failed reindex records
+      tags:
+      - Search Index
+  /v1/index/failed/retry:
+    post:
+      description: "Sends every parked reindex record (one whose retries ran out)\
+        \ back to the queue at the priority it was originally queued at, with a fresh\
+        \ retry budget. A record whose content no longer exists is requeued as a removal,\
+        \ so its stale documents leave the index. Records still being retried are\
+        \ not touched. Refused with 409 while a full reindex is running. Requires\
+        \ the CMS Administrator role and access to the Maintenance portlet."
+      operationId: retryFailedReindexRecords
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityRetriedFailedRecordsView"
+          description: Parked records requeued
+        "401":
+          content:
+            application/json: {}
+          description: "Unauthorized - not authenticated, or the user lacks the CMS\
+            \ Administrator role or access to the Maintenance portlet"
+        "409":
+          content:
+            application/json: {}
+          description: A full reindex is running; nothing was requeued
+      summary: Retry parked reindex records
       tags:
       - Search Index
   /v1/jobs:
@@ -14688,6 +14801,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResponseEntityContentletMapsView"
           description: Pages matching the search criteria
+        "400":
+          description: "The path is missing or blank, or names no site after '//'"
         "401":
           description: Authentication required
         "403":
@@ -14966,7 +15081,8 @@ paths:
         schema:
           type: integer
           format: int32
-      - description: Number of results per page
+      - description: Number of results per page. Values above the configured maximum
+          (10000 by default) are lowered to it
         in: query
         name: per_page
         schema:
@@ -19940,7 +20056,9 @@ paths:
   /v1/users:
     post:
       description: "Creates a new user. Requires a CMS Administrator. FirstName, LastName,\
-        \ Email and Password are required"
+        \ Email and Password are required. The optional active flag sets the new user's\
+        \ status; omit it to create an active user. The optional male flag is applied\
+        \ the same way; omit it to take the default."
       operationId: createUser
       requestBody:
         content:
@@ -19990,7 +20108,12 @@ paths:
         \ the user's individual role) are never modified, keys that resolve to no\
         \ role are ignored, and null or blank entries are rejected with 400. Note\
         \ that roles without a key cannot be expressed in this list — manage those\
-        \ through the role-centric /v1/roles/{roleId}/users endpoints instead."
+        \ through the role-centric /v1/roles/{roleId}/users endpoints instead. The\
+        \ optional active flag activates or deactivates the user; omit it to leave\
+        \ the status untouched. Deactivating a user invalidates their login tokens\
+        \ and ends their sessions, which is why deactivating your own account is refused\
+        \ with a 400. The optional male flag follows the same rule: omit it to leave\
+        \ the stored value untouched."
       operationId: updateUser
       requestBody:
         content:
@@ -20014,7 +20137,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseSiteVariablesEntityView"
-          description: If the user information is not valid
+          description: "If the user information is not valid, or the payload asks\
+            \ to deactivate the calling user's own account"
         "403":
           content:
             application/json:
@@ -20130,6 +20254,8 @@ paths:
       - Users
   /v1/users/deactivate/{userId}:
     patch:
+      description: "Deactivates a user, which invalidates their login tokens and ends\
+        \ their sessions. Deactivating your own account is refused with a 400."
       operationId: deactivateUser
       parameters:
       - description: "Identifier of an user.\n\nExample value: `b9d89c80-3d88-4311-8365-187323c96436` "
@@ -20150,7 +20276,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseUserMapEntityView"
-          description: If the user information is not valid
+          description: "If the user id is the calling user's own, which cannot be\
+            \ deactivated"
         "403":
           content:
             application/json:
@@ -20999,7 +21126,13 @@ paths:
           }
         }
         ```
-        Field keys inside `contentlet` are the content type's field `variable` names (e.g., `title`, `body`, `image`). Unknown field names are silently dropped (a typo like `titel` will be ignored and may surface as a misleading 'title is required' error). Radio/Select/Checkbox values are not validated against the field's `values` list — out-of-range values are accepted as-is. Always verify spelling against `fields[].variable` from `GET /api/v1/contenttype/id/{idOrVar}`.
+        Field keys inside `contentlet` are the content type's field `variable` names (e.g., `title`, `body`, `image`), and they are case-sensitive. Unknown field names are dropped (a typo like `titel` will be ignored and may surface as a misleading 'title is required' error); a key that matches a field only by case (`Title` for `title`) is dropped too and reported in `messages`. Radio/Select/Checkbox values are not validated against the field's `values` list — out-of-range values are accepted as-is. Always verify spelling against `fields[].variable` from `GET /api/v1/contenttype/id/{idOrVar}`.
+
+        **Language** — set `languageId` in `contentlet`. Without it, new content is saved in the instance's default language. To add a language version to existing content, send its `identifier` with the new `languageId`.
+
+        **Relationship fields** — the value is the related content's identifiers, as a comma-separated string (`"id1,id2"`) or an array (`["id1", "id2"]`), or a Lucene query; an empty string or array clears the relationship. Relationships are read per language: content read in a language shows only related items that have a version in that language. The save still succeeds when an identifier does not exist (it is skipped) or when related content has no version in the content's language; both are reported in `messages`. Read relationships back with `POST /api/v1/content/_search` and `depth: 1`.
+
+        **`messages`** — advisory entries about the save (ignored keys, related content that will not resolve as sent, Story Block conversion). The save itself succeeded; read them before assuming the content looks exactly as sent.
 
         **Validation error response shape:**
 
@@ -27608,6 +27741,19 @@ components:
           format: int32
         message:
           $ref: "#/components/schemas/MessageView"
+    ClearedFailedRecordsView:
+      type: object
+      description: Result of clearing the parked reindex records
+      properties:
+        cleared:
+          type: boolean
+          description: True when the clear ran
+          example: true
+        count:
+          type: integer
+          format: int32
+          description: Parked records deleted; records still being retried are kept
+          example: 380
     ClusterNodeView:
       type: object
       description: One server of the cluster
@@ -28352,6 +28498,8 @@ components:
             type: string
         language:
           type: string
+        site:
+          type: string
         stopOnError:
           type: boolean
         workflowActionId:
@@ -28370,10 +28518,9 @@ components:
         form:
           type: string
           description: JSON string representing import settings.
-          example: "{\n  \"contentType\": \"activity\",\n  \"language\": \"en-US\"\
-            ,\n  \"workflowActionId\": \"b9d89c80-3d88-4311-8365-187323c96436\",\n\
-            \  \"fields\": [\"title\"]\n  \"stopOnError\":false \n  \"commitGranularity\"\
-            : 100\n}"
+          example: "{\"contentType\":\"activity\",\"language\":\"en-US\",\"workflowActionId\"\
+            :\"b9d89c80-3d88-4311-8365-187323c96436\",\"fields\":[\"title\"],\"stopOnError\"\
+            :false,\"commitGranularity\":100,\"site\":\"demo.dotcms.com\"}"
       required:
       - file
       - form
@@ -28664,6 +28811,19 @@ components:
       required:
       - clazz
       - name
+    ContentTypeSummaryView:
+      type: object
+      properties:
+        baseType:
+          type: string
+        icon:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        variable:
+          type: string
     ContentTypeView:
       type: object
       properties:
@@ -30124,8 +30284,8 @@ components:
       - packages
     FailedReindexRecordView:
       type: object
-      description: "A reindex journal entry that exhausted its retries, without content\
-        \ values"
+      description: "A reindex journal entry that failed at least once, parked or still\
+        \ being retried, without content values"
       properties:
         archived:
           type: boolean
@@ -30174,6 +30334,14 @@ components:
           format: int32
           description: Raw journal priority; encodes the failed attempts
           example: 505
+        state:
+          type: string
+          description: "parked: the entry gave up and only a retry of the failed records\
+            \ or a new save brings it back; retrying: the reindex queue will try it\
+            \ again"
+          enum:
+          - parked
+          - retrying
         title:
           type: string
           description: Stored title of that version; null if unknown or no title is
@@ -35346,6 +35514,29 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityClearedFailedRecordsView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/ClearedFailedRecordsView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityClusterNodesView:
       type: object
       properties:
@@ -35550,6 +35741,31 @@ components:
           properties:
             empty:
               type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityContentTypeSummaryListView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContentTypeSummaryView"
         errors:
           type: array
           items:
@@ -37297,6 +37513,29 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/RestTag"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityRetriedFailedRecordsView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/RetriedFailedRecordsView"
         errors:
           type: array
           items:
@@ -39240,6 +39479,22 @@ components:
         uniqueBySession:
           type: integer
           format: int64
+    RetriedFailedRecordsView:
+      type: object
+      description: Result of retrying the parked reindex records
+      properties:
+        requeued:
+          type: integer
+          format: int32
+          description: Parked records sent back to the queue at their original priority
+            with a fresh retry budget
+          example: 380
+        requeuedAsDelete:
+          type: integer
+          format: int32
+          description: "Of those, records whose content no longer exists; they remove\
+            \ the stale documents from the index instead of reindexing"
+          example: 12
     RetryBundleResultView:
       type: object
       properties:
@@ -40071,14 +40326,15 @@ components:
         languageId:
           type: integer
           format: int64
-          description: Language id to search in. Defaults to the system default language
-            when omitted.
+          description: "Not a filter: results are not limited to this language. Filter\
+            \ by language with `+languageId:<id>` in `query`."
           example: 1
         limit:
           type: integer
           format: int32
           default: 20
-          description: Maximum number of contentlets to return (page size).
+          description: Maximum number of contentlets to return (page size). Values
+            above the configured maximum (10000 by default) are lowered to it.
           example: 20
         offset:
           type: integer
@@ -42784,6 +43040,12 @@ components:
       properties:
         active:
           type: boolean
+          description: "Whether the user account is active. Absent = the status is\
+            \ left as it is on update, and a new user is created active. An explicit\
+            \ value activates or deactivates the user; deactivating invalidates their\
+            \ login tokens and ends their sessions."
+          example: true
+          nullable: true
         additionalInfo:
           type: object
           additionalProperties:
@@ -42800,6 +43062,11 @@ components:
           type: string
         male:
           type: boolean
+          description: "Whether the user is male. Absent = the stored value is left\
+            \ as it is on update, and a new user is created with false. An explicit\
+            \ value sets it."
+          example: false
+          nullable: true
         middleName:
           type: string
         nickName:

@@ -383,7 +383,7 @@ public class ShortyBundler implements IBundler {
         for(RegExMatch rem : l){
 
             Logger.debug(this.getClass(), "*** * **line:" + line);
-            Logger.info(this.getClass(), "*** * found :" + rem.getMatch());
+            Logger.debug(this.getClass(), () -> "*** * found :" + rem.getMatch());
             ret.add(rem.getMatch());
         }
         return ret;

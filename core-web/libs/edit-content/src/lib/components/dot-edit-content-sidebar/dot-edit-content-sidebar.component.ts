@@ -16,6 +16,7 @@ import { DotEditContentSidebarActivitiesComponent } from './components/dot-edit-
 import { DotEditContentSidebarHistoryComponent } from './components/dot-edit-content-sidebar-history/dot-edit-content-sidebar-history.component';
 import { DotEditContentSidebarInformationComponent } from './components/dot-edit-content-sidebar-information/dot-edit-content-sidebar-information.component';
 import { DotEditContentSidebarLocalesSelectorComponent } from './components/dot-edit-content-sidebar-locales/dot-edit-content-sidebar-locales-selector/dot-edit-content-sidebar-locales-selector.component';
+import { DotEditContentSidebarNoticeComponent } from './components/dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 import { DotEditContentSidebarSectionComponent } from './components/dot-edit-content-sidebar-section/dot-edit-content-sidebar-section.component';
 import { DotEditContentSidebarWorkflowComponent } from './components/dot-edit-content-sidebar-workflow/dot-edit-content-sidebar-workflow.component';
 
@@ -49,11 +50,15 @@ import { escapeHtml } from '../../utils/functions.util';
         DotEditContentSidebarLocalesSelectorComponent,
         DotEditContentSidebarActivitiesComponent,
         DotEditContentSidebarHistoryComponent,
+        DotEditContentSidebarNoticeComponent,
         DotWorkflowActionsComponent
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: {
-        class: 'flex h-full flex-col items-start border-l border-surface-200 relative min-w-0 overflow-x-hidden',
+        // `overflow-hidden` on both axes: the <aside> fills this box and the tab panels inside
+        // it are the only scroll container, so a wheel over the tab nav must not scroll the
+        // host (hidden descendants such as the confirm dialog give it scrollable overflow).
+        class: 'flex h-full flex-col items-start border-l border-surface-200 relative min-w-0 overflow-hidden',
         '[style.width.px]': 'sidebarWidth'
     }
 })
@@ -143,12 +148,18 @@ export class DotEditContentSidebarComponent {
     /**
      * Handles a click on the lock button.
      *
-     * - Locked by another user (current user has release permission, since the button is only
-     *   rendered when `canLock` is true): ask for confirmation before stealing the lock.
+     * - Locked by another user and the current user may not release it: nothing. The button is
+     *   disabled then (its tooltip says why); this guards a click that gets through anyway.
+     * - Locked by another user, with release permission: ask for confirmation before stealing
+     *   the lock.
      * - Locked by the current user: unlock directly.
      * - Unlocked: lock it for editing.
      */
     onLockAction(): void {
+        if (this.$store.isLockedByAnotherUser() && !this.$store.canLock()) {
+            return;
+        }
+
         if (this.$store.isLockedByAnotherUser()) {
             const lockedBy = this.$store.lockedByName();
             this.#confirmationService.confirm({
@@ -251,10 +262,6 @@ export class DotEditContentSidebarComponent {
     readonly tabsPt = {
         root: { class: 'h-full flex flex-col' },
         nav: { class: 'border-none min-h-12 max-h-[52px]' },
-        navContent: { class: 'flex items-stretch w-full gap-3 overflow-visible' },
-        panels: {
-            class: 'h-[calc(100%-54px)] overflow-auto transition-opacity duration-150 ease-in-out'
-        },
-        panel: { class: 'h-full' }
+        navContent: { class: 'flex items-stretch w-full gap-3 overflow-visible' }
     };
 }
