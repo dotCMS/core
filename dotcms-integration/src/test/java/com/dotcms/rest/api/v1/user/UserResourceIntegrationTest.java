@@ -1399,29 +1399,58 @@ public class UserResourceIntegrationTest {
 
     /**
      * Method to test: {@link UserResource#filter}
-     * Given Scenario: A back-end user with the Users and Roles tools who is NOT a CMS Administrator
-     * lists users with {@code status=inactive}.
-     * ExpectedResult: {@link ForbiddenException} (403): only CMS Administrators may filter by status,
-     * even callers who can open the Users portlet.
+     * Given Scenario: One active and one inactive user share a unique name. A back-end user with the Users
+     * and Roles tools who is NOT a CMS Administrator lists users by that name with {@code status=inactive}.
+     * ExpectedResult: 200 with only the inactive user and a total of 1: anyone who can open the Users
+     * portlet may filter by status, since the list already shows them which accounts are inactive.
      */
-    @Test(expected = ForbiddenException.class)
-    public void test_filter_byStatus_usersPortletUserNotAdmin_isForbidden() throws Exception {
+    @Test
+    public void test_filter_byStatus_usersPortletUserNotAdmin_isAllowed() throws Exception {
+        final String prefix = "statusManager" + uniq();
+        final User[] users = activeAndInactiveUsers(prefix);
         final User manager = newUserManager();
-        resource.filter(requestAs(manager), response, null, 0, 40, null, "ASC", false, false, null, 0,
-                null, null, false, "inactive");
+
+        final Response result = resource.filter(requestAs(manager), response, prefix, 0, 40, null, "ASC", false,
+                false, null, 0, null, null, false, "inactive");
+
+        assertEquals(List.of(users[1].getUserId()), userIds(result));
+        assertEquals(1, totalEntries(result));
     }
 
     /**
      * Method to test: {@link UserResource#filter}
-     * Given Scenario: The same non-administrator sends a status value that is not allowed.
-     * ExpectedResult: {@link ForbiddenException} (403), not a 400: authorization is checked before the
-     * value, so a non-administrator learns nothing about the parameter.
+     * Given Scenario: A back-end user who is neither a CMS Administrator nor has the Users portlet lists
+     * users with {@code status=inactive}.
+     * ExpectedResult: {@link ForbiddenException} (403): such a caller only ever gets directory fields from
+     * this endpoint, so the status filter must not tell them which accounts are inactive.
      */
     @Test(expected = ForbiddenException.class)
-    public void test_filter_byStatus_nonAdmin_invalidValue_isForbiddenNotBadRequest() throws Exception {
-        final User manager = newUserManager();
-        resource.filter(requestAs(manager), response, null, 0, 40, null, "ASC", false, false, null, 0,
-                null, null, false, "foo");
+    public void test_filter_byStatus_withoutUsersPortlet_isForbidden() throws Exception {
+        final String suffix = uniq();
+        final String password = "pw" + suffix;
+        final User caller = plainBackendCaller("plainstatus" + suffix, password);
+        assertFalse("precondition: caller must not have the Users portlet",
+                APILocator.getLayoutAPI().doesUserHaveAccessToUsersPortlet(caller));
+
+        resource.filter(mockRequestAs(caller.getEmailAddress(), password), response, null, 0, 40, null, "ASC",
+                false, false, null, 0, null, null, false, "inactive");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: The same kind of caller, without the Users portlet, sends a status value that is not
+     * allowed.
+     * ExpectedResult: {@link ForbiddenException} (403), not a 400: authorization is checked before the
+     * value, so such a caller learns nothing about the parameter.
+     */
+    @Test(expected = ForbiddenException.class)
+    public void test_filter_byStatus_withoutUsersPortlet_invalidValue_isForbiddenNotBadRequest() throws Exception {
+        final String suffix = uniq();
+        final String password = "pw" + suffix;
+        final User caller = plainBackendCaller("plainstatusfoo" + suffix, password);
+
+        resource.filter(mockRequestAs(caller.getEmailAddress(), password), response, null, 0, 40, null, "ASC",
+                false, false, null, 0, null, null, false, "foo");
     }
 
     /**

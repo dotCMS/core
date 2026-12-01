@@ -5,7 +5,6 @@ import { ListboxModule } from 'primeng/listbox';
 import { PopoverModule } from 'primeng/popover';
 
 import { DotMessageService } from '@dotcms/data-access';
-import { GlobalStore } from '@dotcms/store';
 import { DotChipFilterComponent, DotFilterListItemComponent, DotMessagePipe } from '@dotcms/ui';
 
 import { DotUsersListStore, DotUsersStatusFilter } from '../../store/dot-users-list.store';
@@ -19,9 +18,10 @@ interface FilterOption {
 }
 
 /**
- * Status chip filter (All / Active / Inactive) for the users list. The
- * selection lives in {@link DotUsersListStore}, which sends it to the
- * backend as the `status` filter.
+ * Status chip filter (All / Active / Inactive) for the users list, shown to
+ * everyone who can open the list: they already see which accounts are
+ * inactive. The selection lives in {@link DotUsersListStore}, which sends it
+ * to the backend as the `status` filter.
  */
 @Component({
     selector: 'dot-users-filter-status',
@@ -37,15 +37,7 @@ interface FilterOption {
 })
 export class DotUsersFilterStatusComponent {
     readonly #store = inject(DotUsersListStore);
-    readonly #globalStore = inject(GlobalStore);
     readonly #dotMessageService = inject(DotMessageService);
-
-    /**
-     * Whether the chip is shown: only CMS Administrators may filter by
-     * status (the backend answers 403 to anyone else), so the chip is not
-     * rendered at all for other users, nor before the logged user is known.
-     */
-    protected readonly $isCmsAdmin = computed(() => this.#globalStore.loggedUser()?.admin === true);
 
     protected readonly options: FilterOption[] = [
         {

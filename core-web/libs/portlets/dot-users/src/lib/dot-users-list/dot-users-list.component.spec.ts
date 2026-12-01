@@ -16,7 +16,6 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
-import { GlobalStore } from '@dotcms/store';
 import { DIALOG_SIZE_TRANSITION } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -166,8 +165,6 @@ describe('DotUsersListComponent', () => {
             })
         ],
         providers: [
-            // The Status chip reads the logged user; null keeps it hidden
-            mockProvider(GlobalStore, { loggedUser: signal(null) }),
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService(MESSAGES)
@@ -565,8 +562,6 @@ describe('DotUsersListComponent — non-enterprise instance', () => {
             })
         ],
         providers: [
-            // The Status chip reads the logged user; null keeps it hidden
-            mockProvider(GlobalStore, { loggedUser: signal(null) }),
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService(MESSAGES)
@@ -625,7 +620,7 @@ describe('DotUsersListComponent — non-enterprise instance', () => {
 describe('DotUsersListComponent — loading states', () => {
     let spectator: Spectator<DotUsersListComponent>;
     const users = signal<typeof MOCK_USERS>([]);
-    const status = signal(ComponentStatus.LOADING);
+    const status = signal<ComponentStatus>(ComponentStatus.LOADING);
     // Sort lives in signals and `applyLazyLoad` writes it, like the real store,
     // so a table wired to read it back would see the change.
     const sortField = signal('lastLoginDate');
@@ -663,8 +658,6 @@ describe('DotUsersListComponent — loading states', () => {
             mockProvider(DialogService, { open: vi.fn() })
         ],
         providers: [
-            // The Status chip reads the logged user; null keeps it hidden
-            mockProvider(GlobalStore, { loggedUser: signal(null) }),
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
             { provide: ActivatedRoute, useValue: fakeRoute() },
             mockProvider(DotPushPublishDialogService, { open: vi.fn() })

@@ -154,18 +154,18 @@ describe('DotUsersFilterStatusComponent', () => {
             expect(spectator.query(byTestId('users-filter-status-chip'))).toBeTruthy();
         });
 
-        it('should not render the chip for a user who is not a CMS Administrator', () => {
+        it('should render the chip for a user who is not a CMS Administrator', () => {
             loggedUser.set({ ...ADMIN_USER, admin: false });
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('users-filter-status-chip'))).toBeNull();
+            expect(spectator.query(byTestId('users-filter-status-chip'))).toBeTruthy();
         });
 
-        it('should not render the chip while the logged user is unknown', () => {
+        it('should render the chip before the logged user is known', () => {
             loggedUser.set(null);
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('users-filter-status-chip'))).toBeNull();
+            expect(spectator.query(byTestId('users-filter-status-chip'))).toBeTruthy();
         });
     });
 });
