@@ -20,7 +20,7 @@
                     {{ parts[0] }}
                     <a
                         class="underline"
-                        href="/dotAdmin/#/c/workflow-schemes"
+                        [href]="workflowSchemesUrl"
                         data-testId="sidebar-workflow-schemes-link">
                         {{ 'edit.content.sidebar.workflow.no.actions.link' | dm }}
                     </a>
@@ -53,6 +53,7 @@
                     [placeholder]="'edit.content.sidebar.workflow.assign.placeholder' | dm"
                     [ngModel]="$selectedSchemes()"
                     (ngModelChange)="$selectedSchemes.set($event)"
+                    (onPanelShow)="assignOptionsRequested.emit()"
                     data-testId="sidebar-workflow-assign-select" />
             </div>
         </div>

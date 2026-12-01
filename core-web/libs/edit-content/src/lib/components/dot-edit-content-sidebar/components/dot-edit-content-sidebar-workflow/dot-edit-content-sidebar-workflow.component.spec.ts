@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import {
     Spectator,
     byTestId,
@@ -12,11 +10,21 @@ import { ButtonModule } from 'primeng/button';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { DotMessageService } from '@dotcms/data-access';
-import { DotMessagePipe } from '@dotcms/utils-testing';
+import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
+import { DotMessagePipe, mockWorkflowsActions } from '@dotcms/utils-testing';
 
 import { DotEditContentSidebarWorkflowComponent } from './dot-edit-content-sidebar-workflow.component';
 
+import { DotWorkflowState } from '../../../../models/dot-edit-content.model';
 import { WORKFLOW_MOCKS } from '../../../../utils/mocks';
+
+/** The card's inputs, by alias. */
+type CardInputs = {
+    isLoading?: boolean;
+    workflow?: DotWorkflowState | null;
+    hasSelectedScheme?: boolean;
+    resetWorkflowAction?: DotCMSWorkflowAction | null;
+};
 
 /**
  * The Workflow card of the sidebar Info tab. It only shows the workflow; picking or switching
@@ -35,6 +43,12 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         ]
     });
 
+    /**
+     * Sets the card's inputs by alias. Spectator types `setInput` by class field (`$workflow`),
+     * not by alias (`workflow`), so the one cast lives here and the callers stay typed.
+     */
+    const setCardInputs = (inputs: CardInputs) => spectator.setInput(inputs as never);
+
     const expectNoWayToPickAScheme = () => {
         expect(spectator.query(byTestId('select-workflow-link'))).toBeNull();
         expect(spectator.query(byTestId('edit-workflow-button'))).toBeNull();
@@ -47,11 +61,11 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
     describe('Initial State and Loading', () => {
         it('should show loading skeletons when isLoading is true', () => {
-            spectator.setInput({
+            setCardInputs({
                 isLoading: true,
                 workflow: WORKFLOW_MOCKS.EXISTING,
                 hasSelectedScheme: true
-            } as any);
+            });
             spectator.detectChanges();
 
             expect(spectator.queryAll('p-skeleton').length).toBeGreaterThan(0);
@@ -62,11 +76,11 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
     describe('Workflow Display', () => {
         beforeEach(() => {
-            spectator.setInput({
+            setCardInputs({
                 isLoading: false,
                 workflow: WORKFLOW_MOCKS.EXISTING,
                 hasSelectedScheme: true
-            } as any);
+            });
             spectator.detectChanges();
         });
 
@@ -82,7 +96,7 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
         it('should display assignee when task exists', () => {
             const workflowAssigned = spectator.query(byTestId('workflow-assigned'));
-            expect(workflowAssigned.textContent.trim()).toBe(
+            expect(workflowAssigned?.textContent?.trim()).toBe(
                 WORKFLOW_MOCKS.EXISTING.task?.assignedTo
             );
         });
@@ -90,11 +104,11 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
     describe('No scheme selected yet', () => {
         beforeEach(() => {
-            spectator.setInput({
+            setCardInputs({
                 isLoading: false,
                 workflow: WORKFLOW_MOCKS.EXISTING,
                 hasSelectedScheme: false
-            } as any);
+            });
             spectator.detectChanges();
         });
 
@@ -116,11 +130,11 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
     describe('Scheme selected on new content with several schemes', () => {
         beforeEach(() => {
-            spectator.setInput({
+            setCardInputs({
                 isLoading: false,
-                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: null },
+                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined },
                 hasSelectedScheme: true
-            } as any);
+            });
             spectator.detectChanges();
         });
 
@@ -134,22 +148,22 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
     describe('Reset', () => {
         it('should show reset button when resetAction is available', () => {
-            spectator.setInput({
+            setCardInputs({
                 isLoading: false,
                 workflow: WORKFLOW_MOCKS.EXISTING,
                 hasSelectedScheme: true
-            } as any);
+            });
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('reset-workflow-button'))).toBeTruthy();
+            expect(spectator.query(byTestId('reset-workflow-button'))).toExist();
         });
 
         it('should not show reset button when resetAction is not available', () => {
-            spectator.setInput({
+            setCardInputs({
                 isLoading: false,
-                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: null },
+                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined },
                 hasSelectedScheme: true
-            } as any);
+            });
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('reset-workflow-button'))).toBeNull();
@@ -157,14 +171,14 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
         it('should emit reset action with correct ID when reset button is clicked', () => {
             const resetSpy = vi.spyOn(spectator.component.onResetWorkflow, 'emit');
-            spectator.setInput({
+            setCardInputs({
                 isLoading: false,
                 workflow: {
                     ...WORKFLOW_MOCKS.EXISTING,
-                    resetAction: { id: '123' }
+                    resetAction: { ...mockWorkflowsActions[0], id: '123' }
                 },
                 hasSelectedScheme: true
-            } as any);
+            });
             spectator.detectChanges();
 
             spectator.click(spectator.query(byTestId('reset-workflow-button')) ?? undefined);

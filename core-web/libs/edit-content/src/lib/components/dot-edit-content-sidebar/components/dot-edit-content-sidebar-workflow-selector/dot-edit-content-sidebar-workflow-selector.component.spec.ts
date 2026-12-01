@@ -2,6 +2,7 @@ import { byTestId, createComponentFactory, Spectator } from '@openng/spectator/v
 import { expect, vi } from 'vitest';
 
 import { SelectItem } from 'primeng/api';
+import { ButtonDirective } from 'primeng/button';
 import { MultiSelect } from 'primeng/multiselect';
 import { Select } from 'primeng/select';
 
@@ -52,6 +53,12 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         detectChanges: false
     });
 
+    /**
+     * Creates the selector with its inputs set by alias. Spectator types `props` by class field
+     * (`$state`), not by alias (`state`), so the one cast lives here and the callers stay typed.
+     */
+    const createSelector = (props: SelectorInputs) => createComponent({ props: props as never });
+
     const multiSelect = () => spectator.query(MultiSelect);
     const assignButton = () =>
         spectator.query<HTMLButtonElement>('button[data-testid="sidebar-workflow-assign-button"]');
@@ -69,7 +76,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             { state: 'select', selectOptions: [] },
             { state: 'no-actions', canAccessWorkflowSchemes: false }
         ] satisfies SelectorInputs[])('should show the warning symbol in $state', (props) => {
-            spectator = createComponent({ props: props as never });
+            spectator = createSelector(props);
             spectator.detectChanges();
 
             expect(noticeIcon()?.textContent?.trim()).toBe('warning');
@@ -78,12 +85,10 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
     describe('assign: the content type has no scheme', () => {
         beforeEach(() => {
-            spectator = createComponent({
-                props: {
-                    state: 'assign',
-                    contentTypeName: 'Blog Post',
-                    assignOptions: [SYSTEM, ARCHIVED]
-                } as never
+            spectator = createSelector({
+                state: 'assign',
+                contentTypeName: 'Blog Post',
+                assignOptions: [SYSTEM, ARCHIVED]
             });
             spectator.detectChanges();
         });
@@ -94,8 +99,19 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             );
         });
 
+        // qa final: a failed options load could only be retried by reloading the page.
+        it('should ask for the options each time the multiselect opens', () => {
+            const requestSpy = vi.fn();
+            spectator.output('assignOptionsRequested').subscribe(requestSpy);
+
+            spectator.triggerEventHandler(ASSIGN_SELECT, 'onPanelShow', null);
+            spectator.triggerEventHandler(ASSIGN_SELECT, 'onPanelShow', null);
+
+            expect(requestSpy).toHaveBeenCalledTimes(2);
+        });
+
         it('should offer the schemes as given, enabled', () => {
-            expect(multiSelect()).toBeTruthy();
+            expect(multiSelect()).toExist();
             expect(multiSelect()?.options).toEqual([SYSTEM, ARCHIVED]);
             expect(multiSelect()?.$disabled()).toBe(false);
         });
@@ -104,7 +120,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             const select = spectator.query(byTestId('sidebar-workflow-assign-select'));
             const label = spectator.query('label[for="sidebar-workflow-assign-select"]');
 
-            expect(select).toBeTruthy();
+            expect(select).toExist();
             expect(label).toContainText('edit.content.sidebar.workflow.assign.label');
         });
 
@@ -113,7 +129,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should disable Assign until a scheme is selected', () => {
-            expect(assignButton()).toBeTruthy();
+            expect(assignButton()).toExist();
             expect(assignButton()?.disabled).toBe(true);
         });
 
@@ -156,18 +172,16 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             spectator.detectChanges();
 
             expect(assignButton()?.disabled).toBe(true);
-            expect(assignButton()?.querySelector('.p-button-loading-icon, .pi-spin')).toBeTruthy();
+            expect(spectator.query(ButtonDirective)?.loading).toBe(true);
         });
     });
 
     describe('assign-denied: assigning came back 403', () => {
         beforeEach(() => {
-            spectator = createComponent({
-                props: {
-                    state: 'assign-denied',
-                    contentTypeName: 'Blog Post',
-                    assignOptions: [SYSTEM]
-                } as never
+            spectator = createSelector({
+                state: 'assign-denied',
+                contentTypeName: 'Blog Post',
+                assignOptions: [SYSTEM]
             });
             spectator.detectChanges();
         });
@@ -177,7 +191,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should keep the multiselect, disabled, and drop the Assign button', () => {
-            expect(multiSelect()).toBeTruthy();
+            expect(multiSelect()).toExist();
             expect(multiSelect()?.$disabled()).toBe(true);
             expect(assignButton()).toBeNull();
         });
@@ -190,9 +204,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         ];
 
         beforeEach(() => {
-            spectator = createComponent({
-                props: { state: 'select', selectOptions: OPTIONS } as never
-            });
+            spectator = createSelector({ state: 'select', selectOptions: OPTIONS });
             spectator.detectChanges();
         });
 
@@ -204,7 +216,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             const select = spectator.query(Select);
             const label = spectator.query('label[for="sidebar-workflow-select"]');
 
-            expect(spectator.query(byTestId('sidebar-workflow-select'))).toBeTruthy();
+            expect(spectator.query(byTestId('sidebar-workflow-select'))).toExist();
             expect(select?.options).toEqual(OPTIONS);
             expect(label).toContainText('edit.content.sidebar.workflow.select.label');
             expect(multiSelect()).toBeNull();
@@ -230,13 +242,11 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             spectator.query<HTMLAnchorElement>('a[data-testid="sidebar-workflow-schemes-link"]');
 
         it('should link to the Workflows portlet for a user who can open it', () => {
-            spectator = createComponent({
-                props: { state: 'no-actions', canAccessWorkflowSchemes: true } as never
-            });
+            spectator = createSelector({ state: 'no-actions', canAccessWorkflowSchemes: true });
             spectator.detectChanges();
 
             expect(notice()).toContainText('edit.content.sidebar.workflow.no.actions.admin');
-            expect(link()).toBeTruthy();
+            expect(link()).toExist();
             expect(link()?.getAttribute('href')).toBe('/dotAdmin/#/c/workflow-schemes');
             expect(link()).toContainText('edit.content.sidebar.workflow.no.actions.link');
         });
@@ -244,9 +254,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         it.each([false, null])(
             'should tell the author to contact an admin when access is %s',
             (canAccessWorkflowSchemes) => {
-                spectator = createComponent({
-                    props: { state: 'no-actions', canAccessWorkflowSchemes } as never
-                });
+                spectator = createSelector({ state: 'no-actions', canAccessWorkflowSchemes });
                 spectator.detectChanges();
 
                 expect(notice()).toContainText('edit.content.sidebar.workflow.no.actions');
@@ -256,9 +264,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         );
 
         it('should show no control', () => {
-            spectator = createComponent({
-                props: { state: 'no-actions', canAccessWorkflowSchemes: true } as never
-            });
+            spectator = createSelector({ state: 'no-actions', canAccessWorkflowSchemes: true });
             spectator.detectChanges();
 
             expect(multiSelect()).toBeNull();

@@ -393,6 +393,22 @@ describe('WorkflowSelectionFeature', () => {
             expect(store.workflowAssign.options()).toEqual([]);
             expect(store.state()).toBe(ComponentStatus.LOADED);
         });
+
+        it('should try again for the same content type after a failed load', () => {
+            dotWorkflowService.getSchemaContentType.mockReturnValueOnce(
+                throwError(() => new HttpErrorResponse({ status: 500 }))
+            );
+            setup(NEW_UNASSIGNED);
+            dotWorkflowService.getSchemaContentType.mockReturnValue(
+                of({ contentTypeSchemes: [], schemes: [SYSTEM] })
+            );
+
+            store.loadWorkflowSchemeOptions();
+
+            expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledTimes(2);
+            expect(store.workflowAssign.options()).toEqual([SYSTEM]);
+            expect(store.workflowAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
+        });
     });
 
     describe('assignWorkflowsToContentType', () => {

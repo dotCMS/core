@@ -1,5 +1,8 @@
+import { mockWorkflowsActions } from '@dotcms/utils-testing';
+
 import { MOCK_WORKFLOW_DATA } from './edit-content.mock';
-import { parseWorkflows } from './workflows.utils';
+import { WORKFLOW_MOCKS } from './mocks';
+import { parseWorkflows, parseWorkflowsWithDefault } from './workflows.utils';
 
 describe('Workflow Utils', () => {
     describe('parseWorkflows', () => {
@@ -59,6 +62,46 @@ describe('Workflow Utils', () => {
             expect(result['2a4e1d2e-5342-4b46-be3d-80d3a2d9c0dd'].scheme.name).toBe('Blogs');
             expect(result['2a4e1d2e-5342-4b46-be3d-80d3a2d9c0dd'].actions).toHaveLength(1);
             expect(result['2a4e1d2e-5342-4b46-be3d-80d3a2d9c0dd'].firstStep.name).toBe('Edit');
+        });
+    });
+
+    describe('parseWorkflowsWithDefault', () => {
+        /** Two schemes, one action each, built from typed mocks. */
+        const { scheme, step } = WORKFLOW_MOCKS.EXISTING;
+        const [action] = mockWorkflowsActions;
+        const WORKFLOW_DATA: Parameters<typeof parseWorkflowsWithDefault>[0] = [
+            { scheme: { ...scheme, id: 'system-id' }, action, firstStep: step },
+            { scheme: { ...scheme, id: 'blogs-id', name: 'Blogs' }, action, firstStep: step }
+        ];
+
+        it('should select the scheme when there is only one', () => {
+            const [only] = WORKFLOW_DATA;
+
+            const result = parseWorkflowsWithDefault([only]);
+
+            expect(result.schemes).toEqual(parseWorkflows([only]));
+            expect(result.defaultSchemeId).toBe(only.scheme.id);
+            expect(result.defaultScheme).toEqual({
+                scheme: only.scheme,
+                actions: [only.action],
+                firstStep: only.firstStep
+            });
+        });
+
+        it('should select nothing when there are two or more schemes', () => {
+            const result = parseWorkflowsWithDefault(WORKFLOW_DATA);
+
+            expect(Object.keys(result.schemes)).toHaveLength(2);
+            expect(result.defaultSchemeId).toBeNull();
+            expect(result.defaultScheme).toBeNull();
+        });
+
+        it('should select nothing when there are no schemes', () => {
+            expect(parseWorkflowsWithDefault([])).toEqual({
+                schemes: {},
+                defaultSchemeId: null,
+                defaultScheme: null
+            });
         });
     });
 });

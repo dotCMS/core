@@ -28,7 +28,7 @@ import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-n
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
-import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
+import { parseCurrentActions, parseWorkflowsWithDefault } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
 export function withContent() {
@@ -223,15 +223,13 @@ export function withContent() {
                             }).pipe(
                                 tapResponse({
                                     next: ({ contentType, schemes }) => {
-                                        // Convert the schemes to an object with the schemeId as the key
-                                        const parsedSchemes = parseWorkflows(schemes);
-                                        const schemeIds = Object.keys(parsedSchemes);
-                                        // If we have only one scheme, we set it as the default one
-                                        const defaultSchemeId =
-                                            schemeIds.length === 1 ? schemeIds[0] : null;
-                                        // Parse the actions as an object with the schemeId as the key
+                                        const {
+                                            schemes: parsedSchemes,
+                                            defaultSchemeId,
+                                            defaultScheme
+                                        } = parseWorkflowsWithDefault(schemes);
                                         const parsedCurrentActions = parseCurrentActions(
-                                            parsedSchemes[defaultSchemeId]?.actions || []
+                                            defaultScheme?.actions ?? []
                                         );
 
                                         const titleString = `${dotMessageService.get('New')} ${contentType.variable}`;
@@ -370,20 +368,16 @@ export function withContent() {
                                         contentlet,
                                         workflowStatus
                                     }) => {
-                                        // Convert the schemes to an object with the schemeId as the key
-                                        const parsedSchemes = parseWorkflows(schemes);
+                                        const { schemes: parsedSchemes, defaultSchemeId } =
+                                            parseWorkflowsWithDefault(schemes);
                                         // Parse the actions as an object with the schemeId as the key
                                         const parsedCurrentActions =
                                             parseCurrentActions(currentContentActions);
 
                                         const { step, task, scheme } = workflowStatus;
-                                        // If there's only one workflow scheme, use that scheme's ID
-                                        // Otherwise use the ID from the workflow status if available
-                                        const schemeIds = Object.keys(parsedSchemes);
+                                        // The only scheme, otherwise the one from the workflow status
                                         const currentSchemeId =
-                                            schemeIds.length === 1
-                                                ? schemeIds[0]
-                                                : scheme?.id || null;
+                                            defaultSchemeId ?? (scheme?.id || null);
 
                                         // If there's no scheme or step, content is considered in 'reset' state
                                         const initialContentletState =

@@ -181,6 +181,7 @@
                                 [canAccessWorkflowSchemes]="$store.canAccessWorkflowSchemes()"
                                 (schemeSelected)="$store.setSelectedWorkflow($event)"
                                 (assign)="$store.assignWorkflowsToContentType($event)"
+                                (assignOptionsRequested)="$store.loadWorkflowSchemeOptions()"
                                 data-testId="sidebar-workflow-selector" />
                         }
                     }

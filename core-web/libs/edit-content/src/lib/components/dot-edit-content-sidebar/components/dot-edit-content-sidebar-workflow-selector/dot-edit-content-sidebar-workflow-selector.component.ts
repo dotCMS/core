@@ -11,6 +11,7 @@ import { DotCMSWorkflow } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { WorkflowSelectionState } from '../../../../models/dot-edit-content.model';
+import { WORKFLOW_SCHEMES_PORTLET_ID } from '../../../../utils/workflows.utils';
 import { DotEditContentSidebarNoticeComponent } from '../dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 
 /**
@@ -63,7 +64,16 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
     /** Emits the id of the scheme picked for this content. */
     readonly schemeSelected = output<string>();
 
+    /**
+     * Emits each time the assign multiselect opens, so options that failed to load are asked for
+     * again. The store ignores the request while they are loading or already loaded.
+     */
+    readonly assignOptionsRequested = output<void>();
+
     readonly #dotMessageService = inject(DotMessageService);
+
+    /** Where the `no-actions` message links to: the Workflows portlet. */
+    protected readonly workflowSchemesUrl = `/dotAdmin/#/c/${WORKFLOW_SCHEMES_PORTLET_ID}`;
 
     /**
      * The `no-actions` message for users who can open the Workflows portlet, split around its

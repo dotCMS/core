@@ -8,14 +8,14 @@ import {
     withMethods
 } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, forkJoin, Observable, pipe } from 'rxjs';
+import { EMPTY, forkJoin, Observable, of, pipe } from 'rxjs';
 
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { computed, effect, inject, Signal, untracked } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
 
-import { exhaustMap, map, switchMap, tap } from 'rxjs/operators';
+import { catchError, exhaustMap, map, switchMap } from 'rxjs/operators';
 
 import {
     DotContentTypeService,
@@ -29,7 +29,11 @@ import {
 import { ComponentStatus, DotCMSContentType } from '@dotcms/dotcms-models';
 
 import { WorkflowSelectionState } from '../../../models/dot-edit-content.model';
-import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
+import {
+    parseCurrentActions,
+    parseWorkflowsWithDefault,
+    WORKFLOW_SCHEMES_PORTLET_ID
+} from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
 /** The workflow part of the state, as reloaded after assigning schemes to the content type. */
@@ -125,10 +129,10 @@ export function withWorkflowSelection() {
                 dotCurrentUserService = inject(DotCurrentUserService)
             ) => {
                 /**
-                 * Reloads the workflow schemes and actions the way the matching init path does:
-                 * initial actions for new content and translation copies, the content type's
-                 * actions plus this inode's actions for saved content. A single scheme is selected,
-                 * as on init.
+                 * Reloads the workflow schemes and actions with the same requests as the matching
+                 * init path: initial actions for new content and translation copies, the content
+                 * type's schemes plus this inode's actions for saved content. A single scheme is
+                 * selected with its first step, as `setSelectedWorkflow` does.
                  */
                 const reloadWorkflow = (
                     contentType: DotCMSContentType
@@ -149,18 +153,17 @@ export function withWorkflowSelection() {
                             )
                         }).pipe(
                             map(({ schemes, actions }) => {
-                                const parsedSchemes: EditContentState['schemes'] =
-                                    parseWorkflows(schemes);
-                                const schemeIds = Object.keys(parsedSchemes);
-                                const onlySchemeId = schemeIds.length === 1 ? schemeIds[0] : null;
+                                const {
+                                    schemes: parsedSchemes,
+                                    defaultSchemeId,
+                                    defaultScheme
+                                } = parseWorkflowsWithDefault(schemes);
 
                                 return {
                                     schemes: parsedSchemes,
-                                    currentSchemeId: onlySchemeId,
+                                    currentSchemeId: defaultSchemeId,
                                     currentContentActions: parseCurrentActions(actions),
-                                    currentStep: onlySchemeId
-                                        ? parsedSchemes[onlySchemeId].firstStep
-                                        : null
+                                    currentStep: defaultScheme?.firstStep ?? null
                                 };
                             })
                         );
@@ -168,20 +171,19 @@ export function withWorkflowSelection() {
 
                     return workflowActionService.getDefaultActions(contentType.variable).pipe(
                         map((schemes) => {
-                            const parsedSchemes: EditContentState['schemes'] =
-                                parseWorkflows(schemes);
-                            const schemeIds = Object.keys(parsedSchemes);
-                            const onlySchemeId = schemeIds.length === 1 ? schemeIds[0] : null;
+                            const {
+                                schemes: parsedSchemes,
+                                defaultSchemeId,
+                                defaultScheme
+                            } = parseWorkflowsWithDefault(schemes);
 
                             return {
                                 schemes: parsedSchemes,
-                                currentSchemeId: onlySchemeId,
-                                currentContentActions: onlySchemeId
-                                    ? parseCurrentActions(parsedSchemes[onlySchemeId].actions)
-                                    : {},
-                                currentStep: onlySchemeId
-                                    ? parsedSchemes[onlySchemeId].firstStep
-                                    : null
+                                currentSchemeId: defaultSchemeId,
+                                currentContentActions: parseCurrentActions(
+                                    defaultScheme?.actions ?? []
+                                ),
+                                currentStep: defaultScheme?.firstStep ?? null
                             };
                         })
                     );
@@ -230,7 +232,7 @@ export function withWorkflowSelection() {
                                 }
 
                                 return dotCurrentUserService
-                                    .hasAccessToPortlet('workflow-schemes')
+                                    .hasAccessToPortlet(WORKFLOW_SCHEMES_PORTLET_ID)
                                     .pipe(
                                         tapResponse({
                                             next: (canAccess) =>
@@ -250,7 +252,8 @@ export function withWorkflowSelection() {
                     /**
                      * Loads the schemes that can be assigned to the content type, once per content
                      * type. Archived schemes are already left out by the backend. A failure shows
-                     * the error and leaves the list empty; the editor itself is not affected.
+                     * the error and leaves the list empty; the editor itself is not affected, and
+                     * the next call (opening the multiselect) tries again.
                      */
                     loadWorkflowSchemeOptions: rxMethod<void>(
                         pipe(
@@ -258,15 +261,15 @@ export function withWorkflowSelection() {
                                 const contentType = store.contentType();
                                 const assign = store.workflowAssign();
 
-                                if (
-                                    !contentType ||
-                                    (assign.contentTypeId === contentType.id &&
-                                        assign.optionsStatus !== ComponentStatus.INIT)
-                                ) {
+                                const isSameType = assign.contentTypeId === contentType?.id;
+                                const isLoadingOrLoaded =
+                                    assign.optionsStatus === ComponentStatus.LOADING ||
+                                    assign.optionsStatus === ComponentStatus.LOADED;
+
+                                if (!contentType || (isSameType && isLoadingOrLoaded)) {
                                     return EMPTY;
                                 }
 
-                                const isSameType = assign.contentTypeId === contentType.id;
                                 patchState(store, {
                                     workflowAssign: {
                                         ...assign,
@@ -334,26 +337,31 @@ export function withWorkflowSelection() {
                                     }
                                 });
 
-                                let saved = false;
-
                                 return dotContentTypeService.getContentType(contentType.id).pipe(
                                     switchMap((rawContentType) => {
                                         // The content-type API takes `workflow` (ids) on save and
                                         // returns `workflows` (objects); send only the former.
-                                        const payload: Partial<DotCMSContentType> & {
-                                            workflow: string[];
-                                        } = { ...rawContentType, workflow: schemeIds };
-                                        delete payload.workflows;
+                                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                                        const { workflows: _workflows, ...rest } = rawContentType;
 
                                         return dotContentTypeService.updateContentType(
                                             contentType.id,
-                                            payload
+                                            { ...rest, workflow: schemeIds }
                                         );
                                     }),
-                                    tap(() => (saved = true)),
-                                    switchMap(() => reloadWorkflow(contentType)),
+                                    // The save went through: a failed reload is reported here and
+                                    // the type still follows the saved schemes.
+                                    switchMap(() =>
+                                        reloadWorkflow(contentType).pipe(
+                                            catchError((error: HttpErrorResponse) => {
+                                                dotHttpErrorManagerService.handle(error);
+
+                                                return of(null);
+                                            })
+                                        )
+                                    ),
                                     tapResponse({
-                                        next: (workflow) => {
+                                        next: (workflow: ReloadedWorkflow | null) => {
                                             patchState(store, {
                                                 ...workflow,
                                                 contentType: withAssignedSchemes(
@@ -369,33 +377,22 @@ export function withWorkflowSelection() {
 
                                             showAssignedToast(contentType);
                                         },
+                                        // Only the fetch or the save failed here.
                                         error: (error: HttpErrorResponse) => {
                                             const denied =
-                                                !saved && error.status === HttpStatusCode.Forbidden;
+                                                error.status === HttpStatusCode.Forbidden;
 
                                             if (!denied) {
                                                 dotHttpErrorManagerService.handle(error);
                                             }
 
-                                            // The save went through and only the reload failed:
-                                            // the type has the schemes now, so follow it.
                                             patchState(store, {
-                                                ...(saved && {
-                                                    contentType: withAssignedSchemes(
-                                                        contentType,
-                                                        schemeIds
-                                                    )
-                                                }),
                                                 workflowAssign: {
                                                     ...store.workflowAssign(),
                                                     status: ComponentStatus.IDLE,
                                                     denied
                                                 }
                                             });
-
-                                            if (saved) {
-                                                showAssignedToast(contentType);
-                                            }
                                         }
                                     })
                                 );
