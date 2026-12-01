@@ -241,10 +241,13 @@ perform audited actions, and confirm that no audit output is produced.
   `auth.impersonation.end` event. The reference states this.
 - **"Log in as" started from a session that is already acting as someone.** A user being acted
   as who holds the "log in as" role can start acting as a third user from the same session.
-  The `auth.impersonation.start` event and every event after it name the user who
-  authenticated the session, the user acted as in between and the user now acted as. Ending
-  the inner one returns the session to acting as the user in between, and events from then on
-  again name that user and the user who authenticated.
+  Every event, including the `auth.impersonation.start` and `auth.impersonation.end` events of
+  the inner one, names the user who authenticated the session and the user being acted as when
+  the event happens, and never names as acted as a user the session is no longer acting as.
+  This specification does not fix which user the session continues as after the inner one
+  ends. The product today keeps no record of the outer "log in as" once the inner one starts,
+  so meeting FR-004 needs either keeping that record or refusing a nested "log in as"; the plan
+  chooses.
 - **A lock that ends.** The first version records when a lock takes effect, not when it
   expires or is cleared.
 - **A password reset requested for an address that matches no account.** The event is still
@@ -283,9 +286,11 @@ perform audited actions, and confirm that no audit output is produced.
   authenticated and, when an API token was used, the token's identifier. The type `system` is
   used only when no user's request caused the action.
 - **FR-004**: While a session is acting as another user through "log in as", every event MUST
-  name the user who authenticated the session and the user being acted as. This MUST stay true
-  when "log in as" is started again from a session that is already acting as someone: the user
-  who authenticated is still named, and so is each user acted as in between.
+  name the user who authenticated the session and the user being acted as at the moment of the
+  event, and MUST NOT name as acted as a user the session is no longer acting as. This MUST stay
+  true when "log in as" is started again from a session that is already acting as someone, and
+  after that inner "log in as" ends. Ending any "log in as" by Logout As MUST produce its
+  `auth.impersonation.end` event.
 - **FR-005**: The outcome MUST be one of `success`, `failure` or `denied`, carried as a field
   and not as part of the event name. A `failure` or `denied` event MUST carry a reason taken
   from a documented, fixed list.
@@ -428,8 +433,8 @@ perform audited actions, and confirm that no audit output is produced.
   meaning, its permitted attributes, its reasons and the release that introduced it. It is the
   source of both the product's behaviour and the published reference.
 - **Actor**: Who performed the action: a user (with how they authenticated), the system, or an
-  unauthenticated caller. While "log in as" is active, separate from the user who authenticated
-  the session and from any user acted as in between.
+  unauthenticated caller. While "log in as" is active, the actor is the user being acted as at
+  the moment of the action, recorded separately from the user who authenticated the session.
 - **Target**: What the action was applied to: a user account, an API token, an export or a
   plugin file, identified by type, identifier and name. For role events the target is the
   user, and the roles are listed as an attribute of the event.
