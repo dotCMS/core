@@ -11,7 +11,7 @@ import { NEVER, of, Subject, throwError } from 'rxjs';
 import { expect, Mock, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed } from '@angular/core';
+import { computed, signal } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
 
@@ -30,7 +30,8 @@ import {
     DotCMSContentlet,
     DotCMSContentletWorkflowActions,
     DotCMSContentType,
-    DotCMSWorkflow
+    DotCMSWorkflow,
+    DotCMSWorkflowAction
 } from '@dotcms/dotcms-models';
 
 import { withWorkflowSelection } from './workflow-selection.feature';
@@ -41,7 +42,11 @@ import {
     MOCK_CONTENTTYPE_1_TAB,
     MOCK_WORKFLOW_DATA
 } from '../../../utils/edit-content.mock';
-import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
+import {
+    getRememberedWorkflowScheme,
+    parseCurrentActions,
+    parseWorkflows
+} from '../../../utils/workflows.utils';
 import { EditContentState, initialRootState } from '../../edit-content.store';
 import { withLock } from '../lock/lock.feature';
 
@@ -88,12 +93,19 @@ describe('WorkflowSelectionFeature', () => {
     const SCHEMES = parseWorkflows(WORKFLOW_DATA);
     const ONE_SCHEME = parseWorkflows([WORKFLOW_DATA[0]]);
 
-    /** The root state plus what withLock needs from other features: `isLoaded` and `openSidebarTemporarily`. */
+    /** The reset action withWorkflow would compute; the tests set it. */
+    const resetAction = signal<DotCMSWorkflowAction | undefined>(undefined);
+
+    /**
+     * The root state plus what the features under test need from others: `isLoaded` and
+     * `openSidebarTemporarily` for withLock, `getResetWorkflowAction` for withWorkflowSelection.
+     */
     const withLockInputs = () =>
         signalStoreFeature(
             withState<EditContentState>(initialRootState),
             withComputed((store) => ({
-                isLoaded: computed(() => store.state() === ComponentStatus.LOADED)
+                isLoaded: computed(() => store.state() === ComponentStatus.LOADED),
+                getResetWorkflowAction: computed(() => resetAction())
             })),
             withMethods(() => ({ openSidebarTemporarily: vi.fn<() => void>() }))
         );
@@ -168,6 +180,8 @@ describe('WorkflowSelectionFeature', () => {
     };
 
     beforeEach(() => {
+        resetAction.set(undefined);
+        localStorage.clear();
         spectator = createStore();
         store = spectator.service;
         dotContentletService = spectator.inject(DotContentletService);
@@ -411,6 +425,92 @@ describe('WorkflowSelectionFeature', () => {
         });
     });
 
+    /** Developer review 2026-12-01 (AC-010, Q3): the old pencil's rule. */
+    describe('canSwitchWorkflow', () => {
+        /** New content on one of two schemes, with actions: switching is allowed. */
+        const NEW_ON_ONE_OF_TWO: Partial<EditContentState> = {
+            ...NEW_UNASSIGNED,
+            contentType: { ...RENDERED_TYPE, workflows: [SYSTEM, BLOGS] },
+            schemes: SCHEMES,
+            currentSchemeId: SYSTEM.id,
+            currentContentActions: parseCurrentActions([WORKFLOW_DATA[0].action])
+        };
+
+        it('should allow switching on new content of a type with two or more schemes', () => {
+            setup(NEW_ON_ONE_OF_TWO);
+
+            expect(store.workflowSelectionState()).toBe('ok');
+            expect(store.canSwitchWorkflow()).toBe(true);
+        });
+
+        it('should allow switching on reset content (not in a workflow step)', () => {
+            setup({
+                ...NEW_ON_ONE_OF_TWO,
+                initialContentletState: 'reset',
+                contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet
+            });
+
+            expect(store.canSwitchWorkflow()).toBe(true);
+        });
+
+        // Developer, 2026-12-01 (qa r4): a translation copy isn't saved yet, like new content.
+        it('should allow switching on a translation copy', () => {
+            setup({
+                ...NEW_ON_ONE_OF_TWO,
+                initialContentletState: 'copy',
+                contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: '' } as DotCMSContentlet
+            });
+
+            expect(store.canSwitchWorkflow()).toBe(true);
+        });
+
+        it('should not allow switching with a single scheme', () => {
+            setup({ ...NEW_ON_ONE_OF_TWO, schemes: ONE_SCHEME });
+
+            expect(store.canSwitchWorkflow()).toBe(false);
+        });
+
+        it('should not allow switching on content already in a workflow step', () => {
+            setup({
+                ...NEW_ON_ONE_OF_TWO,
+                initialContentletState: 'existing',
+                contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet
+            });
+
+            expect(store.canSwitchWorkflow()).toBe(false);
+        });
+
+        it('should not allow switching when the scheme has a reset action', () => {
+            resetAction.set({ ...WORKFLOW_DATA[0].action, hasResetActionlet: true });
+            setup(NEW_ON_ONE_OF_TWO);
+
+            expect(store.canSwitchWorkflow()).toBe(false);
+        });
+
+        it('should not allow switching on read-only content', () => {
+            // Read-only: `_canlock` false and no EDITING action, what a READ-only user gets.
+            setup(
+                {
+                    ...NEW_ON_ONE_OF_TWO,
+                    initialContentletState: 'reset',
+                    contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet,
+                    currentContentActions: {}
+                },
+                false
+            );
+
+            expect(store.isReadOnly()).toBe(true);
+            expect(store.canSwitchWorkflow()).toBe(false);
+        });
+
+        it('should not allow switching before a scheme is picked', () => {
+            setup({ ...NEW_ON_ONE_OF_TWO, currentSchemeId: null, currentContentActions: {} });
+
+            expect(store.workflowSelectionState()).toBe('select');
+            expect(store.canSwitchWorkflow()).toBe(false);
+        });
+    });
+
     describe('assignWorkflowsToContentType', () => {
         beforeEach(() => {
             dotContentTypeService.getContentType.mockReturnValue(of(RAW_TYPE));
@@ -497,15 +597,31 @@ describe('WorkflowSelectionFeature', () => {
             expect(store.workflowSelectionState()).toBe('ok');
         });
 
-        it('should leave the pick to the author when two or more schemes result', () => {
+        // Developer review 2026-12-01 (AC-002, Q4/Q5): the first assigned in list order, remembered.
+        it('should select the first assigned scheme in list order when two or more result', () => {
             workflowActionService.getDefaultActions.mockReturnValue(of(WORKFLOW_DATA));
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id, BLOGS.id]);
+            // Blogs is ticked first, but System Workflow comes first in the options list.
+            store.assignWorkflowsToContentType([BLOGS.id, SYSTEM.id]);
 
-            expect(store.currentSchemeId()).toBeNull();
             expect(store.schemes()).toEqual(SCHEMES);
-            expect(store.workflowSelectionState()).toBe('select');
+            expect(store.currentSchemeId()).toBe(SYSTEM.id);
+            expect(store.currentContentActions()).toEqual(
+                parseCurrentActions([WORKFLOW_DATA[0].action])
+            );
+            expect(store.currentStep()).toEqual(WORKFLOW_DATA[0].firstStep);
+            expect(store.workflowSelectionState()).toBe('ok');
+            expect(store.canSwitchWorkflow()).toBe(true);
+            expect(getRememberedWorkflowScheme(RENDERED_TYPE.id)).toBe(SYSTEM.id);
+        });
+
+        it('should not remember anything when a single scheme results', () => {
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(getRememberedWorkflowScheme(RENDERED_TYPE.id)).toBeNull();
         });
 
         it('should say there is no action when no scheme offers one', () => {

@@ -38,7 +38,11 @@ import {
     prepareContentletForCopy,
     sortLocalesTranslatedFirst
 } from '../../../utils/functions.util';
-import { parseCurrentActions, parseWorkflowsWithDefault } from '../../../utils/workflows.utils';
+import {
+    getRememberedWorkflowScheme,
+    parseCurrentActions,
+    parseWorkflowsWithDefault
+} from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
 /**
@@ -301,11 +305,17 @@ export function withLocales() {
                                         })
                                     )
                                     .subscribe(({ copyType, schemes }) => {
+                                        const contentTypeId = store.contentType()?.id;
                                         const {
                                             schemes: parsedSchemes,
                                             defaultSchemeId,
                                             defaultScheme
-                                        } = parseWorkflowsWithDefault(schemes);
+                                        } = parseWorkflowsWithDefault(
+                                            schemes,
+                                            contentTypeId
+                                                ? getRememberedWorkflowScheme(contentTypeId)
+                                                : null
+                                        );
                                         const parsedCurrentActions = parseCurrentActions(
                                             defaultScheme?.actions ?? []
                                         );

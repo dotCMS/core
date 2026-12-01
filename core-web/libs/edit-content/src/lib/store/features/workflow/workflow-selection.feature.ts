@@ -26,12 +26,13 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCMSContentType } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotCMSContentType, DotCMSWorkflowAction } from '@dotcms/dotcms-models';
 
 import { WorkflowSelectionState } from '../../../models/dot-edit-content.model';
 import {
     parseCurrentActions,
     parseWorkflowsWithDefault,
+    rememberWorkflowScheme,
     WORKFLOW_SCHEMES_PORTLET_ID
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
@@ -58,6 +59,7 @@ export function withWorkflowSelection() {
             props: type<{
                 isReadOnly: Signal<boolean>;
                 isPermissionsSettled: Signal<boolean>;
+                getResetWorkflowAction: Signal<DotCMSWorkflowAction | undefined>;
             }>()
         },
         withComputed((store) => ({
@@ -107,6 +109,28 @@ export function withWorkflowSelection() {
                 return 'no-actions';
             }),
 
+            /**
+             * Whether the author may switch the current scheme from the select above the action
+             * buttons: the rule of the old pencil, plus translation copies. The type has two or
+             * more usable schemes, one is current, the content is new, a translation copy or reset
+             * (not in a workflow step), the scheme has no reset action, and the content is
+             * editable.
+             */
+            canSwitchWorkflow: computed(() => {
+                const contentletState = store.initialContentletState();
+
+                return (
+                    !!store.currentSchemeId() &&
+                    Object.keys(store.schemes()).length >= 2 &&
+                    (contentletState === 'new' ||
+                        contentletState === 'copy' ||
+                        contentletState === 'reset') &&
+                    !store.getResetWorkflowAction() &&
+                    !store.isReadOnly() &&
+                    !store.isViewingHistoricalVersion()
+                );
+            }),
+
             /** Whether the schemes offered for assignment are loading. */
             isLoadingWorkflowAssignOptions: computed(
                 () => store.workflowAssign().optionsStatus === ComponentStatus.LOADING
@@ -131,11 +155,16 @@ export function withWorkflowSelection() {
                 /**
                  * Reloads the workflow schemes and actions with the same requests as the matching
                  * init path: initial actions for new content and translation copies, the content
-                 * type's schemes plus this inode's actions for saved content. A single scheme is
-                 * selected with its first step, as `setSelectedWorkflow` does.
+                 * type's schemes plus this inode's actions for saved content. A single scheme, or
+                 * else the preferred one, is selected with its first step, as `setSelectedWorkflow`
+                 * does.
+                 *
+                 * @param contentType The content type whose workflow is reloaded.
+                 * @param preferredSchemeId The scheme to select when there are two or more.
                  */
                 const reloadWorkflow = (
-                    contentType: DotCMSContentType
+                    contentType: DotCMSContentType,
+                    preferredSchemeId: string | null
                 ): Observable<ReloadedWorkflow> => {
                     const contentlet = store.contentlet();
                     const contentletState = store.initialContentletState();
@@ -157,7 +186,7 @@ export function withWorkflowSelection() {
                                     schemes: parsedSchemes,
                                     defaultSchemeId,
                                     defaultScheme
-                                } = parseWorkflowsWithDefault(schemes);
+                                } = parseWorkflowsWithDefault(schemes, preferredSchemeId);
 
                                 return {
                                     schemes: parsedSchemes,
@@ -175,7 +204,7 @@ export function withWorkflowSelection() {
                                 schemes: parsedSchemes,
                                 defaultSchemeId,
                                 defaultScheme
-                            } = parseWorkflowsWithDefault(schemes);
+                            } = parseWorkflowsWithDefault(schemes, preferredSchemeId);
 
                             return {
                                 schemes: parsedSchemes,
@@ -313,6 +342,8 @@ export function withWorkflowSelection() {
                      * replaces the whole document and the editor's copy carries render-only data;
                      * only `workflow` changes. On success the editor's copy gets the assigned
                      * schemes (so the state leaves `assign`) and the workflow actions are reloaded.
+                     * With two or more usable schemes, the first assigned one in the options' list
+                     * order is selected and remembered for the type, and the author can switch.
                      * If only that reload fails, the copy still gets the schemes and the toast
                      * shows, and the reload error is reported.
                      * A 403 on the save means the user may not edit the type: the state becomes
@@ -337,6 +368,13 @@ export function withWorkflowSelection() {
                                     }
                                 });
 
+                                // In the options' list order, not the order they were ticked in.
+                                const firstAssignedId =
+                                    store
+                                        .workflowAssign()
+                                        .options.find(({ id }) => schemeIds.includes(id))?.id ??
+                                    schemeIds[0];
+
                                 return dotContentTypeService.getContentType(contentType.id).pipe(
                                     switchMap((rawContentType) => {
                                         // The content-type API takes `workflow` (ids) on save and
@@ -352,7 +390,7 @@ export function withWorkflowSelection() {
                                     // The save went through: a failed reload is reported here and
                                     // the type still follows the saved schemes.
                                     switchMap(() =>
-                                        reloadWorkflow(contentType).pipe(
+                                        reloadWorkflow(contentType, firstAssignedId).pipe(
                                             catchError((error: HttpErrorResponse) => {
                                                 dotHttpErrorManagerService.handle(error);
 
@@ -362,6 +400,16 @@ export function withWorkflowSelection() {
                                     ),
                                     tapResponse({
                                         next: (workflow: ReloadedWorkflow | null) => {
+                                            const schemeId = workflow?.currentSchemeId;
+
+                                            // Remember the default picked among several.
+                                            if (
+                                                schemeId &&
+                                                Object.keys(workflow.schemes).length >= 2
+                                            ) {
+                                                rememberWorkflowScheme(contentType.id, schemeId);
+                                            }
+
                                             patchState(store, {
                                                 ...workflow,
                                                 contentType: withAssignedSchemes(

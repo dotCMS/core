@@ -3,14 +3,13 @@
 
 <div class="rounded-lg bg-surface-50 p-3">
     <!-- Same grid as the Details card so both sidebar cards read identically. The workflow is
-         picked in the Actions tab (#38648); this card only shows it. -->
+         picked in the Actions tab (#38648); this card only shows it, and the sidebar renders it
+         only while it loads or once a scheme is current. -->
     <div class="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-4 text-sm">
         <span class="text-gray-600">{{ 'Workflow' | dm }}</span>
         <span class="flex items-center gap-1 text-gray-800" data-testId="workflow-name">
             @if (isLoading) {
                 <p-skeleton />
-            } @else if (!$hasSelectedScheme()) {
-                -
             } @else {
                 {{ workflow?.scheme?.name }}
 
@@ -24,26 +23,24 @@
             }
         </span>
 
-        @if ($hasSelectedScheme()) {
-            <span class="text-gray-600">{{ 'Step' | dm }}</span>
-            <span class="text-gray-800" data-testId="workflow-step">
+        <span class="text-gray-600">{{ 'Step' | dm }}</span>
+        <span class="text-gray-800" data-testId="workflow-step">
+            @if (isLoading) {
+                <p-skeleton />
+            } @else {
+                {{ workflow?.step?.name }}
+            }
+        </span>
+
+        @if (workflow?.task) {
+            <span class="text-gray-600">{{ 'Assignee' | dm }}</span>
+            <span class="text-gray-800" data-testId="workflow-assigned">
                 @if (isLoading) {
                     <p-skeleton />
                 } @else {
-                    {{ workflow?.step?.name }}
+                    {{ workflow.task.assignedTo }}
                 }
             </span>
-
-            @if (workflow?.task) {
-                <span class="text-gray-600">{{ 'Assignee' | dm }}</span>
-                <span class="text-gray-800" data-testId="workflow-assigned">
-                    @if (isLoading) {
-                        <p-skeleton />
-                    } @else {
-                        {{ workflow.task.assignedTo }}
-                    }
-                </span>
-            }
         }
     </div>
 </div>

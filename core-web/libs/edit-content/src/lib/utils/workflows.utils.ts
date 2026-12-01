@@ -51,21 +51,76 @@ export type ParsedWorkflowSchemes = Record<
 
 /**
  * Parses the workflow data like {@link parseWorkflows} and picks the scheme the editor selects
- * on its own: the only one, when there is exactly one. With two or more the author picks one.
+ * on its own: the only one, when there is exactly one. With two or more, the preferred scheme
+ * (the one remembered for the content type, for example) if the type still has it; otherwise
+ * none, and the author picks one.
  *
  * @param data The workflow data to parse.
+ * @param preferredSchemeId The scheme to select when there are two or more, if present.
  * @returns The parsed schemes, plus the selected scheme and its id (`null` when none is selected).
  */
-export const parseWorkflowsWithDefault = (data: Parameters<typeof parseWorkflows>[0]) => {
+export const parseWorkflowsWithDefault = (
+    data: Parameters<typeof parseWorkflows>[0],
+    preferredSchemeId: string | null = null
+) => {
     const schemes: ParsedWorkflowSchemes = parseWorkflows(data);
     const schemeIds = Object.keys(schemes);
-    const defaultSchemeId = schemeIds.length === 1 ? schemeIds[0] : null;
+    const preferred =
+        preferredSchemeId && schemeIds.includes(preferredSchemeId) ? preferredSchemeId : null;
+    const defaultSchemeId = schemeIds.length === 1 ? schemeIds[0] : preferred;
 
     return {
         schemes,
         defaultSchemeId,
         defaultScheme: defaultSchemeId ? schemes[defaultSchemeId] : null
     };
+};
+
+/**
+ * The localStorage key holding the scheme picked per content type, as `{ [contentTypeId]: schemeId }`.
+ */
+export const WORKFLOW_SCHEME_STORAGE_KEY = 'dotcms.edit-content.workflow-schemes';
+
+/** Reads the remembered schemes; unreadable or unavailable storage counts as none. */
+const readRememberedWorkflowSchemes = (): Record<string, string> => {
+    try {
+        const stored = JSON.parse(localStorage.getItem(WORKFLOW_SCHEME_STORAGE_KEY) ?? '{}');
+
+        return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+    } catch {
+        return {};
+    }
+};
+
+/**
+ * The workflow scheme last picked for a content type in this browser, so the editor can
+ * pre-select it when the type has two or more.
+ *
+ * @param contentTypeId The content type's id.
+ * @returns The remembered scheme id, or `null` when there is none.
+ */
+export const getRememberedWorkflowScheme = (contentTypeId: string): string | null => {
+    const schemeId = readRememberedWorkflowSchemes()[contentTypeId];
+
+    return typeof schemeId === 'string' ? schemeId : null;
+};
+
+/**
+ * Remembers the workflow scheme picked for a content type in this browser. A storage failure
+ * is ignored: the pick still applies, it just isn't remembered.
+ *
+ * @param contentTypeId The content type's id.
+ * @param schemeId The picked scheme's id.
+ */
+export const rememberWorkflowScheme = (contentTypeId: string, schemeId: string): void => {
+    try {
+        localStorage.setItem(
+            WORKFLOW_SCHEME_STORAGE_KEY,
+            JSON.stringify({ ...readRememberedWorkflowSchemes(), [contentTypeId]: schemeId })
+        );
+    } catch {
+        // Storage full or blocked: nothing is remembered.
+    }
 };
 
 /**

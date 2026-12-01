@@ -96,9 +96,12 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
     choice to this content without saving anything.
   - **N** schemes assigned but **no usable action** in the current state: "no workflow actions available for this
     step", with a link to the workflow schemes portlet list for users who can access it, otherwise "contact your admin".
-  - **OK** a current scheme with actions: today's workflow action buttons.
+  - **OK** a current scheme with actions: today's workflow action buttons. When the author may switch scheme
+    (Q3), the single select stays above the buttons with the current scheme in it.
+- Remember the scheme picked for a content type in this browser (localStorage) and pre-select it next time (Q5).
+- Hide the sidebar's Workflow section while no scheme is current, since it would only show "Workflow -" (Q6).
 - Remove the old entry points: the layout banner, the sidebar "Select a Workflow" dialog and link, and the pencil
-  (change-scheme) button in the Workflow section.
+  (change-scheme) button in the Workflow section. Switching moves to the inline select in the Actions tab (Q3).
 - Reuse the sidebar notice component from #38655 (on the base branch) for the warning boxes.
 - New i18n keys for the new texts; remove keys that become unused.
 
@@ -108,7 +111,9 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
   assign-from-editor instead).
 - Changing the content-type editor or moving `dot-workflows-selector-field` out of `apps/dotcms-ui`.
 - A deep link to a single workflow scheme (the portlet has none; state N links to the list).
-- Switching scheme on content once one is picked (the pencil is removed on purpose).
+- Switching scheme on content that is already in a workflow step, or that has a reset action (as before: the old
+  pencil showed only for new or reset content).
+- Storing the remembered scheme on the server or per user; it is per browser only.
 - Concurrent edits of the same content type in another tab (lost-update risk accepted and documented).
 
 ## Regression Risk *(mandatory)*
@@ -133,8 +138,8 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
 - **AC-002**: Assigning one or more schemes saves them to the content type (raw type fetched, only `workflow`
   changed), shows a success toast naming the type, and loads the workflow actions; with exactly one resulting scheme
   it is selected automatically and the action buttons appear (state OK), so the content can be saved. With 2+
-  resulting usable schemes none is pre-selected and the editor shows state S (pick one inline); with none usable it
-  shows state N.
+  resulting usable schemes, the first assigned one in the options' list order is selected and remembered (Q4, Q5),
+  and the select stays above the buttons so the author can switch (AC-010); with none usable it shows state N.
 - **AC-003**: When the assign save returns 403 (the backend requires the "Edit Permissions" permission on the content
   type to save it, `ContentTypeAPIImpl.save`; `ContentTypeResource.updateType` maps that to 403), state A-denied shows "contact your admin" with the multiselect
   disabled; no success toast. Any other error shows an error toast and keeps the selection in state A.
@@ -150,6 +155,19 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
   unchanged (the existing sidebar/workflow specs keep passing).
 - **AC-009**: While the editor loads, or while an existing content's lock permission is still unknown, the workflow
   area shows a skeleton and no message (state L), so a read-only user never sees a message flash before it disappears.
+- **AC-010**: Switching. In state OK the select stays above the action buttons, showing the current scheme, when the
+  type has 2+ usable schemes, the content is new, a translation copy or reset (not in a workflow step), there is no
+  reset action, and the content is editable; this is the old pencil's rule plus translation copies (Q3, Q7). Choosing
+  another scheme switches the actions and step for this content without saving anything. Otherwise no select is shown
+  in state OK.
+- **AC-011**: Remembering. Picking a scheme in the select, or the default chosen by Assign, is saved for that content
+  type in this browser's localStorage. Opening new or reset content of that type with 2+ usable schemes pre-selects
+  the remembered one (state OK, with the select), if the type still has it; otherwise state S shows with no value.
+  A single usable scheme always wins, and content already in a workflow step keeps its own scheme. Unreadable or
+  unavailable storage counts as nothing remembered.
+- **AC-012**: Hidden Workflow section. While no scheme is current (states A, A-denied, S, and N with no current
+  scheme), the sidebar's Workflow section is not rendered; it shows while the workflow loads and once a scheme is
+  current. The Locales section then drops its bottom border, since it is the last section.
 - **Verification method**: Vitest + Spectator specs in `core-web/libs/edit-content`:
   `workflow-selection.feature.spec.ts` (state matrix, lazy options load, assign success/403/other error, save
   that succeeds with a failed reload, reload and auto-select), the new selector component spec (each state's UI and outputs), `dot-edit-content-sidebar.component.spec.ts`
@@ -170,6 +188,21 @@ empty dialog. (Confirmed from code in the brief; no browser repro yet.)
   `POST /api/v1/contenttype`. The reason is stated in the PR description (developer decision).
 - Q2: Where is the decision to require a selection, instead of falling back to System Workflow, recorded? → A: **In
   this spec and the PR description only.** Nothing is posted to the GitHub issue (developer decision).
+
+### Session 2026-12-01 (developer review of the PR, amends the approved spec)
+
+- Q3: After a scheme is picked, can the author switch? → A: **Yes, as the old pencil allowed:** 2+ usable schemes,
+  new or reset content, no reset action, editable content. The select stays above the action buttons (parity with the
+  previous editor).
+- Q4: Which scheme is selected after assigning several? → A: **The first assigned one in the options' list order**,
+  regardless of click order.
+- Q5: Should the pick be remembered? → A: **Yes, per content type, in localStorage**, for both a pick in the select
+  and the default chosen by Assign; it pre-selects next time.
+- Q6: When is the Workflow section hidden? → A: **Whenever no scheme is current**, because it would only show
+  "Workflow -".
+- Q7: Can a new translation copy switch too? The old pencil allowed only new and reset content, so a scheme
+  pre-selected from memory on a copy could not be changed there. → A: **Yes.** A copy is not saved yet, like new
+  content.
 
 ## Assumptions
 

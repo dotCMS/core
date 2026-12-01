@@ -23,13 +23,22 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCMSContentlet, DotLanguage } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCMSContentlet,
+    DotCMSContentletWorkflowActions,
+    DotCMSContentType,
+    DotLanguage
+} from '@dotcms/dotcms-models';
 import { MOCK_SINGLE_WORKFLOW_ACTIONS } from '@dotcms/utils-testing';
 
 import { withLocales } from './locales.feature';
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST, EditContentHost } from '../../../services/host/edit-content-host.model';
+import { MOCK_WORKFLOW_DATA } from '../../../utils/edit-content.mock';
+import { CONTENT_TYPE_MOCK } from '../../../utils/mocks';
+import { rememberWorkflowScheme } from '../../../utils/workflows.utils';
 import { initialRootState } from '../../edit-content.store';
 
 const MOCK_LANGUAGES = [
@@ -52,6 +61,9 @@ const withTest = () =>
         withMethods((store) => ({
             updateContent: (content) => {
                 patchState(store, { contentlet: content });
+            },
+            setContentType: (contentType: DotCMSContentType) => {
+                patchState(store, { contentType });
             }
         }))
     );
@@ -264,6 +276,32 @@ describe('LocalesFeature', () => {
             expect(
                 spectator.inject(DotWorkflowService).getSchemaContentType
             ).not.toHaveBeenCalled();
+        }));
+
+        // Developer review 2026-12-01 (AC-011): a translation copy pre-selects the remembered scheme.
+        it('should pre-select the remembered scheme for a translation copy', fakeAsync(() => {
+            const twoSchemes: DotCMSContentletWorkflowActions[] = MOCK_WORKFLOW_DATA.map(
+                (data) => ({
+                    ...data,
+                    action: { ...data.action, owner: undefined, metadata: undefined }
+                })
+            );
+            const blogsId = twoSchemes[1].scheme.id;
+            localStorage.clear();
+            rememberWorkflowScheme(CONTENT_TYPE_MOCK.id, blogsId);
+            store.setContentType(CONTENT_TYPE_MOCK);
+            workflowActionService.getDefaultActions.mockReturnValue(of(twoSchemes));
+            vi.spyOn(dialogService, 'open').mockReturnValue({
+                onClose: of('populate')
+            } as DynamicDialogRef);
+
+            spectator.flushEffects();
+            store.switchLocale(MOCK_LANGUAGES[2]);
+            tick();
+
+            expect(store.initialContentletState()).toEqual('copy');
+            expect(store.currentSchemeId()).toBe(blogsId);
+            localStorage.clear();
         }));
 
         it('should open dialog, update state for untranslated locale doing manual copy', fakeAsync(() => {

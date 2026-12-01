@@ -2,7 +2,7 @@
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { NEVER, of, throwError } from 'rxjs';
-import { expect, vi } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -21,7 +21,7 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCMSContentlet } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotCMSContentlet, DotCMSContentType } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 
 import { withWorkflow } from './workflow.feature';
@@ -35,7 +35,12 @@ import {
     MOCK_WORKFLOW_DATA,
     MOCK_WORKFLOW_STATUS
 } from '../../../utils/edit-content.mock';
-import { parseCurrentActions } from '../../../utils/workflows.utils';
+import { CONTENT_TYPE_MOCK } from '../../../utils/mocks';
+import {
+    getRememberedWorkflowScheme,
+    parseCurrentActions,
+    WORKFLOW_SCHEME_STORAGE_KEY
+} from '../../../utils/workflows.utils';
 import { initialRootState } from '../../edit-content.store';
 import { withContent } from '../content/content.feature';
 
@@ -82,6 +87,9 @@ describe('WorkflowFeature', () => {
                     currentContentActions: CurrentContentActionsWithScheme
                 ) => {
                     patchState(store, { currentContentActions });
+                },
+                setContentType: (contentType: DotCMSContentType) => {
+                    patchState(store, { contentType });
                 }
             }))
         ),
@@ -310,6 +318,26 @@ describe('WorkflowFeature', () => {
                 const newSchemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
                 store.setSelectedWorkflow(newSchemeId);
                 expect(store.currentSchemeId()).toBe(newSchemeId);
+            });
+
+            // Developer review 2026-12-01 (AC-011): the pick is remembered per content type.
+            describe('remembering the pick', () => {
+                afterEach(() => localStorage.clear());
+
+                it('should remember the scheme for the content type', () => {
+                    const schemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
+                    store.setContentType(CONTENT_TYPE_MOCK);
+
+                    store.setSelectedWorkflow(schemeId);
+
+                    expect(getRememberedWorkflowScheme(CONTENT_TYPE_MOCK.id)).toBe(schemeId);
+                });
+
+                it('should remember nothing without a content type', () => {
+                    store.setSelectedWorkflow(MOCK_WORKFLOW_DATA[0].scheme.id);
+
+                    expect(localStorage.getItem(WORKFLOW_SCHEME_STORAGE_KEY)).toBeNull();
+                });
             });
         });
     });

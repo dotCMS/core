@@ -22,7 +22,6 @@ import { WORKFLOW_MOCKS } from '../../../../utils/mocks';
 type CardInputs = {
     isLoading?: boolean;
     workflow?: DotWorkflowState | null;
-    hasSelectedScheme?: boolean;
     resetWorkflowAction?: DotCMSWorkflowAction | null;
 };
 
@@ -63,8 +62,7 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         it('should show loading skeletons when isLoading is true', () => {
             setCardInputs({
                 isLoading: true,
-                workflow: WORKFLOW_MOCKS.EXISTING,
-                hasSelectedScheme: true
+                workflow: WORKFLOW_MOCKS.EXISTING
             });
             spectator.detectChanges();
 
@@ -78,8 +76,7 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         beforeEach(() => {
             setCardInputs({
                 isLoading: false,
-                workflow: WORKFLOW_MOCKS.EXISTING,
-                hasSelectedScheme: true
+                workflow: WORKFLOW_MOCKS.EXISTING
             });
             spectator.detectChanges();
         });
@@ -102,38 +99,11 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         });
     });
 
-    describe('No scheme selected yet', () => {
-        beforeEach(() => {
-            setCardInputs({
-                isLoading: false,
-                workflow: WORKFLOW_MOCKS.EXISTING,
-                hasSelectedScheme: false
-            });
-            spectator.detectChanges();
-        });
-
-        it('should offer no link, pencil or dialog to pick one', () => {
-            expectNoWayToPickAScheme();
-        });
-
-        // qa r1: a bare "Workflow" label with no value read as broken.
-        it('should show a dash for the workflow, with no reset', () => {
-            expect(spectator.query(byTestId('workflow-name'))?.textContent?.trim()).toBe('-');
-            expect(spectator.query(byTestId('reset-workflow-button'))).toBeNull();
-        });
-
-        it('should hide the step and assignee rows', () => {
-            expect(spectator.query(byTestId('workflow-step'))).toBeNull();
-            expect(spectator.query(byTestId('workflow-assigned'))).toBeNull();
-        });
-    });
-
     describe('Scheme selected on new content with several schemes', () => {
         beforeEach(() => {
             setCardInputs({
                 isLoading: false,
-                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined },
-                hasSelectedScheme: true
+                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined }
             });
             spectator.detectChanges();
         });
@@ -150,8 +120,7 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         it('should show reset button when resetAction is available', () => {
             setCardInputs({
                 isLoading: false,
-                workflow: WORKFLOW_MOCKS.EXISTING,
-                hasSelectedScheme: true
+                workflow: WORKFLOW_MOCKS.EXISTING
             });
             spectator.detectChanges();
 
@@ -161,8 +130,7 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         it('should not show reset button when resetAction is not available', () => {
             setCardInputs({
                 isLoading: false,
-                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined },
-                hasSelectedScheme: true
+                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined }
             });
             spectator.detectChanges();
 
@@ -176,8 +144,7 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
                 workflow: {
                     ...WORKFLOW_MOCKS.EXISTING,
                     resetAction: { ...mockWorkflowsActions[0], id: '123' }
-                },
-                hasSelectedScheme: true
+                }
             });
             spectator.detectChanges();
 

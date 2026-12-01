@@ -53,6 +53,12 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
     /** Schemes the author can pick for this content (`value` is the scheme id). */
     readonly $selectOptions = input<SelectItem[]>([], { alias: 'selectOptions' });
 
+    /**
+     * The current scheme, when the select is shown above the action buttons to switch it. With
+     * one, the select shows it and the "pick a workflow" notice is left out.
+     */
+    readonly $selectedSchemeId = input<string | null>(null, { alias: 'selectedSchemeId' });
+
     /** Whether the user can open the Workflows portlet; `null` while unknown. */
     readonly $canAccessWorkflowSchemes = input<boolean | null>(null, {
         alias: 'canAccessWorkflowSchemes'

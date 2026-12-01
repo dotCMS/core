@@ -148,6 +148,17 @@
                     @let workflowState = $store.workflowSelectionState();
                     @switch (workflowState) {
                         @case ('ok') {
+                            <!-- With 2+ schemes on new or reset content, the author can switch
+                                 the current one, as the old pencil allowed (#38648). -->
+                            @if ($store.canSwitchWorkflow()) {
+                                <dot-edit-content-sidebar-workflow-selector
+                                    class="pb-3"
+                                    state="select"
+                                    [selectOptions]="$store.workflowSelectOptions()"
+                                    [selectedSchemeId]="$store.currentSchemeId()"
+                                    (schemeSelected)="$store.setSelectedWorkflow($event)"
+                                    data-testId="sidebar-workflow-switch" />
+                            }
                             <dot-workflow-actions
                                 class="border-b border-surface-200 pb-4"
                                 data-testId="sidebar-workflow-actions"
@@ -200,9 +211,14 @@
                             data-testId="information" />
                     </dot-edit-content-sidebar-section>
 
+                    <!-- The Workflow section shows while it loads or once a scheme is current; without
+                         it, Locales is the last section and drops the bottom border instead. -->
+                    @let showWorkflowSection =
+                        $store.isLoadingWorkflow() || !!$store.currentSchemeId();
                     <dot-edit-content-sidebar-section
                         key="actions.locales"
-                        [title]="'edit.content.sidebar.locales' | dm">
+                        [title]="'edit.content.sidebar.locales' | dm"
+                        [class]="showWorkflowSection ? '' : '[&_.dot-section]:border-b-0'">
                         @let defaultLocale = $store.systemDefaultLocale();
                         @let currentLocale = $store.currentLocale();
                         @if ($store.isLoadingLocales() || (defaultLocale && currentLocale)) {
@@ -219,19 +235,21 @@
                     </dot-edit-content-sidebar-section>
 
                     <!-- Workflow section — last, so it drops the shared bottom border to avoid a
-                         divider dangling at the end of the tab. -->
-                    <dot-edit-content-sidebar-section
-                        key="actions.workflow"
-                        [title]="'edit.content.sidebar.workflow.title' | dm"
-                        class="[&_.dot-section]:border-b-0">
-                        <dot-edit-content-sidebar-workflow
-                            [hasSelectedScheme]="!!$store.currentSchemeId()"
-                            [resetWorkflowAction]="$store.getResetWorkflowAction()"
-                            (onResetWorkflow)="fireResetWorkflowAction($event)"
-                            [workflow]="$workflow()"
-                            [isLoading]="$store.isLoadingWorkflow()"
-                            data-testId="workflow" />
-                    </dot-edit-content-sidebar-section>
+                         divider dangling at the end of the tab. Hidden while no scheme is current:
+                         it would only show "Workflow -" (#38648). -->
+                    @if (showWorkflowSection) {
+                        <dot-edit-content-sidebar-section
+                            key="actions.workflow"
+                            [title]="'edit.content.sidebar.workflow.title' | dm"
+                            class="[&_.dot-section]:border-b-0">
+                            <dot-edit-content-sidebar-workflow
+                                [resetWorkflowAction]="$store.getResetWorkflowAction()"
+                                (onResetWorkflow)="fireResetWorkflowAction($event)"
+                                [workflow]="$workflow()"
+                                [isLoading]="$store.isLoadingWorkflow()"
+                                data-testId="workflow" />
+                        </dot-edit-content-sidebar-section>
+                    }
                 </div>
             </p-tabpanel>
             <p-tabpanel [value]="1" class="flex h-full min-h-0 flex-col">

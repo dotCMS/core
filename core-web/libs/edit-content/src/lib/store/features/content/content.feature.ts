@@ -28,7 +28,11 @@ import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-n
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
-import { parseCurrentActions, parseWorkflowsWithDefault } from '../../../utils/workflows.utils';
+import {
+    getRememberedWorkflowScheme,
+    parseCurrentActions,
+    parseWorkflowsWithDefault
+} from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
 export function withContent() {
@@ -227,7 +231,10 @@ export function withContent() {
                                             schemes: parsedSchemes,
                                             defaultSchemeId,
                                             defaultScheme
-                                        } = parseWorkflowsWithDefault(schemes);
+                                        } = parseWorkflowsWithDefault(
+                                            schemes,
+                                            getRememberedWorkflowScheme(contentType.id)
+                                        );
                                         const parsedCurrentActions = parseCurrentActions(
                                             defaultScheme?.actions ?? []
                                         );
@@ -368,16 +375,34 @@ export function withContent() {
                                         contentlet,
                                         workflowStatus
                                     }) => {
-                                        const { schemes: parsedSchemes, defaultSchemeId } =
-                                            parseWorkflowsWithDefault(schemes);
+                                        const { step, task, scheme } = workflowStatus;
+                                        // Content already in a step keeps its scheme; otherwise the
+                                        // scheme remembered for the type is pre-selected.
+                                        const {
+                                            schemes: parsedSchemes,
+                                            defaultSchemeId,
+                                            defaultScheme
+                                        } = parseWorkflowsWithDefault(
+                                            schemes,
+                                            scheme
+                                                ? null
+                                                : getRememberedWorkflowScheme(contentType.id)
+                                        );
+                                        const isOnlyScheme =
+                                            Object.keys(parsedSchemes).length === 1;
                                         // Parse the actions as an object with the schemeId as the key
                                         const parsedCurrentActions =
                                             parseCurrentActions(currentContentActions);
 
-                                        const { step, task, scheme } = workflowStatus;
                                         // The only scheme, otherwise the one from the workflow status
+                                        // or the remembered one
                                         const currentSchemeId =
                                             defaultSchemeId ?? (scheme?.id || null);
+                                        // A remembered scheme starts on its first step, as picking it does
+                                        const currentStep =
+                                            !isOnlyScheme && defaultScheme
+                                                ? defaultScheme.firstStep
+                                                : step;
 
                                         // If there's no scheme or step, content is considered in 'reset' state
                                         const initialContentletState =
@@ -421,7 +446,7 @@ export function withContent() {
                                             // stay or the loader never settles.
                                             canLock: null,
                                             state: ComponentStatus.LOADED,
-                                            currentStep: step,
+                                            currentStep,
                                             lastTask: task,
                                             initialContentletState,
                                             hiddenFields: {}

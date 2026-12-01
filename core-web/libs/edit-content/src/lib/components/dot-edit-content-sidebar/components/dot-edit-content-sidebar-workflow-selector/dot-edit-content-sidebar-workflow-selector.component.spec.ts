@@ -29,6 +29,7 @@ type SelectorInputs = {
     assigning?: boolean;
     selectOptions?: SelectItem[];
     canAccessWorkflowSchemes?: boolean | null;
+    selectedSchemeId?: string | null;
 };
 
 /** Echoes the message key, followed by its arguments, so the texts can be asserted. */
@@ -236,6 +237,54 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
             expect(selectSpy).toHaveBeenCalledTimes(1);
             expect(selectSpy).toHaveBeenCalledWith(BLOGS.id);
+        });
+
+        it('should show no value', async () => {
+            await spectator.fixture.whenStable();
+
+            expect(spectator.query(Select)?.modelValue()).toBeFalsy();
+        });
+    });
+
+    // Developer review 2026-12-01 (AC-010): above the actions, to switch the current scheme.
+    describe('select with a scheme already current', () => {
+        const OPTIONS = [
+            { value: SYSTEM.id, label: SYSTEM.name },
+            { value: BLOGS.id, label: BLOGS.name }
+        ];
+
+        beforeEach(() => {
+            spectator = createSelector({
+                state: 'select',
+                selectOptions: OPTIONS,
+                selectedSchemeId: BLOGS.id
+            });
+            spectator.detectChanges();
+        });
+
+        it('should show the current scheme in the select', async () => {
+            await spectator.fixture.whenStable();
+
+            expect(spectator.query(Select)?.modelValue()).toBe(BLOGS.id);
+        });
+
+        it('should not ask the author to pick one', () => {
+            expect(notice()).toBeNull();
+            expect(spectator.query('label[for="sidebar-workflow-select"]')).toContainText(
+                'edit.content.sidebar.workflow.select.label'
+            );
+        });
+
+        it('should emit the other scheme when the author switches', () => {
+            const selectSpy = vi.fn();
+            spectator.output('schemeSelected').subscribe(selectSpy);
+
+            spectator.triggerEventHandler(Select, 'onChange', {
+                originalEvent: new Event('change'),
+                value: SYSTEM.id
+            });
+
+            expect(selectSpy).toHaveBeenCalledWith(SYSTEM.id);
         });
     });
 

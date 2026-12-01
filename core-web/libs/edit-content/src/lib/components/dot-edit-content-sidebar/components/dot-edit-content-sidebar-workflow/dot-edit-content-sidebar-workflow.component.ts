@@ -24,12 +24,6 @@ import { DotWorkflowState } from '../../../../models/dot-edit-content.model';
 })
 export class DotEditContentSidebarWorkflowComponent {
     /**
-     * Whether a scheme is selected for the content. Without one the workflow reads "-" and there
-     * is no step or assignee to show yet, so those rows are hidden.
-     */
-    readonly $hasSelectedScheme = input<boolean>(true, { alias: 'hasSelectedScheme' });
-
-    /**
      * Output event to reset the workflow.
      *
      * @type {Output<string>}

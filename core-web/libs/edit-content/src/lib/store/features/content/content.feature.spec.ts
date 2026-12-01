@@ -8,7 +8,7 @@ import {
     SpyObject
 } from '@openng/spectator/vitest';
 import { NEVER, of, throwError } from 'rxjs';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -27,7 +27,9 @@ import {
 import {
     ComponentStatus,
     DotCMSContentlet,
+    DotCMSContentletWorkflowActions,
     DotCMSWorkflowAction,
+    DotCMSWorkflowStatus,
     FeaturedFlags
 } from '@dotcms/dotcms-models';
 import {
@@ -40,10 +42,21 @@ import { withContent } from './content.feature';
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { MOCK_WORKFLOW_STATUS } from '../../../utils/edit-content.mock';
+import { MOCK_WORKFLOW_DATA, MOCK_WORKFLOW_STATUS } from '../../../utils/edit-content.mock';
 import { CONTENT_TYPE_MOCK } from '../../../utils/mocks';
-import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
+import {
+    parseCurrentActions,
+    parseWorkflows,
+    rememberWorkflowScheme
+} from '../../../utils/workflows.utils';
 import { initialRootState } from '../../edit-content.store';
+
+/** Two schemes (System Workflow, Blogs), typed as the API returns them. */
+const TWO_SCHEME_ACTIONS: DotCMSContentletWorkflowActions[] = MOCK_WORKFLOW_DATA.map((data) => ({
+    ...data,
+    action: { ...data.action, owner: undefined, metadata: undefined }
+}));
+const [SYSTEM_ACTIONS, BLOGS_ACTIONS] = TWO_SCHEME_ACTIONS;
 
 describe('ContentFeature', () => {
     let spectator: SpectatorService<any>;
@@ -402,6 +415,36 @@ describe('ContentFeature', () => {
             expect(store.currentSchemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
         }));
 
+        // Developer review 2026-12-01 (AC-011): a remembered scheme is pre-selected.
+        describe('with two or more schemes', () => {
+            beforeEach(() => {
+                localStorage.clear();
+                workflowActionService.getDefaultActions.mockReturnValue(of(TWO_SCHEME_ACTIONS));
+            });
+
+            afterEach(() => localStorage.clear());
+
+            it('should pre-select the scheme remembered for the content type', fakeAsync(() => {
+                rememberWorkflowScheme(CONTENT_TYPE_MOCK.id, BLOGS_ACTIONS.scheme.id);
+
+                store.initializeNewContent('testContentType');
+                tick();
+
+                expect(store.currentSchemeId()).toBe(BLOGS_ACTIONS.scheme.id);
+                expect(store.currentContentActions()).toEqual(
+                    parseCurrentActions([BLOGS_ACTIONS.action])
+                );
+            }));
+
+            it('should select nothing when no scheme was remembered', fakeAsync(() => {
+                store.initializeNewContent('testContentType');
+                tick();
+
+                expect(store.currentSchemeId()).toBeNull();
+                expect(store.currentContentActions()).toEqual({});
+            }));
+        });
+
         it('should set the title and breadcrumb via the host for new content', fakeAsync(() => {
             store.initializeNewContent('testContentType');
             tick();
@@ -624,6 +667,47 @@ describe('ContentFeature', () => {
 
             expect(store.initialContentletState()).toBe('reset');
         }));
+
+        // Developer review 2026-12-01 (AC-011): only content not in a step uses the remembered scheme.
+        describe('with two or more schemes and a remembered one', () => {
+            beforeEach(() => {
+                localStorage.clear();
+                rememberWorkflowScheme(CONTENT_TYPE_MOCK.id, BLOGS_ACTIONS.scheme.id);
+                workflowActionService.getWorkFlowActions.mockReturnValue(of(TWO_SCHEME_ACTIONS));
+            });
+
+            afterEach(() => localStorage.clear());
+
+            it('should pre-select it, with its first step, for reset content', fakeAsync(() => {
+                // The API answers `null` scheme and step for content outside any workflow; the
+                // model types them as always present.
+                const statusWithoutScheme = {
+                    ...MOCK_WORKFLOW_STATUS,
+                    scheme: null,
+                    step: null
+                } as unknown as DotCMSWorkflowStatus;
+                workflowService.getWorkflowStatus.mockReturnValue(of(statusWithoutScheme));
+
+                store.initializeExistingContent({ inode: '123' });
+                tick();
+
+                expect(store.initialContentletState()).toBe('reset');
+                expect(store.currentSchemeId()).toBe(BLOGS_ACTIONS.scheme.id);
+                expect(store.currentStep()).toEqual(BLOGS_ACTIONS.firstStep);
+            }));
+
+            it('should keep the scheme of content already in a workflow step', fakeAsync(() => {
+                workflowService.getWorkflowStatus.mockReturnValue(
+                    of({ ...MOCK_WORKFLOW_STATUS, scheme: SYSTEM_ACTIONS.scheme })
+                );
+
+                store.initializeExistingContent({ inode: '123' });
+                tick();
+
+                expect(store.initialContentletState()).toBe('existing');
+                expect(store.currentSchemeId()).toBe(SYSTEM_ACTIONS.scheme.id);
+            }));
+        });
     });
 
     describe('disableNewContentEditor', () => {

@@ -1,8 +1,16 @@
+import { afterEach, vi } from 'vitest';
+
 import { mockWorkflowsActions } from '@dotcms/utils-testing';
 
 import { MOCK_WORKFLOW_DATA } from './edit-content.mock';
 import { WORKFLOW_MOCKS } from './mocks';
-import { parseWorkflows, parseWorkflowsWithDefault } from './workflows.utils';
+import {
+    getRememberedWorkflowScheme,
+    parseWorkflows,
+    parseWorkflowsWithDefault,
+    rememberWorkflowScheme,
+    WORKFLOW_SCHEME_STORAGE_KEY
+} from './workflows.utils';
 
 describe('Workflow Utils', () => {
     describe('parseWorkflows', () => {
@@ -102,6 +110,68 @@ describe('Workflow Utils', () => {
                 defaultSchemeId: null,
                 defaultScheme: null
             });
+        });
+
+        // Developer review 2026-12-01 (AC-011): a remembered scheme is pre-selected.
+        it('should select the preferred scheme among two or more', () => {
+            const result = parseWorkflowsWithDefault(WORKFLOW_DATA, 'blogs-id');
+
+            expect(result.defaultSchemeId).toBe('blogs-id');
+            expect(result.defaultScheme?.scheme.name).toBe('Blogs');
+        });
+
+        it('should ignore a preferred scheme the content type no longer has', () => {
+            const result = parseWorkflowsWithDefault(WORKFLOW_DATA, 'removed-id');
+
+            expect(result.defaultSchemeId).toBeNull();
+            expect(result.defaultScheme).toBeNull();
+        });
+
+        it('should keep the only scheme over a different preferred one', () => {
+            const [only] = WORKFLOW_DATA;
+
+            expect(parseWorkflowsWithDefault([only], 'blogs-id').defaultSchemeId).toBe(
+                only.scheme.id
+            );
+        });
+    });
+
+    /** Developer review 2026-12-01 (AC-011): the scheme picked per content type, in this browser. */
+    describe('remembered workflow scheme', () => {
+        afterEach(() => {
+            localStorage.clear();
+            vi.restoreAllMocks();
+        });
+
+        it('should return nothing when no scheme was remembered for the type', () => {
+            expect(getRememberedWorkflowScheme('type-a')).toBeNull();
+        });
+
+        it('should remember one scheme per content type', () => {
+            rememberWorkflowScheme('type-a', 'blogs-id');
+            rememberWorkflowScheme('type-b', 'system-id');
+            rememberWorkflowScheme('type-a', 'system-id');
+
+            expect(getRememberedWorkflowScheme('type-a')).toBe('system-id');
+            expect(getRememberedWorkflowScheme('type-b')).toBe('system-id');
+        });
+
+        it('should treat unreadable storage as nothing remembered', () => {
+            localStorage.setItem(WORKFLOW_SCHEME_STORAGE_KEY, '{not json');
+
+            expect(getRememberedWorkflowScheme('type-a')).toBeNull();
+        });
+
+        it('should not throw when storage is unavailable', () => {
+            vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+                throw new Error('QuotaExceededError');
+            });
+            vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+                throw new Error('SecurityError');
+            });
+
+            expect(() => rememberWorkflowScheme('type-a', 'blogs-id')).not.toThrow();
+            expect(getRememberedWorkflowScheme('type-a')).toBeNull();
         });
     });
 });

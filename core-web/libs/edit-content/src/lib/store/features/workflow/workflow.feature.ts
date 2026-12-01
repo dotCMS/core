@@ -30,7 +30,7 @@ import { ComponentStatus, DotCMSWorkflow, DotContentletDepths } from '@dotcms/do
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { parseCurrentActions } from '../../../utils/workflows.utils';
+import { parseCurrentActions, rememberWorkflowScheme } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
 /**
@@ -168,10 +168,18 @@ export function withWorkflow() {
                  * For new content, it sets the current scheme ID, parses and sets the workflow actions,
                  * and sets the first step of the selected scheme.
                  * For existing content, it only updates the current scheme ID and first step.
+                 * The pick is remembered for the content type in this browser, so the editor
+                 * pre-selects it next time (#38648).
                  *
                  * @param {string} currentSchemeId - The ID of the workflow scheme to be selected
                  */
                 setSelectedWorkflow: (currentSchemeId: string) => {
+                    const contentTypeId = store.contentType()?.id;
+
+                    if (contentTypeId) {
+                        rememberWorkflowScheme(contentTypeId, currentSchemeId);
+                    }
+
                     const schemes = store.schemes();
                     const currentScheme = schemes[currentSchemeId];
                     const actions = currentScheme.actions;

@@ -269,7 +269,12 @@ describe('DotEditContentSidebarComponent', () => {
                 expect(informationComponent).toBeTruthy();
             });
 
+            // The card only renders once a scheme is current (AC-012, developer review 2026-12-01).
             it('should render DotEditContentSidebarWorkflowComponent', () => {
+                patchState(store as unknown as WritableStateSource<object>, {
+                    currentSchemeId: MOCK_WORKFLOW_STATUS.scheme.id
+                });
+                spectator.detectChanges();
                 const workflowComponent = spectator.query(DotEditContentSidebarWorkflowComponent);
                 expect(workflowComponent).toBeTruthy();
             });
@@ -328,6 +333,10 @@ describe('DotEditContentSidebarComponent', () => {
         });
 
         it('should render workflow section with data-testId when on info tab', () => {
+            patchState(store as unknown as WritableStateSource<object>, {
+                currentSchemeId: MOCK_WORKFLOW_STATUS.scheme.id
+            });
+            spectator.detectChanges();
             const workflowElement = spectator.query(byTestId('workflow'));
             expect(workflowElement).toBeTruthy();
         });
@@ -672,6 +681,78 @@ describe('DotEditContentSidebarComponent', () => {
                 );
                 // The selector composes the no-actions message from its text.
                 spectator.inject(DotMessageService).get.mockImplementation((key: string) => key);
+            });
+
+            // Developer review 2026-12-01 (AC-010): switching, as the old pencil allowed.
+            describe('switching scheme', () => {
+                const SYSTEM_ACTION = {
+                    ...mockWorkflowsActions[0],
+                    schemeId: SYSTEM.id,
+                    hasResetActionlet: false
+                };
+                const onOneOfTwo = () => {
+                    patchState(writable(), {
+                        contentType: { ...CONTENT_TYPE_MOCK, workflows: [SYSTEM, BLOGS] },
+                        initialContentletState: 'reset',
+                        schemes: TWO_SCHEMES,
+                        currentSchemeId: SYSTEM.id,
+                        currentContentActions: { [SYSTEM.id]: [SYSTEM_ACTION] }
+                    });
+                    spectator.detectChanges();
+                };
+
+                it('should keep the select, with the current scheme, above the actions', () => {
+                    onOneOfTwo();
+
+                    expect(store.canSwitchWorkflow()).toBe(true);
+                    expect(spectator.query(byTestId('sidebar-workflow-actions'))).toExist();
+                    expect(selector()?.$state()).toBe('select');
+                    expect(selector()?.$selectedSchemeId()).toBe(SYSTEM.id);
+                    expect(selector()?.$selectOptions()).toEqual([
+                        { value: SYSTEM.id, label: SYSTEM.name },
+                        { value: BLOGS.id, label: BLOGS.name }
+                    ]);
+                });
+
+                it('should switch the scheme the select emits', () => {
+                    onOneOfTwo();
+                    const selectSpy = vi
+                        .spyOn(store, 'setSelectedWorkflow')
+                        .mockImplementation(() => undefined as never);
+
+                    selector()?.schemeSelected.emit(BLOGS.id);
+
+                    expect(selectSpy).toHaveBeenCalledWith(BLOGS.id);
+                });
+
+                it('should not show the select on content already in a workflow step', () => {
+                    onOneOfTwo();
+                    patchState(writable(), { initialContentletState: 'existing' });
+                    spectator.detectChanges();
+
+                    expect(store.canSwitchWorkflow()).toBe(false);
+                    expect(spectator.query(byTestId('sidebar-workflow-actions'))).toExist();
+                    expect(selector()).toBeNull();
+                });
+            });
+
+            // Developer review 2026-12-01 (AC-012): no "Workflow -" while no scheme is current.
+            describe('the Workflow section', () => {
+                it('should be hidden while no scheme is current', () => {
+                    patchState(writable(), {
+                        contentType: UNASSIGNED_TYPE,
+                        currentSchemeId: null,
+                        currentContentActions: {}
+                    });
+                    spectator.detectChanges();
+
+                    expect(spectator.query(byTestId('workflow'))).toBeNull();
+                });
+
+                it('should show once a scheme is current', () => {
+                    expect(store.currentSchemeId()).not.toBeNull();
+                    expect(spectator.query(byTestId('workflow'))).toExist();
+                });
             });
 
             it('should show the action buttons and no selector in the ok state', () => {

@@ -374,7 +374,10 @@ export const DotEditContentStore = signalStore(
     signalStoreFeature(
         {
             state: type<EditContentState>(),
-            props: type<{ isLoaded: Signal<boolean> }>(),
+            props: type<{
+                isLoaded: Signal<boolean>;
+                getResetWorkflowAction: Signal<DotCMSWorkflowAction | undefined>;
+            }>(),
             methods: type<{ openSidebarTemporarily(): void }>()
         },
         withLock(),
