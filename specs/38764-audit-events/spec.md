@@ -377,9 +377,12 @@ perform audited actions, and confirm that no audit output is produced.
   from inside the running application, whether through an admin screen or an API.
 - **FR-025**: The product MUST publish a reference of every event name, its meaning, its
   fields, its reasons and the release that introduced it. The reference MUST match what the
-  product emits, and that match MUST be verified automatically. The reference MUST state that
-  a gap in the per-node sequence numbers is the only sign of lost events, and that a summary
-  event (FR-015, FR-016) is one event standing for several actions, not a loss.
+  product emits, and that match MUST be verified automatically. The reference MUST state how
+  lost events show: a gap in the per-node sequence numbers marks events missing between two
+  that were written, whether the product or the log collector lost them; the counts and the
+  `audit.events.lost` event (FR-021) record every loss the product knows of, including events
+  lost after the last one written, which leave no gap; and a summary event (FR-015, FR-016) is
+  one event standing for several actions, not a loss.
 - **FR-026**: Event names and field names are a compatibility contract. A published name MUST
   NOT be renamed, removed or reused for a different meaning. New events and new fields MAY be
   added. Any change a consumer could not ignore MUST change the schema version.
