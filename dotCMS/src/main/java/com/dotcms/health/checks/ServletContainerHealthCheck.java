@@ -104,7 +104,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                 if (!connectorsReady) {
                     // If startup is finished but connectors aren't ready, that's a real problem
                     if (startupFinished) {
-                        Logger.info(this, "HTTP connectors not ready (startup complete, JMX and self-check failed)");
+                        Logger.debug(this, "HTTP connectors not ready (startup complete, JMX and self-check failed)");
                         throw new Exception("HTTP connectors not ready to serve requests (startup complete, JMX and self-check failed)");
                     } else {
                         Logger.debug(this, "HTTP connectors not ready - waiting for startup completion");
@@ -130,7 +130,7 @@ public class ServletContainerHealthCheck extends HealthCheckBase {
                     performSelfHttpCheck();
                     Logger.debug(this, "Self HTTP check passed");
                 } catch (Exception e) {
-                    Logger.info(this, String.format("Self HTTP check failed: %s", e.getMessage()));
+                    Logger.debug(this, () -> String.format("Self HTTP check failed: %s", e.getMessage()));
                     throw new Exception("Self HTTP check failed - cannot handle actual requests: " + e.getMessage());
                 }
             }

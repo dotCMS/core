@@ -13,11 +13,14 @@ import { vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { fakeAsync, tick } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
+import { Button } from 'primeng/button';
 import { DialogService } from 'primeng/dynamicdialog';
 import { Tabs, TabsModule } from 'primeng/tabs';
+import { Tooltip } from 'primeng/tooltip';
 
 import {
     DotContentletService,
@@ -202,6 +205,39 @@ describe('DotEditContentSidebarComponent', () => {
         dotContentletService.canLock.mockReturnValue(of({ canLock: true } as DotContentletCanLock));
 
         spectator.detectChanges();
+    });
+
+    describe('Read-only content (R4, #38724)', () => {
+        beforeEach(fakeAsync(() => {
+            const dotContentTypeService = spectator.inject(DotContentTypeService);
+            const workflowActionsService = spectator.inject(DotWorkflowsActionsService);
+            const dotWorkflowService = spectator.inject(DotWorkflowService);
+            const dotEditContentService = spectator.inject(DotEditContentService);
+
+            dotEditContentService.getContentById.mockReturnValue(
+                of(createFakeContentlet({ inode: '123', identifier: '123-456' }))
+            );
+            dotContentTypeService.getContentTypeWithRender.mockReturnValue(of(CONTENT_TYPE_MOCK));
+            // READ without EDIT: `_canlock` answers false and the EDITING action list is empty.
+            workflowActionsService.getByInode.mockReturnValue(of([]));
+            workflowActionsService.getWorkFlowActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+            dotContentletService.canLock.mockReturnValue(
+                of({ locked: false, canLock: false } as DotContentletCanLock)
+            );
+
+            store.initializeExistingContent({ inode: '123', depth: DotContentletDepths.TWO });
+            tick();
+            spectator.detectChanges();
+        }));
+
+        it('should hide the lock button and the workflow actions', () => {
+            expect(store.isReadOnly()).toBe(true);
+            expect(spectator.query(byTestId('sidebar-lock-section'))).toBeNull();
+            expect(spectator.query(byTestId('sidebar-workflow-actions'))).toBeNull();
+        });
     });
 
     describe('Initial Render', () => {
@@ -426,6 +462,162 @@ describe('DotEditContentSidebarComponent', () => {
                 // Accepting the confirmation releases (steals) the lock.
                 confirmSpy.mock.calls[0][0].accept?.();
                 expect(unlockSpy).toHaveBeenCalled();
+            });
+        });
+
+        // The lock notice lives above the lock button, in the Actions tab, instead of a banner
+        // in the editor's top bar (#38655). Driven through the real store: the lock section
+        // renders inside the tab panel's OnPush view, which only signals refresh.
+        describe('lock notice', () => {
+            const ANN = { userId: 'ann', firstName: 'Ann', lastName: 'Lee' };
+
+            /**
+             * Puts the loaded content in a lock state. `canLock` is what `_canlock` answers when
+             * the store re-checks it for the swapped contentlet (`null`: no answer yet).
+             */
+            const lockState = ({
+                lockedBy,
+                canLock,
+                contentletState = 'existing'
+            }: {
+                lockedBy?: { userId: string; firstName: string; lastName: string };
+                canLock: boolean | null;
+                contentletState?: 'existing' | 'copy' | 'new';
+            }) => {
+                dotContentletService.canLock.mockReturnValue(
+                    canLock === null
+                        ? NEVER
+                        : of({ canLock, locked: !!lockedBy } as DotContentletCanLock)
+                );
+                patchState(store as unknown as WritableStateSource<object>, {
+                    contentlet: {
+                        ...store.contentlet(),
+                        locked: !!lockedBy,
+                        lockedBy
+                    },
+                    initialContentletState: contentletState,
+                    // The re-check runs only when the inode changes; set its answer directly.
+                    canLock
+                });
+                spectator.detectChanges();
+                spectator.detectChanges();
+            };
+
+            const lockButton = () =>
+                spectator.query<HTMLButtonElement>(byTestId('sidebar-lock-button'));
+
+            /** The tooltip on the wrapper that explains a disabled button. */
+            const lockButtonTooltip = () =>
+                spectator.query('[data-testId="sidebar-lock-button-wrapper"]', { read: Tooltip });
+
+            beforeEach(() => {
+                spectator
+                    .inject(DotMessageService)
+                    .get.mockImplementation((key: string, ...args: string[]) =>
+                        key === 'edit.content.locked.by.user'
+                            ? `Content locked by <b>${args[0]}.</b>`
+                            : key
+                    );
+            });
+
+            it('shows the notice above an enabled Release Lock button when the user can release it', () => {
+                const confirmSpy = vi
+                    .spyOn(spectator.inject(ConfirmationService, true), 'confirm')
+                    .mockImplementation(() => undefined);
+                lockState({ lockedBy: ANN, canLock: true });
+
+                const notice = spectator.query(byTestId('sidebar-lock-notice'));
+                expect(notice).toExist();
+                // The icon is a Material Symbol (its name is the icon's text), so read the
+                // notice's text from its content, not the whole notice.
+                expect(
+                    spectator.query(
+                        '[data-testid="sidebar-lock-notice"] [data-testid="sidebar-notice-content"]'
+                    )
+                ).toHaveText('Content locked by Ann Lee.', true);
+                expect(
+                    spectator
+                        .query(
+                            '[data-testid="sidebar-lock-notice"] [data-testid="sidebar-notice-icon"]'
+                        )
+                        ?.textContent?.trim()
+                ).toBe('lock');
+                expect(
+                    notice!.compareDocumentPosition(lockButton()!) &
+                        Node.DOCUMENT_POSITION_FOLLOWING
+                ).toBeTruthy();
+                expect(lockButton()?.disabled).toBe(false);
+                expect(lockButtonTooltip()?.disabled).toBe(true);
+                // The label keys are not asserted: in this test bed the `dm` pipe does not reach
+                // the mocked DotMessageService. The Release-Lock path is the confirmation below.
+                spectator.click(lockButton()!);
+                expect(confirmSpy).toHaveBeenCalledTimes(1);
+            });
+
+            it('shows the notice above a disabled Release Lock button with a tooltip when the user cannot release it', () => {
+                const unlockSpy = vi
+                    .spyOn(store, 'unlockContent')
+                    .mockImplementation(() => undefined);
+                const confirmSpy = vi.spyOn(spectator.inject(ConfirmationService, true), 'confirm');
+                lockState({ lockedBy: ANN, canLock: false });
+
+                expect(spectator.query(byTestId('sidebar-lock-notice'))).toExist();
+                expect(lockButton()?.disabled).toBe(true);
+                expect(lockButtonTooltip()?.disabled).toBe(false);
+                expect(spectator.query(byTestId('sidebar-lock-button-wrapper'))).toHaveAttribute(
+                    'tabindex',
+                    '0'
+                );
+
+                // A disabled button sends no click; the handler refuses as well.
+                spectator.component.onLockAction();
+                expect(confirmSpy).not.toHaveBeenCalled();
+                expect(unlockSpy).not.toHaveBeenCalled();
+            });
+
+            it('renders no lock section until the release permission is known', () => {
+                lockState({ lockedBy: ANN, canLock: null });
+
+                expect(store.canLock()).toBe(null);
+                expect(spectator.query(byTestId('sidebar-lock-section'))).toBeNull();
+            });
+
+            it('shows no notice and an Unlock button when the user holds the lock', () => {
+                // The current user is '123' (DotCurrentUserService mock).
+                lockState({
+                    lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' },
+                    canLock: true
+                });
+
+                expect(spectator.query(byTestId('sidebar-lock-notice'))).toBeNull();
+                expect(lockButton()?.disabled).toBe(false);
+                expect(lockButtonTooltip()?.disabled).toBe(true);
+            });
+
+            it('shows no notice and a Make Editable button when nobody holds the lock', () => {
+                lockState({ canLock: true });
+
+                expect(spectator.query(byTestId('sidebar-lock-notice'))).toBeNull();
+                expect(lockButton()).toExist();
+                expect(lockButton()?.disabled).toBe(false);
+            });
+
+            it('shows no notice while copying a locale from content locked by another user', () => {
+                lockState({ lockedBy: ANN, canLock: true, contentletState: 'copy' });
+
+                expect(spectator.query(byTestId('sidebar-lock-notice'))).toBeNull();
+            });
+
+            it('renders no lock section for new content or a historical version', () => {
+                lockState({ lockedBy: ANN, canLock: true, contentletState: 'new' });
+                expect(spectator.query(byTestId('sidebar-lock-section'))).toBeNull();
+
+                lockState({ lockedBy: ANN, canLock: true });
+                patchState(store as unknown as WritableStateSource<object>, {
+                    isViewingHistoricalVersion: true
+                });
+                spectator.detectChanges();
+                expect(spectator.query(byTestId('sidebar-lock-section'))).toBeNull();
             });
         });
 
@@ -839,6 +1031,25 @@ describe('DotEditContentSidebarComponent', () => {
                 expect(restoreSpy).toHaveBeenCalled();
             }));
 
+            it('should draw the Close and Restore buttons with the default corners, not as pills', fakeAsync(() => {
+                dotContentletService.getContentletByInode.mockReturnValue(
+                    of(mockHistoricalContentlet)
+                );
+                store.loadVersionContent('historical-inode');
+                tick();
+                spectator.detectChanges();
+
+                ['close-historical-version-button', 'restore-historical-version-button'].forEach(
+                    (testId) => {
+                        const button: Button = spectator.debugElement.query(
+                            By.css(`[data-testid="${testId}"]`)
+                        ).componentInstance;
+                        expect(button).toBeInstanceOf(Button);
+                        expect(button.rounded).toBeFalsy();
+                    }
+                );
+            }));
+
             it('should hide the banner after exitHistoricalView is called', fakeAsync(() => {
                 dotContentletService.getContentletByInode.mockReturnValue(
                     of(mockHistoricalContentlet)
@@ -902,6 +1113,22 @@ describe('DotEditContentSidebarComponent', () => {
                 const restoreSpy = vi.spyOn(store, 'restoreCurrentHistoricalVersion');
                 spectator.click(byTestId('restore-compare-version-button'));
                 expect(restoreSpy).toHaveBeenCalled();
+            }));
+
+            it('should draw the Close and Restore buttons with the default corners, not as pills', fakeAsync(() => {
+                patchState(store as unknown as WritableStateSource<object>, {
+                    compareContentlet: mockCompareContentlet
+                });
+                tick();
+                spectator.detectChanges();
+
+                ['close-compare-button', 'restore-compare-version-button'].forEach((testId) => {
+                    const button: Button = spectator.debugElement.query(
+                        By.css(`[data-testid="${testId}"]`)
+                    ).componentInstance;
+                    expect(button).toBeInstanceOf(Button);
+                    expect(button.rounded).toBeFalsy();
+                });
             }));
 
             it('should hide the banner after exitCompareView is called', fakeAsync(() => {

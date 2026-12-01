@@ -94,8 +94,8 @@ public class MultiMessageResources extends PropertyMessageResources {
             result = new HashMap((Map) this.allMsgByLoc.get(locale));
             return result;
         } else {
-            if (log.isInfoEnabled()) {
-                log.info("Loading all possible messages for locale " + locale);
+            if (log.isDebugEnabled()) {
+                log.debug("Loading all possible messages for locale " + locale);
             }
 
             result = new HashMap();

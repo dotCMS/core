@@ -82,7 +82,7 @@ public class HostIntegrityChecker extends AbstractIntegrityChecker {
 
         try {
             csvFile = new File(outputFile);
-            Logger.info(this, String.format("Generating Host integrity check CSV file: %s", csvFile.getAbsoluteFile()));
+            Logger.debug(this, () -> String.format("Generating Host integrity check CSV file: %s", csvFile.getAbsoluteFile()));
             writer = new CsvWriter(new FileWriter(csvFile, true), '|');
 
             final String hostField = resolveHostField();
