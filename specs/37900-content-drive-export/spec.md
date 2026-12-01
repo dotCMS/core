@@ -118,7 +118,7 @@ data row. The toast reports 3 items and 2 files.
 **Acceptance Scenarios**:
 
 1. **Given** one or more items are selected in Drive, **When** the toolbar renders, **Then** an
-   Export button is shown as the last button of the toolbar, where filter mode shows it, and the
+   Export button is shown as the first button of the toolbar, where filter mode shows it, and the
    Action Center does not list an Export row.
 2. **Given** contentlets of two content types are selected, **When** the user clicks Export,
    **Then** a zip downloads that holds one CSV per content type, and the toast reports the number
@@ -342,7 +342,9 @@ file.
   and/or a list of selected contentlets, each entry naming an identifier and a language. An entry
   always resolves to the working version of that identifier in that language at export time, not
   to the version that was on screen when it was selected. The request MUST also name the site being
-  browsed in Drive.
+  browsed in Drive. A selection that names no site MUST be refused as a bad request (400) that
+  asks for one. A site that does not exist and a site the user cannot read MUST get the same
+  "Site not found." (404), so the response never tells which applied.
 - **FR-002a**: Every selected folder MUST belong to the site being browsed; a folder outside it MUST
   be refused with the same "not found" response as an unreadable folder (FR-014). Every selected
   contentlet MUST belong to that site or to System Host (which All Site Content can list). A
@@ -488,6 +490,8 @@ file.
 - **FR-026a**: A contentlet that was counted for the export but cannot be read when its row is
   written (its permissions changed in between) MUST be skipped, not turned into an error. The
   row count in `X-Export-Contentlets` and in the toast MUST be the number of rows actually written.
+  In a zip, a content type none of whose rows could be written MUST get no CSV, rather than one
+  holding only the header row, and `X-Export-Files` MUST count only the CSVs in the zip.
 - **FR-027**: When there is nothing the user can read to export, the system MUST return "no
   content" (204) and no file.
 - **FR-028**: An empty selection with no listing query, a malformed folder path, a filter-mode query
@@ -511,8 +515,9 @@ file.
   the listing shows no contentlets for the current filters, the button MUST be disabled. Otherwise,
   with nothing selected, it MUST NOT be shown.
 - **FR-035**: When one or more items are selected, Drive MUST show the Export button in the toolbar,
-  which exports the selection. In both modes the button MUST sit in the same place: last, after
-  every other toolbar button. The Action Center MUST NOT list an Export row. With more items
+  which exports the selection. In both modes the button MUST sit in the same place: first, before
+  every other toolbar button (before Upload with nothing selected, before the workflow actions
+  with a selection). The Action Center MUST NOT list an Export row. With more items
   selected than the configured selection limit (FR-004a), the button MUST be disabled and tell the
   user that at most that many items can be exported at once.
 - **FR-036**: While an export runs, the Export button MUST show a loading state and be disabled.
@@ -578,7 +583,8 @@ file.
     2026-10-14).
   - The Export button sits in the toolbar, not in the Action Center. This was decided in the team
     meeting. After the manual check (2026-11-27) the developer asked for the same place in both
-    modes: last in the toolbar.
+    modes. It was last in the toolbar until the PR review (2026-12-01), which moved it first,
+    before Upload.
   - The relationship column keeps legacy behavior and is not filtered by the user's permissions
     (FR-024). This was decided explicitly in the spec review, as feature parity: today's Content
     Search export already writes every related identifier unchecked (`loadRelationships`, with
