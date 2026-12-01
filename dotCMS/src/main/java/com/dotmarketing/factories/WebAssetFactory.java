@@ -343,7 +343,7 @@ public class WebAssetFactory {
 		/*if ((livewebasset != null) && (InodeUtils.isSet(livewebasset.getInode()))
 				&& (livewebasset.getInode() != workingwebasset.getInode())) {
 
-			Logger.debug(WebAssetFactory.class, () -> "livewebasset.getInode()=" + livewebasset.getInode());
+			Logger.debug(WebAssetFactory.class, "livewebasset.getInode()=" + livewebasset.getInode());
 			// sets previous live to false
 			livewebasset.setLive(false);
 			livewebasset.setModDate(new java.util.Date());
