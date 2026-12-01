@@ -50,7 +50,7 @@ public class PreviewHTMLPageAction extends DotPortletAction {
             try {
                 ident = APILocator.getIdentifierAPI().findFromInode(inode);
             } catch (DotStateException e) {
-                Logger.info(PreviewHTMLPageAction.class
+                Logger.debug(PreviewHTMLPageAction.class
                         , "Unable to find Identifier by Inode. Inode must have changed probably by conflicts fixing.");
                 throw new ActionException(LanguageUtil.get(user,"message.htmlpage.inode.not.found"));
 

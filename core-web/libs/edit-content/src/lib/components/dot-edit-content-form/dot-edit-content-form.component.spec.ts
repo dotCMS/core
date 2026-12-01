@@ -12,7 +12,7 @@ import { Mock, MockInstance, expect, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { fakeAsync, flush, tick } from '@angular/core/testing';
-import { Validators } from '@angular/forms';
+import { ValidatorFn, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -731,7 +731,6 @@ describe('DotFormComponent', () => {
 
             it('should validate and not fire when the form is invalid (regression)', () => {
                 const fireSpy = vi.spyOn(store, 'fireWorkflowAction');
-                const setFormStatusSpy = vi.spyOn(store, 'setFormStatus');
                 const markAllAsTouchedSpy = vi.spyOn(component.form, 'markAllAsTouched');
 
                 // Force the form invalid via a required control.
@@ -746,7 +745,6 @@ describe('DotFormComponent', () => {
                 });
 
                 expect(markAllAsTouchedSpy).toHaveBeenCalled();
-                expect(setFormStatusSpy).toHaveBeenCalledWith('invalid');
                 expect(fireSpy).not.toHaveBeenCalled();
             });
 
@@ -1417,6 +1415,456 @@ describe('DotFormComponent', () => {
         });
     });
 
+    // A failed save used to show only a generic banner: the editor stayed on the current tab, the
+    // tab titles showed nothing, and the scroll aimed at a marker inside a hidden tab (#38655).
+    describe('Required errors across tabs (#38655)', () => {
+        const baseParams = {
+            inode: 'inode',
+            contentType: 'TestMock',
+            languageId: '1',
+            identifier: 'identifier'
+        };
+        const saveAction = { workflow: { id: '1' } as DotCMSWorkflowAction, ...baseParams };
+
+        // A third tab holding one text field, `text21`.
+        const text11 = MOCK_CONTENTTYPE_2_TABS.fields.find((field) => field.variable === 'text11');
+        const text21 = {
+            ...text11,
+            id: 'text21-id',
+            name: 'Text 21',
+            variable: 'text21'
+        } as DotCMSContentTypeField;
+        const [, tabDividerRow, secondTabRow] = MOCK_CONTENTTYPE_2_TABS.layout;
+        const MOCK_CONTENTTYPE_3_TABS: DotCMSContentType = {
+            ...MOCK_CONTENTTYPE_2_TABS,
+            fields: [...MOCK_CONTENTTYPE_2_TABS.fields, text21],
+            layout: [
+                ...MOCK_CONTENTTYPE_2_TABS.layout,
+                {
+                    ...tabDividerRow,
+                    divider: {
+                        ...tabDividerRow.divider,
+                        id: 'third-tab-id',
+                        name: 'Third Tab',
+                        variable: 'thirdTab'
+                    }
+                },
+                {
+                    ...secondTabRow,
+                    divider: { ...secondTabRow.divider, id: 'row-5-id', variable: 'fields5' },
+                    columns: (secondTabRow.columns ?? [])
+                        .slice(0, 1)
+                        .map((column) => ({ ...column, fields: [text21] }))
+                }
+            ]
+        };
+
+        let messageService: SpyObject<MessageService>;
+
+        const tabHeader = (index: number) =>
+            spectator.query(byTestId(`edit-content-tab-${index}`)) as HTMLElement;
+        /** The error tag inside the header of tab `index`, or null. */
+        const errorTag = (index: number) =>
+            spectator.query(
+                `[data-testid="edit-content-tab-${index}"] [data-testid="edit-content-tab-error-tag"]`
+            );
+        const hasErrorTag = (index: number) => !!errorTag(index);
+        /** Sets validators on a field and a value that breaks them. */
+        const breakRules = (variable: string, validators: ValidatorFn[], value: string) => {
+            const control = component.form.get(variable);
+            control?.setValidators(validators);
+            control?.setValue(value);
+            control?.updateValueAndValidity();
+        };
+        const makeRequiredAndEmpty = (variable: string) => {
+            const control = component.form.get(variable);
+            control?.setValidators(Validators.required);
+            control?.setValue('');
+            control?.updateValueAndValidity();
+        };
+        const fillIn = (variable: string) => {
+            component.form.get(variable)?.setValue('a value');
+            component.form.get(variable)?.updateValueAndValidity();
+        };
+
+        const initExisting = (contentType: DotCMSContentType = MOCK_CONTENTTYPE_2_TABS) => {
+            dotContentTypeService.getContentTypeWithRender.mockReturnValue(of(contentType));
+            dotEditContentService.getContentById.mockReturnValue(of(MOCK_CONTENTLET_1_OR_2_TABS));
+            workflowActionsService.getByInode.mockReturnValue(
+                of(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
+            );
+            workflowActionsService.getWorkFlowActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            workflowActionsFireService.fireTo.mockReturnValue(of(MOCK_CONTENTLET_1_OR_2_TABS));
+            dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+            dotContentletService.canLock.mockReturnValue(
+                of({ canLock: true } as DotContentletCanLock)
+            );
+            store.initializeExistingContent({
+                inode: MOCK_CONTENTLET_1_OR_2_TABS.inode,
+                depth: DotContentletDepths.ONE
+            });
+            // The saved UI state may carry a tab from an earlier test.
+            store.setActiveTab(0);
+            spectator.detectChanges();
+        };
+
+        const initNew = () => {
+            dotContentTypeService.getContentTypeWithRender.mockReturnValue(
+                of(MOCK_CONTENTTYPE_2_TABS)
+            );
+            workflowActionsService.getDefaultActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            workflowActionsService.getWorkFlowActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            dotContentletService.canLock.mockReturnValue(
+                of({ canLock: true } as DotContentletCanLock)
+            );
+            store.initializeNewContent('TestMock');
+            spectator.detectChanges();
+        };
+
+        beforeEach(() => {
+            messageService = spectator.inject(MessageService);
+            (spectator.inject(DotMessageService).get as Mock).mockImplementation(
+                (key: string) => key
+            );
+        });
+
+        afterEach(() => {
+            localStorage.clear();
+        });
+
+        /** Stubs the scroll of the tab panels, which jsdom does not implement. */
+        const stubPanelsScroll = () => {
+            const panels = spectator.query(byTestId('edit-content-form-scroll')) as HTMLElement;
+            const scrollTo = vi.fn();
+            panels.scrollTo = scrollTo;
+
+            return scrollTo;
+        };
+
+        describe('new content', () => {
+            beforeEach(() => initNew());
+
+            // The store's activeTab is pinned to 0 for new content, so this is the case where a
+            // switch through the store alone would do nothing (root cause 5 of the brief).
+            it('should switch to the tab with the error when the active tab has none', () => {
+                stubPanelsScroll();
+                fillIn('text1');
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
+                expect(tabHeader(0)).toHaveAttribute('aria-selected', 'false');
+                expect(hasErrorTag(1)).toBe(true);
+                expect(hasErrorTag(0)).toBe(false);
+            });
+        });
+
+        describe('existing content', () => {
+            beforeEach(() => initExisting());
+
+            it('should switch to the tab with the error and save it as the active tab', () => {
+                stubPanelsScroll();
+                const setActiveTabSpy = vi.spyOn(store, 'setActiveTab');
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                expect(setActiveTabSpy).toHaveBeenCalledTimes(1);
+                expect(setActiveTabSpy).toHaveBeenCalledWith(1);
+                expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
+                expect(hasErrorTag(1)).toBe(true);
+            });
+
+            it('should stay on the active tab when it has an error, and mark both tabs', () => {
+                stubPanelsScroll();
+                const setActiveTabSpy = vi.spyOn(store, 'setActiveTab');
+                makeRequiredAndEmpty('text1');
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                expect(setActiveTabSpy).not.toHaveBeenCalled();
+                expect(tabHeader(0)).toHaveAttribute('aria-selected', 'true');
+                expect(hasErrorTag(0)).toBe(true);
+                expect(hasErrorTag(1)).toBe(true);
+            });
+
+            // The tag is visual only (WCAG 1.4.1): screen readers get the count as a text.
+            it('should give the tag a screen-reader text with the count', () => {
+                stubPanelsScroll();
+                (spectator.inject(DotMessageService).get as Mock).mockImplementation(
+                    (key: string, ...args: string[]) =>
+                        key === 'edit.content.tab.errors' ? `Errors: ${args[0]}` : key
+                );
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                const label = spectator.query(
+                    '[data-testid="edit-content-tab-1"] [data-testid="edit-content-tab-error-label"]'
+                );
+                expect(label).toHaveClass('sr-only');
+                expect(label).toHaveText('Errors: 1');
+                expect(errorTag(1)).toHaveAttribute('aria-hidden', 'true');
+            });
+
+            // Design (#38655): a small soft-red pill with the count. That is the theme's danger
+            // p-tag (STYLING_STANDARDS: p-tag for status, no colour overrides on PrimeNG).
+            it('should show a small soft-red tag with the count', () => {
+                stubPanelsScroll();
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                const tag = errorTag(1);
+                expect(tag?.tagName).toBe('P-TAG');
+                expect(tag).toHaveClass(['p-tag', 'p-tag-danger']);
+                expect(tag).toHaveText('1', true);
+                // Our spacing class must survive the tag's own host class binding.
+                expect(tag).toHaveClass('ml-2');
+                // The tag is taller than the title's line, so no vertical-align on it centres
+                // it; a centred flex row does. Measured in the browser: +0.3px from the title's
+                // centre, against +1.8px with the tag inline (#38655).
+                expect(tabHeader(1)).toHaveClass(['flex', 'items-center']);
+                expect(tag?.className).not.toContain('!');
+                expect(spectator.query('p-badge')).not.toExist();
+            });
+
+            it('should show the number of errors on each tab', () => {
+                stubPanelsScroll();
+                makeRequiredAndEmpty('text1');
+                makeRequiredAndEmpty('text3');
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                expect(errorTag(0)).toHaveText('2');
+                expect(errorTag(1)).toHaveText('1');
+            });
+
+            // The developer chose to count failing rules, not fields: one field can add more than 1.
+            it('should count every rule a field breaks', () => {
+                stubPanelsScroll();
+                breakRules('text11', [Validators.minLength(5), Validators.pattern(/^\d+$/)], 'abc');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                expect(errorTag(1)).toHaveText('2');
+            });
+
+            it('should lower the count as the fields are fixed, without a second save', () => {
+                stubPanelsScroll();
+                makeRequiredAndEmpty('text1');
+                makeRequiredAndEmpty('text3');
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+                expect(errorTag(0)).toHaveText('2');
+
+                fillIn('text3');
+                spectator.detectChanges();
+
+                expect(errorTag(0)).toHaveText('1');
+            });
+
+            it('should switch back to the first tab when only it has an error', () => {
+                stubPanelsScroll();
+                store.setActiveTab(1);
+                spectator.detectChanges();
+                const setActiveTabSpy = vi.spyOn(store, 'setActiveTab');
+                makeRequiredAndEmpty('text1');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                expect(setActiveTabSpy).toHaveBeenCalledTimes(1);
+                expect(setActiveTabSpy).toHaveBeenCalledWith(0);
+                expect(tabHeader(0)).toHaveAttribute('aria-selected', 'true');
+                expect(hasErrorTag(0)).toBe(true);
+                expect(hasErrorTag(1)).toBe(false);
+            });
+
+            it('should not show a tag before a save is attempted, even with invalid fields', () => {
+                makeRequiredAndEmpty('text1');
+                makeRequiredAndEmpty('text11');
+                spectator.detectChanges();
+
+                expect(hasErrorTag(0)).toBe(false);
+                expect(hasErrorTag(1)).toBe(false);
+            });
+
+            it('should clear the tag once the tab is fixed, without a second save', () => {
+                stubPanelsScroll();
+                makeRequiredAndEmpty('text1');
+                makeRequiredAndEmpty('text11');
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+                expect(hasErrorTag(1)).toBe(true);
+
+                fillIn('text11');
+                spectator.detectChanges();
+
+                expect(hasErrorTag(1)).toBe(false);
+                expect(hasErrorTag(0)).toBe(true);
+            });
+
+            it('should show an error toast with a summary and the invalid message', () => {
+                stubPanelsScroll();
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+
+                expect(messageService.add).toHaveBeenCalledTimes(1);
+                expect(messageService.add).toHaveBeenCalledWith({
+                    severity: 'error',
+                    summary: 'edit.content.form.invalid.title',
+                    detail: 'edit.content.form.invalid.message'
+                });
+                expect(messageService.clear).not.toHaveBeenCalled();
+            });
+
+            it('should fire a valid form with no toast and no tab switch', () => {
+                const fireSpy = vi.spyOn(store, 'fireWorkflowAction');
+                const setActiveTabSpy = vi.spyOn(store, 'setActiveTab');
+
+                component.fireWorkflowAction(saveAction);
+
+                expect(fireSpy).toHaveBeenCalledTimes(1);
+                // The store shows its own toast once the action succeeds.
+                expect(messageService.add).not.toHaveBeenCalledWith(
+                    expect.objectContaining({ severity: 'error' })
+                );
+                expect(setActiveTabSpy).not.toHaveBeenCalled();
+            });
+
+            // Fields hidden by a custom field script keep their validators: the save is still
+            // blocked and the toast still explains it, but there is nothing to point at.
+            it('should ignore a hidden field for the tag and the switch, but still block the save', () => {
+                const scrollTo = stubPanelsScroll();
+                const fireSpy = vi.spyOn(store, 'fireWorkflowAction');
+                const setActiveTabSpy = vi.spyOn(store, 'setActiveTab');
+                store.setFieldVisibility('text11', false);
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+                // What the next animation frame runs.
+                component.scrollToFirstError();
+
+                expect(fireSpy).not.toHaveBeenCalled();
+                expect(messageService.add).toHaveBeenCalledTimes(1);
+                expect(setActiveTabSpy).not.toHaveBeenCalled();
+                expect(tabHeader(0)).toHaveAttribute('aria-selected', 'true');
+                expect(hasErrorTag(1)).toBe(false);
+                expect(scrollTo).not.toHaveBeenCalled();
+            });
+
+            it('should move focus to the input of the first invalid field', () => {
+                stubPanelsScroll();
+                makeRequiredAndEmpty('text11');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+                // What the next animation frame runs.
+                component.scrollToFirstError();
+
+                const input = spectator.query<HTMLInputElement>('input#text11');
+                expect(input).toExist();
+                expect(document.activeElement).toBe(input);
+            });
+
+            // The smooth scroll already brings the field into view; a plain focus() would jump.
+            it('should focus without scrolling', () => {
+                stubPanelsScroll();
+                makeRequiredAndEmpty('text11');
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+                const input = spectator.query<HTMLInputElement>('input#text11') as HTMLInputElement;
+                const focusSpy = vi.spyOn(input, 'focus');
+
+                component.scrollToFirstError();
+
+                expect(focusSpy).toHaveBeenCalledTimes(1);
+                expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+            });
+
+            it('should scroll without failing when the invalid field has nothing focusable', () => {
+                const scrollTo = stubPanelsScroll();
+                const panels = spectator.queryAll('p-tabpanel');
+                const cardField = document.createElement('dot-card-field');
+                const marker = document.createElement('div');
+                marker.className = 'field-error-marker';
+                cardField.appendChild(marker);
+                panels[0].prepend(cardField);
+                const previousFocus = document.activeElement;
+
+                expect(() => component.scrollToFirstError()).not.toThrow();
+                expect(scrollTo).toHaveBeenCalledTimes(1);
+                expect(document.activeElement).toBe(previousFocus);
+            });
+
+            it('should scroll to the visible marker, skipping hidden tab panels and hidden fields', () => {
+                const scrollTo = stubPanelsScroll();
+                store.setActiveTab(1);
+                spectator.detectChanges();
+                const [firstPanel, secondPanel] = spectator.queryAll('p-tabpanel');
+                expect(firstPanel).toHaveAttribute('hidden');
+
+                const placeMarker = (parent: Element, top: number) => {
+                    const marker = document.createElement('div');
+                    marker.className = 'field-error-marker';
+                    marker.getBoundingClientRect = () => ({ top }) as DOMRect;
+                    parent.prepend(marker);
+
+                    return marker;
+                };
+                // Prepended in reverse, so the DOM order is: hidden panel, hidden field, visible.
+                placeMarker(secondPanel, 500);
+                const hiddenField = document.createElement('div');
+                hiddenField.className = 'hidden';
+                secondPanel.prepend(hiddenField);
+                placeMarker(hiddenField, 300);
+                placeMarker(firstPanel, 100);
+
+                component.scrollToFirstError();
+
+                // 500 minus the 80px offset; the hidden markers would give 20 or 220.
+                expect(scrollTo).toHaveBeenCalledWith({ top: 420, behavior: 'smooth' });
+            });
+        });
+
+        describe('three tabs', () => {
+            beforeEach(() => initExisting(MOCK_CONTENTTYPE_3_TABS));
+
+            it('should switch to the first tab with an error, left to right', () => {
+                stubPanelsScroll();
+                makeRequiredAndEmpty('text11');
+                makeRequiredAndEmpty('text21');
+
+                component.fireWorkflowAction(saveAction);
+                spectator.detectChanges();
+
+                expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
+                expect(hasErrorTag(1)).toBe(true);
+                expect(hasErrorTag(2)).toBe(true);
+                expect(hasErrorTag(0)).toBe(false);
+            });
+        });
+    });
+
     describe('Lock functionality', () => {
         beforeEach(() => {
             dotContentTypeService.getContentTypeWithRender.mockReturnValue(
@@ -1549,6 +1997,10 @@ describe('DotFormComponent', () => {
                 // tick(500) triggers downstream effects (history feature loads versions)
                 // that hit dotEditContentService — mock these so the fakeAsync flush
                 // doesn't crash with "Cannot read properties of undefined".
+                // The content opens locked by another user, so the store opens the sidebar for it
+                // (#38655), and the sidebar loads its information and activities.
+                dotEditContentService.getReferencePages.mockReturnValue(of(0));
+                dotEditContentService.getActivities.mockReturnValue(of([]));
                 dotEditContentService.getVersions.mockReturnValue(
                     of({
                         entity: [],

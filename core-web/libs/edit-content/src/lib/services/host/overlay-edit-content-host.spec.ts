@@ -287,6 +287,31 @@ describe('OverlayEditContentHost', () => {
         });
     });
 
+    // The URL-only report: it names the language in the opener's URL without telling the
+    // surface the editor changed language (UVE reloads its page on `languageChanged$`).
+    describe('reportUrlLanguage', () => {
+        it('emits the language on urlLanguage$ and not on languageChanged$', () => {
+            const urlSpy = vi.fn();
+            const languageSpy = vi.fn();
+            host.urlLanguage$.subscribe(urlSpy);
+            host.languageChanged$.subscribe(languageSpy);
+
+            host.reportUrlLanguage(3, true);
+
+            expect(urlSpy).toHaveBeenCalledWith(3);
+            expect(languageSpy).not.toHaveBeenCalled();
+        });
+
+        it('emits the shown language when the translation was dismissed', () => {
+            const urlSpy = vi.fn();
+            host.urlLanguage$.subscribe(urlSpy);
+
+            host.reportUrlLanguage(1, false);
+
+            expect(urlSpy).toHaveBeenCalledWith(1);
+        });
+    });
+
     describe('setTrail', () => {
         it('commits the trail as this host instance current trail', () => {
             host.setTrail(['inode-a', 'inode-b']);

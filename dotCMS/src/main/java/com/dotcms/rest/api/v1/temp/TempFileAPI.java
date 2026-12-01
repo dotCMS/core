@@ -771,7 +771,7 @@ public class TempFileAPI {
     }
     
     final String fingerPrint = String.join(" , ", uniqList);
-    Logger.info(this.getClass(), "Unique browser fingerprint: " + fingerPrint);
+    Logger.debug(this.getClass(), () -> "Unique browser fingerprint: " + fingerPrint);
     return Encryptor.digest(fingerPrint);
     
     

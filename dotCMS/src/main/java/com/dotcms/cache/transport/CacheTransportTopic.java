@@ -137,14 +137,14 @@ public class CacheTransportTopic implements DotPubSubTopic {
     };
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> ping = (event, topic) -> {
-        Logger.info(this.getClass(), () -> "Got PING from server:" + event.getOrigin() + ". sending PONG");
+        Logger.debug(this.getClass(), () -> "Got PING from server:" + event.getOrigin() + ". sending PONG");
         topic.provider.publish(
                         new DotPubSubEvent.Builder(event).withTopic(this).withType(CacheEventType.PONG.name()).build());
         return true;
     };
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> pong = (event, topic) -> {
-        Logger.info(this.getClass(), () -> "Got PONG from server:" + event + ".");
+        Logger.debug(this.getClass(), () -> "Got PONG from server:" + event + ".");
         return true;
     };
 
@@ -154,7 +154,7 @@ public class CacheTransportTopic implements DotPubSubTopic {
      * can't be built, the failure is logged and no reply is sent.
      */
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> clusterRequest = (event, topic) -> {
-        Logger.info(this.getClass(), () -> "Got CLUSTER_REQ from server:" + event.getOrigin() + ". sending response");
+        Logger.debug(this.getClass(), () -> "Got CLUSTER_REQ from server:" + event.getOrigin() + ". sending response");
 
         // Built once. If it fails, no reply is sent: the requester then lists this server as not
         // responding, as it always has. A reply without a report would make it look healthy.
@@ -178,7 +178,7 @@ public class CacheTransportTopic implements DotPubSubTopic {
      */
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> clusterResponse = (event, topic) -> {
 
-        Logger.info(this.getClass(),
+        Logger.debug(this.getClass(),
                         () -> "Got CLUSTER_RESPONSE from server:" + event.getOrigin() + ". Saving response");
 
         final Serializable requestId = event.getPayload().get(CLUSTER_REQUEST_ID);

@@ -549,7 +549,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 								", without an action.");
 				if (currentContentlet.isHost()) {
 
-					Logger.info(this, "Saving the Host");
+					Logger.debug(this, "Saving the Host");
 					currentContentlet.setInode(null);
                     currentContentlet.setIndexPolicy(IndexPolicyProvider.getInstance().forSingleContent());
 					currentContentlet = this.conAPI.checkin

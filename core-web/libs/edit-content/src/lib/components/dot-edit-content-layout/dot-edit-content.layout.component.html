@@ -14,21 +14,18 @@
 ) {
     @let showSidebar = $store.isSidebarOpen();
     @let showSelectWorkflowWarning = $store.showSelectWorkflowWarning();
-    @let lockWarningMessage = $store.lockWarningMessage();
+    @let lockedByOther = $store.isLockedByAnotherUser();
     @let isReadOnly = $store.isReadOnly();
     @let showBetaMessage = $store.isBetaMessageVisible();
     @let view = $store.uiState().view;
-    @let showInvalidMessage = $store.formStatus() === 'invalid';
     @let isEnabledNewContentEditor = $store.isEnabledNewContentEditor();
 
     @let relatingTrail = $relatedNavItems();
     @let topBarHasMessages =
         (isEnabledNewContentEditor && showBetaMessage) ||
-        lockWarningMessage ||
-        isReadOnly ||
+        (isReadOnly && !lockedByOther) ||
         showSelectWorkflowWarning ||
-        relatingTrail.length >= 2 ||
-        showInvalidMessage;
+        relatingTrail.length >= 2;
     <div
         class="edit-content-layout__topBar flex flex-col divide-y! divide-surface-200! [grid-area:topBar]"
         [class.border-b]="topBarHasMessages"
@@ -97,33 +94,11 @@
             </p-message>
         }
 
-        @if (lockWarningMessage) {
-            <!-- Lock banner styled per the design: compact 13.5px text and a bold amber name.
-                 Like every top-bar banner it is a flat strip with no outline of its own; the top
-                 bar draws the lines (see the component styles). Orange tokens from the design
-                 map to the warn palette's yellow primitives (orange is not in the preset). -->
-            <p-message
-                [dt]="bannerTokens"
-                severity="warn"
-                data-testId="edit-content-layout__lock-warning">
-                <ng-template #container>
-                    <div
-                        class="flex w-full items-center gap-3 text-(--p-yellow-800) [&_b]:font-semibold [&_b]:text-(--p-yellow-900)">
-                        <i class="pi pi-lock shrink-0 text-[18px] text-(--p-yellow-700)"></i>
-                        <div
-                            class="mr-auto"
-                            data-testId="edit-content-layout__lock-warning-content"
-                            [innerHTML]="lockWarningMessage"></div>
-                    </div>
-                </ng-template>
-            </p-message>
-        }
-
         <!-- Read-only banner: the backend denied the lock and offered no workflow action
-             (READ without EDIT), so the form below is disabled. Same lock-banner styling.
-             When someone else holds the lock, the lock banner above already says why the
-             form is disabled, so this one is not added on top. -->
-        @if (isReadOnly && !lockWarningMessage) {
+             (READ without EDIT), so the form below is disabled. When someone else holds the
+             lock, the sidebar's lock notice says why the form is disabled, so this banner is
+             not shown (#38655). -->
+        @if (isReadOnly && !lockedByOther) {
             <p-message
                 [dt]="bannerTokens"
                 severity="warn"
@@ -164,24 +139,6 @@
                                     ('edit.content.layout.select.workflow.warning.subtitle' | dm) +
                                     ' '
                                 "></span>
-                        </div>
-                    </div>
-                </ng-template>
-            </p-message>
-        }
-
-        @if (showInvalidMessage) {
-            <p-message
-                [dt]="bannerTokens"
-                severity="error"
-                data-testId="edit-content-layout__lock-warning">
-                <ng-template #container>
-                    <div class="flex w-full items-center gap-3">
-                        <i class="pi pi-times-circle size-4 shrink-0"></i>
-                        <div
-                            class="mr-auto flex items-center gap-1"
-                            data-testId="edit-content-layout__lock-warning-content">
-                            {{ 'edit.content.layout.invalid.message' | dm }}
                         </div>
                     </div>
                 </ng-template>

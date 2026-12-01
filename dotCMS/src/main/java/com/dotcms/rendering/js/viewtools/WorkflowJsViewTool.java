@@ -461,7 +461,7 @@ public class WorkflowJsViewTool implements JsViewTool, JsHttpServletRequestAware
 
                 final String actionId = workflowAction.getId();
 
-                Logger.info(this, "Using the default action: " + workflowAction);
+                Logger.debug(this, () -> "Using the default action: " + workflowAction);
 
                 final boolean respectAnonPermissions = pageMode.respectAnonPerms;
                 final ContentletDependencies.Builder formBuilder = new ContentletDependencies.Builder();
