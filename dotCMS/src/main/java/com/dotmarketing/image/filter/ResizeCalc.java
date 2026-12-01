@@ -2,7 +2,9 @@ package com.dotmarketing.image.filter;
 
 import com.dotmarketing.util.Config;
 import java.awt.Dimension;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import javax.annotation.Nonnull;
 
 /** Computes a proportional rendition without allocating image pixels. */
@@ -10,6 +12,7 @@ public class ResizeCalc {
 
     private static final int DEFAULT_MAX_SIDE = 5_000;
     private static final long DEFAULT_MAX_PIXELS = 16_000_000L;
+    private static final int DEFAULT_THUMB_SIDE = 100;
     private static final String[] SIZE_KEYS = {"w", "h", "maxw", "maxh", "minw", "minh"};
 
     private final int originalWidth;
@@ -43,6 +46,26 @@ public class ResizeCalc {
                 .minWidth(read(parameters, prefix + "minw"))
                 .minHeight(read(parameters, prefix + "minh"))
                 .build().getDim();
+    }
+
+    /** Bounds the padded thumbnail box and keys it by its effective size. */
+    public static Map<String, String[]> thumbnailParams(final String prefix,
+            final Map<String, String[]> parameters, final Supplier<Dimension> sourceSize) {
+        final int width = read(parameters, prefix + "w");
+        final int height = read(parameters, prefix + "h");
+        final Dimension target;
+        if (width > 0 && height > 0) {
+            target = fit(width, height);
+        } else if (width == 0 && height == 0) {
+            target = fit(positive("DEFAULT_WIDTH", DEFAULT_THUMB_SIDE), positive("DEFAULT_HEIGHT", DEFAULT_THUMB_SIDE));
+        } else {
+            // Only a one-sided request needs source metadata to derive the missing edge.
+            target = new Builder(sourceSize.get()).desiredWidth(width).desiredHeight(height).build().getDim();
+        }
+        final Map<String, String[]> bounded = new LinkedHashMap<>(parameters);
+        bounded.putIfAbsent(ImageFilterApiImpl.FILTER, new String[]{ImageFilterAPI.THUMBNAIL});
+        normalize(target, prefix, bounded);
+        return bounded;
     }
 
     /** Put the actual size in the cache key, independent of how it was requested. */
