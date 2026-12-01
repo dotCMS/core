@@ -149,8 +149,8 @@ public class RequestCostPublisher {
 
     /**
      * Strips RFC-3986 userinfo (the {@code user:pass@} segment) from a URL before logging so a
-     * misconfigured {@code REQUEST_COST_PUSH_URL=https://user:secret@host/...} doesn't leak the
-     * credential into every failure log line.
+     * misconfigured {@code REQUEST_COST_PUSH_URL} that carries a user name and password ahead of
+     * the host doesn't leak the credential into every failure log line.
      */
     static String sanitizeUrlForLog(final String url) {
         if (!UtilMethods.isSet(url)) {
