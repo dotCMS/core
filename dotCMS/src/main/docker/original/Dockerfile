@@ -57,7 +57,9 @@ COPY --from=container-base /etc/ld.so.conf.d/libvips.conf /etc/ld.so.conf.d/libv
 # apt-select-mirror.sh therefore tries apt-get update with the default sources and, if
 # that fails for any reason, with each mirror in APT_FALLBACK_MIRROR in turn (a
 # space-separated, ordered list; a single URL still works). The build log names the
-# mirror used, and the rewritten sources file is used by every apt step below.
+# mirror used, and the rewritten sources file is used by every apt step below; the last
+# apt step puts the image's original sources back so the shipped image keeps Ubuntu's
+# defaults rather than whichever mirror won at build time.
 # apt still verifies the Release signatures with the image's Ubuntu keyring, so a mirror
 # cannot alter packages. Plain HTTP because ca-certificates is not installed yet.
 ARG APT_FALLBACK_MIRROR="http://azure.archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/"
@@ -122,7 +124,8 @@ RUN apt-get update && \
     apt-get purge -y postgresql-common ssl-cert && \
     apt-get autoremove -y && \
     /usr/bin/pg_dump --version && \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* && \
+    mv /tmp/ubuntu.sources.original /etc/apt/sources.list.d/ubuntu.sources
 
 ARG USER_UID="65001"
 ARG USER_GID="65001"
