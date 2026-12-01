@@ -215,7 +215,8 @@ export interface DotUsersPaginatedParams {
     /**
      * Account status to constrain the result set to: `active` users can
      * sign in, `inactive` users were deactivated. Omit for both. The
-     * backend accepts it from CMS Administrators only (403 otherwise).
+     * backend accepts it from CMS Administrators and users with the Users
+     * portlet (403 otherwise).
      */
     status?: 'active' | 'inactive';
     /**

@@ -68,8 +68,8 @@ export interface DotUsersListState {
     canFilterByRole: boolean;
     /**
      * Account status that constrains the list: `active`, `inactive`, or
-     * empty string for both (the `All` option of the Status chip, which
-     * only CMS Administrators see).
+     * empty string for both (the `All` option of the Status chip, shown to
+     * everyone who can open the list).
      */
     statusFilter: DotUsersStatusFilter;
     sortField: string;
