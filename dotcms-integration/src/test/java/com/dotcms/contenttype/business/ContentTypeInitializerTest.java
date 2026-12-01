@@ -39,6 +39,7 @@ import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.reindex.ReindexQueueAPI;
 import com.dotmarketing.common.reindex.ReindexQueueAPIImpl;
 import com.dotmarketing.common.reindex.ReindexThread;
+import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -659,6 +660,80 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
                 new Permission(contentType.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
                 new Permission(Contentlet.class.getCanonicalName(), contentType.getPermissionId(),
                         cmsOwner.getId(), OWNER_BITS, true)));
+    }
+
+    /**
+     * Method to test: {@link ContentTypeInitializer#repairDefaultPermissions(ContentType)}
+     * Given Scenario: The favorites have not been reset yet. The favorite page content type passes
+     * CMS Anonymous READ to its contentlets, and a favorite on the System Host has its own row
+     * sharing it with another role.
+     * ExpectedResult: The repair returns, for the log, the rows it deletes as they were before the
+     * delete, including the favorite's row for the other role and the type's row for CMS
+     * Anonymous. A second repair has nothing to do and returns nothing to log.
+     */
+    @Test
+    public void test_first_init_returns_the_permission_rows_it_deletes() throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final Role anonymousRole = APILocator.getRoleAPI().loadCMSAnonymousRole();
+        final ContentType contentType = prepareFirstInit();
+        permissionAPI.assignPermissions(List.of(
+                new Permission(contentType.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
+                new Permission(Contentlet.class.getCanonicalName(), contentType.getPermissionId(),
+                        cmsOwner.getId(), OWNER_BITS, true),
+                new Permission(Contentlet.class.getCanonicalName(), contentType.getPermissionId(),
+                        anonymousRole.getId(), PermissionAPI.PERMISSION_READ, true)),
+                contentType, APILocator.systemUser(), false);
+        final Role sharedRole = new RoleDataGen().nextPersisted();
+        final Contentlet favorite = new ContentletDataGen(contentType).host(APILocator.systemHost())
+                .setPolicy(IndexPolicy.WAIT_FOR)
+                .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                .nextPersisted();
+        final ContentTypeInitializer initializer = new ContentTypeInitializer();
+        try {
+
+            permissionAPI.assignPermissions(List.of(
+                    new Permission(favorite.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
+                    new Permission(favorite.getPermissionId(), sharedRole.getId(),
+                            PermissionAPI.PERMISSION_READ, true)),
+                    favorite, APILocator.systemUser(), false);
+
+            final ContentTypeInitializer.Repair repair =
+                    LocalTransaction.wrapReturn(() -> initializer.repairDefaultPermissions(contentType));
+
+            Assert.assertNotNull("The first repair must run", repair);
+            final List<Map<String, Object>> deleted = repair.deletedRows();
+            Assert.assertTrue("The deleted rows must include the favorite's row for the shared role: " + deleted,
+                    hasRow(deleted, favorite.getPermissionId(), sharedRole.getId(),
+                            PermissionAPI.PERMISSION_READ, PermissionAPI.INDIVIDUAL_PERMISSION_TYPE));
+            Assert.assertTrue("The deleted rows must include the type's row for CMS Anonymous: " + deleted,
+                    hasRow(deleted, contentType.getPermissionId(), anonymousRole.getId(),
+                            PermissionAPI.PERMISSION_READ, Contentlet.class.getCanonicalName()));
+            Assert.assertTrue("The favorite's shared row must be gone: " + describePermissions(favorite, "favorite"),
+                    new DotConnect().setSQL("select count(*) as total from permission where inode_id = ? and roleid = ?")
+                            .addParam(favorite.getPermissionId()).addParam(sharedRole.getId()).getInt("total") == 0);
+            Assert.assertNull("A second repair must have nothing to delete",
+                    LocalTransaction.wrapReturn(() -> initializer.repairDefaultPermissions(contentType)));
+        } finally {
+
+            initializer.finishPermissionCleanup(contentType, pendingCleanupValue());
+            ContentletDataGen.destroy(favorite);
+            RoleDataGen.remove(sharedRole, true);
+        }
+    }
+
+    /**
+     * Tells whether the rows contain one with the given asset, role, permission bits and
+     * permission type.
+     */
+    private static boolean hasRow(final List<Map<String, Object>> rows, final String inodeId, final String roleId,
+                                  final int permission, final String permissionType) {
+
+        return rows.stream().anyMatch(row -> inodeId.equals(row.get("inode_id"))
+                && roleId.equals(row.get("roleid"))
+                && String.valueOf(permission).equals(String.valueOf(row.get("permission")))
+                && permissionType.equals(row.get("permission_type")));
     }
 
     /**

@@ -67,12 +67,18 @@ public class ContentTypeInitializer implements DotInitializer {
     private static final String SYSTEM_TABLE_VALUE_SQL = "select value from system_table where key = ?";
     private static final String DELETE_SYSTEM_TABLE_KEY_WITH_VALUE_SQL = "delete from system_table where key = ? and value = ?";
     private static final String FAVORITE_IDENTIFIERS_SQL = "select id from identifier where asset_subtype = ?";
-    private static final String COUNT_FAVORITES_WITH_OWN_ROWS_SQL = "select count(distinct inode_id) as total from permission where inode_id in (select identifier from contentlet where structure_inode = ?)";
+    private static final String TYPE_ROWS_SQL = "select inode_id, roleid, permission, permission_type from permission where inode_id = ? order by roleid, permission_type";
+    private static final String FAVORITE_ROWS_SQL = "select inode_id, roleid, permission, permission_type from permission where inode_id in (select identifier from contentlet where structure_inode = ?) order by inode_id, roleid, permission_type";
     private static final String FAVORITES_OFF_SYSTEM_HOST_SQL = "select i.id, min(c.inode) as inode from identifier i join contentlet c on c.identifier = i.id where c.structure_inode = ? and (i.host_inode <> ? or i.parent_path <> ?) group by i.id";
     private static final String DELETE_OTHER_ROLES_ROWS_SQL = "delete from permission where inode_id = ? and roleid <> ?";
     private static final String DELETE_ROWS_SQL = "delete from permission where inode_id = ?";
     private static final String DELETE_REFERENCES_OF_FAVORITES_WITH_OWN_ROWS_SQL = "delete from permission_reference where asset_id in (select id from identifier where asset_subtype = ?) and exists (select 1 from permission where permission.inode_id = permission_reference.asset_id)";
     private static final String INSERT_ROW_SQL = "insert into permission (id, permission_type, inode_id, roleid, permission) values (nextval('permission_seq'), ?, ?, ?, ?)";
+    /**
+     * Start of every log line that records a permission row the repair deleted, and of the line
+     * with their count, so an operator can find them with one search.
+     */
+    private static final String DELETED_ROW_LOG_PREFIX = "FAVORITE_PAGE_PERMISSION_ROW_DELETED";
     /** Seconds after the repair commits before the permission cache is cleared a second time. */
     private static final long PERMISSION_CACHE_RECLEAR_SECONDS = 30;
 
@@ -217,7 +223,10 @@ public class ContentTypeInitializer implements DotInitializer {
      * {@link #FAVORITE_PAGE_PERMISSIONS_CLEANUP_PENDING_KEY} with a value of its own, which is
      * deleted once that later clear and reindex have run, and only if no later repair has written
      * its own value since; a start that still finds it, because the node stopped before they ran,
-     * clears the cache and reindexes the favorites again the same way.
+     * clears the cache and reindexes the favorites again the same way. Once a repair commits,
+     * every permission row it deleted is logged at INFO, one line each starting with
+     * {@code FAVORITE_PAGE_PERMISSION_ROW_DELETED}, so a grant it removed can be inserted again by
+     * hand after a rollback.
      *
      * @param savedContentType the favorite page content type
      */
@@ -227,12 +236,15 @@ public class ContentTypeInitializer implements DotInitializer {
 
             try {
 
-                final String repair = LocalTransaction.wrapReturn(() -> this.repairDefaultPermissions(savedContentType));
+                final Repair repair = LocalTransaction.wrapReturn(() -> this.repairDefaultPermissions(savedContentType));
+                if (null != repair) {
+                    this.logDeletedRows(repair.deletedRows());
+                }
                 // the repair writes this key in its transaction, so it is set after any repair,
                 // and still set on a later start if a node stopped before the delayed step ran
                 final String cleanupId = this.pendingCleanupId();
                 if (null != cleanupId) {
-                    Logger.info(this, null != repair ? repair
+                    Logger.info(this, null != repair ? repair.message()
                             : "Favorite pages: finishing the permission cache clear and reindex of an earlier repair");
                     // the repair evicts cached rows before it commits, so a read on this or
                     // another node can cache the old rows again until then; flush them now that
@@ -340,11 +352,12 @@ public class ContentTypeInitializer implements DotInitializer {
      * rather than from the cache, so it sees what another node's repair committed.
      *
      * @param savedContentType the favorite page content type
-     * @return the message to log once the repair commits, or {@code null} if nothing was repaired
+     * @return what to log once the repair commits, or {@code null} if nothing was repaired
      * @throws DotDataException     if the permissions cannot be read or saved
      * @throws DotSecurityException if the permissions cannot be saved
      */
-    private String repairDefaultPermissions(final ContentType savedContentType)
+    @VisibleForTesting
+    Repair repairDefaultPermissions(final ContentType savedContentType)
             throws DotDataException, DotSecurityException {
 
         this.acquireRepairLock();
@@ -366,7 +379,11 @@ public class ContentTypeInitializer implements DotInitializer {
             return null;
         }
 
-        final int favoritesWithOwnRows = resetFavorites ? this.countFavoritesWithOwnRows(savedContentType) : 0;
+        // read in this transaction, after the lock and before any delete, so it is what is removed
+        final List<Map<String, Object>> deletedRows = this.rowsTheRepairDeletes(savedContentType, resetFavorites);
+        final long favoritesWithOwnRows = deletedRows.stream()
+                .filter(row -> !savedContentType.getPermissionId().equals(row.get("inode_id")))
+                .map(row -> row.get("inode_id")).distinct().count();
         final List<Permission> newSetOfPermissions = new ArrayList<>();
         // this is the individual permission
         newSetOfPermissions.add(new Permission(savedContentType.getPermissionId(), backendRole.getId(), permissionType, true));
@@ -388,12 +405,21 @@ public class ContentTypeInitializer implements DotInitializer {
             APILocator.getSystemAPI().getSystemTable().set(FAVORITE_PAGE_PERMISSIONS_RESET_KEY, "true");
         }
         APILocator.getSystemAPI().getSystemTable().set(FAVORITE_PAGE_PERMISSIONS_CLEANUP_PENDING_KEY, UUID.randomUUID().toString());
-        return resetFavorites
+        return new Repair(resetFavorites
                 ? "Favorite pages: reset the content type permissions to CMS Owner only, removed the own permissions of "
                         + favoritesWithOwnRows + " favorite(s) and gave " + favoritesOffSystemHost
                         + " favorite(s) outside the System Host their own CMS Owner permissions"
-                : "Favorite pages: reset the content type permissions to CMS Owner only; favorites kept their own permissions";
+                : "Favorite pages: reset the content type permissions to CMS Owner only; favorites kept their own permissions",
+                deletedRows);
     }
+
+    /**
+     * What a repair did, to log once it commits.
+     *
+     * @param message     the summary of the repair
+     * @param deletedRows the permission rows the repair deleted, as they were just before
+     */
+    record Repair(String message, List<Map<String, Object>> deletedRows) { }
 
     /**
      * Gives every favorite that is not on the System Host its own CMS Owner rows. The dialog saves
@@ -563,17 +589,50 @@ public class ContentTypeInitializer implements DotInitializer {
     }
 
     /**
-     * Counts the contentlets of a content type that have permission rows of their own, which a
-     * reset of the permissions under the type removes.
+     * Reads the permission rows a repair is about to delete, so they can be logged and re-created
+     * by hand after a rollback. The repair deletes every row of the content type, rewriting only
+     * its CMS Owner rows, and on the first reset every row of the favorites themselves. The other
+     * deletes it runs only remove rows written earlier in the same repair: the rows of other roles
+     * that saving the type's rows adds, and the rows of favorites off the System Host, already
+     * removed by the reset.
      *
-     * @param contentType the content type whose contentlets are counted
-     * @return how many of its contentlets have their own rows
+     * @param contentType    the favorite page content type
+     * @param resetFavorites whether this repair also resets the favorites' own rows
+     * @return each row's {@code inode_id}, {@code roleid}, {@code permission} and
+     *         {@code permission_type}, the type's rows first
      * @throws DotDataException if the rows cannot be read
      */
-    private int countFavoritesWithOwnRows(final ContentType contentType) throws DotDataException {
+    private List<Map<String, Object>> rowsTheRepairDeletes(final ContentType contentType,
+                                                         final boolean resetFavorites) throws DotDataException {
 
-        return new DotConnect().setSQL(COUNT_FAVORITES_WITH_OWN_ROWS_SQL)
-                .addParam(contentType.inode()).getInt("total");
+        final List<Map<String, Object>> rows = new ArrayList<>(new DotConnect().setSQL(TYPE_ROWS_SQL)
+                .addParam(contentType.getPermissionId()).loadObjectResults());
+        if (resetFavorites) {
+            rows.addAll(new DotConnect().setSQL(FAVORITE_ROWS_SQL)
+                    .addParam(contentType.inode()).loadObjectResults());
+        }
+        return rows;
+    }
+
+    /**
+     * Logs each permission row a committed repair deleted, with what is needed to insert it again,
+     * then their count. All lines start with {@link #DELETED_ROW_LOG_PREFIX}. Logs nothing when no
+     * row was deleted.
+     *
+     * @param deletedRows the rows the repair deleted
+     */
+    private void logDeletedRows(final List<Map<String, Object>> deletedRows) {
+
+        if (deletedRows.isEmpty()) {
+            return;
+        }
+        for (final Map<String, Object> row : deletedRows) {
+            Logger.info(this, DELETED_ROW_LOG_PREFIX + " inode_id=" + row.get("inode_id")
+                    + " roleid=" + row.get("roleid") + " permission=" + row.get("permission")
+                    + " permission_type=" + row.get("permission_type"));
+        }
+        Logger.info(this, DELETED_ROW_LOG_PREFIX + " total=" + deletedRows.size()
+                + ": permission rows deleted by the favorite page permission repair");
     }
 
     /**
