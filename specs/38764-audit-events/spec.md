@@ -114,9 +114,10 @@ events lost is reported, and a consumer reading the output can identify where th
 
 ### User Story 3 - See every credential change (Priority: P2)
 
-As a security operator, I receive an event whenever a password is changed or reset and whenever
-an API token is created, revoked or deleted, so that I can see when the means of access to an
-account changed and who changed it.
+As a security operator, I receive an event whenever a password is changed or reset, whenever
+an API token is created, revoked or deleted, and whenever an administrator invalidates users'
+login tokens, so that I can see when the means of access to an account changed and who changed
+it.
 
 **Why this priority**: A credential change is how access to an account is kept or passed on.
 These events are low in volume and high in value, and several of them are not recorded at all
@@ -139,9 +140,12 @@ affected account, and no event contains a password, a reset link or a token valu
    **Then** a `credential.api_token.create`, `credential.api_token.revoke` or
    `credential.api_token.delete` event records the token's identifier, the account it belongs
    to and who performed the action, and never the token value.
-5. **Given** an administrator who revokes all the tokens of one user, or of every user, in one
-   action, **When** the action completes, **Then** one `credential.api_token.revoke` event
-   records the scope and the number of tokens revoked.
+5. **Given** an administrator who invalidates the login tokens of one user, or of every user,
+   in one action, so that login tokens issued before it stop working, **When** the action
+   completes, **Then** one `credential.login_token.invalidate` event records the scope (one
+   user, naming that user as the target, or all users) and the number of users whose login
+   tokens were invalidated. The action leaves API tokens unchanged, so it produces no
+   `credential.api_token.revoke` event.
 6. **Given** a short-lived token that the product creates for its own internal use while
    carrying out a user's request, **When** it is created or revoked, **Then** the event names
    that user as the actor and is marked as an internal-use token, so that a consumer can
@@ -234,8 +238,9 @@ perform audited actions, and confirm that no audit output is produced.
   cookie is not recorded in the first version.
 - **Remembered sessions.** A sign-in through a "remember me" cookie is recorded as `auth.login`
   with its own method, once per new session, so that it can be told apart from a password
-  sign-in. The cookies that keep a browser signed in are not API tokens and produce no
-  credential events.
+  sign-in. The cookies that keep a browser signed in are not API tokens. Issuing or using them
+  produces no credential event; only an administrator's invalidation of users' login tokens is
+  recorded, as `credential.login_token.invalidate`.
 - **A session that ends without a sign-out.** A session that expires produces no `auth.logout`
   event, and a "log in as" session that ends by expiry produces no
   `auth.impersonation.end` event. The reference states this.
@@ -322,8 +327,9 @@ perform audited actions, and confirm that no audit output is produced.
   | `credential.password.reset_request` | A password reset is requested. |
   | `credential.password.reset` | A password reset is completed. |
   | `credential.api_token.create` | The product issues an API token, by any path. |
-  | `credential.api_token.revoke` | One API token, all of one user's tokens, or every user's tokens are revoked. A bulk revocation is one event. |
+  | `credential.api_token.revoke` | One API token is revoked. |
   | `credential.api_token.delete` | An API token is deleted. |
+  | `credential.login_token.invalidate` | An administrator invalidates the login tokens of one user, or of every user, in one action, so login tokens issued before it stop working. API tokens are not changed. One event per action, stating the scope and the number of users affected. |
   | `role.grant`, `role.revoke` | One or more roles are granted to or removed from a user, by any path, including roles assigned while creating a user. The event lists the roles. |
   | `export.bulk` | A database export, a starter export with or without assets, or the complete set of assets is downloaded. States which. |
   | `plugin.upload` | A plugin file is uploaded through the product. `success` means the file was accepted and stored. |
@@ -333,8 +339,8 @@ perform audited actions, and confirm that no audit output is produced.
 - **FR-011**: An audited action MUST produce the same event through every interface by which
   the product allows that action. The interfaces known at the time of writing are: for
   sign-in, the admin sign-in page, the REST API, single sign-on and remembered sessions; for
-  requests that carry their own credentials, the REST API and WebDAV; for passwords and API
-  tokens, the REST API, the older user administration screens and
+  requests that carry their own credentials, the REST API and WebDAV; for passwords, API
+  tokens and login tokens, the REST API, the older user administration screens and
   the password reset pages; for role changes, the REST API, the older user and role
   administration screens, user creation and single sign-on provisioning; for exports and
   plugin upload, the REST API and the maintenance and plugin administration screens. If
