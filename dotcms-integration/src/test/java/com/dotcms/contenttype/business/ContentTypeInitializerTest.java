@@ -7,8 +7,12 @@ import com.dotcms.concurrent.DotSubmitter;
 import com.dotcms.JUnit4WeldRunner;
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.content.elasticsearch.constants.ESMappingConstants;
+import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.TextField;
 import com.dotcms.contenttype.model.type.ContentType;
+import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
+import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.RoleDataGen;
@@ -1962,6 +1966,65 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
             Try.run(() -> ContentletDataGen.destroy(favorite));
             UserDataGen.remove(firstOwner);
             UserDataGen.remove(workingOwner);
+        }
+    }
+
+    /**
+     * Method to test: saving a new version of a favorite page through the contentlet API.
+     * Given Scenario: A back-end user has WRITE on an ordinary contentlet of another content type
+     * and saves a favorite page that carries that contentlet's identifier.
+     * ExpectedResult: The save is refused, and the identifier's working version is still the
+     * ordinary contentlet, because a favorite save is authorized only against a stored favorite.
+     */
+    @Test
+    public void test_favorite_save_cannot_replace_a_contentlet_of_another_type() throws Exception {
+
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+
+        final User user = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        final Field textField = new FieldDataGen().type(TextField.class).next();
+        final ContentType otherType = new ContentTypeDataGen().field(textField).nextPersisted();
+        final Contentlet other = new ContentletDataGen(otherType).setPolicy(IndexPolicy.WAIT_FOR)
+                .setProperty(textField.variable(), "ordinary").nextPersisted();
+        try {
+
+            APILocator.getPermissionAPI().assignPermissions(List.of(new Permission(
+                            other.getPermissionId(), APILocator.getRoleAPI().getUserRole(user).getId(),
+                            PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_WRITE, true)),
+                    other, APILocator.systemUser(), false);
+            Assert.assertTrue("Precondition: the user must have WRITE on the ordinary contentlet",
+                    APILocator.getPermissionAPI().doesUserHavePermission(other,
+                            PermissionAPI.PERMISSION_WRITE, user, false));
+
+            final Contentlet favorite = new Contentlet();
+            favorite.setContentTypeId(contentType.id());
+            favorite.setIdentifier(other.getIdentifier());
+            favorite.setLanguageId(other.getLanguageId());
+            favorite.setProperty("title", "favorite");
+            favorite.setProperty("url", "/favorite-" + System.nanoTime());
+            favorite.setProperty("order", 1);
+            favorite.setIndexPolicy(IndexPolicy.WAIT_FOR);
+
+            final DotSecurityException refused = Assert.assertThrows(DotSecurityException.class,
+                    () -> APILocator.getContentletAPI().checkin(favorite, user, false));
+            Assert.assertTrue("The save must be refused for lack of WRITE on a stored favorite: "
+                            + refused.getMessage(),
+                    refused.getMessage().contains("doesn't have write permissions"));
+
+            final Contentlet working = APILocator.getContentletAPI().findContentletByIdentifier(
+                    other.getIdentifier(), false, other.getLanguageId(), APILocator.systemUser(),
+                    false);
+            Assert.assertEquals("The working version must stay the ordinary contentlet",
+                    other.getInode(), working.getInode());
+            Assert.assertEquals("The working version must keep its content type",
+                    otherType.id(), working.getContentTypeId());
+        } finally {
+
+            Try.run(() -> ContentletDataGen.destroy(other));
+            Try.run(() -> ContentTypeDataGen.remove(otherType));
+            UserDataGen.remove(user);
         }
     }
 

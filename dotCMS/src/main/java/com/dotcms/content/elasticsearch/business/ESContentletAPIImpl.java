@@ -7121,7 +7121,8 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * when that version does not exist yet, it is looked up in the requested variant in any
      * language, then in the DEFAULT variant in any language and then in any variant, since a
      * favorite may exist only in a variant other than DEFAULT. When the
-     * identifier exists but no version of it can be loaded, the save is refused. When nothing with that identifier is
+     * identifier exists but no version of it can be loaded, or the stored version is not a
+     * favorite page, the save is refused. When nothing with that identifier is
      * stored yet, the save creates the favorite, so WRITE on its content type applies. A save
      * without a new version overwrites the version with the given inode, so it is judged on that
      * version, and refused when that inode is not a version of the same favorite in the
@@ -7187,7 +7188,8 @@ public class ESContentletAPIImpl implements ContentletAPI {
             }
         }
         if (null != stored && UtilMethods.isSet(stored.getIdentifier())) {
-            return permissionAPI.doesUserHavePermission(stored,
+            // WRITE on a contentlet of another type does not let a favorite replace it
+            return isFavoritePage(stored) && permissionAPI.doesUserHavePermission(stored,
                     PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
         }
 
