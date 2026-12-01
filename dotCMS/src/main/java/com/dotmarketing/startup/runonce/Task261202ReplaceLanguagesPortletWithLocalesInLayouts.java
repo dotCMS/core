@@ -29,6 +29,9 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayouts implements St
     static final String LANGUAGES_PORTLET_ID = "languages";
     static final String LOCALES_PORTLET_ID = "locales";
 
+    /** Turns a Languages row into Locales unless its layout already lists Locales. */
+    private static final String REPLACE_LANGUAGES_SQL = "update cms_layouts_portlets set portlet_id = ? where portlet_id = ? and layout_id not in (select layout_id from cms_layouts_portlets where portlet_id = ?)";
+
     /**
      * Tells whether any layout still lists the Languages portlet. When the check itself fails the
      * error is logged and the task runs anyway: answering {@code false} would mark the task as done
@@ -62,8 +65,7 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayouts implements St
     @Override
     public void executeUpgrade() throws DotDataException, DotRuntimeException {
         new DotConnect()
-                .setSQL("update cms_layouts_portlets set portlet_id = ? where portlet_id = ? and layout_id not in "
-                        + "(select layout_id from cms_layouts_portlets where portlet_id = ?)")
+                .setSQL(REPLACE_LANGUAGES_SQL)
                 .addParam(LOCALES_PORTLET_ID)
                 .addParam(LANGUAGES_PORTLET_ID)
                 .addParam(LOCALES_PORTLET_ID)
