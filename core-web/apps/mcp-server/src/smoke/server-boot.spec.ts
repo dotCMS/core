@@ -3,7 +3,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { execSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join, sep } from 'node:path';
 
 /**
@@ -300,6 +300,10 @@ describe('mcp-server boot smoke test', () => {
             )?.nextCursor
         ).toBeUndefined();
 
+        // FR-006: one skill. Found by address below, so without this a second skill would
+        // ship unnoticed.
+        expect(skills).toHaveLength(1);
+
         const skill = skills?.find(
             (entry) => entry.uri === 'skill://dot-ui-vtl-migration/SKILL.md'
         );
@@ -369,7 +373,38 @@ describe('mcp-server boot smoke test', () => {
             }
         }
     });
+
+    // The skill ships from the files under src/skills/, and that is the whole story. A build
+    // step that reaches another repository for it makes every build depend on that repository
+    // being reachable and makes it, not this app, the authority over what the server serves.
+    // This is a tripwire for that step coming back: it reads the build's command list and the
+    // build scripts. It does not prove the build is offline — `sdk-ai:generate-spec` still reads
+    // the dotCMS OpenAPI description, which has nothing to do with the skill.
+    it('does not fetch or compare the skill against another repository', () => {
+        const project = JSON.parse(readFileSync(join(APP_ROOT, 'project.json'), 'utf8')) as {
+            targets: { build: { options: { commands: string[] } } };
+        };
+        expect(project.targets.build.options.commands).toEqual([
+            'node scripts/check-tools-dir.mjs',
+            'xmcp build',
+            'cp package.json ../../dist/apps/mcp-server/',
+            'cp README.md ../../dist/apps/mcp-server/'
+        ]);
+
+        const scriptsDir = join(APP_ROOT, 'scripts');
+        const reachingUpstream = readdirSync(scriptsDir, { recursive: true, encoding: 'utf-8' })
+            .filter((file) => statSync(join(scriptsDir, file)).isFile())
+            .filter((file) =>
+                /agent-toolkit|raw\.githubusercontent\.com/.test(
+                    readFileSync(join(scriptsDir, file), 'utf8')
+                )
+            );
+        expect(reachingUpstream).toEqual([]);
+    });
 });
+
+/** `core-web/apps/mcp-server`, where `project.json` and `scripts/` live. */
+const APP_ROOT = join(__dirname, '..', '..');
 
 interface SkillEntry {
     uri: string;
