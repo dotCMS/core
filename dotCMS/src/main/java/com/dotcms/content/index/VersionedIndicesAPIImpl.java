@@ -252,7 +252,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
      */
     public void clearCache() {
         cache.clearCache();
-        Logger.info(this, "VersionedIndicesAPI cache cleared");
+        Logger.debug(this, "VersionedIndicesAPI cache cleared");
     }
 
     /**

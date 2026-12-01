@@ -41,7 +41,7 @@ public class PushPublisherJob extends DotStatefulJob {
     public PublisherConfig processBundle(final String bundleName, final PublishAuditStatus status,
             final BundleOrigin origin, final String uploaderId) {
 		//Configure and Invoke the Publisher
-		Logger.info(PushPublisherJob.class, "Started bundle publish process");
+		Logger.debug(PushPublisherJob.class, "Started bundle publish process");
 		PushPublishLogger.log(PushPublisherJob.class, "Started bundle publish process", bundleName);
 
 		PublisherConfig config = new PublisherConfig();
@@ -64,7 +64,7 @@ public class PushPublisherJob extends DotStatefulJob {
 		}
 
 		PushPublishLogger.log(PushPublisherJob.class, "Finished bundle publish process", bundleName);
-		Logger.info(PushPublisherJob.class, "Finished bundle publish process");
+		Logger.debug(PushPublisherJob.class, "Finished bundle publish process");
 
 		return config;
 	}

@@ -80,7 +80,7 @@ public class UpgradeTaskResource {
                             "Ran the upgrade task: " + upgradeTaskClassName)).build(); // 200
                 } else {
 
-                    Logger.info(this, "The the upgrade task: " + upgradeTaskClassName + " does not need to be execute");
+                    Logger.debug(this, () -> "The the upgrade task: " + upgradeTaskClassName + " does not need to be execute");
                     return Response.notModified().build();
                 }
             } else {
