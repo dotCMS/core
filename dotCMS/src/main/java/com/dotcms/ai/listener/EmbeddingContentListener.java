@@ -174,7 +174,7 @@ public class EmbeddingContentListener implements ContentletListener<Contentlet> 
      * @param contentlet
      */
     private void logEvent(final String eventType, final Contentlet contentlet) {
-        Logger.info(
+        Logger.debug(
                 getClass().getCanonicalName(),
                 "GOT " + eventType + " for content: " + contentlet.getTitle() + " id:" + contentlet.getIdentifier());
     }

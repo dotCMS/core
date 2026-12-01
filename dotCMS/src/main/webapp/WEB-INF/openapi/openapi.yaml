@@ -832,7 +832,8 @@ paths:
         required: true
         schema:
           type: string
-      - description: Maximum number of results to return
+      - description: Maximum number of results to return. Values above the configured
+          maximum (10000 by default) are lowered to it
         in: path
         name: limit
         required: true
@@ -6970,11 +6971,12 @@ paths:
           | **Property**         | **Type**   | **Required** | **Default** | **Description** |
           |----------------------|------------|--------------|-------------|-----------------|
           | `contentType`        | String     | ✅ Yes        | –           | Content Type variable or ID to import data into. |
-          | `language`           | String     | ❌ No         | Default language | Language code (e.g., `en-US`) or language ID. |
+          | `language`           | String     | ❌ No         | Multilingual | Language code (e.g., `en-US`) or language ID. Leaving it out, or sending `-1`, imports a multilingual file: each row carries its language in `languageCode` and `countryCode` columns, and at least one key field is required. |
           | `workflowActionId`   | String     | ✅ Yes        | –           | Workflow Action UUID to apply to imported content. |
           | `fields`             | String[]   | ❌ No         | –           | List of field variables or IDs used as keys for content updates. |
           | `stopOnError`        | Boolean    | ❌ No         | `false`     | Whether to stop import on first validation error. |
           | `commitGranularity`  | Integer    | ❌ No         | `100`       | Number of rows to commit in each transaction batch. |
+          | `site`               | String     | ❌ No         | Session site | Site identifier or hostname the import runs against, in place of the session's site. It resolves in-row references such as File and Image values; it does not change where rows are placed. An unknown site is refused with 400, a site the user can't read with 403. |
 
           **Example `form` value:**
 
@@ -6985,7 +6987,8 @@ paths:
             "workflowActionId": "b9d89c80-3d88-4311-8365-187323c96436",
             "fields": ["title"],
             "stopOnError": false,
-            "commitGranularity": 100
+            "commitGranularity": 100,
+            "site": "demo.dotcms.com"
           }
           ```
         required: true
@@ -7076,11 +7079,12 @@ paths:
           | **Property**         | **Type**   | **Required** | **Default** | **Description** |
           |----------------------|------------|--------------|-------------|-----------------|
           | `contentType`        | String     | ✅ Yes        | –           | Content Type variable or ID to import data into. |
-          | `language`           | String     | ❌ No         | Default language | Language code (e.g., `en-US`) or language ID. |
+          | `language`           | String     | ❌ No         | Multilingual | Language code (e.g., `en-US`) or language ID. Leaving it out, or sending `-1`, imports a multilingual file: each row carries its language in `languageCode` and `countryCode` columns, and at least one key field is required. |
           | `workflowActionId`   | String     | ✅ Yes        | –           | Workflow Action UUID to apply to imported content. |
           | `fields`             | String[]   | ❌ No         | –           | List of field variables or IDs used as keys for content updates. |
           | `stopOnError`        | Boolean    | ❌ No         | `false`     | Whether to stop import on first validation error. |
           | `commitGranularity`  | Integer    | ❌ No         | `100`       | Number of rows to commit in each transaction batch. |
+          | `site`               | String     | ❌ No         | Session site | Site identifier or hostname the import runs against, in place of the session's site. It resolves in-row references such as File and Image values; it does not change where rows are placed. An unknown site is refused with 400, a site the user can't read with 403. |
 
           **Example `form` value:**
 
@@ -7091,7 +7095,8 @@ paths:
             "workflowActionId": "b9d89c80-3d88-4311-8365-187323c96436",
             "fields": ["title"],
             "stopOnError": false,
-            "commitGranularity": 100
+            "commitGranularity": 100,
+            "site": "demo.dotcms.com"
           }
           ```
         required: true
@@ -7853,10 +7858,10 @@ paths:
         | `orderBy`                       | String  | Sort criteria (defaults to \"\
         score,modDate desc\")    |\n| `page`                          | Integer |\
         \ Page number for pagination                            |\n| `perPage`   \
-        \                    | Integer | Results per page                        \
-        \              |\n\nWhen using `searchableFieldsByContentType`, different\
-        \ fields may require different string types:\n\n| Field Type             \
-        \     | Description                                 |\n|-----------------------------|---------------------------------------------|\n\
+        \                    | Integer | Results per page. Values above the configured\
+        \ maximum (10000 by default) are lowered to it |\n\nWhen using `searchableFieldsByContentType`,\
+        \ different fields may require different string types:\n\n| Field Type   \
+        \               | Description                                 |\n|-----------------------------|---------------------------------------------|\n\
         | title, textArea, wysiwyg    | Text search                              \
         \   |\n| category                    | Comma-separated category IDs      \
         \          |\n| checkbox, multiSelect       | Comma-separated values (not\
@@ -8759,6 +8764,59 @@ paths:
         "500":
           description: Internal Server Error
       summary: Filters content types
+      tags:
+      - Content Type
+  /v1/contenttype/_writable:
+    get:
+      description: "Returns, a page at a time, the content types the current user\
+        \ has WRITE permission on, sorted by name, in a short form (id, variable,\
+        \ name, base type, icon). Unlike the general listing, which filters by READ,\
+        \ it only offers types the user can create content in. The permission rule\
+        \ and the exclusions are applied before paging, so the total counts matching\
+        \ types exactly."
+      operationId: getWritableContentTypes
+      parameters:
+      - description: "Text the content type's name or variable must contain, ignoring\
+          \ case."
+        in: query
+        name: filter
+        schema:
+          type: string
+      - description: "The page to return, starting at 1."
+        in: query
+        name: page
+        schema:
+          type: integer
+          format: int64
+          default: 1
+      - description: How many content types a page holds.
+        in: query
+        name: per_page
+        schema:
+          type: integer
+          format: int64
+          default: 40
+      - description: "Comma-separated variables of content types to leave out, ignoring\
+          \ case (for example `Host`)."
+        in: query
+        name: exclude
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityContentTypeSummaryListView"
+          description: A page of the content types the user can write to (possibly
+            empty).
+        "400":
+          description: "Bad Request: page or per_page is below 1."
+        "401":
+          description: "Unauthorized: Invalid or missing user authentication."
+        "500":
+          description: "Internal Server Error: The content types could not be read."
+      summary: Lists the content types the user can write to
       tags:
       - Content Type
   /v1/contenttype/basetypes:
@@ -14743,6 +14801,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResponseEntityContentletMapsView"
           description: Pages matching the search criteria
+        "400":
+          description: "The path is missing or blank, or names no site after '//'"
         "401":
           description: Authentication required
         "403":
@@ -15021,7 +15081,8 @@ paths:
         schema:
           type: integer
           format: int32
-      - description: Number of results per page
+      - description: Number of results per page. Values above the configured maximum
+          (10000 by default) are lowered to it
         in: query
         name: per_page
         schema:
@@ -28437,6 +28498,8 @@ components:
             type: string
         language:
           type: string
+        site:
+          type: string
         stopOnError:
           type: boolean
         workflowActionId:
@@ -28455,10 +28518,9 @@ components:
         form:
           type: string
           description: JSON string representing import settings.
-          example: "{\n  \"contentType\": \"activity\",\n  \"language\": \"en-US\"\
-            ,\n  \"workflowActionId\": \"b9d89c80-3d88-4311-8365-187323c96436\",\n\
-            \  \"fields\": [\"title\"]\n  \"stopOnError\":false \n  \"commitGranularity\"\
-            : 100\n}"
+          example: "{\"contentType\":\"activity\",\"language\":\"en-US\",\"workflowActionId\"\
+            :\"b9d89c80-3d88-4311-8365-187323c96436\",\"fields\":[\"title\"],\"stopOnError\"\
+            :false,\"commitGranularity\":100,\"site\":\"demo.dotcms.com\"}"
       required:
       - file
       - form
@@ -28749,6 +28811,19 @@ components:
       required:
       - clazz
       - name
+    ContentTypeSummaryView:
+      type: object
+      properties:
+        baseType:
+          type: string
+        icon:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        variable:
+          type: string
     ContentTypeView:
       type: object
       properties:
@@ -35684,6 +35759,31 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityContentTypeSummaryListView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContentTypeSummaryView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityContentTypeWorkflowSchemesView:
       type: object
       properties:
@@ -40233,7 +40333,8 @@ components:
           type: integer
           format: int32
           default: 20
-          description: Maximum number of contentlets to return (page size).
+          description: Maximum number of contentlets to return (page size). Values
+            above the configured maximum (10000 by default) are lowered to it.
           example: 20
         offset:
           type: integer

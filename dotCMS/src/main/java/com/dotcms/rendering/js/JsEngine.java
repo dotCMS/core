@@ -345,11 +345,11 @@ public class JsEngine implements ScriptEngine {
                     path -> path.getFileName().toString().endsWith(".js"), path -> {
 
                         final String absolutePath = path.toString();
-                        Logger.info(this, "Loading: " + absolutePath);
+                        Logger.debug(this, () -> "Loading: " + absolutePath);
                         final Source source = toSource(absolutePath, path.toFile());
                         if (Objects.nonNull(source)) {
                             sources.add(source);
-                            Logger.info(this, "Loaded: " + absolutePath);
+                            Logger.debug(this, () -> "Loaded: " + absolutePath);
                         }
                     });
         } else {

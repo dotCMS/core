@@ -463,7 +463,7 @@ public class IndicesFactoryImpl implements IndicesFactory {
         }
 
         final VersionedIndices result = builder.build();
-        Logger.info(this, "Loaded legacy non-versioned indices: " + result.toString());
+        Logger.debug(this, () -> "Loaded legacy non-versioned indices: " + result.toString());
         return Optional.of(result);
     }
 }

@@ -68,7 +68,7 @@ public class ImageFilterExporter implements BinaryContentExporter {
 
         final String fileExtension = UtilMethods.getFileExtension(file.getName());
         if (UtilMethods.isVectorImage(fileExtension)) {
-            Logger.info(this.getClass(), "Skipping vector image transformation for " + fileExtension);
+            Logger.debug(this.getClass(), () -> "Skipping vector image transformation for " + fileExtension);
             return new BinaryContentExporterData(file);
         }
 

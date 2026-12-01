@@ -94,9 +94,9 @@ public class AssetExporterUtil {
                          .filter(File::isFile)
                          .forEach(file -> {
                              final String relativeFilePath = file.getPath().replace(PARENT.get().getPath(), "assets");
-                             Logger.info(
+                             Logger.debug(
                                      AssetExporterUtil.class,
-                                     String.format(
+                                     () -> String.format(
                                              "Adding file %s (%s) to zip output stream",
                                              file.getName(),
                                              relativeFilePath));
