@@ -1297,6 +1297,33 @@ public class UserResourceIntegrationTest {
 
     /**
      * Method to test: {@link UserResource#filter}
+     * Given Scenario: Two active users and one inactive user share a unique name. A CMS Administrator
+     * lists users by that name with {@code status=active}, one per page, so the response has a next page.
+     * ExpectedResult: Every page URL in the {@code Link} header carries {@code status=active}, the
+     * parameter the endpoint reads, and none carries the internal {@code active} key: a client that
+     * follows the links keeps the status filter.
+     */
+    @Test
+    public void test_filter_byStatus_linkHeaderKeepsStatusParameter() throws Exception {
+        final String prefix = "statusLink" + uniq();
+        activeAndInactiveUsers(prefix);
+        usersToClean.add(new UserDataGen().firstName(prefix).active(true).nextPersisted());
+
+        final Response result = resource.filter(mockRequest(), response, prefix, 1, 1, null, "ASC", false, false,
+                null, 0, null, null, false, "active");
+
+        final String link = result.getHeaderString("Link");
+        assertNotNull("a paged response must carry a Link header", link);
+        assertTrue("next page link must exist: " + link, link.contains("rel=\"next\""));
+        for (final String entry : link.split(",")) {
+            assertTrue("every page URL must keep status=active: " + entry, entry.contains("status=active"));
+            assertFalse("no page URL may carry the internal active key: " + entry,
+                    entry.matches(".*[?&]active=.*"));
+        }
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
      * Given Scenario: One active and one inactive user share a unique name. A CMS Administrator lists
      * users by that name with {@code status=INACTIVE} (upper case).
      * ExpectedResult: Same result as the lower-case value: the value is case-insensitive.

@@ -546,12 +546,13 @@ public class UserResource implements Serializable {
 			extraParams.put(UserPaginator.INCLUDE_ROLES_PARAM, true);
 		}
 
-		// Only set when requested, so the Link header of every other caller stays the same
+		// Only set when requested, so the Link header of every other caller stays the same; stored as the normalized
+		// query value under the query parameter's name, so the Link header's page URLs keep the filter
 		if (UtilMethods.isSet(status)) {
 			// Authorization before the value, so a non-administrator gets 403 whatever it sends. CMS Administrator
 			// only: isRoleAdministrator would also admit Roles+Users portlet users, a wider audience than decided
 			requireCmsAdministrator(user, "filter users by status");
-			extraParams.put(UserAPI.FilteringParams.ACTIVE_PARAM, parseStatus(status));
+			extraParams.put(UserAPI.FilteringParams.STATUS_PARAM, parseStatus(status));
 		}
 
 		// Validated last so an invalid direction never changes the status a rejected request already gets above.
@@ -583,21 +584,21 @@ public class UserResource implements Serializable {
 	}
 
 	/**
-	 * Maps the {@code status} query parameter of {@link #filter} to the account-active flag it filters by.
+	 * Validates the {@code status} query parameter of {@link #filter} and normalizes its letter case.
 	 *
 	 * @param status {@code active} or {@code inactive}, in any letter case.
 	 *
-	 * @return {@code true} for {@code active}, {@code false} for {@code inactive}.
+	 * @return {@code "active"} or {@code "inactive"}, lower case.
 	 *
 	 * @throws BadRequestException If the value is neither.
 	 */
-	private static boolean parseStatus(final String status) {
+	private static String parseStatus(final String status) {
 		final String value = status.trim();
 		if (STATUS_ACTIVE.equalsIgnoreCase(value)) {
-			return true;
+			return STATUS_ACTIVE;
 		}
 		if (STATUS_INACTIVE.equalsIgnoreCase(value)) {
-			return false;
+			return STATUS_INACTIVE;
 		}
 		// The rejected value is not echoed back
 		throw new BadRequestException(String.format("Invalid status: allowed values are '%s' and '%s'",

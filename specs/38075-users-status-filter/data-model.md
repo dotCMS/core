@@ -20,7 +20,7 @@ query, carried through existing objects.
 | search | `query` → (filter arg) | text | none | unchanged |
 | access / roles | `roleKey`, `roleId` → `roles` | role keys / ids | none | unchanged; Roles admin gate |
 | sort | `orderby`, `direction` → `orderby`, `orderdirection` | whitelisted fields | full name ASC | unchanged |
-| **status (new)** | `status` → `active` → `FilteringParams.active()` | `active` → `true`, `inactive` → `false` | absent → `null` (no condition) | CMS Admin only; invalid value → 400 |
+| **status (new)** | `status` → `status` (normalized `active`/`inactive`) → `FilteringParams.active()` | `active` → `true`, `inactive` → `false` | absent → `null` (no condition) | CMS Admin only; invalid value → 400; kept under the query name so the `Link` header's page URLs keep it |
 
 ### Validation rules
 

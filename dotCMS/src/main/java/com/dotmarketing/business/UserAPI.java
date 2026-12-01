@@ -491,8 +491,12 @@ public interface UserAPI {
 		public static final String INCLUDE_DEFAULT_PARAM = "includedefault";
 		public static final String ORDER_BY_PARAM = "orderby";
 		public static final String ORDER_DIRECTION_PARAM = "orderdirection";
-		/** Extra-params key of the account-status filter: a {@link Boolean}, absent for no status filter. */
-		public static final String ACTIVE_PARAM = "active";
+		/**
+		 * Extra-params key of the account-status filter: {@code "active"} or {@code "inactive"}, absent for no
+		 * status filter. It matches the REST query parameter, so the pagination {@code Link} header, built from
+		 * the extra params, keeps the filter.
+		 */
+		public static final String STATUS_PARAM = "status";
 
 		/**
 		 * Creates an instance of the filtering params object with the provided criteria.
@@ -650,7 +654,9 @@ public interface UserAPI {
 						this.includeAnonymousUser);
 				this.includeDefaultUser = (boolean) extraParams.getOrDefault(INCLUDE_DEFAULT_PARAM,
 						this.includeDefaultUser);
-				this.active = (Boolean) extraParams.getOrDefault(ACTIVE_PARAM, this.active);
+				if (extraParams.containsKey(STATUS_PARAM)) {
+					this.active = "active".equalsIgnoreCase(String.valueOf(extraParams.get(STATUS_PARAM)));
+				}
 				return new FilteringParams(this);
 			}
 
