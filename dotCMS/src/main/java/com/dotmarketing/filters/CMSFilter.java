@@ -165,7 +165,7 @@ public class CMSFilter implements Filter {
                 Logger.debug(this.getClass(), () -> "CMSFilter site = " + site.getIdentifier());
                 Logger.debug(this.getClass(), () -> "CMSFilter Lang = " + languageId);
                 ident = APILocator.getIdentifierAPI().find(site, uri);
-                Logger.debug(this.getClass(), () -> "CMSFilter Id " + ident == null? "Not Found" : ident.toString());
+                Logger.debug(this.getClass(), () -> "CMSFilter Id " + (ident == null ? "Not Found" : ident.toString()));
                 request.setAttribute(Constants.CMS_FILTER_IDENTITY, ident);
 
                 // If language is in session, set as query string

@@ -958,7 +958,8 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 		if (currentContentlet.getInode().equalsIgnoreCase(contentlet.getInode())) {
 			String contentcontainer_inode = req.getParameter("contentcontainer_inode");
 			Container containerParent = (Container) InodeFactory.getInode(contentcontainer_inode, Container.class);
-			Logger.debug(this, () -> "Added Contentlet to parent=" + containerParent.getInode());
+			// Built eagerly on purpose: a null parent container must fail here, before the success message is set.
+			Logger.debug(this, "Added Contentlet to parent=" + containerParent.getInode());
 			SessionMessages.add(httpReq, "message", "message.contentlet.add.parents");
 		}
 	}
