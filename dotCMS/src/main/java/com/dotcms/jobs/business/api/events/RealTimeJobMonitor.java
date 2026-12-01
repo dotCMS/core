@@ -236,8 +236,8 @@ public class RealTimeJobMonitor {
 
         List<JobWatcher> removed = jobWatchers.remove(jobId);
         if (removed != null) {
-            Logger.info(this,
-                    String.format("Removed all watchers for job %s. Watchers removed: %d",
+            Logger.debug(this,
+                    () -> String.format("Removed all watchers for job %s. Watchers removed: %d",
                             jobId, removed.size()));
         }
     }

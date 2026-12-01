@@ -335,6 +335,31 @@ describe('ContentFeature', () => {
         });
     });
 
+    // A sidebar opened only for this item (content locked by someone else) loads its sections,
+    // so the editor waits for them as it does for a sidebar the user keeps open (#38655).
+    describe('isFullyLoaded with the sidebar open only for this item', () => {
+        it('should wait for reference pages and activities', () => {
+            patchState(store, {
+                state: ComponentStatus.LOADED,
+                contentlet: { inode: 'inode-1', identifier: 'id-1' } as DotCMSContentlet,
+                uiState: { ...store.uiState(), isSidebarOpen: false },
+                sidebarOpenOverride: true,
+                canLock: false,
+                information: { status: ComponentStatus.LOADING, error: null, relatedContent: '0' },
+                activitiesStatus: { status: ComponentStatus.LOADING, error: null }
+            });
+
+            expect(store.isFullyLoaded()).toBe(false);
+
+            patchState(store, {
+                information: { status: ComponentStatus.LOADED, error: null, relatedContent: '0' },
+                activitiesStatus: { status: ComponentStatus.LOADED, error: null }
+            });
+
+            expect(store.isFullyLoaded()).toBe(true);
+        });
+    });
+
     describe('initializeNewContent', () => {
         beforeEach(() => {
             contentTypeService.getContentTypeWithRender.mockReturnValue(of(CONTENT_TYPE_MOCK));
@@ -347,6 +372,16 @@ describe('ContentFeature', () => {
             );
             workflowActionService.getByInode.mockReturnValue(of([]));
         });
+
+        // New content has no lock, so a sidebar opened only for the previous item is forgotten.
+        it('should forget a sidebar opened only for the previous item', fakeAsync(() => {
+            patchState(store, { sidebarOpenOverride: true });
+
+            store.initializeNewContent('testContentType');
+            tick();
+
+            expect(store.sidebarOpenOverride()).toBe(null);
+        }));
 
         it('should initialize new content successfully', fakeAsync(() => {
             store.initializeNewContent('testContentType');
@@ -435,6 +470,41 @@ describe('ContentFeature', () => {
             expect(store.currentContentActions()).toEqual(parseCurrentActions(mockActions));
             expect(store.state()).toBe(ComponentStatus.LOADED);
         }));
+
+        // The sidebar opened only for content locked by someone else belongs to that item: a
+        // different item goes back to the saved preference, while a save (same identifier, new
+        // inode) keeps it, so a sidebar the author closed stays closed (#38655).
+        describe('the sidebar opened only for one item', () => {
+            it('is forgotten when a different item loads', fakeAsync(() => {
+                patchState(store, {
+                    contentlet: { inode: 'old', identifier: 'other-id' } as DotCMSContentlet,
+                    sidebarOpenOverride: true
+                });
+                dotEditContentService.getContentById.mockReturnValue(
+                    of({ ...mockContentlet, identifier: 'id-1' })
+                );
+
+                store.initializeExistingContent({ inode: '123' });
+                tick();
+
+                expect(store.sidebarOpenOverride()).toBe(null);
+            }));
+
+            it('is kept when the same item reloads on a new inode (a save)', fakeAsync(() => {
+                patchState(store, {
+                    contentlet: { inode: 'old', identifier: 'id-1' } as DotCMSContentlet,
+                    sidebarOpenOverride: false
+                });
+                dotEditContentService.getContentById.mockReturnValue(
+                    of({ ...mockContentlet, identifier: 'id-1' })
+                );
+
+                store.initializeExistingContent({ inode: '123' });
+                tick();
+
+                expect(store.sidebarOpenOverride()).toBe(false);
+            }));
+        });
 
         it('should forget the previous lock permission when the new content lands', fakeAsync(() => {
             // Otherwise the new item renders with the previous item's permission until its

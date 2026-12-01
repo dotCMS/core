@@ -250,13 +250,13 @@ public class OpenAITranslationService extends AbstractTranslationService {
     * Executes the translation request to the AI API.
     */
    private JSONObject executeTranslation(final JSONObject promptJson, final AppConfig appConfig) {
-      Logger.info(this.getClass(), "promptJson: " + promptJson.toString(2) + "\n\n");
+      Logger.debug(this.getClass(), () -> "promptJson: " + promptJson.toString(2) + "\n\n");
 
       final JSONObject openAIResponse = APILocator.getDotAIAPI()
                 .getCompletionsAPI(appConfig)
                 .raw(promptJson, APILocator.systemUser().getUserId());
 
-        Logger.info(this.getClass(), "openAIResponse: " + openAIResponse.toString(2) + "\n\n");
+        Logger.debug(this.getClass(), () -> "openAIResponse: " + openAIResponse.toString(2) + "\n\n");
 
       return parseAIResponse(openAIResponse);
    }

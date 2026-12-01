@@ -74,7 +74,7 @@ public class UniqueFieldsTableCleaner {
 
             boolean hasUniqueField = hasUniqueField(contentType);
 
-            Logger.info(UniqueFieldsTableCleaner.class, "Has unique field: " + hasUniqueField);
+            Logger.debug(UniqueFieldsTableCleaner.class, () -> "Has unique field: " + hasUniqueField);
 
             if (hasUniqueField) {
                 uniqueFieldValidationStrategyResolver.get().cleanUp(contentlet, event.isDeleteAllVariant());

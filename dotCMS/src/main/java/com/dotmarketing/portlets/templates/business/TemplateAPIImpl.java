@@ -79,6 +79,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
@@ -1445,14 +1446,20 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 	}
 
 	/**
-	 * Default implementation for {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+	 * Default implementation for {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}.
+	 * <p>
+	 * A layout saved from the editor ({@code useHistory = false}) gets its version raised by one and one new
+	 * entry in each Container's history. A layout received through push publishing ({@code useHistory = true})
+	 * already carries the sender's version and histories, so it is stored exactly as sent: adding an entry here
+	 * would leave this copy one entry ahead of its sender, and the next push of the Template into or out of
+	 * this environment would then treat every existing Container as removed and delete its content.
 	 *
-	 * @param templateSaveParameters
-	 * @param user
-	 * @param respectFrontendRoles
-	 * @return
-	 * @throws DotDataException
-	 * @throws DotSecurityException
+	 * @param templateSaveParameters the new {@link Template}, its layout and how to compare it with the old one
+	 * @param user                   the {@link User} saving the Template
+	 * @param respectFrontendRoles   whether front-end roles are taken into account for permissions
+	 * @return the saved {@link Template}
+	 * @throws DotDataException     if the Template or the pages' content can't be saved
+	 * @throws DotSecurityException if the user can't edit the Template
 	 */
 	@Override
 	public Template saveAndUpdateLayout(final TemplateSaveParameters templateSaveParameters, final User user,
@@ -1472,7 +1479,8 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 			updateMultiTrees(templateSaveParameters, oldTemplateLayout.get(), user, respectFrontendRoles);
 		}
 
-		final TemplateLayout newTemplateLayout = reOrder(templateSaveParameters.getNewLayout());
+		final TemplateLayout newTemplateLayout = reOrder(templateSaveParameters.getNewLayout(),
+				!templateSaveParameters.isUseHistory());
 
 		if (!templateSaveParameters.isUseHistory()) {
 			newTemplateLayout.setVersion(oldTemplateLayout.map(templateLayout -> templateLayout.getVersion() + 1)
@@ -1515,17 +1523,35 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		return builder.build();
 	}
 
+	/**
+	 * Works out, for each Container instance of the old layout, where it went in the new one, using the
+	 * Containers' UUID histories. An instance found under another UUID is recorded as moved, and one not found
+	 * at all as removed, which deletes its content from the pages.
+	 * <p>
+	 * Exact history matches are found first, for every old instance. The old instances left without one then
+	 * get a second chance that tolerates histories inflated by receives before the fix of dotCMS/core#38689
+	 * (see {@link #matchesIgnoringInflatedHistory(List, List, int, Map)}), against the incoming instances no
+	 * exact match took.
+	 *
+	 * @param oldContainers      the Container instances of the stored layout
+	 * @param newContainers      the Container instances of the incoming layout
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's
+	 * @param builder            collects the moves and removals
+	 */
 	private static void addMoveAndRemoveChangesWithHistory(final List<ContainerUUID> oldContainers,
 														final List<ContainerUUID> newContainers,
 														final int layoutVersionDelta,
 														final LayoutChanges.Builder builder) {
-		oldContainers.stream().forEach(oldContainer -> {
-			final String uuid = getOldUUID(oldContainer);
+		final Map<ContainerUUID, ContainerUUID> matches = new IdentityHashMap<>();
+		oldContainers.forEach(oldContainer -> sameContainer(oldContainer, newContainers)
+				.filter(newContainer -> isMatch(oldContainer, newContainer, layoutVersionDelta))
+				.findAny()
+				.ifPresent(newContainer -> matches.put(oldContainer, newContainer)));
+		matches.putAll(matchesIgnoringInflatedHistory(oldContainers, newContainers, layoutVersionDelta, matches));
 
-			final Optional<ContainerUUID> newContainerUUIDMatch = newContainers.stream()
-					.filter(newContainer -> oldContainer.getIdentifier().equals(newContainer.getIdentifier()))
-					.filter(newContainer -> isMatch(oldContainer, newContainer, layoutVersionDelta))
-					.findAny();
+		oldContainers.forEach(oldContainer -> {
+			final String uuid = getOldUUID(oldContainer);
+			final Optional<ContainerUUID> newContainerUUIDMatch = Optional.ofNullable(matches.get(oldContainer));
 
 			if (newContainerUUIDMatch.isPresent() && !uuid.equals(newContainerUUIDMatch.get().getUUID())) {
 				builder.change(oldContainer.getIdentifier(), getOldUUID(oldContainer),
@@ -1536,6 +1562,29 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		});
 	}
 
+	/**
+	 * The instances of the incoming layout that belong to the same Container as the given old instance.
+	 *
+	 * @param oldContainer  an instance from the stored layout
+	 * @param newContainers the instances of the incoming layout
+	 * @return the incoming instances with the same Container identifier, in layout order
+	 */
+	private static Stream<ContainerUUID> sameContainer(final ContainerUUID oldContainer,
+													   final List<ContainerUUID> newContainers) {
+		return newContainers.stream()
+				.filter(newContainer -> oldContainer.getIdentifier().equals(newContainer.getIdentifier()));
+	}
+
+	/**
+	 * Tells whether a Container instance of the incoming layout is the same instance as one of the stored
+	 * layout. The incoming history must be longer by exactly the number of versions between the two layouts,
+	 * and must hold the stored instance's current UUID at the position where the stored history ends.
+	 *
+	 * @param oldContainer       the instance from the stored layout
+	 * @param newContainer       a candidate instance, of the same Container, from the incoming layout
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's
+	 * @return true when both are the same instance
+	 */
 	private static boolean isMatch(final ContainerUUID oldContainer, final ContainerUUID newContainer,
 								   final int layoutVersionDelta) {
 
@@ -1547,6 +1596,146 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 
 		return newHistoryUUIDs.size() == (oldHistorySize + layoutVersionDelta) &&
 				newHistoryUUIDs.get(oldHistoryLastIndex).equals(oldLastUUID);
+	}
+
+	/**
+	 * Matches the old instances that have no exact match, for layouts stored before the fix of
+	 * dotCMS/core#38689. Until then, every push publishing receive added one more copy of each Container's
+	 * current UUID to the end of its history without raising the layout's version. A receive did that to every
+	 * instance of the layout at once, so the extra copies are a property of a whole layout, on one side: the
+	 * stored layout (it was received before the fix) or the incoming one (it comes from an environment that
+	 * received it before the fix).
+	 * <p>
+	 * So a single offset is chosen for the whole layout: {@code +n} when the stored side carries {@code n}
+	 * extra entries, {@code -n} when the incoming side does. An offset is only possible when every instance of
+	 * that side ends with at least {@code n} repeats of its last UUID. Each possible offset pairs the leftover
+	 * instances (see {@link #isMatchWithOffset(ContainerUUID, ContainerUUID, int, int)}), keeping only pairs
+	 * where neither instance has another candidate; the offset that pairs the most wins. When two offsets pair
+	 * the same number, or none pairs any, nothing is matched and those instances are removed, as before the fix:
+	 * content may be lost then, but it is never put in the wrong place.
+	 * <p>
+	 * An incoming layout older than the stored one (a negative version delta) means both sides were edited
+	 * separately; histories can't be lined up then, so nothing is matched.
+	 *
+	 * @param oldContainers      the Container instances of the stored layout
+	 * @param newContainers      the Container instances of the incoming layout
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's
+	 * @param exactMatches       the exact matches already found, old instance to new instance
+	 * @return the extra matches, old instance to new instance
+	 */
+	private static Map<ContainerUUID, ContainerUUID> matchesIgnoringInflatedHistory(
+			final List<ContainerUUID> oldContainers, final List<ContainerUUID> newContainers,
+			final int layoutVersionDelta, final Map<ContainerUUID, ContainerUUID> exactMatches) {
+		if (layoutVersionDelta < 0) {
+			return Map.of();
+		}
+		final Set<ContainerUUID> claimed = Collections.newSetFromMap(new IdentityHashMap<>());
+		claimed.addAll(exactMatches.values());
+		final List<ContainerUUID> unmatchedOld = oldContainers.stream()
+				.filter(oldContainer -> !exactMatches.containsKey(oldContainer)).collect(Collectors.toList());
+		final List<ContainerUUID> unclaimedNew = newContainers.stream()
+				.filter(newContainer -> !claimed.contains(newContainer)).collect(Collectors.toList());
+		if (unmatchedOld.isEmpty() || unclaimedNew.isEmpty()) {
+			return Map.of();
+		}
+
+		final List<Integer> offsets = new ArrayList<>();
+		for (int extra = 1; extra <= minTrailingRepeats(oldContainers); extra++) {
+			offsets.add(extra);
+		}
+		for (int extra = 1; extra <= minTrailingRepeats(newContainers); extra++) {
+			offsets.add(-extra);
+		}
+
+		Map<ContainerUUID, ContainerUUID> best = Map.of();
+		boolean tie = false;
+		for (final int offset : offsets) {
+			final Map<ContainerUUID, ContainerUUID> pairs =
+					uniquePairs(unmatchedOld, unclaimedNew, layoutVersionDelta, offset);
+			if (pairs.size() > best.size()) {
+				best = pairs;
+				tie = false;
+			} else if (!pairs.isEmpty() && pairs.size() == best.size()) {
+				tie = true;
+			}
+		}
+		return tie ? Map.of() : best;
+	}
+
+	/**
+	 * Pairs old and new instances that match with the given offset, keeping a pair only when the old instance
+	 * has no other candidate and the new instance is no other old instance's candidate.
+	 *
+	 * @param oldContainers      the old instances still unmatched
+	 * @param newContainers      the new instances still unclaimed
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's
+	 * @param offset             extra entries per history: positive on the stored side, negative on the incoming
+	 * @return the unambiguous pairs, old instance to new instance
+	 */
+	private static Map<ContainerUUID, ContainerUUID> uniquePairs(final List<ContainerUUID> oldContainers,
+			final List<ContainerUUID> newContainers, final int layoutVersionDelta, final int offset) {
+		final Map<ContainerUUID, List<ContainerUUID>> candidates = new IdentityHashMap<>();
+		final Map<ContainerUUID, Integer> timesCandidate = new IdentityHashMap<>();
+		oldContainers.forEach(oldContainer -> {
+			final List<ContainerUUID> found = sameContainer(oldContainer, newContainers)
+					.filter(newContainer -> isMatchWithOffset(oldContainer, newContainer, layoutVersionDelta, offset))
+					.collect(Collectors.toList());
+			candidates.put(oldContainer, found);
+			found.forEach(newContainer -> timesCandidate.merge(newContainer, 1, Integer::sum));
+		});
+
+		final Map<ContainerUUID, ContainerUUID> pairs = new IdentityHashMap<>();
+		candidates.forEach((oldContainer, found) -> {
+			if (found.size() == 1 && timesCandidate.get(found.get(0)) == 1) {
+				pairs.put(oldContainer, found.get(0));
+			}
+		});
+		return pairs;
+	}
+
+	/**
+	 * Same as {@link #isMatch(ContainerUUID, ContainerUUID, int)} once the given number of extra trailing
+	 * entries is left out of one side's history: the stored one for a positive offset, the incoming one for a
+	 * negative offset. The caller has checked that every history of that side ends with that many repeats.
+	 *
+	 * @param oldContainer       the instance from the stored layout
+	 * @param newContainer       a candidate instance, of the same Container, from the incoming layout
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's, not negative
+	 * @param offset             extra entries per history: positive on the stored side, negative on the incoming
+	 * @return true when both are the same instance once the extra entries are left out
+	 */
+	private static boolean isMatchWithOffset(final ContainerUUID oldContainer, final ContainerUUID newContainer,
+											 final int layoutVersionDelta, final int offset) {
+		final List<String> oldHistoryUUIDs = oldContainer.getHistoryUUIDs();
+		final List<String> newHistoryUUIDs = newContainer.getHistoryUUIDs();
+		final int oldHistorySize = oldHistoryUUIDs.size();
+		final String oldLastUUID = oldHistoryUUIDs.get(oldHistorySize - 1);
+
+		if (newHistoryUUIDs.size() != oldHistorySize + layoutVersionDelta - offset) {
+			return false;
+		}
+		final int oldLastRealIndex = offset > 0 ? oldHistorySize - 1 - offset : oldHistorySize - 1;
+		return oldLastRealIndex >= 0 && oldLastRealIndex < newHistoryUUIDs.size()
+				&& newHistoryUUIDs.get(oldLastRealIndex).equals(oldLastUUID);
+	}
+
+	/**
+	 * The smallest number of trailing repeats among the given instances' histories: for a history ending
+	 * {@code [.., a, b, b, b]} that is 2, the copies of {@code b} after its first occurrence.
+	 *
+	 * @param containers Container instances of one layout
+	 * @return the smallest trailing-repeat count, 0 when any history has none
+	 */
+	private static int minTrailingRepeats(final List<ContainerUUID> containers) {
+		return containers.stream().mapToInt(container -> {
+			final List<String> historyUUIDs = container.getHistoryUUIDs();
+			final String lastUUID = historyUUIDs.get(historyUUIDs.size() - 1);
+			int repeats = 0;
+			for (int index = historyUUIDs.size() - 2; index >= 0 && historyUUIDs.get(index).equals(lastUUID); index--) {
+				repeats++;
+			}
+			return repeats;
+		}).min().orElse(0);
 	}
 
 
@@ -1583,10 +1772,15 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 	 * 	   Container A UUID= 3
 	 * </code>
 	 *
-	 * @param layout
-	 * @return
+	 * When {@code addToHistory} is true, each Container's new UUID is also added to the end of its history.
+	 * That is right for a layout saved from the editor, whose version is raised by one alongside. A layout
+	 * received through push publishing already carries the sender's histories and version, so nothing is added.
+	 *
+	 * @param layout       the layout to renumber; it is changed in place
+	 * @param addToHistory whether to add each Container's new UUID to its history
+	 * @return the same layout, renumbered
 	 */
-	private TemplateLayout reOrder(final TemplateLayout layout) {
+	private TemplateLayout reOrder(final TemplateLayout layout, final boolean addToHistory) {
 		final List<ContainerUUID> containers = getContainers(layout);
 
 		final Map<String,Integer> uuidByContainer = new HashMap<>();
@@ -1602,7 +1796,9 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 
 			uuidByContainer.put(containerUUID.getIdentifier(), maxUUID);
 			containerUUID.setUuid(maxUUID.toString());
-			containerUUID.addUUIDTOHistory(maxUUID.toString());
+			if (addToHistory) {
+				containerUUID.addUUIDTOHistory(maxUUID.toString());
+			}
 		});
 
 		return layout;

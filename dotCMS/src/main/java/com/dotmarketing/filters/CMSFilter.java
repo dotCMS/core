@@ -66,7 +66,7 @@ public class CMSFilter implements Filter {
                 return;
             }
             if (e.getClass().getCanonicalName().contains("ClientAbortException")) {
-                Logger.info(this.getClass(), "ClientAbortException: " + ((HttpServletRequest) req).getRequestURI());
+                Logger.debug(this.getClass(), "ClientAbortException: " + ((HttpServletRequest) req).getRequestURI());
                 Logger.debug(this.getClass(), "ClientAbortException: " + e.getMessage());
             } else {
                 throw e;

@@ -246,7 +246,7 @@ public class WorkflowHelper {
             try {
                 final WorkflowStep workflowStep = this.workflowAPI.findStep(stepCount.getKey());
                 if( archivedSchemes.contains(workflowStep.getSchemeId())){
-                    Logger.info(getClass(),()-> "Step with id "+ stepCount.getKey() + " is linked with an Archived WF and will be skipped." );
+                    Logger.debug(getClass(),()-> "Step with id "+ stepCount.getKey() + " is linked with an Archived WF and will be skipped." );
                     continue;
                 }
 
