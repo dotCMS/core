@@ -39,9 +39,9 @@ spec does not define or test them:
 
 ### User Story 1 - Show only inactive accounts (Priority: P1)
 
-*All stories in this spec are performed by a CMS Administrator; story 5 covers everyone else.*
+*"Administrator" in these stories means anyone who can open the Users portlet: CMS Administrators and users given the Users portlet. Story 5 covers who may use the filter.*
 
-A CMS Administrator reviewing access wants to see which accounts are deactivated, for example to
+An administrator reviewing access wants to see which accounts are deactivated, for example to
 delete stale accounts or to reactivate someone who returned. They open the Status chip, choose
 "Inactive", and the list shows only the deactivated accounts, across all pages, with the correct
 total.
@@ -117,30 +117,33 @@ stay applied.
 
 ---
 
-### User Story 5 - Non-administrators do not see the filter (Priority: P1)
+### User Story 5 - Everyone who opens the Users list can filter by status (Priority: P1)
 
-A user who can open the Users portlet but is not a CMS Administrator (for example, someone given
-access to the portlet to manage accounts) opens the list. The filter bar shows the search box and,
-when they are allowed it, the Role chip, but no Status chip.
+A user who can open the Users portlet, whether a CMS Administrator or someone given the portlet to
+manage accounts, opens the list. The Status chip is there for them, because the list already shows
+them which accounts are inactive (the "Inactive" badge). A back-end user who cannot open the Users
+portlet, and so only ever sees users' names and emails elsewhere (for example in a user picker),
+cannot use the status filter through the list service.
 
-**Why this priority**: The filter is meant for CMS Administrators only; showing it to anyone else
-is a defect, so this ships with story 1.
+**Why this priority**: Who may filter decides whether the feature is useful to the people managing
+accounts and whether account state leaks to anyone else, so it ships with story 1.
 
-**Independent Test**: Sign in as a user with Users-portlet access who is not a CMS Administrator,
-open the list, and check that there is no Status chip; sign in as a CMS Administrator and check that
-there is.
+**Independent Test**: Sign in as a user with Users-portlet access who is not a CMS Administrator and
+check that the Status chip is shown and filters; call the list service with a status as a back-end
+user without the Users portlet and check that it is refused.
 
 **Acceptance Scenarios**:
 
-1. **Given** a signed-in user who is a CMS Administrator, **When** they open the Users list, **Then** the Status chip is shown.
-2. **Given** a signed-in user who has access to the Users portlet but is not a CMS Administrator, **When** they open the Users list, **Then** the Status chip is not shown and the list shows active and inactive users, as today.
+1. **Given** a signed-in CMS Administrator, **When** they open the Users list, **Then** the Status chip is shown.
+2. **Given** a signed-in user who has the Users portlet but is not a CMS Administrator, **When** they open the Users list, **Then** the Status chip is shown and filtering by "Inactive" lists only inactive users.
+3. **Given** a back-end user without the Users portlet, **When** they ask the list service for a status, **Then** the request is refused.
 
 ### Edge Cases
 
 - A user is deactivated or reactivated from the edit dialog while the list is filtered by status: after saving, the list reloads and the user disappears from (or stays in) the list according to its new status.
 - An administrator deactivates or reactivates several users in a bulk action while filtered: the list reloads under the current filter.
 - The status filter is combined with criteria that match nobody: the list shows its existing empty state, and the chips stay as they are so the user can clear them. A dedicated "no users match" empty state for filtered lists is out of scope (the list has never had one; it would cover search and the Role chip too).
-- A caller of the list service who is not a CMS Administrator (see FR-008) asks for a status by calling the service directly: the request is rejected, even if the caller can open the Users portlet.
+- A back-end user without the Users portlet (see FR-008) asks the list service for a status directly: the request is rejected, whatever the value.
 - A caller sends a status value other than the two allowed: the request is rejected as invalid rather than ignored.
 - Existing callers of the list service that do not send a status (user pickers, the permissions screen, other portlets) get exactly the same results as before this change.
 - The system user and accounts being deleted stay excluded whatever the status, as they are today; the anonymous and default users follow the existing include rules.
@@ -149,14 +152,14 @@ there is.
 
 ### Functional Requirements
 
-- **FR-001**: The Users list MUST show a "Status" chip filter next to the Role chip to CMS Administrators only. For any other user who can open the Users portlet the Status chip MUST NOT be shown at all (not shown disabled), and the list behaves exactly as it does today.
+- **FR-001**: The Users list MUST show a "Status" chip filter next to the Role chip to every user who can open the Users portlet.
 - **FR-002**: The Status chip MUST offer exactly three options, in this order: "All", "Active", "Inactive". Only one can be selected at a time, and "All" is selected when the list opens.
 - **FR-003**: When "All" is selected the chip MUST show only its title ("Status"), with no value and no remove button, the same way the Role chip behaves when "All access" is selected. When "Active" or "Inactive" is selected the chip MUST show the title, the selected value and a remove button.
 - **FR-004**: Choosing "Active" MUST list only users who can sign in; choosing "Inactive" MUST list only users who have been deactivated; choosing "All" or pressing remove MUST list both.
 - **FR-005**: The filtering MUST be done by the server across the whole user set, not on the rows of the current page, so that the total count, the page count and every page reflect the filter.
 - **FR-006**: Changing the status MUST send the list back to page 1 and keep the current search term, access filter and sort.
 - **FR-007**: The status filter MUST combine with the search term and the access filter (a user is listed only if it matches all of them).
-- **FR-008**: The list service MUST accept the status criterion only from CMS Administrators, the same audience that sees the chip (FR-001). Any other caller asking for a status, including users with access to the Users portlet who are not CMS Administrators, MUST be refused with a "forbidden" answer, consistent with how the role filter is refused today.
+- **FR-008**: The list service MUST accept the status criterion only from callers who are already allowed to see account status in the list results: CMS Administrators and users with access to the Users portlet. Any other caller asking for a status MUST be refused with a "forbidden" answer, checked before the value, consistent with how the role filter is refused today.
 - **FR-009**: The status criterion MUST be optional. When it is absent the list service MUST return exactly what it returns today, so existing callers are unaffected.
 - **FR-010**: A status value other than active or inactive MUST be rejected as a bad request.
 - **FR-011**: The API documentation of the list service MUST describe the new criterion, its allowed values, its default and who may use it.
@@ -176,7 +179,7 @@ there is.
 - **SC-002**: With the filter set to "Inactive", 100% of the listed users are inactive and 0 inactive users are missing, including when the result spans several pages.
 - **SC-003**: The total shown with a status selected equals the number of users of that status that match the other criteria.
 - **SC-004**: Every existing caller of the users list that does not use the new criterion returns the same results as before the change.
-- **SC-005**: Only CMS Administrators can filter the list by status, whether through the chip or by calling the list service directly.
+- **SC-005**: A back-end user who cannot open the Users portlet cannot learn, through the list service, which accounts are inactive.
 
 ## Assumptions
 
@@ -185,7 +188,7 @@ there is.
   showed the "No users match your search" state assumed by the issue does not exist on this list).
 
 - "Active" and "Inactive" mean the existing account-active flag that the edit dialog toggles and that the list already shows as the "Inactive" badge; no new status (locked, pending, expired) is introduced.
-- Only CMS Administrators see the Status chip (FR-001). Users who reach the Users portlet without being CMS Administrators keep today's filter bar unchanged.
+- Everyone who can open the Users portlet sees the Status chip (FR-001). They already see the "Inactive" badge, so the filter shows them nothing new. Decided by the developer on 2026-12-01, reverting an earlier CMS-Administrator-only decision.
 - The status selection is not stored in the URL or in browser storage, matching the Role chip.
 - Labels are added in English only, the same as the Role chip labels; other languages fall back to English until translated.
 - The filter does not change the row content or the existing "Inactive" badge.

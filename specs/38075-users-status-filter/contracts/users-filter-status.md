@@ -14,22 +14,22 @@ before (same rows, same total, same `Link` header).
 OpenAPI `@Parameter` description (to add on `UserResource.filter`):
 
 > Restrict results to users with this account status: `active` (can sign in) or `inactive`
-> (deactivated). Omit to include both. Requires CMS Administrator (403 otherwise); any other value
-> returns 400.
+> (deactivated). Omit to include both. Requires CMS Administrator or access to the Users
+> portlet (403 otherwise); any other value returns 400.
 
 ## Responses
 
 | Case | Status | Body |
 |------|--------|------|
 | No `status` | 200 | Unchanged |
-| `status=active`, CMS Admin | 200 | Only users with `active: true`; `pagination.totalEntries` counts only them |
-| `status=inactive`, CMS Admin | 200 | Only users with `active: false`; `pagination.totalEntries` counts only them |
-| `status=…`, not CMS Admin (incl. Users/Roles portlet users) | 403 | Standard forbidden error |
-| `status=foo`, CMS Admin | 400 | Standard bad-request error naming the allowed values |
+| `status=active`, CMS Admin or Users portlet | 200 | Only users with `active: true`; `pagination.totalEntries` counts only them |
+| `status=inactive`, CMS Admin or Users portlet | 200 | Only users with `active: false`; `pagination.totalEntries` counts only them |
+| `status=…`, back-end user without the Users portlet and not CMS Admin | 403 | Standard forbidden error, whatever the value |
+| `status=foo`, CMS Admin or Users portlet | 400 | Standard bad-request error naming the allowed values |
 | Status combined with `query`, `roleKey`/`roleId`, `orderby`, `direction`, `page`, `per_page` | 200 | Intersection of all criteria, in the requested order |
 
 The `@Operation` 403 response description gains "or a status filter requested without CMS
-Administrator". `openapi.yaml` is regenerated and committed with the Java change.
+Administrator or Users portlet access". `openapi.yaml` is regenerated and committed with the Java change.
 
 ## Example
 
@@ -39,7 +39,7 @@ GET /api/v1/users/filter?status=inactive&roleKey=DOTCMS_BACK_END_USER&orderby=la
 
 ## UI contract (Users portlet)
 
-- Chip `dot-users-filter-status` is rendered only when `GlobalStore.loggedUser()?.admin === true`.
+- Chip `dot-users-filter-status` is rendered for everyone who can open the Users portlet.
 - Options, in order, from `Language.properties`: `users.filter.status.all`, `users.filter.status.active`,
   `users.filter.status.inactive`; title `users.filter.status`.
 - "All" sends no `status`; "Active"/"Inactive" send `status=active` / `status=inactive`.
