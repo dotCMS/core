@@ -22,7 +22,9 @@ package org.apache.velocity.util.introspection;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -36,6 +38,8 @@ import org.apache.velocity.util.RuntimeServicesAware;
 
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
+import com.dotcms.rendering.velocity.viewtools.content.LazyLoaderContentMap;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 
@@ -109,8 +113,9 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * Resolves a method call. On content, site, container, template, folder and identifier objects, a call that would
      * change the object is resolved to a method that ignores the call, unless the object is the one
      * {@link TemplateEditableObject} names or {@link FeatureFlagName#FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS} is on.
-     * On the same terms, a read method on these objects that returns a date, map, collection or array, such as a
-     * content object's {@code getMap()}, returns a copy of it; see {@link #readOnlyValue(Object, Object)}.
+     * On the same terms, a read method on these objects, or on the content map wrappers templates receive (see
+     * {@link #copiesReads(Class)}), that returns a date, map, collection or array, such as a content object's
+     * {@code getMap()}, returns a copy of it; see {@link #readOnlyValue(Object, Object)}.
      *
      * @param obj object the method is called on
      * @param methodName name of the method
@@ -130,7 +135,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         {
             return new ReadOnlyModelMethod(method, i);
         }
-        if (SecureIntrospectorImpl.isModelType(obj.getClass()))
+        if (copiesReads(obj.getClass()))
         {
             return new ModelReadMethod(method);
         }
@@ -138,8 +143,8 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
-     * Resolves a property read. On the model types the value read is copied on the same terms as the result of a read
-     * method; see {@link #getMethod(Object, String, Object[], Info)}.
+     * Resolves a property read. On the model types and the content map wrappers the value read is copied on the same
+     * terms as the result of a read method; see {@link #getMethod(Object, String, Object[], Info)}.
      *
      * @param obj object the property is read from
      * @param identifier property name
@@ -150,7 +155,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     public VelPropertyGet getPropertyGet(Object obj, String identifier, Info i) throws Exception
     {
         final VelPropertyGet getter = super.getPropertyGet(obj, identifier, i);
-        if (getter != null && SecureIntrospectorImpl.isModelType(obj.getClass()))
+        if (getter != null && copiesReads(obj.getClass()))
         {
             return new ModelReadGetter(getter);
         }
@@ -178,19 +183,59 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         return setter;
     }
 
+    /**
+     * Wrappers templates receive in place of a content object, such as {@code $dotContentMap} or what the content
+     * tool's {@code find} and {@code load} return. Their reads hand out values the content object holds, so they are
+     * copied like reads on the model types.
+     */
+    private static final List<Class<?>> CONTENT_WRAPPERS = List.of(ContentMap.class, LazyLoaderContentMap.class);
+
+    /**
+     * Tells whether what a template reads from an object of this class goes through
+     * {@link #readOnlyValue(Object, Object)}: the model types and the {@link #CONTENT_WRAPPERS}.
+     *
+     * @param clazz the class of the object a template reads from
+     * @return {@code true} if values read from it are copied when they could be changed in place
+     */
+    private static boolean copiesReads(final Class<?> clazz)
+    {
+        return SecureIntrospectorImpl.isModelType(clazz)
+                || CONTENT_WRAPPERS.stream().anyMatch(wrapper -> wrapper.isAssignableFrom(clazz));
+    }
+
     /** Class and method pairs already logged, so each refusal is logged once. */
     private static final Set<String> LOGGED_REFUSALS = ConcurrentHashMap.newKeySet();
 
     /**
      * Tells whether template code may change this object now: the flag is on, or the object is the one the current
-     * {@link TemplateEditableObject} scope names.
+     * {@link TemplateEditableObject} scope names. For a content map wrapper, the object checked is the content it
+     * wraps, so a workflow action's Velocity still changes its content through {@code $dotContentMap}.
      *
-     * @param target the object about to be changed
+     * @param target the object about to be changed or read from
      * @return {@code true} if the change may go ahead
      */
     private static boolean mayChange(final Object target)
     {
-        return TemplateEditableObject.isEditable(target) || allowsModelMutators();
+        return TemplateEditableObject.isEditable(contentOf(target)) || allowsModelMutators();
+    }
+
+    /**
+     * Returns the content object a content map wrapper stands for, or the object itself for anything else.
+     *
+     * @param target an object template code reads from or changes
+     * @return the wrapped {@link com.dotmarketing.portlets.contentlet.model.Contentlet}, or {@code target}
+     */
+    private static Object contentOf(final Object target)
+    {
+        if (target instanceof ContentMap)
+        {
+            return ((ContentMap) target).getContentObject();
+        }
+        if (target instanceof LazyLoaderContentMap)
+        {
+            return ((LazyLoaderContentMap) target).getContentObject();
+        }
+        return target;
     }
 
     /**
@@ -359,12 +404,15 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
 
     /**
      * Copies a value and the values nested in it. A container met twice is copied once, so shared and circular
-     * references stay shared in the copy rather than being followed without end.
+     * references stay shared in the copy rather than being followed without end. A {@link HashMap} or
+     * {@link ArrayList}, subclasses included, is copied as the same class; other maps and collections become a
+     * {@link LinkedHashMap}, {@link LinkedHashSet} or {@link ArrayList}.
      *
      * @param value  the value to copy
      * @param copies the containers already copied, by identity
      * @return the copy, or the value itself if it is not of a copied type
      */
+    @SuppressWarnings("unchecked")
     private static Object copyOf(final Object value, final Map<Object, Object> copies)
     {
         if (value instanceof Date)
@@ -380,11 +428,28 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         {
             return copied;
         }
+        if (value instanceof HashMap)
+        {
+            // A clone keeps the map's class, so a subclass that renders its own text, such as the map a key/value
+            // field returns, renders the same
+            final Map<Object, Object> copy = (Map<Object, Object>) ((HashMap<?, ?>) value).clone();
+            copies.put(value, copy);
+            copy.replaceAll((key, nested) -> copyOf(nested, copies));
+            return copy;
+        }
         if (value instanceof Map)
         {
             final Map<Object, Object> copy = new LinkedHashMap<>();
             copies.put(value, copy);
             ((Map<?, ?>) value).forEach((key, nested) -> copy.put(key, copyOf(nested, copies)));
+            return copy;
+        }
+        if (value instanceof ArrayList)
+        {
+            // Kept as the same class for the same reason, for example a tag field's list
+            final List<Object> copy = (List<Object>) ((ArrayList<?>) value).clone();
+            copies.put(value, copy);
+            copy.replaceAll(nested -> copyOf(nested, copies));
             return copy;
         }
         if (value instanceof Collection)

@@ -17,7 +17,15 @@ import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.mock.request.MockAttributeRequest;
+import com.dotcms.ai.util.VelocityContextFactory;
+import com.dotcms.contenttype.model.field.DateTimeField;
+import com.dotcms.contenttype.model.field.KeyValueField;
+import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+import com.dotcms.rendering.velocity.viewtools.content.BinaryMap;
+import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
+import com.dotcms.rendering.velocity.viewtools.content.LazyLoaderContentMap;
+import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
 import com.dotmarketing.util.Config;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
@@ -487,6 +495,111 @@ public class SecureIntrospectorRenderTest {
         } catch (final IllegalStateException expected) {
             assertFalse("a scope never outlives its block", TemplateEditableObject.isEditable(outer));
         }
+    }
+
+    /**
+     * Template code cannot change a value the content object holds through {@code $dotContentMap}, the content
+     * wrapper templates receive: not a date field, a date or map that is not a field, nor the map a key/value field
+     * holds, whether read as a property or with {@code get}. The wrapper the content tool's {@code load} hands out
+     * behaves the same. The template can still change its own copy.
+     */
+    @Test
+    public void template_cannot_change_values_through_the_content_map() throws Exception {
+        final Contentlet content = findContent(newContentWithDateAndKeyValue().getInode());
+        assertSame(content, findContent(content.getInode()));
+        final Date posted = (Date) content.get("posted");
+        final long postedTime = posted.getTime();
+        final Date modDate = content.getModDate();
+        final long modTime = modDate.getTime();
+        final Map<String, Object> note = new LinkedHashMap<>(Map.of("k", "original"));
+        content.getMap().put("note", note);
+
+        final Context ctx = VelocityContextFactory.getMockContext(content);
+        ctx.put("lazy", new LazyLoaderContentMap(() -> (ContentMap) ctx.get("dotContentMap")));
+        final String rendered = VelocityUtil.eval("$dotContentMap.posted.setTime(0)"
+                + "$dotContentMap.get('posted').setTime(0)"
+                + "$dotContentMap.modDate.setTime(0)"
+                + "$dotContentMap.get('modDate').setTime(0)"
+                + "$dotContentMap.note.put('k', 'changed')"
+                + "$dotContentMap.get('note').put('k', 'changed')"
+                + "$dotContentMap.kv.map.put('a', 'changed')"
+                + "$lazy.posted.setTime(0)$lazy.get('note').put('k', 'changed')"
+                + "#set($local = $dotContentMap.note)#if($local.put('k', 'local'))#end|$local.k", ctx);
+
+        assertTrue("a template still changes its own copy; rendered: " + rendered, rendered.trim().endsWith("|local"));
+        assertEquals(postedTime, posted.getTime());
+        assertEquals(modTime, modDate.getTime());
+        assertEquals("original", note.get("k"));
+        final Contentlet reread = findContent(content.getInode());
+        assertEquals(postedTime, ((Date) reread.get("posted")).getTime());
+        assertFalse("stored key/value: " + reread.get("kv"), String.valueOf(reread.get("kv")).contains("changed"));
+    }
+
+    /**
+     * Regression: what {@code $dotContentMap} renders for a date, a key/value field and a value that is not a field
+     * is unchanged, including the key/value field's own text form.
+     */
+    @Test
+    public void content_map_values_still_render() throws Exception {
+        final Contentlet content = findContent(newContentWithDateAndKeyValue().getInode());
+        final Context ctx = VelocityContextFactory.getMockContext(content);
+        final ContentMap map = (ContentMap) ctx.get("dotContentMap");
+        final String expected = "[" + map.get("posted") + "][" + map.get("kv") + "][" + map.get("modDate") + "]["
+                + ((Map<?, ?>) map.get("kv")).get("a") + "]";
+
+        final String rendered = VelocityUtil.eval(
+                "[$dotContentMap.posted][$dotContentMap.kv][$dotContentMap.modDate][$dotContentMap.kv.a]", ctx);
+
+        assertEquals(expected, rendered.trim());
+    }
+
+    /**
+     * Within a workflow action's editable scope, template code still changes the values the content object holds
+     * through {@code $dotContentMap}, as it did before.
+     */
+    @Test
+    public void editable_scope_still_changes_values_through_the_content_map() throws Exception {
+        final Contentlet content = newContentWithDateAndKeyValue();
+        final Map<String, Object> note = new LinkedHashMap<>(Map.of("k", "original"));
+        content.getMap().put("note", note);
+        final Date posted = (Date) content.get("posted");
+        final Context ctx = VelocityContextFactory.getMockContext(content);
+
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(content)) {
+            VelocityUtil.eval("$dotContentMap.posted.setTime(5)$dotContentMap.get('note').put('k', 'changed')", ctx);
+        }
+
+        assertEquals(5L, posted.getTime());
+        assertEquals("changed", note.get("k"));
+    }
+
+    /**
+     * Template code cannot change a file's stored metadata through the binary wrapper a content map hands out for a
+     * binary field.
+     */
+    @Test
+    public void template_cannot_change_binary_metadata() throws Exception {
+        final Contentlet file = FileAssetDataGen.createFileAsset(
+                APILocator.getFolderAPI().findSystemFolder(), "binary-map-meta", ".txt");
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("b", new BinaryMap(file, file.getContentType().fieldMap().get(FileAssetAPI.BINARY_FIELD), ctx));
+
+        VelocityUtil.eval("$b.meta.put('templateMarker', 'changed')$b.getMeta().put('templateMarker', 'changed')", ctx);
+
+        assertNull(file.getBinaryMetadata(FileAssetAPI.BINARY_FIELD).getMap().get("templateMarker"));
+    }
+
+    /** Saves a content item with a date field ({@code posted}) and a key/value field ({@code kv}). */
+    private static Contentlet newContentWithDateAndKeyValue() {
+        final Field title = new FieldDataGen().name("title").velocityVarName("title").next();
+        final Field posted = new FieldDataGen().defaultValue(null).type(DateTimeField.class).name("posted")
+                .velocityVarName("posted").next();
+        final Field keyValue = new FieldDataGen().defaultValue(null).type(KeyValueField.class).name("kv")
+                .velocityVarName("kv").next();
+        final ContentType type = new ContentTypeDataGen().fields(List.of(title, posted, keyValue)).nextPersisted();
+        return new ContentletDataGen(type).setProperty("title", "Original title")
+                .setProperty("posted", new Date(3_000_000L))
+                .setProperty("kv", "{\"a\":\"1\"}").nextPersisted();
     }
 
     /**
