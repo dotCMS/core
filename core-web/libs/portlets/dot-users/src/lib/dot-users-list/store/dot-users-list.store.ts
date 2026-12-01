@@ -38,6 +38,9 @@ export const USERS_FILTER_BACKEND = 'DOTCMS_BACK_END_USER';
 export const USERS_FILTER_FRONTEND = 'DOTCMS_FRONT_END_USER';
 export const USERS_FILTER_CMS_ADMIN = 'CMS Administrator';
 
+/** Value of the Status chip: `''` is `All` (no status filter). */
+export type DotUsersStatusFilter = '' | 'active' | 'inactive';
+
 export interface DotUsersListState {
     users: DotUserListItem[];
     selectedUsers: DotUserListItem[];
@@ -63,6 +66,12 @@ export interface DotUsersListState {
      * component), as the portlet menu itself only updates on reload.
      */
     canFilterByRole: boolean;
+    /**
+     * Account status that constrains the list: `active`, `inactive`, or
+     * empty string for both (the `All` option of the Status chip, which
+     * only CMS Administrators see).
+     */
+    statusFilter: DotUsersStatusFilter;
     sortField: string;
     sortOrder: DotUsersListSortDirection;
     status: ComponentStatus;
@@ -85,6 +94,7 @@ const initialState: DotUsersListState = {
     filter: '',
     roleFilter: '',
     canFilterByRole: false,
+    statusFilter: '',
     sortField: 'lastLoginDate',
     sortOrder: 'DESC',
     status: ComponentStatus.INIT,
@@ -100,6 +110,7 @@ const initialState: DotUsersListState = {
 type ListQueryStoreSnapshot = {
     filter: () => string;
     roleFilter: () => string;
+    statusFilter: () => DotUsersStatusFilter;
     page: () => number;
     rows: () => number;
     sortField: () => string;
@@ -110,6 +121,7 @@ function buildFilterParams(store: ListQueryStoreSnapshot, includeRoles = true) {
     return {
         filter: store.filter() || undefined,
         roleKey: store.roleFilter() || undefined,
+        status: store.statusFilter() || undefined,
         page: store.page(),
         perPage: store.rows(),
         orderBy: store.sortField(),
@@ -246,6 +258,16 @@ export const DotUsersListStore = signalStore(
 
             setRoleFilter(roleFilter: string) {
                 patchState(store, { roleFilter, page: 1 });
+                loadUsers();
+            },
+
+            /**
+             * Narrows the list to one account status (`''` for both), back
+             * on page 1 like any other filter change; search, role filter
+             * and sort are kept.
+             */
+            setStatusFilter(statusFilter: DotUsersStatusFilter) {
+                patchState(store, { statusFilter, page: 1 });
                 loadUsers();
             },
 

@@ -209,9 +209,15 @@ export interface DotUsersPaginatedParams {
      * System role key to constrain the result set to users who hold that role
      * (e.g. `DOTCMS_BACK_END_USER`, `DOTCMS_FRONT_END_USER`). The backend
      * accepts it repeatably or as a comma-separated list; the FE currently
-     * uses a single value from the "Filter by" chip.
+     * uses a single value from the "Role" chip.
      */
     roleKey?: string;
+    /**
+     * Account status to constrain the result set to: `active` users can
+     * sign in, `inactive` users were deactivated. Omit for both. The
+     * backend accepts it from CMS Administrators only (403 otherwise).
+     */
+    status?: 'active' | 'inactive';
     /**
      * Ask the backend to inline each row's directly assigned roles as
      * `roles: DotUserListRole[]` (#37236). Additive — omitting the flag
@@ -242,6 +248,7 @@ export class DotUsersService {
             ['includeanonymous', params.includeAnonymous ? 'true' : undefined],
             ['includedefault', params.includeDefault ? 'true' : undefined],
             ['roleKey', params.roleKey],
+            ['status', params.status],
             ['includeRoles', params.includeRoles ? 'true' : undefined]
         ];
 
