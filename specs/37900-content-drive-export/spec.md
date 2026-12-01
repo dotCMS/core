@@ -90,8 +90,8 @@ CSV.
    **Then** exactly the matching contentlets that view lists are exported.
 9. **Given** a filter-mode export, **When** it finishes, **Then** a single CSV (not a zip) named
    `<ContentType>_contents_<M_d_yyyy>.csv` downloads, and a toast reports the number of rows.
-10. **Given** an export is running, **When** the user looks at the Export button, **Then** it shows a
-   loading state and cannot be clicked again until the export ends.
+10. **Given** an export is running, **When** the user looks at Drive, **Then** the status toast says
+   the export is being prepared, and the Export button cannot be clicked again until it ends.
 11. **Given** a filter-mode export with a text filter whose search has to scan more rows than the
    database scan budget (`BROWSER_DB_MAX_SCAN_ROWS`, 50,000 by default), **When** it is exported,
    **Then** every matching row is in the CSV. The integration test can lower that property instead
@@ -520,7 +520,9 @@ file.
   with a selection). The Action Center MUST NOT list an Export row. With more items
   selected than the configured selection limit (FR-004a), the button MUST be disabled and tell the
   user that at most that many items can be exported at once.
-- **FR-036**: While an export runs, the Export button MUST show a loading state and be disabled.
+- **FR-036**: While an export runs, the Export button MUST be disabled, and Drive MUST report the
+  export in its status toast ("Preparing the export…"), as it reports uploads and other runs. The
+  button shows no spinner of its own (changed in the PR review, 2026-12-01).
 - **FR-037**: On success, the browser MUST download the file under the server's file name, and a
   toast MUST report the number of items and CSV files exported.
 - **FR-038**: On a "no content" response the toast MUST say there is nothing to export. On a
