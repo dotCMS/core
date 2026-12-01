@@ -181,7 +181,7 @@ public abstract class ImageFilter implements ImageFilterIf {
             Try.run(() -> APILocator.getRequestCostAPI().incrementCost(Price.IMAGE_FILTER_TRANSFORM,
                             overwriteMethod.get(), new Object[]{resultFile.toPath()}))
                     .onFailure(e -> Logger.debug(ImageFilter.class,
-                            "Unable to increment request cost (CDI may not be initialized): " + e.getMessage()));
+                            () -> "Unable to increment request cost (CDI may not be initialized): " + e.getMessage()));
         }
 
 		return overwrite;

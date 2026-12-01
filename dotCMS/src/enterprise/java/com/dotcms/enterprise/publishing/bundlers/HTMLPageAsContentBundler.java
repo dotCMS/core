@@ -161,7 +161,7 @@ public class HTMLPageAsContentBundler implements IBundler {
 			luceneQuery.append(" ) ");
 		}
 
-		Logger.debug(HTMLPageAsContentBundler.class,luceneQuery.toString());
+		Logger.debug(HTMLPageAsContentBundler.class,() -> luceneQuery.toString());
 
 		final long defaultLanguage = this.langAPI.getDefaultLanguage().getId();
 		for (final Long languageId : getSortedConfigLanguages(this.config, defaultLanguage)) {

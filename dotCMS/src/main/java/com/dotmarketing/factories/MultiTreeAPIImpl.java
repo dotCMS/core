@@ -499,7 +499,7 @@ public class MultiTreeAPIImpl implements MultiTreeAPI {
     public void deletePersonalizationForPage(final String pageId, final String personalization,
             final String variantName) throws DotDataException {
 
-        Logger.debug(this, "Removing personalization for: " + pageId +
+        Logger.debug(this, () -> "Removing personalization for: " + pageId +
                                 ", personalization: " + personalization);
         final List<MultiTree> pageMultiTrees = this.getMultiTreesByPersonalizedPage(pageId,
                 personalization, variantName);
@@ -1410,8 +1410,8 @@ public class MultiTreeAPIImpl implements MultiTreeAPI {
             try {
                 contentlet = contentletAPI.findContentletByIdentifierAnyLanguageAnyVariant(multiTree.getContentlet());
             } catch (DotDataException  | DotContentletStateException e) {
-                Logger.debug(this.getClass(), "invalid contentlet on multitree:" + multiTree
-                        + ", msg: " + e.getMessage(), e);
+                Logger.debug(this.getClass(), e, () -> "invalid contentlet on multitree:" + multiTree
+                        + ", msg: " + e.getMessage());
                 Logger.warn(this.getClass(), "invalid contentlet on multitree:" + multiTree);
             }
 

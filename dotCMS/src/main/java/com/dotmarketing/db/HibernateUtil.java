@@ -744,13 +744,13 @@ public class HibernateUtil {
                         out.append(new String(b, 0, n));
                     }
                     Logger.debug(HibernateUtil.class,
-                            "Loading Hibernate Mapping from: " + plugin.getName());
+                            () -> "Loading Hibernate Mapping from: " + plugin.getName());
                     cfg.addXML(out.toString());
                 }
             } catch (IOException e) {
-                Logger.debug(HibernateUtil.class, "IOException: " + e.getMessage(), e);
+                Logger.debug(HibernateUtil.class, e, () -> "IOException: " + e.getMessage());
             } catch (MappingException e) {
-                Logger.debug(HibernateUtil.class, "MappingException: " + e.getMessage(), e);
+                Logger.debug(HibernateUtil.class, e, () -> "MappingException: " + e.getMessage());
             }
         }
         Logger.debug(HibernateUtil.class, "Done loading Hibernate Mappings from plugins ");

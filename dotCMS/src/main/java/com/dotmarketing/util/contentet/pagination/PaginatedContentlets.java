@@ -154,7 +154,7 @@ public class PaginatedContentlets implements Iterable<Contentlet>, AutoCloseable
         // Decide whether to use Scroll API based on total hits
         if (totalHits > this.scrollApiThreshold) {
             Logger.debug(this.getClass(),
-                String.format("Result set size (%d) exceeds threshold (%d). Using Scroll API for query: %s",
+                () -> String.format("Result set size (%d) exceeds threshold (%d). Using Scroll API for query: %s",
                     totalHits, this.scrollApiThreshold, luceneQuery));
             useScrollApi = true;
 
@@ -195,7 +195,7 @@ public class PaginatedContentlets implements Iterable<Contentlet>, AutoCloseable
         final List<ContentletSearch> batch = contentletScroll.nextBatch();
 
         Logger.debug(this.getClass(),
-                String.format("Scroll API ready: totalHits=%d, firstBatchSize=%d",
+                () -> String.format("Scroll API ready: totalHits=%d, firstBatchSize=%d",
                         contentletScroll.getTotalHits(), batch.size()));
 
         return batch.stream()

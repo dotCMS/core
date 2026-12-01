@@ -374,7 +374,7 @@ public class AWSS3Publisher extends Publisher {
 
                                 final TreeSet<LanguageFolder> languagesFolders = getLanguageFolders(
                                         hostFolder);
-                                Logger.debug(this.getClass(), String.format("Pushed languages: %s", languagesFolders.stream().map(lang -> lang.getLanguage()).collect(Collectors.toList())));
+                                Logger.debug(this.getClass(), () -> String.format("Pushed languages: %s", languagesFolders.stream().map(lang -> lang.getLanguage()).collect(Collectors.toList())));
                                 //For each language.
                                 for (LanguageFolder languageFolder : languagesFolders) {
                                     //For each file under i.e. /live/demo.dotcms.com/1/
