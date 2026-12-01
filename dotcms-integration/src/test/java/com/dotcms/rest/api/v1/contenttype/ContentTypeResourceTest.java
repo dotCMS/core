@@ -31,6 +31,7 @@ import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
+import com.dotcms.mock.response.MockHeaderResponse;
 import com.dotcms.rest.EmptyHttpResponse;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityPaginatedDataView;
@@ -61,6 +62,8 @@ import com.tngtech.java.junit.dataprovider.DataProvider;
 import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import com.tngtech.java.junit.dataprovider.UseDataProvider;
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -69,6 +72,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
@@ -886,6 +891,81 @@ public class ContentTypeResourceTest {
         } finally {
             types.forEach(ContentTypeDataGen::remove);
         }
+    }
+
+    /**
+     * Method to test: {@link ContentTypeResource#getPagesContentTypes}
+     * Given Scenario: a page's container accepts three types whose names share a search text and
+     * one that does not; the palette reads the first page of the search, two at a time, limited
+     * to two base types, then follows the {@code next} link from the Link header. The search text
+     * is tried plain and with an apostrophe (#38742)
+     * ExpectedResult: the {@code next} link returns the second page of the same search: the third
+     * match by name, with the same total
+     */
+    @Test
+    public void test_getPagesContentTypes_nextLinkReturnsTheNextPageOfTheSameSearch() throws Exception {
+
+        for (final String searchText : List.of("Link Search " + System.currentTimeMillis(),
+                "Editor's Link " + System.currentTimeMillis())) {
+
+            final List<ContentType> matches = new ArrayList<>();
+            for (final String letter : List.of("B", "C", "A")) {
+                matches.add(new ContentTypeDataGen().name(searchText + " " + letter).nextPersisted());
+            }
+            final ContentType unrelated = new ContentTypeDataGen()
+                    .name("Unrelated " + System.currentTimeMillis()).nextPersisted();
+            final List<ContentType> all = new ArrayList<>(matches);
+            all.add(unrelated);
+
+            try {
+                final String pageId = publishPageAccepting(all);
+                final MockHeaderResponse firstPageResponse = new MockHeaderResponse(new EmptyHttpResponse());
+                new ContentTypeResource().getPagesContentTypes(getHttpRequest(), firstPageResponse,
+                        pageId, "-1", searchText, 1, 2, "name", "ASC", List.of("CONTENT", "WIDGET"), null);
+
+                final ResponseEntityPaginatedDataView nextPage = followNextLink(firstPageResponse);
+
+                final String lastMatchByName = matches.stream()
+                        .max(Comparator.comparing(ContentType::name))
+                        .map(ContentType::variable)
+                        .orElseThrow();
+                assertEquals("Next page for '" + searchText + "'",
+                        List.of(lastMatchByName), variablesOf(nextPage));
+                assertEquals("Total for '" + searchText + "'",
+                        3L, nextPage.getPagination().getTotalEntries());
+            } finally {
+                all.forEach(ContentTypeDataGen::remove);
+            }
+        }
+    }
+
+    /**
+     * Reads the {@code next} URL from a palette response's Link header and requests it, passing
+     * each query parameter to the endpoint the way JAX-RS would, with the endpoint's own defaults
+     * for any the URL leaves out.
+     *
+     * @param response the response of the previous page, holding its headers
+     * @return the palette's response for the {@code next} URL
+     */
+    private static ResponseEntityPaginatedDataView followNextLink(final MockHeaderResponse response)
+            throws Exception {
+        final String linkHeader = response.getHeader("Link");
+        final Matcher next = Pattern.compile("<([^>]*)>;rel=\"next\"").matcher(String.valueOf(linkHeader));
+        assertTrue("No next link in: " + linkHeader, next.find());
+
+        final String url = next.group(1);
+        final Map<String, String> query = new HashMap<>();
+        for (final String pair : url.substring(url.indexOf('?') + 1).split("&")) {
+            final int equals = pair.indexOf('=');
+            query.put(pair.substring(0, equals),
+                    URLDecoder.decode(pair.substring(equals + 1), StandardCharsets.UTF_8));
+        }
+
+        return new ContentTypeResource().getPagesContentTypes(getHttpRequest(), new EmptyHttpResponse(),
+                query.get("pagePathOrId"), query.getOrDefault("language", "-1"), query.get("filter"),
+                Integer.parseInt(query.get("page")), Integer.parseInt(query.get("per_page")),
+                query.getOrDefault("orderby", "usage"), query.getOrDefault("direction", "ASC"),
+                query.containsKey("type") ? List.of(query.get("type")) : null, query.get("host"));
     }
 
     /**
