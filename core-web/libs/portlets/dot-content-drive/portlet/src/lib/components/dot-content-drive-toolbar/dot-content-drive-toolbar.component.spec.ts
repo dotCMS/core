@@ -733,17 +733,17 @@ describe('DotContentDriveToolbarComponent', () => {
             expect(block?.contains(spectator.query(byTestId('add-new-tooltip')))).toBe(true);
             expect(exportButton).toBeTruthy();
             expect(block?.contains(exportButton)).toBe(true);
-            // FR-035: last in the block, right after Add New, as it is in selection mode.
-            expect(block?.lastElementChild).toBe(exportButton);
-            expect(exportButton?.previousElementSibling).toBe(
-                spectator.query(byTestId('add-new-tooltip'))
+            // FR-035: first in the block, right before Upload, as it is in selection mode.
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton?.nextElementSibling).toBe(
+                spectator.query(byTestId('upload-asset-tooltip'))
             );
         });
 
         // Selection mode (US2, FR-035): Upload and Add New are hidden while anything is selected,
-        // so the button moves to the selection block, and it is last there as it is in the
-        // creation block: after the workflow actions and after the Workflow Center button.
-        it('should be the last element of the selection block, after the Workflow Center button', async () => {
+        // so the button moves to the selection block, and it is first there as it is in the
+        // creation block: before the workflow actions and the Workflow Center button.
+        it('should be the first element of the selection block, before the workflow actions', async () => {
             selectedItemsSignal.set([MOCK_ITEMS[0], MOCK_ITEMS[1]]);
             await settleToolbarAnimation(spectator);
 
@@ -757,13 +757,16 @@ describe('DotContentDriveToolbarComponent', () => {
             expect(actionCenterButton).toBeTruthy();
             expect(exportButtons).toHaveLength(1);
             expect(exportButton.parentElement).toBe(block);
-            expect(block?.lastElementChild).toBe(exportButton);
-            expect(exportButton.previousElementSibling).toBe(actionCenterButton);
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton.nextElementSibling).toBe(
+                spectator.query(byTestId('workflow-actions'))
+            );
+            expect(block?.lastElementChild).toBe(actionCenterButton);
             // The creation block is gone, so the button cannot be sitting in it.
             expect(spectator.query(byTestId('upload-asset-tooltip'))).toBeNull();
         });
 
-        it('should stay last in the selection block when the Workflow Center button is not shown', async () => {
+        it('should stay first in the selection block when the Workflow Center button is not shown', async () => {
             await settleToolbarAnimation(spectator);
             // The Workflow Center button shows whenever anything is selected, so the selection
             // block without it is reached by showing the block over an empty selection. This
@@ -783,8 +786,8 @@ describe('DotContentDriveToolbarComponent', () => {
             expect(spectator.query(byTestId('action-center-button'))).toBeNull();
             expect(exportButtons).toHaveLength(1);
             expect(exportButton.parentElement).toBe(block);
-            expect(block?.lastElementChild).toBe(exportButton);
-            expect(exportButton.previousElementSibling).toBe(workflowActions);
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton.nextElementSibling).toBe(workflowActions);
         });
 
         // Changing the selection swaps one Export button for the other while an export may still

@@ -38,6 +38,12 @@
 
             <div class="col-start-4 flex items-center gap-2 justify-self-end">
                 @if ($displayButton()) {
+                    <!-- Filter mode (#37900): exports the listing as a CSV when it is filtered to
+                         one content type. It decides for itself whether to show, so it renders
+                         nothing for any other filter. First, before Upload, as in selection mode,
+                         so Export sits in the same place in both. -->
+                    <dot-content-drive-export-button data-testid="export-button" />
+
                     <!-- Both create children in the browsed folder, and the server refuses without
                          CAN_ADD_CHILDREN on it, so they are offered disabled with the reason rather
                          than left to fail after the user has picked a file or filled in a dialog.
@@ -73,15 +79,14 @@
                             (click)="menu.toggle($event)"
                             #button />
                     </span>
-
-                    <!-- Filter mode (#37900): exports the listing as a CSV when it is filtered to
-                         one content type. It decides for itself whether to show, so it renders
-                         nothing for any other filter. -->
-                    <dot-content-drive-export-button data-testid="export-button" />
                 }
 
                 @if ($displayActions()) {
-                    <!-- Workflow actions stay first in the row and remain visible for any
+                    <!-- Selection mode (#37900): exports the selection. First, before the workflow
+                         actions, as in filter mode, so Export sits in the same place in both. -->
+                    <dot-content-drive-export-button data-testid="export-button" />
+
+                    <!-- Workflow actions come right after Export and remain visible for any
                          selection; the Action Center is offered alongside them, not instead, from
                          the first selected contentlet. -->
                     <dot-content-drive-workflow-actions
@@ -101,10 +106,6 @@
                             data-testid="action-center-button"
                             (click)="onOpenActionCenter()" />
                     }
-
-                    <!-- Selection mode (#37900): exports the selection. Last, after every other
-                         button, as in filter mode, so Export sits in the same place in both. -->
-                    <dot-content-drive-export-button data-testid="export-button" />
                 }
             </div>
         </div>
