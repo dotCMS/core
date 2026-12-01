@@ -391,6 +391,42 @@ public class ContentTypesPaginatorTest {
         assertEquals("The second page must hold the types after the first three, by name",
                 allNamesSorted.subList(offset, allNamesSorted.size()),
                 contentTypes.stream().map(type -> type.get("name").toString()).collect(Collectors.toList()));
+        assertEquals("The total counts every type, not only this page",
+                typeVarNames.size(), contentTypes.getTotalResults());
+    }
+
+    /**
+     * Method to test: {@link ContentTypesPaginator#getItems(User, String, int, int, String, OrderDirection, Map)}
+     *
+     * Given Scenario: a list of five Content Type variable names is read from an offset past its
+     * end, as PaginationUtil does for a page number beyond the last page.
+     *
+     * Expected Result: no Content Types, and a total that still counts all five (or, with a search
+     * text, only the types that match it: one, or none), so the caller can tell how many pages
+     * there really are.
+     */
+    @Test
+    public void getPagePastTheEndOfAllowedContentTypesReportsTheTotal() {
+        final List<String> typeVarNames =
+                List.of("webPageContent", "calendarEvent", "Vanityurl", "DotAsset", "htmlpageasset");
+        final Map<String, Object> extraParams =
+                Map.of(ContentTypesPaginator.TYPES_PARAMETER_NAME, typeVarNames);
+        final ContentTypesPaginator paginator = new ContentTypesPaginator();
+
+        final PaginatedArrayList<Map<String, Object>> contentTypes = paginator
+                .getItems(user, StringPool.BLANK, 3, 30, "UPPER(name)", OrderDirection.ASC, extraParams);
+        assertTrue("A page past the end must be empty", contentTypes.isEmpty());
+        assertEquals("The total must count every type", typeVarNames.size(), contentTypes.getTotalResults());
+
+        final PaginatedArrayList<Map<String, Object>> searched = paginator
+                .getItems(user, "htmlpage", 3, 30, "UPPER(name)", OrderDirection.ASC, extraParams);
+        assertTrue("A searched page past the end must be empty", searched.isEmpty());
+        assertEquals("The total must count the one type that matches", 1, searched.getTotalResults());
+
+        final PaginatedArrayList<Map<String, Object>> noMatch = paginator
+                .getItems(user, "no type has this text", 3, 0, "UPPER(name)", OrderDirection.ASC, extraParams);
+        assertTrue("A search that matches nothing must be empty", noMatch.isEmpty());
+        assertEquals("A search that matches nothing must report no types", 0, noMatch.getTotalResults());
     }
 
     /**

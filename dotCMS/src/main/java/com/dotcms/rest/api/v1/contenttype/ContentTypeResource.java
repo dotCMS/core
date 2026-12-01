@@ -42,6 +42,7 @@ import com.dotcms.util.diff.DiffItem;
 import com.dotcms.util.diff.DiffResult;
 import com.dotcms.util.pagination.ContentTypesPaginator;
 import com.dotcms.util.pagination.OrderDirection;
+import com.dotcms.util.pagination.Paginator;
 import com.dotcms.workflow.helper.WorkflowHelper;
 import com.dotmarketing.beans.ContainerStructure;
 import com.dotmarketing.beans.Host;
@@ -2057,15 +2058,17 @@ public class ContentTypeResource implements Serializable {
         final Collection<BaseContentType> baseContentTypes = baseTypeNames.isEmpty() ? BaseContentType.allBaseTypes() : BaseContentType.fromNames(baseTypeNames);
         final List<ContentType> contentTypes = findPageContainersContentTypesVarNamesByPathOrIdAndFilter(pagePathOrId, site, languageId, pageMode, user, filter);
         //Curated list of varNames ensures they belong into the passed BaseTypes
-        List<String> typeVarNames = contentTypes.stream()
+        final List<String> typeVarNames = contentTypes.stream()
                 .filter(contentType -> baseContentTypes.contains(contentType.baseType()))
                 // Excludes system contentTypes
                 .filter(contentType -> !contentType.system())
                 .map(ContentType::variable)
                 .collect(Collectors.toList());
 
+		// Parameters only the paginator reads; the Link header URLs never carry them
+		final Map<String, Object> paginatorParams = new HashMap<>();
 		if (isUsage && UtilMethods.isSet(typeVarNames)) {
-			typeVarNames = doUsage(page, siteId, perPage, direction, user, typeVarNames, extraParams);
+			doUsage(siteId, direction, user, typeVarNames, paginatorParams);
 		}
 
 		if (UtilMethods.isSet(siteId)) {
@@ -2078,7 +2081,7 @@ public class ContentTypeResource implements Serializable {
 					" with languageId: " + languageId + " and pageMode: " + pageMode +
 					" with types: " + typeVarNames);
             //Types param (in plural) is used to filter concrete content-types, This param must be a List
-            extraParams.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, typeVarNames);
+            paginatorParams.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, typeVarNames);
             //unfortunately, if we mix both params "Type" and "Types", the search results get broader not narrower,
             //so we need to filter the results by a curated list that includes only content-types within the BaseTypes constraints
 		}
@@ -2104,6 +2107,8 @@ public class ContentTypeResource implements Serializable {
                 .withResponse(httpResponse)
                 .withDirection(OrderDirection.valueOf(direction))
                 .withPerPage(perPage)
+                .withPage(page)
+                .withOrderBy(orderBy)
                 .withUser(user)
                 .withExtraParams(extraParams);
         if (typeVarNames.isEmpty()) {
@@ -2117,15 +2122,21 @@ public class ContentTypeResource implements Serializable {
         final ContentTypesPaginator paginator = new ContentTypesPaginator(APILocator.getContentTypeAPI(user));
         final PaginationUtil util = new PaginationUtil((usr, limit, offset, params) -> {
             params.keySet().removeAll(PAGE_LINK_ONLY_PARAMETERS);
-            return paginator.getItems(usr, limit, offset, params);
+            params.putAll(paginatorParams);
+            if (!isUsage) {
+                return paginator.getItems(usr, limit, offset, params);
+            }
+            // Usage is not a column: typeVarNames is already sorted by usage, so this page is cut
+            // from it and its types are fetched unsorted, while the total stays the whole list
+            final List<String> pageVarNames = paginate(typeVarNames, offset / limit + 1, limit);
+            params.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, pageVarNames);
+            params.put(Paginator.ORDER_BY_PARAM_NAME, SQLUtil.DOT_NOT_SORT);
+            final PaginatedArrayList<Map<String, Object>> items = pageVarNames.isEmpty()
+                    ? new PaginatedArrayList<>()
+                    : paginator.getItems(usr, limit, 0, params);
+            items.setTotalResults(typeVarNames.size());
+            return items;
         });
-        if(isUsage){
-            builder.withPage(PaginationUtil.FIRST_PAGE_INDEX)
-                   .withOrderBy(SQLUtil.DOT_NOT_SORT);
-        } else {
-            builder.withPage(page)
-                   .withOrderBy(orderBy);
-        }
         return util.getPageView(builder.build());
 	}
 
@@ -2241,25 +2252,31 @@ public class ContentTypeResource implements Serializable {
 				APILocator.getHostAPI().findDefaultHost(user, respectAnonPerms);
 	}
 
-	private List<String> doUsage(final int page,
-								 final String siteId,
-								 final int perPage,
-								 final String direction,
-								 final User user, List<String> typeVarNames,
-								 final Map<String, Object> extraParams) {
+	/**
+	 * Sorts the whole list of type variable names by how many contents each type has, and puts
+	 * those counts and the matching comparator into the paginator's parameters, so the types of a
+	 * page come back in the same order. The list is sorted in place; pages are cut from it later.
+	 *
+	 * @param siteId          the site whose contents are counted, or {@code null} for all of them
+	 * @param direction       {@code ASC} for the least used first, otherwise the most used first
+	 * @param user            the user the counts are read as
+	 * @param typeVarNames    the variable names to sort
+	 * @param paginatorParams the parameters given to the paginator, never to the Link header
+	 */
+	private void doUsage(final String siteId,
+						 final String direction,
+						 final User user, final List<String> typeVarNames,
+						 final Map<String, Object> paginatorParams) {
 
 		final boolean isAscending =  OrderDirection.ASC.name().equalsIgnoreCase(direction);
 		final Map<String, Long> entriesByContentTypes = APILocator.getContentTypeAPI
 				(user, true).getEntriesByContentTypes(siteId);
-		// here are filtered and sorted, but we need to paginate them.
 		this.sort(typeVarNames, isAscending, user, entriesByContentTypes);
-		typeVarNames = this.paginate(typeVarNames, page, perPage);
-		extraParams.put(ContentTypesPaginator.ENTRIES_BY_CONTENT_TYPES, entriesByContentTypes);
+		paginatorParams.put(ContentTypesPaginator.ENTRIES_BY_CONTENT_TYPES, entriesByContentTypes);
 		final Comparator<Map<String, Object>> comparator = Comparator
 				.comparing((Map<String, Object> contentTypeMap) ->
 						ConversionUtils.toLong(contentTypeMap.getOrDefault(ContentTypesPaginator.N_ENTRIES_FIELD_NAME, -1L),-1L));
-		extraParams.put(ContentTypesPaginator.COMPARATOR, isAscending?comparator:comparator.reversed());
-		return typeVarNames;
+		paginatorParams.put(ContentTypesPaginator.COMPARATOR, isAscending?comparator:comparator.reversed());
 	}
 
 	public List<String> paginate(final List<String> typeVarNames, final int page, final int perPage) {

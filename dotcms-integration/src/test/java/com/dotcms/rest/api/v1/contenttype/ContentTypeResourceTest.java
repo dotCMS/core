@@ -22,6 +22,7 @@ import com.dotcms.contenttype.model.type.PersonaContentType;
 import com.dotcms.contenttype.transform.contenttype.JsonContentTypeTransformer;
 import com.dotcms.datagen.ContainerDataGen;
 import com.dotcms.datagen.ContentTypeDataGen;
+import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.HTMLPageDataGen;
 import com.dotcms.datagen.SiteDataGen;
@@ -45,6 +46,7 @@ import com.dotcms.util.pagination.ContentTypesPaginator;
 import com.dotcms.workflow.helper.WorkflowHelper;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.common.util.SQLUtil;
 import io.vavr.control.Try;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.PermissionAPI;
@@ -865,8 +867,11 @@ public class ContentTypeResourceTest {
     /**
      * Method to test: {@link ContentTypeResource#getPagesContentTypes}
      * Given Scenario: the palette asks for a page far past the last result, with a search text that
-     * matches three types and without one (#38742)
-     * ExpectedResult: an empty page, not an error
+     * matches three types and without one, ordered by name and by usage; then a search that
+     * matches nothing (#38742)
+     * ExpectedResult: empty pages, not an error; the search that matches nothing reports a total of
+     * 0. (The total of a page past the end is not checked here: PaginationUtil replaces the total of
+     * any empty page with 0. ContentTypesPaginatorTest covers the paginator's own total.)
      */
     @Test
     public void test_getPagesContentTypes_pagePastTheEndIsEmpty() throws Exception {
@@ -880,14 +885,23 @@ public class ContentTypeResourceTest {
         try {
             final String pageId = publishPageAccepting(types);
 
-            for (final String filter : Arrays.asList(searchText, null)) {
-                final ResponseEntityPaginatedDataView response = new ContentTypeResource()
-                        .getPagesContentTypes(getHttpRequest(), new EmptyHttpResponse(), pageId,
-                                "-1", filter, 10, 2, "name", "ASC", null, null);
+            for (final String orderBy : List.of("name", "usage")) {
+                for (final String filter : Arrays.asList(searchText, null)) {
+                    final ResponseEntityPaginatedDataView response = new ContentTypeResource()
+                            .getPagesContentTypes(getHttpRequest(), new EmptyHttpResponse(), pageId,
+                                    "-1", filter, 10, 2, orderBy, "ASC", null, null);
 
-                assertEquals("Page 10 for filter '" + filter + "'",
-                        List.of(), variablesOf(response));
+                    assertEquals("Page 10 by " + orderBy + " for filter '" + filter + "'",
+                            List.of(), variablesOf(response));
+                }
             }
+
+            final ResponseEntityPaginatedDataView noMatch = new ContentTypeResource()
+                    .getPagesContentTypes(getHttpRequest(), new EmptyHttpResponse(), pageId,
+                            "-1", "no type has this text", 1, 2, "name", "ASC", null, null);
+            assertEquals("A search that matches nothing", List.of(), variablesOf(noMatch));
+            assertEquals("Total of a search that matches nothing",
+                    0L, noMatch.getPagination().getTotalEntries());
         } finally {
             types.forEach(ContentTypeDataGen::remove);
         }
@@ -936,6 +950,55 @@ public class ContentTypeResourceTest {
             } finally {
                 all.forEach(ContentTypeDataGen::remove);
             }
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentTypeResource#getPagesContentTypes}
+     * Given Scenario: a page's container accepts three types whose names share a search text, with
+     * two, one and no contents; the palette reads the first page of the search two at a time in
+     * the endpoint's default usage order, then follows the {@code next} link (#38742)
+     * ExpectedResult: no link carries the internal no-sort marker; the first page holds the two
+     * least used types and says it is page 1 of 3 types; the {@code next} link keeps the usage order
+     * and returns page 2, holding the most used type
+     */
+    @Test
+    public void test_getPagesContentTypes_usageOrderNextLinkReturnsTheNextPage() throws Exception {
+
+        final String searchText = "Usage Link " + System.currentTimeMillis();
+        final ContentType twoContents = new ContentTypeDataGen().name(searchText + " A").nextPersisted();
+        final ContentType oneContent = new ContentTypeDataGen().name(searchText + " B").nextPersisted();
+        final ContentType noContents = new ContentTypeDataGen().name(searchText + " C").nextPersisted();
+        final List<ContentType> all = List.of(twoContents, oneContent, noContents);
+        new ContentletDataGen(twoContents).nextPersisted();
+        new ContentletDataGen(twoContents).nextPersisted();
+        new ContentletDataGen(oneContent).nextPersisted();
+
+        try {
+            final String pageId = publishPageAccepting(all);
+            final MockHeaderResponse firstPageResponse = new MockHeaderResponse(new EmptyHttpResponse());
+            final ResponseEntityPaginatedDataView firstPage = new ContentTypeResource()
+                    .getPagesContentTypes(getHttpRequest(), firstPageResponse, pageId, "-1", searchText,
+                            1, 2, "usage", "ASC", null, null);
+
+            final String linkHeader = firstPageResponse.getHeader("Link");
+            for (final String internal : List.of(SQLUtil.DOT_NOT_SORT,
+                    ContentTypesPaginator.ENTRIES_BY_CONTENT_TYPES, ContentTypesPaginator.COMPARATOR)) {
+                assertFalse(internal + " in Link header: " + linkHeader, linkHeader.contains(internal));
+            }
+            assertTrue("Link header: " + linkHeader, linkHeader.contains("orderby=usage"));
+            assertEquals("First page", List.of(noContents.variable(), oneContent.variable()),
+                    variablesOf(firstPage));
+            assertEquals("First page number", 1, firstPage.getPagination().getCurrentPage());
+            assertEquals("First page total", 3L, firstPage.getPagination().getTotalEntries());
+
+            final ResponseEntityPaginatedDataView nextPage = followNextLink(firstPageResponse);
+
+            assertEquals("Next page", List.of(twoContents.variable()), variablesOf(nextPage));
+            assertEquals("Next page number", 2, nextPage.getPagination().getCurrentPage());
+            assertEquals("Next page total", 3L, nextPage.getPagination().getTotalEntries());
+        } finally {
+            all.forEach(ContentTypeDataGen::remove);
         }
     }
 
