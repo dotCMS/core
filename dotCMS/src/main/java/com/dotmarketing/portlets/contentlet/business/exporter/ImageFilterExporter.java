@@ -242,7 +242,7 @@ public class ImageFilterExporter implements BinaryContentExporter {
             final File sharedInput = shared && !path.equals(source) && !valid(path)
                     ? toSharedFile(path) : null;
             try {
-                path = filter.prepare(path, valid(sharedInput) ? sharedInput : path, parameters);
+                path = filter.cachePath(path, valid(sharedInput) ? sharedInput : path, parameters);
             } catch (RuntimeException e) {
                 // Retry under the permit so a failed metadata read can trigger recovery.
                 return null;

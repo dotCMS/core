@@ -3,7 +3,6 @@ package com.dotmarketing.image.vips;
 import app.photofox.vipsffm.VImage;
 import app.photofox.vipsffm.VipsOption;
 import app.photofox.vipsffm.enums.VipsSize;
-import com.dotmarketing.image.filter.ImageFilterAPI;
 import com.dotmarketing.image.filter.ResizeCalc;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UtilMethods;
@@ -70,7 +69,9 @@ public class VipsResizeImageFilter extends VipsImageFilter {
             if (!Config.getBooleanProperty("IMAGE_API_LIBVIPS_FALLBACK", true)) {
                 throw e;
             }
-            size.set(ImageFilterAPI.apiInstance.get().getWidthHeight(metadataSource));
+            // The Java filter keys its own renditions; a native key cannot find them.
+            return VipsLegacyFilters.forName(getFilterName()).orElseThrow()
+                    .prepare(file, metadataSource, parameters);
         }
         final Dimension target = ResizeCalc.target(size.get(), getPrefix(), parameters);
         ResizeCalc.normalize(target, getPrefix(), parameters);
