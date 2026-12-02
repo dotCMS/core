@@ -618,7 +618,7 @@ public class UserResourceTest extends UnitTestBase {
         final UserResource resource = getFilterTestResource(webResource, roleAPI, paginationUtil);
 
         resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0,
-                List.of("DOTCMS_BACK_END_USER"), null, false);
+                List.of("DOTCMS_BACK_END_USER"), null, false, null);
     }
 
     /**
@@ -655,7 +655,7 @@ public class UserResourceTest extends UnitTestBase {
         final UserResource resource = getFilterTestResource(webResource, roleAPI, paginationUtil);
 
         resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0,
-                List.of("DOTCMS_BACK_END_USER,DOTCMS_FRONT_END_USER"), null, false);
+                List.of("DOTCMS_BACK_END_USER,DOTCMS_FRONT_END_USER"), null, false, null);
 
         final ArgumentCaptor<Map<String, Object>> extraParamsCaptor = ArgumentCaptor.forClass(Map.class);
         verify(paginationUtil).getPage(Mockito.eq(request), Mockito.eq(user), Mockito.eq("jane"), Mockito.eq(0),
@@ -687,7 +687,7 @@ public class UserResourceTest extends UnitTestBase {
         final PaginationUtil paginationUtil = mock(PaginationUtil.class);
         final UserResource resource = getFilterTestResource(webResource, mock(RoleAPI.class), paginationUtil);
 
-        resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0, null, null, false);
+        resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0, null, null, false, null);
 
         final ArgumentCaptor<Map<String, Object>> extraParamsCaptor = ArgumentCaptor.forClass(Map.class);
         verify(paginationUtil).getPage(Mockito.eq(request), Mockito.eq(user), Mockito.eq("jane"), Mockito.eq(0),
@@ -722,7 +722,7 @@ public class UserResourceTest extends UnitTestBase {
         final PaginationUtil paginationUtil = mock(PaginationUtil.class);
         final UserResource resource = getFilterTestResource(webResource, mock(RoleAPI.class), paginationUtil);
 
-        resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0, null, null, true);
+        resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0, null, null, true, null);
 
         final ArgumentCaptor<Map<String, Object>> extraParamsCaptor = ArgumentCaptor.forClass(Map.class);
         verify(paginationUtil).getPage(Mockito.eq(request), Mockito.eq(user), Mockito.eq("jane"), Mockito.eq(0),
@@ -757,7 +757,7 @@ public class UserResourceTest extends UnitTestBase {
         final PaginationUtil paginationUtil = mock(PaginationUtil.class);
         final UserResource resource = getFilterTestResource(webResource, mock(RoleAPI.class), paginationUtil);
 
-        resource.filter(request, response, "jane", 0, 40, "firstName", "DESC", false, false, null, 0, null, null, false);
+        resource.filter(request, response, "jane", 0, 40, "firstName", "DESC", false, false, null, 0, null, null, false, null);
 
         final ArgumentCaptor<Map<String, Object>> extraParamsCaptor = ArgumentCaptor.forClass(Map.class);
         verify(paginationUtil).getPage(Mockito.eq(request), Mockito.eq(user), Mockito.eq("jane"), Mockito.eq(0),
@@ -793,7 +793,7 @@ public class UserResourceTest extends UnitTestBase {
         final UserResource resource = getFilterTestResource(webResource, roleAPI, mock(PaginationUtil.class));
 
         resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0,
-                List.of("NOT_A_ROLE"), null, false);
+                List.of("NOT_A_ROLE"), null, false, null);
     }
 
     /**
@@ -833,7 +833,7 @@ public class UserResourceTest extends UnitTestBase {
         final UserResource resource = getFilterTestResource(webResource, roleAPI, paginationUtil);
 
         resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0,
-                List.of(Role.CMS_ADMINISTRATOR_ROLE), List.of("keyless-role-id, other-role-id"), false);
+                List.of(Role.CMS_ADMINISTRATOR_ROLE), List.of("keyless-role-id, other-role-id"), false, null);
 
         final ArgumentCaptor<Map<String, Object>> extraParamsCaptor = ArgumentCaptor.forClass(Map.class);
         verify(paginationUtil).getPage(Mockito.eq(request), Mockito.eq(admin), Mockito.eq("jane"), Mockito.eq(0),
@@ -869,7 +869,7 @@ public class UserResourceTest extends UnitTestBase {
         final UserResource resource = getFilterTestResource(webResource, roleAPI, mock(PaginationUtil.class));
 
         resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0,
-                null, List.of("not-a-role-id"), false);
+                null, List.of("not-a-role-id"), false, null);
     }
     /**
      * <ul>
@@ -898,7 +898,7 @@ public class UserResourceTest extends UnitTestBase {
         final UserResource resource = getFilterTestResource(webResource, roleAPI, paginationUtil);
 
         resource.filter(request, response, "jane", 0, 40, null, "ASC", false, false, null, 0,
-                List.of("", " , "), List.of(" "), false);
+                List.of("", " , "), List.of(" "), false, null);
 
         final ArgumentCaptor<Map<String, Object>> extraParamsCaptor = ArgumentCaptor.forClass(Map.class);
         verify(paginationUtil).getPage(Mockito.eq(request), Mockito.eq(admin), Mockito.eq("jane"), Mockito.eq(0),

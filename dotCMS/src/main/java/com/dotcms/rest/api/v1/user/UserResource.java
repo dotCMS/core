@@ -140,6 +140,9 @@ public class UserResource implements Serializable {
 	public static final String USER_WITH_USER_ID_MSG = "User with userId '";
 	/** Item key carrying whether the User is a CMS Administrator; returned to Role administrators. */
 	private static final String ADMIN_ITEM_KEY = "admin";
+	/** Values of the {@code status} query parameter of {@link #filter}, declared once in {@code FilteringParams}. */
+	private static final String STATUS_ACTIVE = UserAPI.FilteringParams.STATUS_ACTIVE;
+	private static final String STATUS_INACTIVE = UserAPI.FilteringParams.STATUS_INACTIVE;
 	/**
 	 * The session attributes a Login As writes ({@link #updateLoginAsSessionInfo}, {@link #setImpersonatedUserSite}).
 	 * {@link #loginAs} reads them before it starts, so a request that does not complete can put them back.
@@ -421,7 +424,8 @@ public class UserResource implements Serializable {
 	 * @param includeAnonymous If the Anonymous User must be included in the results, set this to {@code true}.
 	 * @param includeDefault   If the Default User must be included in the results, set this to {@code true}.
 	 * @param assetInode       The Inode of a specific asset, if you're querying Users that have a specific permission
-	 *                         on it.
+	 *                         on it. That query cannot filter by role or status, so {@code roleKey}, {@code roleId}
+	 *                         and {@code status} are rejected (400) when it is set.
 	 * @param permission       The permission type that Users may have on the previous asset.
 	 * @param roleKeys         Optional Role keys -- repeatable and/or comma-separated -- that restrict the results to
 	 *                         Users holding any of them, e.g. {@code roleKey=DOTCMS_BACK_END_USER}. Keys are matched
@@ -440,12 +444,20 @@ public class UserResource implements Serializable {
 	 *                         Administrator, or access to both the Roles and the Users portlets; otherwise 403.
 	 *                         <p>Each item's {@code admin} flag (whether the User is a CMS Administrator) is only
 	 *                         returned to callers with that same privilege; for anyone else the key is left out.</p>
+	 * @param status           Optional account status the results are restricted to: {@code active} (can sign in)
+	 *                         or {@code inactive} (deactivated), in any letter case. Omitted or blank, both are
+	 *                         returned, as before this parameter existed. Requires being a CMS Administrator or
+	 *                         having the Users portlet -- the callers who already see each item's {@code active}
+	 *                         flag; otherwise 403, whatever the value.
 	 *
 	 * @return A {@link Response} containing the list of dotCMS users that match the filtering criteria.
 	 *
 	 * @throws ForbiddenException  If {@code includeRoles}, a {@code roleKey} or a {@code roleId} is requested without
-	 *                             the privilege described above.
-	 * @throws BadRequestException If a {@code roleKey} or {@code roleId} matches no Role.
+	 *                             the privilege described above, or a {@code status} by a user who is neither a CMS
+	 *                             Administrator nor has the Users portlet.
+	 * @throws BadRequestException If a {@code roleKey} or {@code roleId} matches no Role, {@code status} is neither
+	 *                             {@code active} nor {@code inactive}, or {@code roleKey}, {@code roleId} or
+	 *                             {@code status} is sent together with {@code assetinode}/{@code permission}.
 	 * @throws DotDataException    An error occurred when resolving the User's portlet access.
 	 */
 	@Operation(
@@ -463,7 +475,8 @@ public class UserResource implements Serializable {
 				+ "flag the payload is unchanged. Results can be restricted to users directly holding any of the "
 				+ "given roles through `roleKey` and/or `roleId`; filtering by role requires that same privilege. The "
 				+ "`admin` flag on each item is only returned to callers with that same privilege; for anyone else "
-				+ "it is left out."
+				+ "it is left out. Results can also be restricted by account status through `status` (`active` or "
+				+ "`inactive`); filtering by status requires being a CMS Administrator or having the Users portlet."
 	)
 	@io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
 		@ApiResponse(responseCode = "200",
@@ -471,13 +484,13 @@ public class UserResource implements Serializable {
 					content = @Content(mediaType = "application/json",
 									  schema = @Schema(implementation = ResponseEntityListUserView.class))),
 		@ApiResponse(responseCode = "400",
-					description = "Bad request - a provided roleKey or roleId does not match any existing Role",
+					description = "Bad request - a provided roleKey or roleId does not match any existing Role, or status is neither active nor inactive, or roleKey/roleId/status is combined with assetinode/permission",
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "401",
 					description = "Unauthorized - authentication required",
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "403",
-					description = "Forbidden - insufficient permissions, or includeRoles=true / a role filter requested without CMS Administrator / Roles+Users portlet access",
+					description = "Forbidden - insufficient permissions, or includeRoles=true / a role filter requested without CMS Administrator / Roles+Users portlet access, or a status filter requested without CMS Administrator / Users portlet access",
 					content = @Content(mediaType = "application/json"))
 	})
 	@GET
@@ -493,11 +506,12 @@ public class UserResource implements Serializable {
 						   @Parameter(description = "Sorting direction: ASC or DESC") @DefaultValue("ASC") @QueryParam(PaginationUtil.DIRECTION) String direction,
 						   @Parameter(description = "Include anonymous user in results") @QueryParam(UserPaginator.INCLUDE_ANONYMOUS) boolean includeAnonymous,
 						   @Parameter(description = "Include default user in results") @QueryParam(UserPaginator.INCLUDE_DEFAULT) boolean includeDefault,
-						   @Parameter(description = "Asset inode for permission-based filtering") @QueryParam(UserPaginator.ASSET_INODE_PARAM) String assetInode,
+						   @Parameter(description = "Asset inode for permission-based filtering: with `permission`, lists the users who hold that permission on the asset. Cannot be combined with `roleKey`, `roleId` or `status` (400)") @QueryParam(UserPaginator.ASSET_INODE_PARAM) String assetInode,
 						   @Parameter(description = "Permission type for asset-based filtering") @QueryParam(UserPaginator.PERMISSION_PARAM) int permission,
 						   @Parameter(description = "Role key(s) to restrict results to users holding any of them; repeatable and/or comma-separated, e.g. roleKey=DOTCMS_BACK_END_USER (exact match). Requires CMS Administrator or Roles+Users portlet access (403 otherwise)") @QueryParam(UserPaginator.ROLE_KEY_PARAM) final List<String> roleKeys,
 						   @Parameter(description = "Role ID(s) to restrict results to users directly holding any of them, combined with roleKey; repeatable and/or comma-separated. Also matches roles created without a key. Requires CMS Administrator or Roles+Users portlet access (403 otherwise)") @QueryParam(UserPaginator.ROLE_ID_PARAM) final List<String> roleIds,
-						   @Parameter(description = "When true, each user carries a `roles` array of its directly assigned roles as {id, name, roleKey}; inherited roles and the user's personal role are excluded. Requires CMS Administrator or Roles+Users portlet access (403 otherwise). Defaults to false (payload unchanged)") @DefaultValue("false") @QueryParam(UserPaginator.INCLUDE_ROLES_PARAM) final boolean includeRoles)
+						   @Parameter(description = "When true, each user carries a `roles` array of its directly assigned roles as {id, name, roleKey}; inherited roles and the user's personal role are excluded. Requires CMS Administrator or Roles+Users portlet access (403 otherwise). Defaults to false (payload unchanged)") @DefaultValue("false") @QueryParam(UserPaginator.INCLUDE_ROLES_PARAM) final boolean includeRoles,
+						   @Parameter(description = "Restrict results to users with this account status: `active` (can sign in) or `inactive` (deactivated), case-insensitive. Omit to include both. Requires CMS Administrator or Users portlet access (403 otherwise); any other value returns 400", schema = @Schema(type = "string", allowableValues = {UserAPI.FilteringParams.STATUS_ACTIVE, UserAPI.FilteringParams.STATUS_INACTIVE})) @QueryParam(UserAPI.FilteringParams.STATUS_PARAM) final String status)
 			throws DotDataException {
 		final InitDataObject initData = new WebResource.InitBuilder(webResource)
 				.requiredBackendUser(true)
@@ -521,6 +535,7 @@ public class UserResource implements Serializable {
 		if (!requestedRoleKeys.isEmpty() || !requestedRoleIds.isEmpty()) {
 			// Filtering by role reveals who holds it: same privilege as includeRoles
 			requireRoleAdministrator(user, roleAdministrator, "filter users by role");
+			rejectWithAssetPermissionQuery(assetInode, "roleKey/roleId");
 		}
 		final List<Role> roles = new ArrayList<>(this.resolveRoleKeys(requestedRoleKeys));
 		roles.addAll(this.resolveRoleIds(requestedRoleIds));
@@ -535,6 +550,18 @@ public class UserResource implements Serializable {
 			extraParams.put(UserPaginator.INCLUDE_ROLES_PARAM, true);
 		}
 
+		// Only set when requested, so the Link header of every other caller stays the same; stored as the normalized
+		// query value under the query parameter's name, so the Link header's page URLs keep the filter
+		// Absent or blank means no status filter; any other text, the word "null" included, is validated below
+		if (status != null && !status.isBlank()) {
+			// Authorization before the value, so a caller without the privilege gets 403 whatever it sends. The
+			// privilege is the one that already shows each item's active flag (UserPaginator#canReadFullProfile), so
+			// the filter never tells a caller which accounts are inactive when the list would not
+			requireUsersPortletOrAdministrator(user, "filter users by status");
+			rejectWithAssetPermissionQuery(assetInode, "status");
+			extraParams.put(UserAPI.FilteringParams.STATUS_PARAM, parseStatus(status));
+		}
+
 		// Validated last so an invalid direction never changes the status a rejected request already gets above.
 		// UserPaginator reads ordering from the FilteringParams keys, not from the PaginationUtil orderBy/direction
 		// arguments, so the direction is passed here too (same wiring as RoleResource#loadUsersByRoleId).
@@ -545,6 +572,66 @@ public class UserResource implements Serializable {
 				roleAdministrator ? null : UserResource::withoutAdminFlag;
 		return this.paginationUtil.getPage(request, user, filter, page, perPage, orderBy, orderDirection, extraParams,
 				itemsFunction);
+	}
+
+	/**
+	 * Rejects the request unless the user is a CMS Administrator or has the Users portlet, recording the refusal in
+	 * the security log.
+	 *
+	 * @param user   The user making the request.
+	 * @param action What the user tried to do, for the log and the error message.
+	 *
+	 * @throws ForbiddenException If the user is neither a CMS Administrator nor has the Users portlet.
+	 * @throws DotDataException   If the user's portlet access cannot be read.
+	 */
+	private static void requireUsersPortletOrAdministrator(final User user, final String action)
+			throws DotDataException {
+		if (!user.isAdmin() && !APILocator.getLayoutAPI().doesUserHaveAccessToUsersPortlet(user)) {
+			final String message = USER_MSG + user.getUserId() + " must be a CMS Administrator or have the Users portlet to "
+					+ action;
+			SecurityLogger.logInfo(UserResource.class, message);
+			throw new ForbiddenException(message);
+		}
+	}
+
+	/**
+	 * Rejects a list filter sent together with {@code assetinode}/{@code permission}. With those two parameters
+	 * {@link UserPaginator} answers "users with this permission on this asset" through a different query that
+	 * cannot filter by role or status, so the rows would ignore the filter while the total applied it. The
+	 * condition matches the paginator's: the asset-permission query runs whenever {@code assetinode} is sent.
+	 *
+	 * @param assetInode The {@code assetinode} query parameter, or {@code null} when absent.
+	 * @param filterName The list filter that was sent with it, for the error message.
+	 *
+	 * @throws BadRequestException If {@code assetinode} is present.
+	 */
+	private static void rejectWithAssetPermissionQuery(final String assetInode, final String filterName) {
+		if (null != assetInode) {
+			throw new BadRequestException(String.format(
+					"The %s filter cannot be combined with assetinode/permission", filterName));
+		}
+	}
+
+	/**
+	 * Validates the {@code status} query parameter of {@link #filter} and normalizes its letter case.
+	 *
+	 * @param status {@code active} or {@code inactive}, in any letter case.
+	 *
+	 * @return {@code "active"} or {@code "inactive"}, lower case.
+	 *
+	 * @throws BadRequestException If the value is neither.
+	 */
+	private static String parseStatus(final String status) {
+		final String value = status.trim();
+		if (STATUS_ACTIVE.equalsIgnoreCase(value)) {
+			return STATUS_ACTIVE;
+		}
+		if (STATUS_INACTIVE.equalsIgnoreCase(value)) {
+			return STATUS_INACTIVE;
+		}
+		// The rejected value is not echoed back
+		throw new BadRequestException(String.format("Invalid status: allowed values are '%s' and '%s'",
+				STATUS_ACTIVE, STATUS_INACTIVE));
 	}
 
 	/**
