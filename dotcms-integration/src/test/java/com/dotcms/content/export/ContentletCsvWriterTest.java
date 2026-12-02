@@ -128,7 +128,10 @@ public class ContentletCsvWriterTest extends IntegrationTestBase {
     private static Folder folder;
     private static Language defaultLanguage;
     private static Language secondLanguage;
+    private static Category parentCategory;
     private static Category childOne;
+    /** Users a test creates, removed after the class. */
+    private static final List<User> createdUsers = new ArrayList<>();
     private static Category childTwo;
     private static Contentlet imageAsset;
     private static Contentlet relatedOne;
@@ -162,15 +165,15 @@ public class ContentletCsvWriterTest extends IntegrationTestBase {
         site = new SiteDataGen().name("csv-writer-" + unique + ".local").nextPersisted();
         folder = new FolderDataGen().site(site).name("csv-" + unique).nextPersisted();
 
-        final Category parent = new CategoryDataGen().setCategoryName("csvParent" + unique)
+        parentCategory = new CategoryDataGen().setCategoryName("csvParent" + unique)
                 .setKey("csvParent" + unique).setCategoryVelocityVarName("csvParent" + unique)
                 .nextPersisted();
         childOne = new CategoryDataGen().setCategoryName("csvChildOne" + unique)
                 .setKey("csvKeyOne" + unique).setCategoryVelocityVarName("csvChildOne" + unique)
-                .parent(parent).nextPersisted();
+                .parent(parentCategory).nextPersisted();
         childTwo = new CategoryDataGen().setCategoryName("csvChildTwo" + unique)
                 .setKey("csvKeyTwo" + unique).setCategoryVelocityVarName("csvChildTwo" + unique)
-                .parent(parent).nextPersisted();
+                .parent(parentCategory).nextPersisted();
 
         final File image = File.createTempFile("csv-image", ".png");
         Files.write(image.toPath(), new byte[]{1, 2, 3});
@@ -203,7 +206,7 @@ public class ContentletCsvWriterTest extends IntegrationTestBase {
         fields.add(new FieldDataGen().defaultValue(null).type(DateTimeField.class).name("eventAt").velocityVarName("eventAt").next());
         fields.add(new FieldDataGen().defaultValue(null).type(TimeField.class).name("startsAt").velocityVarName("startsAt").next());
         fields.add(new FieldDataGen().defaultValue(null).type(CategoryField.class).name("cats").velocityVarName("cats")
-                .values(parent.getInode()).next());
+                .values(parentCategory.getInode()).next());
         fields.add(new FieldDataGen().defaultValue(null).type(TagField.class).name("tags").velocityVarName("tags").next());
         fields.add(new FieldDataGen().defaultValue(null).type(KeyValueField.class).name("meta").velocityVarName("meta").next());
         fields.add(new FieldDataGen().defaultValue(null).type(ImageField.class).name("picture").velocityVarName("picture").next());
@@ -279,9 +282,18 @@ public class ContentletCsvWriterTest extends IntegrationTestBase {
         return contentType.fields(RelationshipField.class).get(0).variable();
     }
 
+    /**
+     * Removes what the class created. Deleting the site also deletes its folder, content types and
+     * content, which includes the rows those types have in System Host.
+     */
     @AfterClass
     public static void cleanup() {
         HttpServletRequestThreadLocal.INSTANCE.setRequest(null);
+        SiteDataGen.remove(site);
+        createdUsers.forEach(UserDataGen::removeReplacingWithAdmin);
+        List.of(childOne, childTwo, parentCategory).forEach(category ->
+                CategoryDataGen.delete(category, true));
+        LanguageDataGen.remove(secondLanguage, true);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -479,6 +491,7 @@ public class ContentletCsvWriterTest extends IntegrationTestBase {
         final Role role = new RoleDataGen().nextPersisted();
         final User limitedUser = new UserDataGen()
                 .roles(role, APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        createdUsers.add(limitedUser);
         final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
         permissionAPI.save(new Permission(inFolder.getPermissionId(), role.getId(),
                 PermissionAPI.PERMISSION_READ), inFolder, systemUser, false);

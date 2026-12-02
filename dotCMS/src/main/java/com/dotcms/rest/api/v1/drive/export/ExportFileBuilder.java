@@ -20,6 +20,8 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -39,6 +41,13 @@ public class ExportFileBuilder {
 
     /** How old a file in the export directory must be before a new export sweeps it away. */
     static final Duration LEFTOVER_AGE = Duration.ofHours(1);
+
+    /**
+     * Files an export still holds: created and not yet deleted. The sweep skips them whatever their
+     * age, so an export whose file waits long for a slow client is not cut off; only a file no
+     * export holds any more, such as one left by a crash, is a leftover.
+     */
+    private static final Set<Path> ACTIVE = ConcurrentHashMap.newKeySet();
 
     private static final String CSV_MEDIA_TYPE = "text/csv; charset=UTF-8";
     private static final String ZIP_MEDIA_TYPE = "application/zip";
@@ -213,18 +222,23 @@ public class ExportFileBuilder {
     private Path newTempFile(final String suffix) throws IOException {
         Files.createDirectories(directory);
         sweepLeftovers();
-        return Files.createTempFile(directory, "export-", suffix);
+        final Path file = Files.createTempFile(directory, "export-", suffix);
+        ACTIVE.add(file.toAbsolutePath().normalize());
+        return file;
     }
 
     /**
      * Deletes files in the export directory last modified more than {@link #LEFTOVER_AGE} ago: the
      * remains of an export whose sending never ended, for instance after a crash. A younger file may
-     * be another export in progress and is kept.
+     * be another export in progress and is kept, and so is a file an export still holds, whatever
+     * its age.
      */
     private void sweepLeftovers() {
         final Instant cutoff = Instant.now().minus(LEFTOVER_AGE);
         try (Stream<Path> files = Files.list(directory)) {
-            files.filter(Files::isRegularFile).filter(path -> isOlderThan(path, cutoff))
+            files.filter(Files::isRegularFile)
+                    .filter(path -> !ACTIVE.contains(path.toAbsolutePath().normalize()))
+                    .filter(path -> isOlderThan(path, cutoff))
                     .forEach(ExportFileBuilder::deleteQuietly);
         } catch (final IOException e) {
             Logger.warn(ExportFileBuilder.class, String.format(
@@ -272,6 +286,7 @@ public class ExportFileBuilder {
      * @param path the file to delete
      */
     private static void deleteQuietly(final Path path) {
+        ACTIVE.remove(path.toAbsolutePath().normalize());
         try {
             Files.deleteIfExists(path);
         } catch (final IOException e) {

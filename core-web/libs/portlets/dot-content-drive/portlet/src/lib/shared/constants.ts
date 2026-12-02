@@ -345,8 +345,10 @@ export const ERROR_MESSAGE_LIFE = 4500;
 export const EXPORT_DOWNLOAD_URL_LIFETIME = 10_000;
 
 /**
- * The most items a selection-mode export sends at once. Matches the server's limit on selection
- * entries, which rejects more with a 400.
+ * The default selection limit for an export, mirroring the server's default. The real limit is
+ * `CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`, read through the export state; this value is only used
+ * until that read answers, or when the key is missing or not a positive whole number. Changing it
+ * does not move the server's limit.
  */
 export const MAX_SELECTION_ITEMS = 60;
 

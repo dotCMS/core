@@ -56,6 +56,8 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
     private static boolean asyncReferencesOldValue;
 
     private static User limitedUser;
+    /** The CMS Administrator the admin test creates, removed after the class. */
+    private static User admin;
     private static Host site;
     private static ContentType contentType;
 
@@ -143,6 +145,7 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
         Config.setProperty("PERMISSION_REFERENCES_UPDATE_ASYNC", asyncReferencesOldValue);
         SiteDataGen.remove(site);
         UserDataGen.removeReplacingWithAdmin(limitedUser);
+        UserDataGen.removeReplacingWithAdmin(admin);
     }
 
     private static Contentlet contentlet(final Host site, final Folder folder, final String title) {
@@ -225,7 +228,7 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
      */
     @Test
     public void test_filter_adminKeepsEveryRowWithoutAPermissionCheck() throws Exception {
-        final User admin = new UserDataGen()
+        admin = new UserDataGen()
                 .roles(APILocator.getRoleAPI().loadCMSAdminRole()).nextPersisted();
         final BrowserAPIImpl listing = spy(new BrowserAPIImpl());
         final ReadableRowFilter filter = new ReadableRowFilter(listing);

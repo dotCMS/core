@@ -29751,8 +29751,15 @@ components:
           $ref: "#/components/schemas/ExportSelectionForm"
         siteId:
           type: string
+          description: "Identifier of the site being browsed. Required with a selection;\
+            \ ignored in filter mode, where the site comes from the query's asset\
+            \ path."
+          example: 48190c8c-42c4-46af-8d1a-0cd5db894797
     DriveRequestForm:
       type: object
+      description: "The listing request exactly as Drive sends it to `/api/v1/drive/search`\
+        \ (filter mode). It must filter to exactly one content type; paging, sorting,\
+        \ `showFolders`, `showLinks` and `live` are ignored."
       properties:
         archived:
           type: boolean
@@ -30442,9 +30449,16 @@ components:
       properties:
         identifier:
           type: string
+          description: The contentlet identifier.
+          example: e7ceee89-3cc5-4e35-9795-5927ac88ad89
         languageId:
           type: integer
           format: int64
+          description: The language of the selected version.
+          example: 1
+      required:
+      - identifier
+      - languageId
     ExportSecretForm:
       type: object
       properties:
@@ -30473,9 +30487,12 @@ components:
       - password
     ExportSelectionForm:
       type: object
+      description: The selected folders and contentlets (selection mode). Absent or
+        empty for filter mode.
       properties:
         contentlets:
           type: array
+          description: "Selected contentlets, one entry per selected language version."
           items:
             $ref: "#/components/schemas/ExportContentletRefForm"
           properties:
@@ -30487,8 +30504,17 @@ components:
               $ref: "#/components/schemas/ExportContentletRefForm"
         folders:
           type: array
+          description: "Selected folders as asset paths on the browsed site. Each\
+            \ exports every contentlet below it, at any depth, in every language,\
+            \ archived included."
+          example:
+          - //demo.dotcms.com/blog/
           items:
             type: string
+            description: "Selected folders as asset paths on the browsed site. Each\
+              \ exports every contentlet below it, at any depth, in every language,\
+              \ archived included."
+            example: "[\"//demo.dotcms.com/blog/\"]"
           properties:
             empty:
               type: boolean
@@ -32712,6 +32738,7 @@ components:
           $ref: "#/components/schemas/EnvironmentDetailView"
     ImmutableListExportContentletRefForm:
       type: array
+      description: "Selected contentlets, one entry per selected language version."
       items:
         $ref: "#/components/schemas/ExportContentletRefForm"
       properties:

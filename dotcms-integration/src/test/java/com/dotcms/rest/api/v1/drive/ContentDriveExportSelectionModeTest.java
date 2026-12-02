@@ -1,5 +1,6 @@
 package com.dotcms.rest.api.v1.drive;
 
+import static com.dotcms.rest.api.v1.drive.export.ExportFileNamesForTests.withoutDate;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -373,11 +374,11 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         return errors.get(0).getMessage();
     }
 
-    /** The zip's entries, name to CSV text, in entry order. */
     /**
      * The exported files, name to CSV text, in order: the zip's entries, or the single CSV a
      * selection of one content type now produces (FR-016), under the name its
-     * {@code Content-Disposition} gives.
+     * {@code Content-Disposition} gives. Names are keyed without their date, so a run that
+     * crosses midnight cannot fail an assertion.
      */
     private static Map<String, String> exportedFiles(final Response response) throws Exception {
         assertEquals(200, response.getStatus());
@@ -385,12 +386,13 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         ((StreamingOutput) response.getEntity()).write(out);
         final Map<String, String> entries = new LinkedHashMap<>();
         if (String.valueOf(header(response, "Content-Type")).startsWith("text/csv")) {
-            entries.put(fileNameOf(response), out.toString(StandardCharsets.UTF_8));
+            entries.put(withoutDate(fileNameOf(response)), out.toString(StandardCharsets.UTF_8));
             return entries;
         }
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
             for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
-                entries.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+                entries.put(withoutDate(entry.getName()),
+                        new String(zip.readAllBytes(), StandardCharsets.UTF_8));
             }
         }
         return entries;
@@ -429,8 +431,9 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
                 + language.getCountryCode();
     }
 
+    /** A CSV's name without its date, as {@link #exportedFiles} keys it. */
     private static String csvName(final ContentType type) {
-        return ExportFileNames.csvName(type.name(), type.variable(), new Date());
+        return withoutDate(ExportFileNames.csvName(type.name(), type.variable(), new Date()));
     }
 
     private static Set<Path> exportDirectoryFiles() throws Exception {
@@ -460,9 +463,9 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
 
         assertEquals(200, response.getStatus());
         assertEquals("application/zip", header(response, "Content-Type"));
-        assertEquals(ExportFileNames.contentDisposition(
-                        ExportFileNames.zipName(site.getHostname(), new Date())),
-                header(response, "Content-Disposition"));
+        assertEquals(withoutDate(ExportFileNames.contentDisposition(
+                        ExportFileNames.zipName(site.getHostname(), new Date()))),
+                withoutDate(header(response, "Content-Disposition")));
         assertEquals("3", header(response, "X-Export-Contentlets"));
         assertEquals("2", header(response, "X-Export-Files"));
 
@@ -597,8 +600,9 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
         final Map<String, String> entries =
                 exportedFiles(export(selectionOf(twinOneEntry, twinTwoEntry, unsafeNameEntry)));
 
-        // "_contents_<M_d_yyyy>.csv", today
-        final String suffix = ExportFileNames.csvName("x", "x", new Date()).substring(1);
+        // "_contents_<M_d_yyyy>.csv", with the date taken out as exportedFiles takes it out
+        final String suffix = withoutDate(ExportFileNames.csvName("x", "x", new Date()))
+                .substring(1);
         assertTrue(entries.containsKey(twinOne.name() + suffix));
         assertTrue(entries.containsKey(twinOne.name() + suffix.replace(".csv", "-2.csv")));
         assertTrue(entries.containsKey("A_B_ C" + suffix));
@@ -855,8 +859,8 @@ public class ContentDriveExportSelectionModeTest extends IntegrationTestBase {
 
         assertEquals(200, response.getStatus());
         assertTrue(header(response, "Content-Type").startsWith("text/csv"));
-        assertEquals(ExportFileNames.contentDisposition(csvName(blog)),
-                header(response, "Content-Disposition"));
+        assertEquals(withoutDate(ExportFileNames.contentDisposition(csvName(blog))),
+                withoutDate(header(response, "Content-Disposition")));
         assertEquals("1", header(response, "X-Export-Files"));
         assertEquals("2", header(response, "X-Export-Contentlets"));
         assertEquals(Set.of(keyOf(blogOne), keyOf(blogTwo)), rowKeys(exportedFiles(response)));

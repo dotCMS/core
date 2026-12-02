@@ -1,5 +1,6 @@
 package com.dotcms.rest.api.v1.drive;
 
+import static com.dotcms.rest.api.v1.drive.export.ExportFileNamesForTests.withoutDate;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -555,8 +556,8 @@ public class ContentDriveExportFilterModeTest extends IntegrationTestBase {
         assertEquals("UTF-8", mediaType.getParameters().get("charset").toUpperCase());
 
         final String fileName = ExportFileNames.csvName(blog.name(), blog.variable(), new Date());
-        assertEquals(ExportFileNames.contentDisposition(fileName),
-                header(response, "Content-Disposition"));
+        assertEquals(withoutDate(ExportFileNames.contentDisposition(fileName)),
+                withoutDate(header(response, "Content-Disposition")));
 
         final byte[] body = body(response);
         assertEquals(String.valueOf(body.length), header(response, "Content-Length"));

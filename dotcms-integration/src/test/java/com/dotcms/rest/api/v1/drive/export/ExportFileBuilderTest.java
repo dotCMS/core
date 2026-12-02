@@ -1,5 +1,7 @@
 package com.dotcms.rest.api.v1.drive.export;
 
+import static com.dotcms.rest.api.v1.drive.export.ExportFileNamesForTests.keysWithoutDate;
+import static com.dotcms.rest.api.v1.drive.export.ExportFileNamesForTests.withoutDate;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -160,8 +162,8 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
                     file.path().getParent().toAbsolutePath().normalize());
             assertEquals(blog.variable() + " header\r\ninode-1\r\ninode-2\r\n",
                     Files.readString(file.path(), StandardCharsets.UTF_8));
-            assertEquals(ExportFileNames.csvName(blog.name(), blog.variable(), new Date()),
-                    file.fileName());
+            assertEquals(withoutDate(ExportFileNames.csvName(blog.name(), blog.variable(),
+                    new Date())), withoutDate(file.fileName()));
             assertEquals("text/csv; charset=UTF-8", file.mediaType());
             assertEquals(2, file.contentlets());
             assertEquals(1, file.files());
@@ -186,7 +188,8 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
         final ExportFile file = new ExportFileBuilder(new FakeWriter(), directory)
                 .buildZip("demo.dotcms.com", rows, user, request);
         try {
-            assertEquals(ExportFileNames.zipName("demo.dotcms.com", new Date()), file.fileName());
+            assertEquals(withoutDate(ExportFileNames.zipName("demo.dotcms.com", new Date())),
+                    withoutDate(file.fileName()));
             assertEquals("application/zip", file.mediaType());
             assertEquals(3, file.contentlets());
             assertEquals(2, file.files());
@@ -194,17 +197,19 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
             final Map<String, String> expectedNames = ExportFileNames.csvNames(List.of(
                     new ExportFileNames.TypeName(news.id(), news.name(), news.variable()),
                     new ExportFileNames.TypeName(blog.id(), blog.name(), blog.variable())), new Date());
-            final Map<String, String> entries = new LinkedHashMap<>();
+            final Map<String, String> byName = new LinkedHashMap<>();
             try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(file.path()))) {
                 for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
-                    entries.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+                    byName.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
                 }
             }
-            assertEquals(new ArrayList<>(expectedNames.values()), new ArrayList<>(entries.keySet()));
+            final Map<String, String> entries = keysWithoutDate(byName);
+            assertEquals(expectedNames.values().stream().map(ExportFileNamesForTests::withoutDate)
+                    .collect(java.util.stream.Collectors.toList()), new ArrayList<>(entries.keySet()));
             assertEquals(blog.variable() + " header\r\nblog-1\r\nblog-2\r\n",
-                    entries.get(expectedNames.get(blog.id())));
+                    entries.get(withoutDate(expectedNames.get(blog.id()))));
             assertEquals(news.variable() + " header\r\nnews-1\r\n",
-                    entries.get(expectedNames.get(news.id())));
+                    entries.get(withoutDate(expectedNames.get(news.id()))));
         } finally {
             Files.deleteIfExists(file.path());
         }
@@ -239,7 +244,9 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
                     entries.add(entry.getName());
                 }
             }
-            assertEquals(List.of(expectedNames.get(blog.id())), entries);
+            assertEquals(List.of(withoutDate(expectedNames.get(blog.id()))),
+                    entries.stream().map(ExportFileNamesForTests::withoutDate)
+                            .collect(java.util.stream.Collectors.toList()));
             assertEquals("only the zip is left in the directory", List.of(file.path()),
                     filesIn(directory));
         } finally {
@@ -318,6 +325,30 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
         } finally {
             Files.deleteIfExists(file.path());
             Files.deleteIfExists(recent);
+        }
+    }
+
+    /**
+     * Method to test: {@link ExportFileBuilder#buildCsv}
+     * Given Scenario: A finished export not yet sent, as when the client is slow to take it, last
+     *                 modified more than one hour ago, and another export starting
+     * ExpectedResult: The sweep the new export runs keeps the file an export still holds; only a
+     * file no export holds any more is a leftover
+     */
+    @Test
+    public void test_startingAnExport_keepsAFileAnotherExportStillHolds() throws Exception {
+        final Path directory = Files.createTempDirectory("drive-export-active");
+        final ExportFileBuilder builder = new ExportFileBuilder(new FakeWriter(), directory);
+        final ExportFile held = builder.buildCsv(blog, List.of("inode-1"), user, request);
+        Files.setLastModifiedTime(held.path(),
+                FileTime.from(Instant.now().minus(2, ChronoUnit.HOURS)));
+
+        final ExportFile next = builder.buildCsv(blog, List.of("inode-2"), user, request);
+        try {
+            assertTrue("a file an export still holds is not a leftover", Files.exists(held.path()));
+        } finally {
+            Files.deleteIfExists(held.path());
+            Files.deleteIfExists(next.path());
         }
     }
 
