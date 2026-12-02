@@ -87,8 +87,8 @@ the installation changed.
 The operator first asks for a dry run and reads the exact changes the tool would make. They then
 run the rewrite for real. Every versioned object gets a new draft (working) version containing the
 rewritten code; nothing is published, so visitors keep seeing the current site — except for
-file assets and DotAssets that were never published, which the site already serves from their
-draft and which the dry run and the manifest flag as "goes live on apply". The operator
+never-published files the site already serves from their draft, which the dry run and the
+manifest flag as "goes live on apply". The operator
 receives a run id and a manifest of everything that was changed.
 
 **Why this priority**: The rewrite removes most of the manual work, and doing it as drafts is what
@@ -264,7 +264,10 @@ admin without the role, and an admin with the role.
   whose parameters are rendered as Velocity (e-mail, notifications, comment, set value, move
   content, send form e-mail); (f) `.vtl` files stored as the binary of a DotAsset (a content item
   whose only field is a file), which have no folder path and are included with
-  `#dotParse("/dA/<id>")` — identified in findings by content id and title.
+  `#dotParse("/dA/<id>")` — identified in findings by content id and title; and any binary
+  field of any content, of any type and file name, that an include resolves to statically through
+  `/dA/<id>/<field>` — identified by content id, title and field. These follow the same write
+  rules as DotAssets.
 - **FR-002**: The audit MUST NOT treat the template's visual layout definition or a container's
   content query as code.
 - **FR-003**: Includes (`#parse`, `#dotParse`) are followed for attribution, not for discovery:
@@ -332,18 +335,27 @@ admin without the role, and an admin with the role.
 - **FR-010**: A dry run MUST return, per object, the exact before/after text of every change it
   would make, and MUST write nothing and record no run.
 - **FR-011**: Apply MUST write templates, containers, file assets and DotAssets only as a new draft (working)
-  version and MUST NOT publish anything.
-- **FR-011a**: A file asset or DotAsset with no published version is rendered from its draft even
-  on the live site (an include falls back to the working version when there is no live one), so
-  rewriting its draft changes what visitors get immediately. Such objects are rewritten by default
-  like any other, since the rewrite only applies equivalents, but the dry run and the manifest
-  MUST flag each of them as "goes live on apply", and the run report MUST list them separately.
-  Their revert is likewise immediate.
+  version and MUST NOT publish anything. The new draft MUST be a distinct version: an ordinary
+  draft save by the same user overwrites the current draft in place, keeping its version identity,
+  and because apply saves as the previous author (FR-012a) it would always hit that case. Apply MUST
+  therefore use a save that always creates a new version, while keeping the author and the
+  published version unchanged.
+- **FR-011a**: Some never-published files are rendered from their draft even on the live site,
+  so rewriting the draft changes what visitors get immediately: a file asset included by path, and
+  a DotAsset included by version (`/dA/<inode>`), both fall back to the draft when there is no
+  published version. A DotAsset included by its content id (`/dA/<id>`) does not — on the live
+  site it is not found at all, so rewriting it changes nothing visitors see. Objects that do fall
+  back are rewritten by default like any other, since the rewrite only applies equivalents, but
+  the dry run and the manifest MUST flag each of them as "goes live on apply", naming the include
+  that makes it live, and the run report MUST list them separately. Their revert is likewise
+  immediate.
 - **FR-012**: Apply MUST write only through the product's normal save paths so caches and
   generated Velocity files are invalidated exactly as for a manual edit; it MUST NOT write files
   directly to disk.
-- **FR-012a**: Apply and revert MUST save each object with its previous last editor as the author
-  of the new version, never as the operator. The last editor decides what the object's code may
+- **FR-012a**: Apply and revert MUST save each version with the author that version had before,
+  never as the operator: apply saves the rewritten draft as the author of the draft it read, and
+  revert restores the draft and the published version each with its own original author — the
+  two can differ — including when a version is rebuilt from the manifest copy. The last editor decides what the object's code may
   do: templates and containers are rendered with their last editor's rights to restricted view
   tools (such as `$sql`, `$filetool`, `$dotsecrets`), and a scripting endpoint only executes, and
   only reads the secrets, its last editor is entitled to. Saving as the operator, a CMS
@@ -363,9 +375,11 @@ admin without the role, and an admin with the role.
   idempotent measured on that version: applying when no draft has a remaining auto-rewritable
   finding writes nothing and records no run with changes. A published version that is still old
   while its draft is converted is a pending publish (FR-003a), not something to rewrite again.
-  When it installs the new draft, apply MUST verify atomically that the draft is still the one it
-  read (same version and same content); if an ordinary CMS save changed it in between, apply MUST
-  NOT write that object and MUST report it as a conflict. FR-014a serializes only the tool's own
+  Before every write — a new draft, a content type field or a workflow step parameter — apply
+  MUST verify atomically that the object is still the one it read (same version where there is
+  one, and same content); if an ordinary CMS save changed it in between, apply MUST NOT write that
+  object and MUST report it as a conflict. This matters most for fields and workflow steps, which
+  have no draft and no history: an overwritten edit there would be lost for good. FR-014a serializes only the tool's own
   operations; this check covers edits made through the CMS.
 - **FR-014a**: Only one writing operation (apply, publish or revert) MAY run at a time across the
   whole cluster. A writing request received while another is running MUST be refused as a conflict
@@ -379,7 +393,8 @@ admin without the role, and an admin with the role.
   (recording explicitly when there was no published version); the version the apply wrote; and a
   fingerprint of the content it wrote. The fingerprint is needed because a draft can be edited in
   place without changing its version identity (a same-user draft save keeps the inode). It MUST
-  also record the operator and the user the version was saved as (FR-012a). For every object it
+  also record the operator, the author of the pre-apply draft and of the pre-apply published
+  version, and the user the new version was saved as (FR-012a). For every object it
   MUST store the full previous code — of the pre-apply draft and, when different, of the pre-apply
   published version. For content type fields and workflow action steps that copy is the only one
   that will exist; for versioned objects it is needed because the pre-apply versions stop being
@@ -459,7 +474,8 @@ admin without the role, and an admin with the role.
   in, and either its neutral replacement or "no equivalent" with the reason a person is needed.
 - **Run**: one apply — run id, date, user, state, and its manifest.
 - **Manifest entry**: one object touched by a run — identity, rules applied, draft and published
-  version before, version written and its fingerprint, operator and the user it was saved as,
+  version before and the author of each, version written and its fingerprint, operator and the
+  user it was saved as,
   whether a lock was removed and from whom, and the full previous code.
 
 ## Success Criteria *(mandatory)*
