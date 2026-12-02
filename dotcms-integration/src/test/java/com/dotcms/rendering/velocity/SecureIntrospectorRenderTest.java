@@ -417,6 +417,37 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
+     * Reading a content object's field map, which is a map bound to its content object that marks the content as
+     * changed when a value is replaced, returns a plain copy: copying the date and list it holds does not mark the
+     * stored content as changed, and changing the copy does not reach it.
+     */
+    @Test
+    public void reading_the_field_map_does_not_mark_the_content_changed() throws Exception {
+        final Date modDate = new Date(1_000_000L);
+        final List<String> list = new ArrayList<>(List.of("original"));
+        final Contentlet content = new Contentlet();
+        content.setModDate(modDate);
+        content.getMap().put("list", list);
+        content.getMap().put("title", "original");
+        content.markAsReindexed();
+
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("c", content);
+        VelocityUtil.eval("#set($m = $c.map)#set($m2 = $c.getMap())"
+                + "#if($m.put('title', 'local'))#end#if($m2.list.add('local'))#end", ctx);
+
+        final Object copy = ctx.get("m");
+        assertFalse("copy: " + copy.getClass(), copy instanceof Contentlet.ContentletHashMap);
+        assertFalse("copy: " + ctx.get("m2").getClass(), ctx.get("m2") instanceof Contentlet.ContentletHashMap);
+        assertEquals("local", ((Map<?, ?>) copy).get("title"));
+        assertFalse(content.needsReindex());
+        assertEquals("original", content.get("title"));
+        assertSame(list, content.get("list"));
+        assertEquals(List.of("original"), list);
+        assertSame(modDate, content.getModDate());
+    }
+
+    /**
      * What a template reads from a model object's typed array, sorted map, sorted set or linked list is a copy that
      * keeps the original's class, so the class's own methods ({@code firstKey}, {@code first}, {@code peek}) and the
      * sorted order still render. An array whose elements are copied to a class its type cannot hold, such as a
