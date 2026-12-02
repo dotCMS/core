@@ -249,7 +249,9 @@ public class PublisherQueueJob implements StatefulJob {
 	 * with its environment), or is a sending ("Receive from") endpoint, which is never polled. Such a bundle
 	 * can never be confirmed, and would otherwise be read as "publishing everywhere" and dropped from the retry
 	 * queue for good. The pass counts one attempt for it and, once the attempts reach {@link #MAX_NUM_TRIES},
-	 * finalizes it as {@link Status#FAILED_TO_PUBLISH} (#36343).
+	 * finalizes it as {@link Status#FAILED_TO_PUBLISH} (#36343). Two cases are left alone: an audit kept by a
+	 * server that is receiving the bundle, which never has endpoints to ask, and a bundle with queue rows
+	 * scheduled for later, whose push would be deleted by finalizing it.
 	 *
 	 * @param bundlesInQueue The list of bundles that are currently in the publishing queue.
 	 *
@@ -270,9 +272,16 @@ public class PublisherQueueJob implements StatefulJob {
 
 					final Map<String, Map<String, EndpointDetail>> endpointTrackingMap =
 							collectEndpointInfoFromRemote(bundleAudit);
-					if (endpointTrackingMap.isEmpty()) {
+					if (endpointTrackingMap.isEmpty() && !isReceiverSideAudit(bundleAudit.getStatusPojo())) {
 						// No endpoint could be asked, so updateBundleStatus() would read "0 publishing out
 						// of 0 endpoints" as "publishing everywhere" and park the bundle for good (#36343).
+						// A receiving server's own audit is skipped, as it never has endpoints to ask, and
+						// a push scheduled for later is kept, since it is not due to be sent yet.
+						if (hasFutureScheduledQueueRows(bundleAudit.getBundleId())) {
+							Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
+									+ "' has no endpoint to poll but is scheduled for later, leaving it as is");
+							continue;
+						}
 						PushPublishLogger.log(this.getClass(), "Status Update: no endpoint to poll for bundle '"
 								+ bundleAudit.getBundleId() + "' (its endpoints were deleted or are not receivers)");
 						countFailedPoll(bundleAudit);
@@ -329,6 +338,44 @@ public class PublisherQueueJob implements StatefulJob {
 	private boolean hasQueueRows(final String bundleId) {
 		try {
 			return !pubAPI.getQueueElementsByBundleId(bundleId).isEmpty();
+		} catch (final Exception e) {
+			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
+					+ ExceptionUtil.getErrorMessage(e));
+			return true;
+		}
+	}
+
+	/**
+	 * Tells whether the audit was created by a server that is receiving the bundle, not by the server that
+	 * pushed it. A receiver keys its audit by the sender's address or user id, used as both the
+	 * environment and the endpoint, whereas a sender keys it by an environment id and an endpoint id, which
+	 * are always different. Such an audit has no endpoint to poll, and it must not be counted as a failed
+	 * push while the import runs.
+	 *
+	 * @param history the local {@link PublishAuditHistory} of the bundle
+	 * @return {@code true} if the audit has entries and every one uses the same key for environment and
+	 *         endpoint
+	 */
+	private boolean isReceiverSideAudit(final PublishAuditHistory history) {
+		final Map<String, Map<String, EndpointDetail>> endpointsMap = history.getEndpointsMap();
+		return UtilMethods.isSet(endpointsMap) && endpointsMap.entrySet().stream()
+				.allMatch(group -> UtilMethods.isSet(group.getValue())
+						&& group.getValue().keySet().stream().allMatch(group.getKey()::equals));
+	}
+
+	/**
+	 * Tells whether the bundle has queue rows scheduled for a date still to come, such as a failed bundle
+	 * that was pushed again for later. Finalizing it now would delete that push. If the queue cannot be
+	 * read, the bundle is treated as scheduled, so nothing is finalized on a guess.
+	 *
+	 * @param bundleId the bundle to look for
+	 * @return {@code true} if a queue row has a publish date after now, or the queue could not be read
+	 */
+	private boolean hasFutureScheduledQueueRows(final String bundleId) {
+		try {
+			final Date now = new Date();
+			return pubAPI.getQueueElementsByBundleId(bundleId).stream()
+					.anyMatch(element -> element.getPublishDate() != null && element.getPublishDate().after(now));
 		} catch (final Exception e) {
 			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
 					+ ExceptionUtil.getErrorMessage(e));
