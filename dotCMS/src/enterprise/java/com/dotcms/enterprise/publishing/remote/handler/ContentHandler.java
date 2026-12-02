@@ -17,6 +17,7 @@ import static com.liferay.util.StringPool.BLANK;
 import com.dotcms.business.WrapInTransaction;
 import com.dotcms.content.elasticsearch.util.ESUtils;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
+import com.dotcms.contenttype.model.field.BinaryField;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
@@ -37,6 +38,7 @@ import com.dotcms.publishing.PublisherConfig;
 import com.dotcms.rendering.velocity.services.PageLoader;
 import com.google.common.base.Strings;
 import com.dotcms.storage.FileMetadataAPI;
+import com.dotcms.storage.model.ContentletMetadata;
 import com.dotcms.storage.model.Metadata;
 import com.dotcms.util.CollectionsUtils;
 import com.dotcms.util.PathContainmentUtil;
@@ -100,6 +102,7 @@ import io.vavr.Lazy;
 import io.vavr.Tuple3;
 import io.vavr.control.Try;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -1826,16 +1829,48 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
+	 * Replaces the saved version's binary metadata with the metadata the bundle carries.
+	 * {@code setMetadata} first removes everything stored for the version, so a binary field the
+	 * bundle has no metadata for, which the sender only leaves out when it has no file for that
+	 * field, would lose the metadata check-in stored for it, custom attributes included. Those
+	 * fields get their metadata generated from the binary instead, merged with the custom
+	 * attributes check-in stored. It is generated before the replacement because the file system
+	 * storage does not overwrite a metadata file that already exists.
 	 *
-	 * @param contentlet
-	 * @param binariesMetadata
-	 * @throws DotDataException
+	 * @param contentlet       the {@link Contentlet} version just checked in
+	 * @param binariesMetadata the bundle's metadata by binary field; nothing changes when it is null
+	 * @throws DotDataException if the metadata cannot be generated, read or written
 	 */
-    private void persistMetadata(final Contentlet contentlet, final Map<String, Metadata> binariesMetadata)
+    @VisibleForTesting
+    void persistMetadata(final Contentlet contentlet, final Map<String, Metadata> binariesMetadata)
 			throws DotDataException {
-        if(null != binariesMetadata){
-           fileMetadataAPI.setMetadata(contentlet, binariesMetadata);
+        if (null == binariesMetadata) {
+            return;
         }
+        final Set<String> fieldsWithoutBundleMetadata = contentlet.getContentType()
+                .fields(BinaryField.class).stream()
+                .map(com.dotcms.contenttype.model.field.Field::variable)
+                .filter(fieldVar -> !binariesMetadata.containsKey(fieldVar)
+                        && null != contentlet.get(fieldVar))
+                .collect(Collectors.toSet());
+        final Map<String, Metadata> metadata = new HashMap<>(binariesMetadata);
+        if (!fieldsWithoutBundleMetadata.isEmpty()) {
+            final ContentletMetadata current;
+            try {
+                current = fileMetadataAPI.generateContentletMetadata(contentlet);
+            } catch (final IOException e) {
+                throw new DotDataException(e);
+            }
+            for (final String fieldVar : fieldsWithoutBundleMetadata) {
+                final Metadata generated = null != current.getFullMetadataMap().get(fieldVar)
+                        ? current.getFullMetadataMap().get(fieldVar)
+                        : current.getBasicMetadataMap().get(fieldVar);
+                if (null != generated) {
+                    metadata.put(fieldVar, generated);
+                }
+            }
+        }
+        fileMetadataAPI.setMetadata(contentlet, metadata);
     }
 
 	private boolean getUniquePerSiteConfig(final Field field) {

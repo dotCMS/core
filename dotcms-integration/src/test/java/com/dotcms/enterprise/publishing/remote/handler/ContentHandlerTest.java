@@ -444,6 +444,35 @@ public class ContentHandlerTest {
         }
     }
 
+    /**
+     * Method to test: {@link ContentHandler#persistMetadata(Contentlet, Map)}
+     * Given scenario: A saved item's binary has a custom metadata attribute, and the bundle's
+     * metadata map has no entry for that field, as when the bundle carries no file for it.
+     * Expected Result: The stored metadata keeps the custom attribute. It is read from storage,
+     * bypassing the metadata cache, right after the call, so a later regeneration that merges
+     * with a cached copy cannot put it back.
+     */
+    @Test
+    public void TEST_FIELD_MISSING_FROM_BUNDLE_METADATA_KEEPS_STORED_METADATA() throws Exception {
+        final ContentType contentType = binaryContentType();
+        try {
+            final FileMetadataAPI metadataAPI = APILocator.getFileMetadataAPI();
+            final Contentlet item = persistedSource(contentType, "receiver binary");
+            metadataAPI.putCustomMetadataAttributes(item,
+                    Map.of(BINARY_VAR, Map.of("focalpoint", "0.25,0.75")));
+
+            handlerFor(new File("ct-bundle-" + UUIDGenerator.shorty())).persistMetadata(item, Map.of());
+
+            final Metadata stored = metadataAPI.getFullMetadataNoCache(item, BINARY_VAR);
+            assertNotNull("The item's stored metadata must be kept", stored);
+            assertTrue("The generated metadata must be kept, found " + stored, stored.getSize() > 0);
+            assertEquals("The custom attribute must be kept, found " + stored, "0.25,0.75",
+                    stored.getCustomMeta().get("focalpoint"));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
     private static final String BINARY_VAR = "upload";
 
     private static ContentType binaryContentType() {
