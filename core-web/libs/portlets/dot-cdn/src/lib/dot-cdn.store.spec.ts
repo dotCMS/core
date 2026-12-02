@@ -1,24 +1,34 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { BehaviorSubject, Subject } from 'rxjs';
+import { Subject } from 'rxjs';
+
+import { signal, WritableSignal } from '@angular/core';
 
 import { take } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import { SiteService } from '@dotcms/dotcms-js';
+import { GlobalStore } from '@dotcms/store';
 
 import { DotCDNStats } from './dot-cdn.models';
 import { DotCDNService, StatsRequest } from './dot-cdn.service';
 import { DotCDNStore } from './dot-cdn.store';
 
-const stats = (cdnDomain: string, chart: { [key: string]: number } = {}): DotCDNStats => ({
+const stats = (
+    cdnDomain: string,
+    chart: { [key: string]: number } = {},
+    errors: {
+        error4xxChart?: { [key: string]: number };
+        error5xxChart?: { [key: string]: number };
+    } = {}
+): DotCDNStats => ({
     stats: {
         bandwidthPretty: '0 B',
         bandwidthUsedChart: chart,
         requestsServedChart: chart,
         cacheHitRateChart: {},
         originResponseTimeChart: {},
-        error4xxChart: {},
-        error5xxChart: {},
+        error4xxChart: errors.error4xxChart ?? {},
+        error5xxChart: errors.error5xxChart ?? {},
         cacheHitRate: 0,
         averageOriginResponseTime: 0,
         dateFrom: '',
@@ -32,16 +42,22 @@ const stats = (cdnDomain: string, chart: { [key: string]: number } = {}): DotCDN
 
 describe('DotCDNStore', () => {
     let spectator: SpectatorService<DotCDNStore>;
-    let site$: BehaviorSubject<{ identifier: string }>;
+    let siteId: WritableSignal<string | null>;
     let responses: { request: StatsRequest; response: Subject<DotCDNStats> }[];
 
     const createService = createServiceFactory({
         service: DotCDNStore,
         providers: [
             mockProvider(DotHttpErrorManagerService),
+            // The toolbar switches sites through the GlobalStore; the legacy SiteService never
+            // hears about it, so a store that listens to it would never see the switch.
             {
                 provide: SiteService,
-                useFactory: () => ({ getCurrentSite: () => site$ })
+                useFactory: () => ({ getCurrentSite: () => new Subject() })
+            },
+            {
+                provide: GlobalStore,
+                useFactory: () => ({ currentSiteId: siteId })
             },
             {
                 provide: DotCDNService,
@@ -65,9 +81,10 @@ describe('DotCDNStore', () => {
     };
 
     beforeEach(() => {
-        site$ = new BehaviorSubject({ identifier: 'site-1' });
+        siteId = signal<string | null>('site-1');
         responses = [];
         spectator = createService();
+        spectator.flushEffects();
     });
 
     it('clears the loading flag once the stats response arrives', () => {
@@ -94,7 +111,8 @@ describe('DotCDNStore', () => {
     it('reloads the stats for the new site when the selected site changes', () => {
         responses[0].response.next(stats('one.example'));
 
-        site$.next({ identifier: 'site-2' });
+        siteId.set('site-2');
+        spectator.flushEffects();
 
         expect(responses).toHaveLength(2);
         expect(responses[1].request.hostId).toBe('site-2');
@@ -110,5 +128,25 @@ describe('DotCDNStore', () => {
             .subscribe((vm) => (labels = vm.chartBandwidthData.labels));
 
         expect(labels).toEqual(['Nov 1']);
+    });
+
+    it('plots each error count against its own time bucket when 4xx and 5xx keys differ', () => {
+        responses[0].response.next(
+            stats(
+                'one.example',
+                {},
+                {
+                    error4xxChart: { '2026-11-02T00:00:00Z': 4, '2026-11-01T00:00:00Z': 3 },
+                    error5xxChart: { '2026-11-03T00:00:00Z': 9, '2026-11-01T00:00:00Z': 5 }
+                }
+            )
+        );
+
+        let chart: { labels: string[]; datasets: { data: string[] }[] } | undefined;
+        spectator.service.vm$.pipe(take(1)).subscribe((vm) => (chart = vm.chartErrorData));
+
+        expect(chart?.labels).toEqual(['Nov 1', 'Nov 2', 'Nov 3']);
+        expect(chart?.datasets[0].data).toEqual(['3', '4', '0']);
+        expect(chart?.datasets[1].data).toEqual(['5', '0', '9']);
     });
 });

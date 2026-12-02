@@ -12,11 +12,15 @@ Site App secrets fall back to System Host when no site configuration exists.
 
 The **dotCDN Purge** workflow actionlet adds **Block on Failure**:
 
-- `false` (default, including missing, null, or blank values): asynchronous;
-  configuration, scheduling, and purge failures are logged without failing the workflow.
+- `false` (default, including missing, null, or blank values): asynchronous and sent
+  only after the workflow's transaction commits (never after a rollback), so the CDN
+  cannot refetch the old content before the commit; configuration, scheduling, and
+  purge failures are logged without failing the workflow.
   Unconfigured hosts retain the existing debug-level skip.
 - `true`: synchronous; configuration errors, exceptions, and unsuccessful purge
   results fail the workflow. This waits for the API result, not global edge eviction.
+  The purge runs inside the transaction, before the commit, so the CDN can still
+  refetch the old content in the moment before the commit lands.
 
 Push-publish receiver invalidations also send identifier-tag purges. Configuring
 App secrets alone does not attach invalidation to every local publish; local

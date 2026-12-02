@@ -92,7 +92,13 @@ public class PushPublishOnReceiverEndSubscriber {
                     dotCDNAPIMap.computeIfAbsent(hostId, k -> DotCDNAPI.api(site));
             Logger.debug(this, () -> "Invalidating contentlet: "
                     + contentlet.getIdentifier());
-            Try.run(() -> cdnApi.invalidateContentlet(contentlet))
+            Try.of(() -> cdnApi.invalidateContentlet(contentlet))
+                    .onSuccess(purged -> {
+                        if (!purged) {
+                            Logger.warn(this, "CDN purge was incomplete for contentlet: "
+                                    + contentlet.getIdentifier() + ", see the log above");
+                        }
+                    })
                     .onFailure(e -> Logger.warn(this,
                             "CDN purge failed for contentlet: " + contentlet.getIdentifier()
                                     + " - " + e.getMessage()));

@@ -5,11 +5,12 @@ import { combineLatest, EMPTY, Observable, of } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
 
-import { catchError, finalize, map, mergeMap, switchMap } from 'rxjs/operators';
+import { catchError, filter, finalize, mergeMap, switchMap } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService } from '@dotcms/data-access';
-import { SiteService } from '@dotcms/dotcms-js';
+import { GlobalStore } from '@dotcms/store';
 
 import { CdnDateFilter } from './dot-cdn-filters/dot-cdn-filters.component';
 import {
@@ -33,7 +34,15 @@ const DEFAULT_FILTER: CdnDateFilter = {
 export class DotCDNStore extends ComponentStore<DotCDNState> {
     private readonly dotCdnService = inject(DotCDNService);
     private readonly httpErrorManager = inject(DotHttpErrorManagerService);
-    private readonly siteService = inject(SiteService);
+    private readonly globalStore = inject(GlobalStore);
+
+    /**
+     * The id of the site selected in the toolbar, and every later selection. The toolbar switches
+     * sites through the GlobalStore, so this follows every switch, the first one included.
+     */
+    private readonly hostId$ = toObservable(this.globalStore.currentSiteId).pipe(
+        filter((hostId): hostId is string => !!hostId)
+    );
 
     constructor() {
         super({
@@ -99,9 +108,7 @@ export class DotCDNStore extends ComponentStore<DotCDNState> {
      * response cannot overwrite the charts or clear the loading flag of the current one.
      */
     loadStats = this.effect((filter$: Observable<CdnDateFilter>): Observable<DotCDNStats> => {
-        const hostId$ = this.siteService.getCurrentSite().pipe(map((site) => site.identifier));
-
-        return combineLatest([filter$, hostId$]).pipe(
+        return combineLatest([filter$, this.hostId$]).pipe(
             switchMap(([filter, hostId]: [CdnDateFilter, string]) => {
                 this.dispatchLoading({
                     loadingState: LoadingState.LOADING,
@@ -270,23 +277,23 @@ export class DotCDNStore extends ComponentStore<DotCDNState> {
             ]
         };
 
-        const errorKeys = Object.keys(stats.error4xxChart || {});
+        // The two series can cover different time buckets, so both are plotted against the union
+        // of their keys, in time order, with 0 where a series has no bucket.
+        const error4xx = stats.error4xxChart || {};
+        const error5xx = stats.error5xxChart || {};
+        const errorKeys = [...new Set([...Object.keys(error4xx), ...Object.keys(error5xx)])].sort();
         const chartErrorData: ChartData = {
             labels: errorKeys.map(labelFormatter),
             datasets: [
                 {
                     label: '4xx Errors',
-                    data: Object.values(stats.error4xxChart || {}).map((v: number): string =>
-                        v.toString()
-                    ),
+                    data: errorKeys.map((key) => (error4xx[key] ?? 0).toString()),
                     borderColor: '#FFA726',
                     fill: false
                 },
                 {
                     label: '5xx Errors',
-                    data: Object.values(stats.error5xxChart || {}).map((v: number): string =>
-                        v.toString()
-                    ),
+                    data: errorKeys.map((key) => (error5xx[key] ?? 0).toString()),
                     borderColor: '#f65446',
                     fill: false
                 }

@@ -29,6 +29,22 @@ public interface DotCDNAPI {
     }
 
     /**
+     * Turns the configured CDN domain into the base that paths are appended to. The domain may be
+     * configured as a bare {@code cdn.example.com} or as a URL, with or without a trailing slash;
+     * the base always has a scheme ({@code https} when none is configured) and no trailing slash,
+     * so appending a path that starts with {@code /} gives one well-formed URL.
+     *
+     * @param cdnDomain the configured CDN domain
+     * @return the domain with a scheme and without trailing slashes
+     */
+    static String baseUrl(final String cdnDomain) {
+        final String domain = cdnDomain.trim();
+        final String withScheme = domain.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")
+                ? domain : "https://" + domain;
+        return withScheme.replaceAll("/+$", "");
+    }
+
+    /**
      * Logic to get and parse the Stats from bunny to {@link DotCDNStats}
      * @param dateFromStr The start date of the statistics.
      * @param dateToStr The end date of the statistics

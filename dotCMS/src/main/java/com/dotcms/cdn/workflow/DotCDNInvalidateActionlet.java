@@ -4,6 +4,7 @@ import com.dotcms.cdn.api.DotCDNAPI;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.workflows.actionlet.WorkFlowActionlet;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
@@ -63,6 +64,13 @@ public class DotCDNInvalidateActionlet extends WorkFlowActionlet {
      * By default, purges run asynchronously and failures are logged. Block on Failure waits for
      * the purge and fails the workflow on configuration errors or unsuccessful purge results.
      *
+     * <p>The action runs inside the workflow's transaction, and a purge sent before the commit
+     * lets the CDN fetch the old content again and cache it. The default purge is therefore
+     * registered as a commit listener: it is sent only once the transaction commits, never if it
+     * rolls back, and at commit it is handed to a background thread so the remote call does not
+     * hold up the committing thread. A blocking purge must report its result before the workflow
+     * continues, so it runs inside the transaction and keeps that window.
+     *
      * @param processor the {@link WorkflowProcessor} holding the contentlet the action runs on
      * @param params whether to purge the contentlet, extra URLs, and whether to block on failure
      * @throws WorkflowActionFailureException if Block on Failure is enabled and the purge fails
@@ -87,11 +95,14 @@ public class DotCDNInvalidateActionlet extends WorkFlowActionlet {
                 return;
             }
 
-            DotConcurrentFactory.getInstance().getSubmitter().submit(() -> {
-                Try.run(() -> purge(contentlet, purgeUrls, purgeContentlet, FailureMode.CONTINUE))
-                        .onFailure(e -> Logger.warn(this.getClass().getName(),
-                                "CDN purge failed; workflow is unaffected", e));
-            });
+            HibernateUtil.addCommitListenerNoThrow(() ->
+                    DotConcurrentFactory.getInstance().getSubmitter().submit(() -> {
+                        Try.run(() -> purge(contentlet, purgeUrls, purgeContentlet,
+                                        FailureMode.CONTINUE))
+                                .onFailure(e -> Logger.warn(
+                                        DotCDNInvalidateActionlet.class.getName(),
+                                        "CDN purge failed; workflow is unaffected", e));
+                    }));
         } catch (Exception e) {
             if (blockOnFailure) {
                 throw new WorkflowActionFailureException("CDN purge failed", e);
