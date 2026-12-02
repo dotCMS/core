@@ -243,16 +243,39 @@ export class DotUveContentEditorComponent {
     }));
 
     /**
-     * A page can load in a language it has no version in; the user is then offered to create it.
-     * Only a page that finished loading counts: while one loads, the language may still be the
-     * previous page's. The confirm dialog reads PrimeNG-internal signals, which `signalMethod`
-     * leaves untracked: tracking them would ask again every time it opens or closes.
+     * The page and language the user was last asked to create a version for, as
+     * `identifier:languageId`; null once the page shows in a language it has.
+     */
+    #askedToTranslate: string | null = null;
+
+    /**
+     * A page can load in a language it has no version in; the user is then offered to create it,
+     * once for that page and language. The page in the iframe reloads it as soon as it is ready
+     * (`CLIENT_READY`), and asking again on that reload would open a second prompt over the editor
+     * the first one opened. Only a page that finished loading counts: while one loads, the
+     * language may still be the previous page's. The confirm dialog reads PrimeNG-internal
+     * signals, which `signalMethod` leaves untracked: tracking them would ask again every time it
+     * opens or closes.
      */
     readonly #handlePageLanguage = signalMethod<TranslateProps & { status: UVE_STATUS }>(
         ({ page, currentLanguage, status }) => {
-            if (status === UVE_STATUS.LOADED && currentLanguage && !currentLanguage.translated) {
-                this.#askToTranslate(currentLanguage, page);
+            if (status !== UVE_STATUS.LOADED || !currentLanguage) {
+                return;
             }
+
+            if (currentLanguage.translated) {
+                this.#askedToTranslate = null;
+
+                return;
+            }
+
+            const asked = `${page?.identifier}:${currentLanguage.id}`;
+            if (asked === this.#askedToTranslate) {
+                return;
+            }
+
+            this.#askedToTranslate = asked;
+            this.#askToTranslate(currentLanguage, page);
         }
     );
 
