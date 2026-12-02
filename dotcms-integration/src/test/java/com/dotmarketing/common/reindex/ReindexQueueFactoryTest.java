@@ -8,6 +8,7 @@ import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotcms.util.VoidDelegate;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.common.db.DotConnect;
@@ -32,10 +33,12 @@ import org.junit.Test;
  * Checks the journal rows {@link ReindexQueueFactory} writes when content is queued in bulk, and
  * the release of stale claims.
  *
- * <p>The journal is shared with every other test, so nothing here assumes it is empty: each test
- * reads only the rows for identifiers it created, and only rows added after it started. Rows added
- * during a test are deleted afterwards, so a bulk queueing call does not leave the whole repository
- * for the reindex thread to work through.</p>
+ * <p>The journal is shared with every other writer, so nothing here assumes it is empty: each test
+ * reads only the rows for identifiers it created, and only rows added by the call under test.
+ * Afterwards each test deletes the rows it is responsible for, and no others: the rows for the
+ * identifiers it created, and the rows its bulk queueing call added, so the call does not leave the
+ * whole repository for the reindex thread to work through. Rows other writers add meanwhile stay
+ * queued.</p>
  */
 public class ReindexQueueFactoryTest {
 
@@ -47,11 +50,14 @@ public class ReindexQueueFactoryTest {
 
     private static final List<Folder> folders = new ArrayList<>();
 
-    /** Highest journal id when the current test started; rows above it belong to the test. */
-    private long journalWatermark;
+    /** Identifiers the current test created; every journal row for them belongs to the test. */
+    private final List<String> ownedIdentifiers = new ArrayList<>();
 
-    /** Highest journal id after the test's setup; the method under test adds rows above it. */
+    /** Highest journal id before the call under test; the call adds rows above it. */
     private long assertionWatermark;
+
+    /** Highest journal id after the call under test; the call's rows are at or below it. */
+    private long callEndWatermark;
 
     /**
      * Starts the application and creates the content type every test adds content to.
@@ -76,27 +82,38 @@ public class ReindexQueueFactoryTest {
 
     /**
      * Pauses the reindex thread so it does not drain the rows under test, and keeps the factory
-     * calls from unpausing it, then records the journal's highest id.
-     *
-     * @throws DotDataException if the journal cannot be read
+     * calls from unpausing it.
      */
     @Before
-    public void pauseReindexAndMarkJournal() throws DotDataException {
+    public void pauseReindex() {
         Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", true);
         ReindexThread.pause();
-        journalWatermark = maxJournalId();
+        ownedIdentifiers.clear();
+        assertionWatermark = 0;
+        callEndWatermark = 0;
     }
 
     /**
-     * Deletes the journal rows added during the test and resumes the reindex thread.
+     * Deletes the journal rows the test is responsible for, and resumes the reindex thread. Those
+     * are the rows for identifiers the test created, and the rows its bulk call added: the rows
+     * between {@link #assertionWatermark} and {@link #callEndWatermark} at STRUCTURE or REINDEX
+     * priority, which only the bulk queueing methods write. Rows other writers queued during the
+     * test, such as the saves of content other tests created, are kept.
      *
      * @throws DotDataException if the rows cannot be deleted
      */
     @After
     public void removeQueuedRowsAndResume() throws DotDataException {
         try {
-            new DotConnect().setSQL("delete from dist_reindex_journal where id > ?")
-                    .addParam(journalWatermark).loadResult();
+            new DotConnect().setSQL("delete from dist_reindex_journal"
+                            + " where id > ? and id <= ? and priority in (?, ?)")
+                    .addParam(assertionWatermark).addParam(callEndWatermark)
+                    .addParam(Priority.STRUCTURE.dbValue()).addParam(Priority.REINDEX.dbValue())
+                    .loadResult();
+            for (final String identifier : ownedIdentifiers) {
+                new DotConnect().setSQL("delete from dist_reindex_journal where ident_to_index = ?")
+                        .addParam(identifier).loadResult();
+            }
         } finally {
             Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false);
             ReindexThread.unpause();
@@ -138,12 +155,11 @@ public class ReindexQueueFactoryTest {
      */
     @Test
     public void testRefreshContentUnderHost() throws DotDataException, DotSecurityException {
-        final Contentlet contentlet = new ContentletDataGen(contentType.id()).nextPersisted();
-        markJournal();
-
+        final Contentlet contentlet = newContentlet(null);
         final Host host = APILocator.getHostAPI()
                 .findDefaultHost(APILocator.systemUser(), false);
-        factory.refreshContentUnderHost(host);
+
+        queue(() -> factory.refreshContentUnderHost(host));
 
         assertQueuedOnce(contentlet, Priority.STRUCTURE);
         assertQueuedRowsStampedNow();
@@ -161,11 +177,9 @@ public class ReindexQueueFactoryTest {
     @Test
     public void testRefreshContentUnderFolderPath() throws DotDataException, DotSecurityException {
         final Folder folder = newFolder();
-        final Contentlet contentlet = new ContentletDataGen(contentType.id()).folder(folder)
-                .nextPersisted();
-        markJournal();
+        final Contentlet contentlet = newContentlet(folder);
 
-        factory.refreshContentUnderFolderPath(folder.getHostId(), folder.getPath());
+        queue(() -> factory.refreshContentUnderFolderPath(folder.getHostId(), folder.getPath()));
 
         assertQueuedOnce(contentlet, Priority.NORMAL);
         assertQueuedRowsStampedNow();
@@ -183,11 +197,9 @@ public class ReindexQueueFactoryTest {
     @Test
     public void testRefreshContentUnderFolder() throws DotDataException, DotSecurityException {
         final Folder folder = newFolder();
-        final Contentlet contentlet = new ContentletDataGen(contentType.id()).folder(folder)
-                .nextPersisted();
-        markJournal();
+        final Contentlet contentlet = newContentlet(folder);
 
-        factory.refreshContentUnderFolder(folder);
+        queue(() -> factory.refreshContentUnderFolder(folder));
 
         assertQueuedOnce(contentlet, Priority.NORMAL);
         assertQueuedRowsStampedNow();
@@ -199,13 +211,13 @@ public class ReindexQueueFactoryTest {
      * Expected Result: the contentlet is queued once at STRUCTURE priority.
      *
      * @throws DotDataException if the journal cannot be read or written
+     * @throws DotSecurityException never, as the call under test checks no permissions
      */
     @Test
-    public void testAddStructureReindexEntries() throws DotDataException {
-        final Contentlet contentlet = new ContentletDataGen(contentType.id()).nextPersisted();
-        markJournal();
+    public void testAddStructureReindexEntries() throws DotDataException, DotSecurityException {
+        final Contentlet contentlet = newContentlet(null);
 
-        factory.addStructureReindexEntries(contentType);
+        queue(() -> factory.addStructureReindexEntries(contentType));
 
         assertQueuedOnce(contentlet, Priority.STRUCTURE);
     }
@@ -216,26 +228,43 @@ public class ReindexQueueFactoryTest {
      * Expected Result: the contentlet is queued once at REINDEX priority.
      *
      * @throws DotDataException if the journal cannot be read or written
+     * @throws DotSecurityException never, as the call under test checks no permissions
      */
     @Test
-    public void testAddAllToReindexQueue() throws DotDataException {
-        final Contentlet contentlet = new ContentletDataGen(contentType.id()).nextPersisted();
-        markJournal();
+    public void testAddAllToReindexQueue() throws DotDataException, DotSecurityException {
+        final Contentlet contentlet = newContentlet(null);
 
-        factory.addAllToReindexQueue();
+        queue(factory::addAllToReindexQueue);
 
         assertQueuedOnce(contentlet, Priority.REINDEX);
     }
 
     /**
-     * Records the journal's highest id once the test has created its content, so the assertions
-     * see only the rows the method under test adds. Rows queued during setup are still above
-     * {@link #journalWatermark}, so {@link #removeQueuedRowsAndResume()} deletes them too.
+     * Runs the call under test, recording the journal's highest id before and after it, so the
+     * assertions see only the rows the call adds and the cleanup can find them.
      *
-     * @throws DotDataException if the journal cannot be read
+     * @param call the factory call under test
+     * @throws DotDataException if the journal cannot be read or the call fails
+     * @throws DotSecurityException if the call fails a permission check
      */
-    private void markJournal() throws DotDataException {
+    private void queue(final VoidDelegate call) throws DotDataException, DotSecurityException {
         assertionWatermark = maxJournalId();
+        call.execute();
+        callEndWatermark = maxJournalId();
+    }
+
+    /**
+     * Creates a contentlet of the test's content type, recorded as owned by the test.
+     *
+     * @param folder the folder to create it in, or null for the default site's root
+     * @return the new contentlet
+     */
+    private Contentlet newContentlet(final Folder folder) {
+        final ContentletDataGen dataGen = new ContentletDataGen(contentType.id());
+        final Contentlet contentlet = (folder == null ? dataGen : dataGen.folder(folder))
+                .nextPersisted();
+        ownedIdentifiers.add(contentlet.getIdentifier());
+        return contentlet;
     }
 
     /**
@@ -304,16 +333,18 @@ public class ReindexQueueFactoryTest {
     }
 
     /**
-     * Inserts a journal row for a new identifier, claimed by another server at the given time.
+     * Inserts a journal row for a new identifier, claimed by another server at the given time,
+     * and records the identifier as owned by the test.
      *
      * @param priority the row's priority
      * @param claimedAt the row's queue time
      * @return the row's identifier
      * @throws DotDataException if the row cannot be written
      */
-    private static String insertClaimedRow(final int priority, final Date claimedAt)
+    private String insertClaimedRow(final int priority, final Date claimedAt)
             throws DotDataException {
         final String identifier = UUIDGenerator.generateUuid();
+        ownedIdentifiers.add(identifier);
         new DotConnect().setSQL("insert into dist_reindex_journal"
                         + " (inode_to_index, ident_to_index, priority, dist_action, serverid,"
                         + " time_entered) values (?, ?, ?, 1, ?, ?)")
