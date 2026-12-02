@@ -402,14 +402,20 @@ public class PublisherQueueJob implements StatefulJob {
 	 * endpoints its audit remembers. So a bundle pushed again to a new environment can be sent while its
 	 * audit only tracks endpoints that no longer exist, but an enabled endpoint whose protocol no
 	 * publisher handles gives it nothing to send with, and the send loop would never count an attempt.
-	 * If the publishers cannot be resolved the answer is {@code false}, so the audit pass counts the
-	 * attempt instead of leaving the bundle waiting for a send that may not happen.
+	 * If the publishers cannot be resolved the bundle is treated as having one, so nothing is counted or
+	 * finalized on a guess: a failed lookup says nothing about whether it can be sent.
 	 *
 	 * @param bundleId the bundle to look for
-	 * @return {@code true} if at least one publisher can send the bundle
+	 * @return {@code true} if at least one publisher can send the bundle, or the lookup failed
 	 */
 	private boolean hasRunnablePublisher(final String bundleId) {
-		return !getPublishersForBundle(bundleId).isEmpty();
+		try {
+			return !resolvePublishersForBundle(bundleId).isEmpty();
+		} catch (final Exception e) {
+			Logger.warn(this, "Unable to resolve the publishers of bundle '" + bundleId + "': "
+					+ ExceptionUtil.getErrorMessage(e));
+			return true;
+		}
 	}
 
 	/**
@@ -976,56 +982,71 @@ public class PublisherQueueJob implements StatefulJob {
 	 *
 	 * @param bundleId
 	 *            - The Id of the generated bundle.
-	 * @return The {@link Publisher} classes for the specified bundle.
+	 * @return The {@link Publisher} classes for the specified bundle, or none if they could not be
+	 *         resolved (the error is logged).
 	 */
 	private Set<Class<? extends IPublisher>> getPublishersForBundle(String bundleId){
+		try {
+			return resolvePublishersForBundle(bundleId);
+		} catch (final Exception e) {
+			Logger.error(this, String.format("Error trying to get publishers from bundle ID '%s': %s", bundleId, ExceptionUtil.getErrorMessage(e)), e);
+			return new LinkedHashSet<>();
+		}
+	}
+
+	/**
+	 * Resolves the publishers of a bundle exactly as {@link #getPublishersForBundle} does, but lets a
+	 * failed lookup propagate, so a caller can tell "no publisher can send it" from "it could not be
+	 * checked".
+	 *
+	 * @param bundleId the Id of the bundle
+	 * @return the {@link Publisher} classes for the specified bundle, in the fixed order described there
+	 * @throws Exception the environments, endpoints or publishers could not be read
+	 */
+	private Set<Class<? extends IPublisher>> resolvePublishersForBundle(final String bundleId) throws Exception {
 
 		final Set<Class<? extends IPublisher>> publishersClasses = new LinkedHashSet<>();
 
-		try{
-			Map<String, Class<? extends IPublisher>> protocolPublisherMap = Maps.newConcurrentMap();
-			//TODO: for OSGI we need to get this list from implementations of IPublisher or something else.
-			final Set<Class<?>> publishers = new LinkedHashSet<>(List.of(
-					AWSS3Publisher.class,
-					StaticPublisher.class,
-					PushPublisher.class));
+		Map<String, Class<? extends IPublisher>> protocolPublisherMap = Maps.newConcurrentMap();
+		//TODO: for OSGI we need to get this list from implementations of IPublisher or something else.
+		final Set<Class<?>> publishers = new LinkedHashSet<>(List.of(
+				AWSS3Publisher.class,
+				StaticPublisher.class,
+				PushPublisher.class));
 
-			//Fill protocolPublisherMap with protocol -> publisher.
-			for (final Class publisherClass : publishers) {
-				final Publisher publisher = (Publisher) publisherClass.getDeclaredConstructor().newInstance();
-				for (String protocol : publisher.getProtocols()) {
-					protocolPublisherMap.put(protocol, publisherClass);
+		//Fill protocolPublisherMap with protocol -> publisher.
+		for (final Class publisherClass : publishers) {
+			final Publisher publisher = (Publisher) publisherClass.getDeclaredConstructor().newInstance();
+			for (String protocol : publisher.getProtocols()) {
+				protocolPublisherMap.put(protocol, publisherClass);
+			}
+		}
+
+		//For each environment in the bundle we need to get the end-points.
+		final Set<Class<? extends IPublisher>> needed = new HashSet<>();
+		List<Environment> environments = this.environmentAPI.findEnvironmentsByBundleId(bundleId);
+
+		for (Environment environment : environments) {
+			//For each end-point we choose if run static or dynamic process (Static = AWSS3Publisher, Dynamic = PushPublisher)
+			List<PublishingEndPoint> endpoints = this.publisherEndPointAPI.findSendingEndPointsByEnvironment(environment.getId());
+
+			//For each end-point we need include the Publisher depending on the type.
+			for (PublishingEndPoint endpoint : endpoints) {
+				//Only if the end-point is enabled.
+				if (endpoint.isEnabled() && protocolPublisherMap.containsKey(endpoint.getProtocol())){
+					needed.add(protocolPublisherMap.get(endpoint.getProtocol()));
+
 				}
 			}
+		}
 
-			//For each environment in the bundle we need to get the end-points.
-			final Set<Class<? extends IPublisher>> needed = new HashSet<>();
-			List<Environment> environments = this.environmentAPI.findEnvironmentsByBundleId(bundleId);
-
-			for (Environment environment : environments) {
-				//For each end-point we choose if run static or dynamic process (Static = AWSS3Publisher, Dynamic = PushPublisher)
-				List<PublishingEndPoint> endpoints = this.publisherEndPointAPI.findSendingEndPointsByEnvironment(environment.getId());
-
-				//For each end-point we need include the Publisher depending on the type.
-				for (PublishingEndPoint endpoint : endpoints) {
-					//Only if the end-point is enabled.
-					if (endpoint.isEnabled() && protocolPublisherMap.containsKey(endpoint.getProtocol())){
-						needed.add(protocolPublisherMap.get(endpoint.getProtocol()));
-
-					}
+		// Keep the declaration order above, whatever order the endpoints were created in
+		for (final Class<?> publisherClass : publishers) {
+			for (final Class<? extends IPublisher> neededClass : needed) {
+				if (neededClass.equals(publisherClass)) {
+					publishersClasses.add(neededClass);
 				}
 			}
-
-			// Keep the declaration order above, whatever order the endpoints were created in
-			for (final Class<?> publisherClass : publishers) {
-				for (final Class<? extends IPublisher> neededClass : needed) {
-					if (neededClass.equals(publisherClass)) {
-						publishersClasses.add(neededClass);
-					}
-				}
-			}
-		} catch (final Exception e){
-			Logger.error(this, String.format("Error trying to get publishers from bundle ID '%s': %s", bundleId, ExceptionUtil.getErrorMessage(e)), e);
 		}
 
 		return publishersClasses;

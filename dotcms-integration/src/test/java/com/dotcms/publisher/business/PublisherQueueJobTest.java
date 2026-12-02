@@ -17,6 +17,7 @@ import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.PublishAuditStatus.Status;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.publisher.environment.business.EnvironmentAPI;
 import com.dotcms.enterprise.publishing.staticpublishing.AWSS3Publisher;
 import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisher;
 import com.dotcms.publisher.pusher.PushPublisher;
@@ -28,12 +29,14 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotcms.publisher.assets.bean.PushedAsset;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.languagesmanager.business.UniqueLanguageDataGen;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import javax.ws.rs.client.Client;
 import org.glassfish.jersey.client.ClientProperties;
@@ -769,6 +772,63 @@ public class PublisherQueueJobTest {
     }
 
     /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when the publishers of a due bundle
+     * cannot be looked up (issue #36343 review).
+     * <p>
+     * Given scenario: a due bundle with one attempt left, whose audit tracks only a deleted endpoint,
+     * and which does have an enabled endpoint, but the environment lookup fails with a database error.
+     * <p>
+     * Expected result: a failed lookup says nothing about whether the bundle can be sent, so nothing is
+     * counted or finalized and the queue rows are kept, instead of deleting a bundle that may be fine.
+     */
+    @Test
+    public void test_emptyTrackingMap_dueBundleWhenPublisherLookupFails_isLeftAlone() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment oldEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint oldEndpoint = PublisherTestUtil.createEndpoint(oldEnvironment);
+        final Environment newEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint newEndpoint = PublisherTestUtil.createEndpoint(newEnvironment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, newEnvironment);
+        try {
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            seedAudit(bundle, oldEnvironment, Map.of(oldEndpoint.getId(), Status.FAILED_TO_SENT));
+            final PublishAuditHistory history = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            history.setNumTries(PublisherQueueJob.MAX_NUM_TRIES - 1);
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS, history);
+            PublisherTestUtil.cleanBundleEndpointEnv(null, oldEndpoint, oldEnvironment);
+            assertTrue("The bundle must be due", isBundleQueued(bundle.getId()));
+
+            final PublisherQueueJob job = new PublisherQueueJob();
+            final EnvironmentAPI failingEnvironmentAPI = Mockito.mock(EnvironmentAPI.class);
+            Mockito.when(failingEnvironmentAPI.findEnvironmentsByBundleId(Mockito.anyString()))
+                    .thenThrow(new DotDataException("simulated lookup failure"));
+            final Field environmentAPI = PublisherQueueJob.class.getDeclaredField("environmentAPI");
+            environmentAPI.setAccessible(true);
+            environmentAPI.set(job, failingEnvironmentAPI);
+
+            invokeUpdateAuditStatus(job, PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+
+            assertFalse("A failed lookup must not finalize the bundle",
+                    Status.FAILED_TO_PUBLISH == statusOf(bundle.getId()));
+            assertEquals("A failed lookup must not count an attempt",
+                    PublisherQueueJob.MAX_NUM_TRIES - 1,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId())
+                            .getStatusPojo().getNumTries());
+            assertFalse("The queue rows must be kept",
+                    PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, newEndpoint, newEnvironment);
+        }
+    }
+
+    /**
      * Method to test: {@link PublisherQueueJob} audit-status pass for a bundle parked as
      * {@link Status#PUBLISHING_BUNDLE} before this fix, whose audit tracks only deleted endpoints
      * (issue #36343 review).
@@ -1468,7 +1528,18 @@ public class PublisherQueueJobTest {
      * @throws Exception the pass could not be invoked
      */
     private void invokeUpdateAuditStatus(final List<Map<String, Object>> bundlesInQueue) throws Exception {
-        final PublisherQueueJob job = new PublisherQueueJob();
+        invokeUpdateAuditStatus(new PublisherQueueJob(), bundlesInQueue);
+    }
+
+    /**
+     * Runs one audit-status pass on the given job instance, so a test can swap one of its services.
+     *
+     * @param job            the job to run the pass on
+     * @param bundlesInQueue the queue rows the pass sees
+     * @throws Exception the pass could not be invoked
+     */
+    private void invokeUpdateAuditStatus(final PublisherQueueJob job,
+                                         final List<Map<String, Object>> bundlesInQueue) throws Exception {
         final Method updateAuditStatus =
                 PublisherQueueJob.class.getDeclaredMethod("updateAuditStatus", List.class);
         updateAuditStatus.setAccessible(true);
