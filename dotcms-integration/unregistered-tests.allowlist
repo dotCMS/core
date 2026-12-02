@@ -47,7 +47,6 @@ com.dotmarketing.business.RoleRevocationPermissionCacheTest
 com.dotmarketing.business.web.HostWebAPIImplIntegrationTest
 com.dotmarketing.cache.MultiTreeCacheTest
 com.dotmarketing.common.reindex.ReindexQueueAPITest
-com.dotmarketing.common.reindex.ReindexQueueFactoryTest
 com.dotmarketing.db.DBPropertiesDataSourceStrategyTest
 com.dotmarketing.db.DockerSecretDataSourceStrategyTest
 com.dotmarketing.db.SystemEnvDataSourceStrategyTest
