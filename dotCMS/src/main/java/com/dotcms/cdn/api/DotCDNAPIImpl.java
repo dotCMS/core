@@ -13,6 +13,8 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.beans.MultiTree;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
@@ -37,10 +39,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 public class DotCDNAPIImpl implements DotCDNAPI {
 
@@ -49,6 +49,7 @@ public class DotCDNAPIImpl implements DotCDNAPI {
     private final String accessKey;
     private final long pullZoneId;
     private final String cdnDomain;
+    private final String cdnBaseUrl;
     private final String cdnHost;
 
     /**
@@ -72,6 +73,7 @@ public class DotCDNAPIImpl implements DotCDNAPI {
         this.cdnDomain = appSecrets.get().getSecrets().get(CDNConstants.DOT_CDN_DOMAIN).getString();
         this.pullZoneId = Long.parseLong(
                 appSecrets.get().getSecrets().get(CDNConstants.DOT_CDN_ZONEID).getString());
+        this.cdnBaseUrl = DotCDNAPI.baseUrl(this.cdnDomain);
         this.cdnHost = hostOf(this.cdnDomain);
     }
 
@@ -241,10 +243,16 @@ public class DotCDNAPIImpl implements DotCDNAPI {
             urlsToPurge.addAll(urlsToPurgeParam);
         }
 
-        if (contentlet.isHTMLPage()) {
-            contentletList.addAll(findPageContent(contentlet));
-        } else {
-            contentletList.addAll(findPagesUsingContent(contentlet));
+        boolean lookupSucceeded = true;
+        try {
+            contentletList.addAll(contentlet.isHTMLPage()
+                    ? findPageContent(contentlet) : findPagesUsingContent(contentlet));
+        } catch (final DotDataException | DotRuntimeException e) {
+            lookupSucceeded = false;
+            Logger.warn(this.getClass().getName(), "Unable to find the "
+                    + (contentlet.isHTMLPage() ? "content of page " : "pages showing contentlet ")
+                    + contentlet.getIdentifier() + ", only its own URLs are purged: "
+                    + e.getMessage());
         }
 
         contentletList.forEach(contentletItem -> {
@@ -254,7 +262,8 @@ public class DotCDNAPIImpl implements DotCDNAPI {
                                     + e.getMessage()));
         });
 
-        return this.invalidate(urlsToPurge);
+        // purge what is known even when a lookup failed, then report the purge as incomplete
+        return this.invalidate(urlsToPurge) && lookupSucceeded;
     }
 
     @Override
@@ -267,14 +276,22 @@ public class DotCDNAPIImpl implements DotCDNAPI {
             urlsToPurge.addAll(urlsToPurgeParam);
         }
 
-        findPagesUsingContent(contentlet).forEach(contentletItem -> {
-            Try.of(() -> urlsToPurge.addAll(createUrlsToPurgeForContentlet(contentletItem)))
-                    .onFailure(e -> Logger.warn(this.getClass().getName(),
-                            "Unable to create urls to purge based on the contentlet: "
-                                    + e.getMessage()));
-        });
+        boolean lookupSucceeded = true;
+        try {
+            findPagesUsingContent(contentlet).forEach(contentletItem -> {
+                Try.of(() -> urlsToPurge.addAll(createUrlsToPurgeForContentlet(contentletItem)))
+                        .onFailure(e -> Logger.warn(this.getClass().getName(),
+                                "Unable to create urls to purge based on the contentlet: "
+                                        + e.getMessage()));
+            });
+        } catch (final DotDataException | DotRuntimeException e) {
+            lookupSucceeded = false;
+            Logger.warn(this.getClass().getName(), "Unable to find the pages showing contentlet "
+                    + contentlet.getIdentifier() + ": " + e.getMessage());
+        }
 
-        return this.invalidate(urlsToPurge);
+        // purge what is known even when the lookup failed, then report the purge as incomplete
+        return this.invalidate(urlsToPurge) && lookupSucceeded;
     }
 
     /**
@@ -326,28 +343,48 @@ public class DotCDNAPIImpl implements DotCDNAPI {
         return urlsForContentlet;
     }
 
-    private List<Contentlet> findPagesUsingContent(final Contentlet contentlet) {
-        final List<MultiTree> trees = Try.of(
-                () -> APILocator.getMultiTreeAPI().getMultiTreesByChild(contentlet.getIdentifier()))
-                .getOrElse(new ArrayList<>());
-
-        return trees.stream()
-                .map(tree -> Try.of(() -> APILocator.getContentletAPI()
-                        .findContentletByIdentifierAnyLanguage(tree.getHtmlPage())).getOrNull())
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
+    /**
+     * Finds the pages that show the contentlet.
+     *
+     * @param contentlet the contentlet
+     * @return the pages; a page that no longer exists is left out
+     * @throws DotDataException if the pages cannot be read, so the caller can tell a failed
+     *         lookup from a contentlet that no page shows; reading one page that fails throws a
+     *         {@link DotRuntimeException}, which callers treat the same way
+     */
+    private List<Contentlet> findPagesUsingContent(final Contentlet contentlet)
+            throws DotDataException {
+        final List<Contentlet> pages = new ArrayList<>();
+        for (final MultiTree tree : APILocator.getMultiTreeAPI()
+                .getMultiTreesByChild(contentlet.getIdentifier())) {
+            final Contentlet page = APILocator.getContentletAPI()
+                    .findContentletByIdentifierAnyLanguage(tree.getHtmlPage());
+            if (page != null) {
+                pages.add(page);
+            }
+        }
+        return pages;
     }
 
-    private List<Contentlet> findPageContent(final Contentlet contentlet) {
-        final List<MultiTree> trees = Try.of(
-                () -> APILocator.getMultiTreeAPI().getMultiTreesByPage(contentlet.getIdentifier()))
-                .getOrElse(new ArrayList<>());
-
-        return trees.stream()
-                .map(tree -> Try.of(() -> APILocator.getContentletAPI()
-                        .findContentletByIdentifierAnyLanguage(tree.getContentlet())).getOrNull())
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
+    /**
+     * Finds the contentlets shown on the page.
+     *
+     * @param page the page
+     * @return the contentlets; one that no longer exists is left out
+     * @throws DotDataException if the contentlets cannot be read; reading one that fails throws a
+     *         {@link DotRuntimeException}, which callers treat the same way
+     */
+    private List<Contentlet> findPageContent(final Contentlet page) throws DotDataException {
+        final List<Contentlet> contentlets = new ArrayList<>();
+        for (final MultiTree tree : APILocator.getMultiTreeAPI()
+                .getMultiTreesByPage(page.getIdentifier())) {
+            final Contentlet contentlet = APILocator.getContentletAPI()
+                    .findContentletByIdentifierAnyLanguage(tree.getContentlet());
+            if (contentlet != null) {
+                contentlets.add(contentlet);
+            }
+        }
+        return contentlets;
     }
 
     private String buildUrl(final String... concat) {
@@ -375,7 +412,7 @@ public class DotCDNAPIImpl implements DotCDNAPI {
             }
 
             final String path = cdnPath.get();
-            final String urlToPurge = cdnDomain + (path.startsWith("/") ? path : "/" + path);
+            final String urlToPurge = cdnBaseUrl + (path.startsWith("/") ? path : "/" + path);
 
             Logger.debug(this.getClass().getName(), "Purging URL: " + urlToPurge);
 

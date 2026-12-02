@@ -12,6 +12,8 @@ import com.dotcms.security.apps.Type;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.factories.MultiTreeAPI;
+import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.exception.DotSecurityException;
 import org.apache.http.conn.ConnectTimeoutException;
 import org.junit.jupiter.api.AfterEach;
@@ -274,7 +276,7 @@ class DotCDNAPITest {
 
                 DotCDNAPI.api(host).invalidate(List.of("demo.dotcms.com.example.net/x"));
 
-                assertEquals(List.of("demo.dotcms.com/demo.dotcms.com.example.net/x"),
+                assertEquals(List.of("https://demo.dotcms.com/demo.dotcms.com.example.net/x"),
                         purgedUrls(sentUrls));
             }
         }
@@ -310,11 +312,107 @@ class DotCDNAPITest {
 
                 assertTrue(result);
                 assertEquals(List.of(
-                        "demo.dotcms.com/page1",
-                        "demo.dotcms.com/page2",
-                        "demo.dotcms.com/page3?x=1",
-                        "demo.dotcms.com/page4"), purgedUrls(sentUrls));
+                        "https://demo.dotcms.com/page1",
+                        "https://demo.dotcms.com/page2",
+                        "https://demo.dotcms.com/page3?x=1",
+                        "https://demo.dotcms.com/page4"), purgedUrls(sentUrls));
             }
+        }
+    }
+
+    /**
+     * The CDN domain can be configured with or without a scheme and with a trailing slash, and a
+     * path can come with or without its leading slash. Every combination must give one well-formed
+     * URL: a scheme, then exactly one slash between the domain and the path.
+     */
+    @Test
+    void test_invalidate_Should_Build_One_Well_Formed_Url_For_Every_Domain_And_Path_Form()
+            throws DotDataException, DotSecurityException {
+        for (final String domain : List.of("demo.dotcms.com", "demo.dotcms.com/",
+                "https://demo.dotcms.com", "https://demo.dotcms.com/", "http://demo.dotcms.com//")) {
+            for (final String path : List.of("/page", "page")) {
+                final String expected = (domain.startsWith("http://") ? "http" : "https")
+                        + "://demo.dotcms.com/page";
+                assertEquals(List.of(expected), purgedUrlsFor(domain, path),
+                        "domain '" + domain + "', path '" + path + "'");
+            }
+        }
+    }
+
+    @Test
+    void test_baseUrl_Should_Add_A_Scheme_And_Drop_Trailing_Slashes() {
+        assertEquals("https://cdn.example.com", DotCDNAPI.baseUrl("cdn.example.com"));
+        assertEquals("https://cdn.example.com", DotCDNAPI.baseUrl("cdn.example.com/"));
+        assertEquals("https://cdn.example.com", DotCDNAPI.baseUrl(" https://cdn.example.com// "));
+        assertEquals("http://cdn.example.com", DotCDNAPI.baseUrl("http://cdn.example.com"));
+        assertEquals("https://cdn.example.com/prefix", DotCDNAPI.baseUrl("cdn.example.com/prefix/"));
+    }
+
+    /**
+     * When the lookup of the pages that show a contentlet fails, those pages stay cached. The
+     * contentlet's own URLs are still purged, but the result must say the purge was incomplete
+     * instead of reporting success.
+     */
+    @Test
+    void test_invalidateContentlet_Should_Return_False_When_The_Related_Pages_Lookup_Fails()
+            throws DotDataException, DotSecurityException {
+        try (MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
+
+            setupAppsAPIMock(apiLocator);
+            setupCDNSecrets();
+            when(host.getIdentifier()).thenReturn(TEST_HOST_IDENTIFIER);
+            final MultiTreeAPI multiTreeAPI = org.mockito.Mockito.mock(MultiTreeAPI.class);
+            apiLocator.when(APILocator::getMultiTreeAPI).thenReturn(multiTreeAPI);
+            when(multiTreeAPI.getMultiTreesByChild(anyString()))
+                    .thenThrow(new DotDataException("database unavailable"));
+            final Contentlet contentlet = org.mockito.Mockito.mock(Contentlet.class);
+            when(contentlet.getIdentifier()).thenReturn("content-id");
+            when(contentlet.isHTMLPage()).thenReturn(false);
+
+            final DotCDNAPI dotCDNAPI = DotCDNAPI.api(host);
+
+            assertFalse(dotCDNAPI.invalidateContentlet(contentlet));
+            assertFalse(dotCDNAPI.invalidateRelatedPages(contentlet, List.of()));
+        }
+    }
+
+    /** The same for a page whose content lookup fails: the page's content stays cached. */
+    @Test
+    void test_invalidateContentlet_Should_Return_False_When_The_Page_Content_Lookup_Fails()
+            throws DotDataException, DotSecurityException {
+        try (MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
+
+            setupAppsAPIMock(apiLocator);
+            setupCDNSecrets();
+            when(host.getIdentifier()).thenReturn(TEST_HOST_IDENTIFIER);
+            final MultiTreeAPI multiTreeAPI = org.mockito.Mockito.mock(MultiTreeAPI.class);
+            apiLocator.when(APILocator::getMultiTreeAPI).thenReturn(multiTreeAPI);
+            when(multiTreeAPI.getMultiTreesByPage(anyString()))
+                    .thenThrow(new DotDataException("database unavailable"));
+            final Contentlet page = org.mockito.Mockito.mock(Contentlet.class);
+            when(page.getIdentifier()).thenReturn("page-id");
+            when(page.isHTMLPage()).thenReturn(true);
+
+            assertFalse(DotCDNAPI.api(host).invalidateContentlet(page));
+        }
+    }
+
+    /** With working lookups and nothing related, the same calls report success. */
+    @Test
+    void test_invalidateContentlet_Should_Return_True_When_The_Lookups_Succeed()
+            throws DotDataException, DotSecurityException {
+        try (MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
+
+            setupAppsAPIMock(apiLocator);
+            setupCDNSecrets();
+            when(host.getIdentifier()).thenReturn(TEST_HOST_IDENTIFIER);
+            final MultiTreeAPI multiTreeAPI = org.mockito.Mockito.mock(MultiTreeAPI.class);
+            apiLocator.when(APILocator::getMultiTreeAPI).thenReturn(multiTreeAPI);
+            when(multiTreeAPI.getMultiTreesByChild(anyString())).thenReturn(List.of());
+            final Contentlet contentlet = org.mockito.Mockito.mock(Contentlet.class);
+            when(contentlet.getIdentifier()).thenReturn("content-id");
+
+            assertTrue(DotCDNAPI.api(host).invalidateContentlet(contentlet));
         }
     }
 
@@ -436,6 +534,30 @@ class DotCDNAPITest {
         when(response.getStatusCode()).thenReturn(200);
         when(response.getResponse()).thenReturn("");
         return response;
+    }
+
+    /** Purges one path on a CDN configured with the given domain and returns the URL sent. */
+    private List<String> purgedUrlsFor(final String domain, final String path)
+            throws DotDataException, DotSecurityException {
+        try (MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
+
+            setupAppsAPIMock(apiLocator);
+            setupCDNSecrets(domain);
+            when(host.getIdentifier()).thenReturn(TEST_HOST_IDENTIFIER);
+
+            final List<String> sentUrls = new ArrayList<>();
+            try (MockedConstruction<CircuitBreakerUrlBuilder> ignoredUrlBuilder =
+                    mockConstruction(CircuitBreakerUrlBuilder.class,
+                        (urlBuilder, context) ->
+                            setCircuitBreakerUrlBuilderMock(urlBuilder, sentUrls))) {
+
+                final CircuitBreakerUrl.Response<String> okResponse = okResponse();
+                when(circuitBreakerUrl.doResponse()).thenReturn(okResponse);
+
+                DotCDNAPI.api(host).invalidate(List.of(path));
+                return purgedUrls(sentUrls);
+            }
+        }
     }
 
     /** The URLs the CDN was asked to purge, decoded from the purge endpoint's query string. */

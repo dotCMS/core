@@ -5,6 +5,7 @@ import javax.servlet.http.HttpServletRequest;
 import org.apache.velocity.tools.view.context.ViewContext;
 import org.apache.velocity.tools.view.tools.ViewTool;
 import com.dotcms.cdn.CDNConstants;
+import com.dotcms.cdn.api.DotCDNAPI;
 import com.dotcms.security.apps.AppSecrets;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
@@ -29,9 +30,13 @@ public class DotCDNTool implements ViewTool {
     }
 
     /**
-     * Creates the full url where the file lives in the cdn.
+     * Creates the full url where the file lives in the cdn. A local path such as
+     * {@code /images/a.png} is placed on the configured CDN domain (see
+     * {@link DotCDNAPI#baseUrl(String)}); anything else, or any url when dotCDN is not configured,
+     * is returned unchanged.
      *
-     * @return the cdn domain + url, that is where the file lives
+     * @param fileUrl the local path of the file
+     * @return the absolute url of the file on the CDN, or {@code fileUrl} unchanged
      */
     public String cdnify(final String fileUrl) {
         if (!appSecrets.get().isPresent() || fileUrl == null
@@ -39,7 +44,7 @@ public class DotCDNTool implements ViewTool {
             return fileUrl;
         }
 
-        return appSecrets.get().get().getSecrets()
-                .get(CDNConstants.DOT_CDN_DOMAIN).getString() + fileUrl;
+        return DotCDNAPI.baseUrl(appSecrets.get().get().getSecrets()
+                .get(CDNConstants.DOT_CDN_DOMAIN).getString()) + fileUrl;
     }
 }
