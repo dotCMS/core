@@ -7,6 +7,7 @@ import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FolderDataGen;
+import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.util.VoidDelegate;
 import com.dotmarketing.beans.Host;
@@ -21,8 +22,11 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UUIDGenerator;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -35,10 +39,11 @@ import org.junit.Test;
  *
  * <p>The journal is shared with every other writer, so nothing here assumes it is empty: each test
  * reads only the rows for identifiers it created, and only rows added by the call under test.
- * Afterwards each test deletes the rows it is responsible for, and no others: the rows for the
- * identifiers it created, and the rows its bulk queueing call added, so the call does not leave the
- * whole repository for the reindex thread to work through. Rows other writers add meanwhile stay
- * queued.</p>
+ * Every call except {@link ReindexQueueFactory#addAllToReindexQueue()} is scoped to content the
+ * class created (its own content type, folders and site), so the cleanup deletes the journal rows
+ * by those identifiers alone. {@code addAllToReindexQueue} queues every contentlet in the
+ * instance and cannot be scoped; its test deletes only the REINDEX-priority rows added by that
+ * call, found by journal id.</p>
  */
 public class ReindexQueueFactoryTest {
 
@@ -50,8 +55,14 @@ public class ReindexQueueFactoryTest {
 
     private static final List<Folder> folders = new ArrayList<>();
 
-    /** Identifiers the current test created; every journal row for them belongs to the test. */
-    private final List<String> ownedIdentifiers = new ArrayList<>();
+    private static final List<Host> sites = new ArrayList<>();
+
+    /**
+     * Identifiers the class created, in every test so far; every journal row for them belongs to
+     * the class. A call scoped to the content type queues all of its content, including what
+     * earlier tests created.
+     */
+    private static final Set<String> ownedIdentifiers = new LinkedHashSet<>();
 
     /** Highest journal id before the call under test; the call adds rows above it. */
     private long assertionWatermark;
@@ -71,11 +82,17 @@ public class ReindexQueueFactoryTest {
     }
 
     /**
-     * Removes the folders and the content type the tests created, which also removes their
+     * Removes the sites, folders and content type the tests created, which also removes their
      * content.
+     *
+     * @throws Exception if a site cannot be removed
      */
     @AfterClass
-    public static void removeTestData() {
+    public static void removeTestData() throws Exception {
+        for (final Host site : sites) {
+            APILocator.getHostAPI().archive(site, APILocator.systemUser(), false);
+            APILocator.getHostAPI().delete(site, APILocator.systemUser(), false);
+        }
         folders.forEach(FolderDataGen::remove);
         ContentTypeDataGen.remove(contentType);
     }
@@ -88,28 +105,20 @@ public class ReindexQueueFactoryTest {
     public void pauseReindex() {
         Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", true);
         ReindexThread.pause();
-        ownedIdentifiers.clear();
         assertionWatermark = 0;
         callEndWatermark = 0;
     }
 
     /**
-     * Deletes the journal rows the test is responsible for, and resumes the reindex thread. Those
-     * are the rows for identifiers the test created, and the rows its bulk call added: the rows
-     * between {@link #assertionWatermark} and {@link #callEndWatermark} at STRUCTURE or REINDEX
-     * priority, which only the bulk queueing methods write. Rows other writers queued during the
-     * test, such as the saves of content other tests created, are kept.
+     * Deletes the journal rows for the identifiers the class created, and resumes the reindex
+     * thread. Rows for any other identifier, such as the saves of content other tests created,
+     * are kept.
      *
      * @throws DotDataException if the rows cannot be deleted
      */
     @After
     public void removeQueuedRowsAndResume() throws DotDataException {
         try {
-            new DotConnect().setSQL("delete from dist_reindex_journal"
-                            + " where id > ? and id <= ? and priority in (?, ?)")
-                    .addParam(assertionWatermark).addParam(callEndWatermark)
-                    .addParam(Priority.STRUCTURE.dbValue()).addParam(Priority.REINDEX.dbValue())
-                    .loadResult();
             for (final String identifier : ownedIdentifiers) {
                 new DotConnect().setSQL("delete from dist_reindex_journal where ident_to_index = ?")
                         .addParam(identifier).loadResult();
@@ -146,7 +155,7 @@ public class ReindexQueueFactoryTest {
 
     /**
      * Method to test: {@link ReindexQueueFactory#refreshContentUnderHost(Host)}
-     * Given Scenario: a contentlet on the default site.
+     * Given Scenario: a contentlet on a new site.
      * Expected Result: the contentlet is queued once at STRUCTURE priority, and every row the call
      * added is stamped with the time it was queued.
      *
@@ -155,9 +164,19 @@ public class ReindexQueueFactoryTest {
      */
     @Test
     public void testRefreshContentUnderHost() throws DotDataException, DotSecurityException {
-        final Contentlet contentlet = newContentlet(null);
-        final Host host = APILocator.getHostAPI()
-                .findDefaultHost(APILocator.systemUser(), false);
+        final Host host = new SiteDataGen().nextPersisted();
+        sites.add(host);
+        final Contentlet contentlet = new ContentletDataGen(contentType.id()).host(host)
+                .nextPersisted();
+        ownedIdentifiers.add(contentlet.getIdentifier());
+        ownedIdentifiers.addAll(new DotConnect()
+                .setSQL("select id from identifier where host_inode = ?")
+                .addParam(host.getIdentifier()).loadObjectResults().stream()
+                .map(row -> row.get("id").toString()).collect(Collectors.toList()));
+        ownedIdentifiers.addAll(new DotConnect()
+                .setSQL("select asset_id from permission_reference where reference_id = ?")
+                .addParam(host.getIdentifier()).loadObjectResults().stream()
+                .map(row -> row.get("asset_id").toString()).collect(Collectors.toList()));
 
         queue(() -> factory.refreshContentUnderHost(host));
 
@@ -225,7 +244,9 @@ public class ReindexQueueFactoryTest {
     /**
      * Method to test: {@link ReindexQueueFactory#addAllToReindexQueue()}
      * Given Scenario: a contentlet exists.
-     * Expected Result: the contentlet is queued once at REINDEX priority.
+     * Expected Result: the contentlet is queued once at REINDEX priority. The call queues every
+     * contentlet in the instance, which the test cannot scope, so it deletes the REINDEX-priority
+     * rows the call added, found by journal id, and no others.
      *
      * @throws DotDataException if the journal cannot be read or written
      * @throws DotSecurityException never, as the call under test checks no permissions
@@ -234,9 +255,16 @@ public class ReindexQueueFactoryTest {
     public void testAddAllToReindexQueue() throws DotDataException, DotSecurityException {
         final Contentlet contentlet = newContentlet(null);
 
-        queue(factory::addAllToReindexQueue);
+        try {
+            queue(factory::addAllToReindexQueue);
 
-        assertQueuedOnce(contentlet, Priority.REINDEX);
+            assertQueuedOnce(contentlet, Priority.REINDEX);
+        } finally {
+            new DotConnect().setSQL("delete from dist_reindex_journal"
+                            + " where id > ? and id <= ? and priority = ?")
+                    .addParam(assertionWatermark).addParam(callEndWatermark)
+                    .addParam(Priority.REINDEX.dbValue()).loadResult();
+        }
     }
 
     /**
