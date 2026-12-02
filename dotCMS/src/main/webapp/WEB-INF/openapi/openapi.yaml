@@ -20311,7 +20311,9 @@ paths:
         \ holding any of the given roles through `roleKey` and/or `roleId`; filtering\
         \ by role requires that same privilege. The `admin` flag on each item is only\
         \ returned to callers with that same privilege; for anyone else it is left\
-        \ out."
+        \ out. Results can also be restricted by account status through `status` (`active`\
+        \ or `inactive`); filtering by status requires being a CMS Administrator or\
+        \ having the Users portlet."
       operationId: filterUsers
       parameters:
       - description: "Filter users by user ID, first name, last name, email address,\
@@ -20358,7 +20360,9 @@ paths:
         name: includedefault
         schema:
           type: boolean
-      - description: Asset inode for permission-based filtering
+      - description: "Asset inode for permission-based filtering: with `permission`,\
+          \ lists the users who hold that permission on the asset. Cannot be combined\
+          \ with `roleKey`, `roleId` or `status` (400)"
         in: query
         name: assetinode
         schema:
@@ -20398,6 +20402,17 @@ paths:
         schema:
           type: boolean
           default: false
+      - description: "Restrict results to users with this account status: `active`\
+          \ (can sign in) or `inactive` (deactivated), case-insensitive. Omit to include\
+          \ both. Requires CMS Administrator or Users portlet access (403 otherwise);\
+          \ any other value returns 400"
+        in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - active
+          - inactive
       responses:
         "200":
           content:
@@ -20408,8 +20423,9 @@ paths:
         "400":
           content:
             application/json: {}
-          description: Bad request - a provided roleKey or roleId does not match any
-            existing Role
+          description: "Bad request - a provided roleKey or roleId does not match\
+            \ any existing Role, or status is neither active nor inactive, or roleKey/roleId/status\
+            \ is combined with assetinode/permission"
         "401":
           content:
             application/json: {}
@@ -20419,7 +20435,8 @@ paths:
             application/json: {}
           description: "Forbidden - insufficient permissions, or includeRoles=true\
             \ / a role filter requested without CMS Administrator / Roles+Users portlet\
-            \ access"
+            \ access, or a status filter requested without CMS Administrator / Users\
+            \ portlet access"
       summary: Filter users
       tags:
       - Users
