@@ -52,7 +52,7 @@ const MESSAGES = {
     'users.dialog.tabs.permissions': 'Permissions',
     'users.dialog.tabs.api-tokens': 'API Tokens',
     'users.dialog.save': 'Save Changes',
-    'users.dialog.create': 'Create User',
+    'users.dialog.create': 'Create',
     'users.dialog.delete.button': 'Delete User',
     'users.dialog.delete-confirm.header': 'Delete user',
     'users.dialog.warning.form-errors': 'Please fill in all required fields.',

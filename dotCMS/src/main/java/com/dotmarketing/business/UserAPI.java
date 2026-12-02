@@ -485,11 +485,22 @@ public interface UserAPI {
 
 		private final boolean includeAnonymousUser;
 		private final boolean includeDefaultUser;
+		private final Boolean active;
 
 		public static final String INCLUDE_ANONYMOUS_PARAM = "includeanonymous";
 		public static final String INCLUDE_DEFAULT_PARAM = "includedefault";
 		public static final String ORDER_BY_PARAM = "orderby";
 		public static final String ORDER_DIRECTION_PARAM = "orderdirection";
+		/**
+		 * Extra-params key of the account-status filter: {@code "active"} or {@code "inactive"}, absent for no
+		 * status filter. It matches the REST query parameter, so the pagination {@code Link} header, built from
+		 * the extra params, keeps the filter.
+		 */
+		public static final String STATUS_PARAM = "status";
+		/** Value of {@link #STATUS_PARAM} for users who can sign in. */
+		public static final String STATUS_ACTIVE = "active";
+		/** Value of {@link #STATUS_PARAM} for deactivated users. */
+		public static final String STATUS_INACTIVE = "inactive";
 
 		/**
 		 * Creates an instance of the filtering params object with the provided criteria.
@@ -501,6 +512,7 @@ public interface UserAPI {
 			this.orderDirection = builder.orderDirection;
 			this.includeAnonymousUser = builder.includeAnonymousUser;
 			this.includeDefaultUser = builder.includeDefaultUser;
+			this.active = builder.active;
 		}
 
 		/**
@@ -553,6 +565,16 @@ public interface UserAPI {
 		}
 
 		/**
+		 * Returns the account status the result list is restricted to.
+		 *
+		 * @return {@code true} for active users only, {@code false} for inactive users only, or {@code null} when
+		 * the list is not filtered by status.
+		 */
+		public Boolean active() {
+			return active;
+		}
+
+		/**
 		 * Internal builder class
 		 */
 		public static final class Builder {
@@ -562,6 +584,7 @@ public interface UserAPI {
 
 			private boolean includeAnonymousUser = false;
 			private boolean includeDefaultUser = false;
+			private Boolean active = null;
 
 			/**
 			 * Specifies the criterion used to order the result list. Keep in mind that only a specific lit of columns
@@ -604,6 +627,37 @@ public interface UserAPI {
 			}
 
 			/**
+			 * Restricts the result list to one account status.
+			 *
+			 * @param active {@code true} for active users only, {@code false} for inactive users only, or
+			 *               {@code null} (the default) to leave the list unfiltered by status.
+			 */
+			public void active(final Boolean active) {
+				this.active = active;
+			}
+
+			/**
+			 * Maps a {@link #STATUS_PARAM} value to the account-active flag it filters by.
+			 *
+			 * @param status {@link #STATUS_ACTIVE} or {@link #STATUS_INACTIVE}, in any letter case.
+			 *
+			 * @return {@code true} for active, {@code false} for inactive.
+			 *
+			 * @throws IllegalArgumentException If the value is neither, so an unexpected value never silently
+			 *                                  turns into an inactive-only filter.
+			 */
+			private static boolean toActive(final String status) {
+				if (STATUS_ACTIVE.equalsIgnoreCase(status)) {
+					return true;
+				}
+				if (STATUS_INACTIVE.equalsIgnoreCase(status)) {
+					return false;
+				}
+				throw new IllegalArgumentException("Unknown user status: allowed values are '" + STATUS_ACTIVE
+						+ "' and '" + STATUS_INACTIVE + "'");
+			}
+
+			/**
 			 * Creates an instance of the {@link FilteringParams} class with the specified filtering criteria.
 			 *
 			 * @return An instance of the {@link FilteringParams} class.
@@ -625,6 +679,9 @@ public interface UserAPI {
 						this.includeAnonymousUser);
 				this.includeDefaultUser = (boolean) extraParams.getOrDefault(INCLUDE_DEFAULT_PARAM,
 						this.includeDefaultUser);
+				if (extraParams.containsKey(STATUS_PARAM)) {
+					this.active = toActive(String.valueOf(extraParams.get(STATUS_PARAM)));
+				}
 				return new FilteringParams(this);
 			}
 

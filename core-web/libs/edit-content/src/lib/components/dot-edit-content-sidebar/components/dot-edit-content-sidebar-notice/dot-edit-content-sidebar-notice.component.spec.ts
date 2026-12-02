@@ -33,4 +33,26 @@ describe('DotEditContentSidebarNoticeComponent', () => {
         expect(icon?.textContent?.trim()).toBe('lock');
         expect(icon).not.toHaveClass('lock');
     });
+    it('is a yellow status by default', () => {
+        const spectator = createHost(
+            `<dot-edit-content-sidebar-notice>Heads up</dot-edit-content-sidebar-notice>`
+        );
+        const box = spectator.query(byTestId('sidebar-notice'));
+
+        expect(box).toHaveAttribute('role', 'status');
+        expect(box).toHaveClass('bg-(--p-yellow-50)');
+        expect(box).not.toHaveClass('bg-(--p-red-50)');
+    });
+
+    // Developer, 2026-12-01: a request the server refused is shown in soft red.
+    it('is a soft red alert with severity error', () => {
+        const spectator = createHost(
+            `<dot-edit-content-sidebar-notice severity="error">Refused</dot-edit-content-sidebar-notice>`
+        );
+        const box = spectator.query(byTestId('sidebar-notice'));
+
+        expect(box).toHaveAttribute('role', 'alert');
+        expect(box).toHaveClass('bg-(--p-red-50)');
+        expect(box).not.toHaveClass('bg-(--p-yellow-50)');
+    });
 });
