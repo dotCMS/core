@@ -350,7 +350,7 @@ public class BulkProcessorListener implements IndexBulkListener {
         if (Logger.isDebugEnabled(this.getClass())) {
             results.stream()
                     .filter(IndexBulkItemResult::failed)
-                    .forEach(result -> Logger.debug(this.getClass(), tag + "Failed item id="
+                    .forEach(result -> Logger.debug(this.getClass(), () -> tag + "Failed item id="
                             + result.id() + ": " + result.failureMessage()));
         }
 

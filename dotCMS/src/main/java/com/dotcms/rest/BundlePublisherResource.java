@@ -86,7 +86,7 @@ public class BundlePublisherResource {
 		if (LicenseManager.getInstance().isCommunity()) {
 			throw new InvalidLicenseException("License required");
 		}
-		Logger.debug(this, String.format("Publishing bundle with type: [ %s ], callback: [ %s ], forcePush: [ %s ], filterKey: [ %s ]",
+		Logger.debug(this, () -> String.format("Publishing bundle with type: [ %s ], callback: [ %s ], forcePush: [ %s ], filterKey: [ %s ]",
 				type, callback, forcePush, filterKey));
 		final Map<String, String> paramsMap = new HashMap<>();
 		paramsMap.put("type", type);
@@ -144,10 +144,10 @@ public class BundlePublisherResource {
 								 final HttpServletRequest request,
 								 final String remoteIP) throws Exception {
 
-		Logger.debug(BundlePublisherResource.class, "Publishing bundle from " + remoteIP);
-		Logger.debug(BundlePublisherResource.class, "Force Push: " + forcePush);
+		Logger.debug(BundlePublisherResource.class, () -> "Publishing bundle from " + remoteIP);
+		Logger.debug(BundlePublisherResource.class, () -> "Force Push: " + forcePush);
 
-		Logger.debug(BundlePublisherResource.class, "Bundle file name: " + fileName);
+		Logger.debug(BundlePublisherResource.class, () -> "Bundle file name: " + fileName);
 
 		Bundle bundle;
 
@@ -162,10 +162,10 @@ public class BundlePublisherResource {
 					remoteIP, remoteIP, bundleFolder, true);
 
 			// save bundle if it doesn't exists
-			Logger.debug(BundlePublisherResource.class, "Checking if bundle exists: " + bundleFolder);
+			Logger.debug(BundlePublisherResource.class, () -> "Checking if bundle exists: " + bundleFolder);
 			bundle = APILocator.getBundleAPI().getBundleById(bundleFolder);
 			if (bundle == null || bundle.getId() == null) {
-				Logger.debug(BundlePublisherResource.class, "Saving bundle: " + bundleFolder);
+				Logger.debug(BundlePublisherResource.class, () -> "Saving bundle: " + bundleFolder);
 				bundle = new Bundle();
 				bundle.setId(bundleFolder);
 				bundle.setName(fileName.replace(".tar.gz", ""));
@@ -174,7 +174,7 @@ public class BundlePublisherResource {
 				bundle.setForcePush(forcePush);
 				bundle.setFilterKey(filterKey);
 				APILocator.getBundleAPI().saveBundle(bundle);
-				Logger.debug(BundlePublisherResource.class, "Bundle saved: " + bundleFolder);
+				Logger.debug(BundlePublisherResource.class, () -> "Bundle saved: " + bundleFolder);
 			}
 
 			//Write file on FS
@@ -183,7 +183,7 @@ public class BundlePublisherResource {
 			//Start thread
 
 			if(!status.getStatus().equals(Status.PUBLISHING_BUNDLE)) {
-				Logger.debug(BundlePublisherResource.class, "Triggering Push Publisher Job for bundle: " + fileName);
+				Logger.debug(BundlePublisherResource.class, () -> "Triggering Push Publisher Job for bundle: " + fileName);
 				// a registered sender is trusted to ship plugins
 				PushPublisherJob.triggerPushPublisherJob(fileName, status, BundleOrigin.REGISTERED_SENDER, null);
 			}

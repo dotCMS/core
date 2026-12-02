@@ -81,7 +81,7 @@ public class PushPublisherJob extends DotStatefulJob {
 	@Override
 	public void run(JobExecutionContext jobContext) throws JobExecutionException {
 		Logger.debug(PushPublisherJob.class, "Running Push Publisher Job");
-		Logger.debug(PushPublisherJob.class, "Job context: " + jobContext);
+		Logger.debug(PushPublisherJob.class, () -> "Job context: " + jobContext);
 		final Trigger trigger = jobContext.getTrigger();
 		final Map<String, Serializable> executionData = getExecutionData(trigger, PushPublisherJob.class);
 
@@ -105,8 +105,8 @@ public class PushPublisherJob extends DotStatefulJob {
 	 */
 	public static void triggerPushPublisherJob(final String bundleName,
 			final PublishAuditStatus status, final BundleOrigin origin, final String uploaderId) {
-		Logger.debug(PushPublisherJob.class, "Triggering Push Publisher Job for bundle: " + bundleName);
-		Logger.debug(PushPublisherJob.class, "Status: " + status.getStatus().name());
+		Logger.debug(PushPublisherJob.class, () -> "Triggering Push Publisher Job for bundle: " + bundleName);
+		Logger.debug(PushPublisherJob.class, () -> "Status: " + status.getStatus().name());
 		final ImmutableMap.Builder<String, Serializable> data = ImmutableMap.<String, Serializable>builder()
 				.put("bundleName", bundleName)
 				.put("status", status);

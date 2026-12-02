@@ -235,7 +235,7 @@ public class DotParse extends DotDirective {
                 int ttl = Integer.parseInt(arguments[1]);
                 CacheLocator.getBlockDirectiveCache().add(getTTLCacheKey(arguments), Map.of(RENDER, render), Duration.ofSeconds(ttl));
             } catch (NumberFormatException e) {
-                Logger.debug(this.getClass(), "Invalid TTL value in dotParse: " + arguments[1]);
+                Logger.debug(this.getClass(), () -> "Invalid TTL value in dotParse: " + arguments[1]);
             }
         }
     }

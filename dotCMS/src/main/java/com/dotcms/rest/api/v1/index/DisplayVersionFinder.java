@@ -132,7 +132,7 @@ final class DisplayVersionFinder {
         return Try.of(() -> APILocator.getContentTypeAPI(APILocator.systemUser())
                         .find(structureInode).variable())
                 .onFailure(e -> Logger.debug(DisplayVersionFinder.class,
-                        "Unable to resolve content type " + structureInode + ": " + e.getMessage()))
+                        () -> "Unable to resolve content type " + structureInode + ": " + e.getMessage()))
                 .getOrNull();
     }
 }
