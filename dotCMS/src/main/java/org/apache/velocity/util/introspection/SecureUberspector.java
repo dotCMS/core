@@ -489,6 +489,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         if (type.isPrimitive())
         {
             final Object copy = Array.newInstance(type, length);
+            copies.put(value, copy);
             System.arraycopy(value, 0, copy, 0, length);
             return copy;
         }

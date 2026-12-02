@@ -482,7 +482,7 @@ public class SecureIntrospectorRenderTest {
     /**
      * An array a model object's value holds twice is copied once: both places in the copy hold the same copied array,
      * of the original's type, and an outer array of that type keeps its type too. An array of objects that holds
-     * itself is copied as an array that holds its copy.
+     * itself is copied as an array that holds its copy. An array of a primitive type held twice is also copied once.
      */
     @Test
     public void array_held_twice_is_copied_once_with_its_type() throws Exception {
@@ -493,11 +493,13 @@ public class SecureIntrospectorRenderTest {
         final Object[] loop = new Object[1];
         loop[0] = loop;
         content.getMap().put("loop", loop);
+        final int[] numbers = {1};
+        content.getMap().put("numbers", new ArrayList<>(List.of(numbers, numbers)));
 
         final Context ctx = VelocityUtil.getBasicContext();
         ctx.put("c", content);
         VelocityUtil.eval("#set($grid = $c.get('grid'))#set($rows = $c.get('rows'))"
-                + "#set($loop = $c.get('loop'))", ctx);
+                + "#set($loop = $c.get('loop'))#set($numbers = $c.get('numbers'))", ctx);
 
         final Object grid = ctx.get("grid");
         assertTrue("copy: " + grid, grid instanceof String[][]);
@@ -510,6 +512,10 @@ public class SecureIntrospectorRenderTest {
         final Object[] loopCopy = (Object[]) ctx.get("loop");
         assertNotSame(loop, loopCopy);
         assertSame(loopCopy, loopCopy[0]);
+        final List<?> numbersCopy = (List<?>) ctx.get("numbers");
+        assertTrue("copy: " + numbersCopy.get(0), numbersCopy.get(0) instanceof int[]);
+        assertNotSame(numbers, numbersCopy.get(0));
+        assertSame(numbersCopy.get(0), numbersCopy.get(1));
     }
 
     /**
