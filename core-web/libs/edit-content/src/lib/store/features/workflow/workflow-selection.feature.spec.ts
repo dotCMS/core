@@ -946,12 +946,17 @@ describe('WorkflowSelectionFeature', () => {
             expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
         });
 
-        // dotreviewer, round 2: the dialog can move to another item of the same type (a
-        // self-relationship) while the reload is in flight; its result belongs to the first one.
-        it('should ignore a reload that ends after the editor moved to another item of the type', () => {
-            const actions$ = new Subject<DotCMSWorkflowAction[]>();
+        // dotreviewer, rounds 2 and 3: the dialog can move to another item of the same type (a
+        // self-relationship) while the reload is in flight. The first item's result must not be
+        // applied to it, and the item shown must not keep offering to assign: its copy of the
+        // type may predate the save, so the schemes are added to it and its actions reloaded.
+        it('should reload for the item shown when the editor moved to another item of the type', () => {
+            const firstItemActions$ = new Subject<DotCMSWorkflowAction[]>();
+            const shownItemAction = { ...WORKFLOW_DATA[0].action, id: 'shown-item-action' };
             workflowActionService.getWorkFlowActions.mockReturnValue(of([WORKFLOW_DATA[0]]));
-            workflowActionService.getByInode.mockReturnValue(actions$);
+            workflowActionService.getByInode
+                .mockReturnValueOnce(firstItemActions$)
+                .mockReturnValue(of([shownItemAction]));
             setup({
                 ...EXISTING_OK,
                 initialContentletState: 'reset',
@@ -962,12 +967,54 @@ describe('WorkflowSelectionFeature', () => {
             });
 
             store.assignWorkflowsToContentType([SYSTEM.id]);
-            store.set({ contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: 'another-inode' } });
-            actions$.next([WORKFLOW_DATA[0].action]);
-            actions$.complete();
+            // The item shown arrives with a copy of the type loaded before the save.
+            store.set({
+                contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: 'another-inode' },
+                contentType: RENDERED_TYPE
+            });
+            firstItemActions$.next([WORKFLOW_DATA[0].action]);
+            firstItemActions$.complete();
 
+            expect(workflowActionService.getByInode).toHaveBeenLastCalledWith(
+                'another-inode',
+                DotRenderMode.EDITING
+            );
+            expect(store.contentType()?.workflows).toEqual([SYSTEM]);
+            expect(store.currentContentActions()).toEqual(parseCurrentActions([shownItemAction]));
+            expect(store.currentSchemeId()).toBe(SYSTEM.id);
+            expect(store.workflowSelectionState()).toBe('ok');
+            expect(store.isAssigningWorkflow()).toBe(false);
+        });
+
+        // Round 3 review: the reload for the item shown runs once, not in a loop. If the editor
+        // moves again before it ends, the assign only stops saving.
+        it('should only stop saving when the editor moved again during the second reload', () => {
+            const firstItemActions$ = new Subject<DotCMSWorkflowAction[]>();
+            const secondItemActions$ = new Subject<DotCMSWorkflowAction[]>();
+            workflowActionService.getWorkFlowActions.mockReturnValue(of([WORKFLOW_DATA[0]]));
+            workflowActionService.getByInode
+                .mockReturnValueOnce(firstItemActions$)
+                .mockReturnValueOnce(secondItemActions$);
+            setup({
+                ...EXISTING_OK,
+                initialContentletState: 'reset',
+                contentType: RENDERED_TYPE,
+                schemes: {},
+                currentSchemeId: null,
+                currentContentActions: {}
+            });
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.set({ contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: 'second-inode' } });
+            firstItemActions$.next([WORKFLOW_DATA[0].action]);
+            firstItemActions$.complete();
+            store.set({ contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: 'third-inode' } });
+            secondItemActions$.next([WORKFLOW_DATA[0].action]);
+            secondItemActions$.complete();
+
+            expect(workflowActionService.getByInode).toHaveBeenCalledTimes(2);
+            expect(store.contentType()?.workflows).toEqual([]);
             expect(store.currentSchemeId()).toBeNull();
-            expect(store.schemes()).toEqual({});
             expect(store.currentContentActions()).toEqual({});
             expect(store.isAssigningWorkflow()).toBe(false);
             expect(messageService.add).not.toHaveBeenCalled();

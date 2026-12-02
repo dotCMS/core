@@ -464,8 +464,10 @@ export function withWorkflowSelection() {
                      * shows, and the reload error is reported.
                      * A 403 on the save means the user may not edit the type: the state becomes
                      * `assign-denied`. A second call while one is running is ignored. A result
-                     * that arrives after the editor moved to another content type, or to another
-                     * item while the actions reloaded, only stops the saving flag.
+                     * that arrives after the editor moved to another content type only stops the
+                     * saving flag. If it moved to another item of the same type while the actions
+                     * reloaded, they are reloaded once more for that item, and its copy of the
+                     * type gets the schemes.
                      *
                      * @param schemeIds The ids of the schemes to assign.
                      */
@@ -498,6 +500,25 @@ export function withWorkflowSelection() {
                                         .options.find(({ id }) => schemeIds.includes(id))?.id ??
                                     schemeIds[0];
 
+                                // Reloads the workflow for the item shown, with its inode. A
+                                // failed reload is reported, and the type still follows the
+                                // saved schemes. On another content type there is nothing to
+                                // reload.
+                                const reloadForItemShown = () => {
+                                    const inode = store.contentlet()?.inode;
+                                    const reload$ = hasLeftType()
+                                        ? of(null)
+                                        : reloadWorkflow(contentType, firstAssignedId).pipe(
+                                              catchError((error: HttpErrorResponse) => {
+                                                  dotHttpErrorManagerService.handle(error);
+
+                                                  return of(null);
+                                              })
+                                          );
+
+                                    return reload$.pipe(map((workflow) => ({ workflow, inode })));
+                                };
+
                                 return dotContentTypeService.getContentType(contentType.id).pipe(
                                     switchMap((rawContentType) => {
                                         // The content-type API takes `workflow` (ids) on save and
@@ -518,35 +539,22 @@ export function withWorkflowSelection() {
                                             { ...rest, workflow: schemeIds }
                                         );
                                     }),
-                                    // The save went through: a failed reload is reported here and
-                                    // the type still follows the saved schemes.
-                                    // The editor moved to another content type meanwhile:
-                                    // there is nothing to reload for it.
-                                    // The reload reads the item shown once the save is done, and
-                                    // its result carries that item's inode: the dialog may move
-                                    // to another item of the same type (a self-relationship)
-                                    // before the reload ends.
-                                    switchMap(() => {
-                                        const inode = store.contentlet()?.inode;
-                                        const reload$ = hasLeftType()
-                                            ? of(null)
-                                            : reloadWorkflow(contentType, firstAssignedId).pipe(
-                                                  catchError((error: HttpErrorResponse) => {
-                                                      dotHttpErrorManagerService.handle(error);
-
-                                                      return of(null);
-                                                  })
-                                              );
-
-                                        return reload$.pipe(
-                                            map((workflow) => ({ workflow, inode }))
-                                        );
-                                    }),
+                                    // The save went through. The dialog may have moved to
+                                    // another item of the same type (a self-relationship)
+                                    // before the reload ended: its copy of the type may predate
+                                    // the save, so the actions are reloaded once more for it.
+                                    switchMap(() => reloadForItemShown()),
+                                    switchMap((reloaded) =>
+                                        hasLeftType() ||
+                                        store.contentlet()?.inode === reloaded.inode
+                                            ? of(reloaded)
+                                            : reloadForItemShown()
+                                    ),
                                     tapResponse({
                                         next: ({ workflow, inode }) => {
-                                            // The editor moved to another content type, or to
-                                            // another item during the reload (the dialog reuses
-                                            // the store): only stop saving.
+                                            // The editor moved to another content type, or
+                                            // moved again during the second reload (the dialog
+                                            // reuses the store): only stop saving.
                                             if (
                                                 hasLeftType() ||
                                                 store.contentlet()?.inode !== inode
@@ -573,8 +581,9 @@ export function withWorkflowSelection() {
 
                                             patchState(store, {
                                                 ...workflow,
+                                                // The copy the item shown was loaded with.
                                                 contentType: withAssignedSchemes(
-                                                    contentType,
+                                                    store.contentType() ?? contentType,
                                                     schemeIds
                                                 ),
                                                 workflowAssign: {
