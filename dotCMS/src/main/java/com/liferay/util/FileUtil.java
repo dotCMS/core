@@ -145,7 +145,7 @@ public class FileUtil {
 			File[] fileArray) throws IOException {
 		for (File file : fileArray) {
 			if (file.getName().endsWith("xml")) {
-				Logger.info(FileUtil.class, "copy " + file.getName());
+				Logger.debug(FileUtil.class, () -> "copy " + file.getName());
 			}
 			if (file.isDirectory()) {
 				copyDirectory(
@@ -337,7 +337,7 @@ public class FileUtil {
 	public static void cleanTree(final File directory, final long deleteOlderTime) {
 
 		if (directory==null || !directory.exists() ) {
-			Logger.info(FileUtil.class, "cleanTree Directory " + directory + " not found exiting");
+			Logger.debug(FileUtil.class, () -> "cleanTree Directory " + directory + " not found exiting");
 			return;
 		}
 		if(!directory.isDirectory()) {

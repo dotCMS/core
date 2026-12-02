@@ -880,7 +880,7 @@ public class ESIndexAPI implements IndexAPI {
 			CreateSnapshotResponse response = RestHighLevelClientProvider.getInstance().getClient()
 					.snapshot().create(request, RequestOptions.DEFAULT);
 			if (response.status().equals(RestStatus.OK)) {
-				Logger.debug(this.getClass(), "Snapshot was created:" + snapshotName);
+				Logger.debug(this.getClass(), () -> "Snapshot was created:" + snapshotName);
 			} else {
 				Logger.error(this.getClass(), response.status().toString());
 				throw new ElasticsearchException("Could not create snapshot");

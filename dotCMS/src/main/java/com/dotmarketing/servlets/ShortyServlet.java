@@ -600,7 +600,7 @@ public class ShortyServlet extends HttpServlet {
 
             if (contentletVersionInfo.isEmpty() && shouldFallbackToDefaultLanguage(contentlet)) {
                 // Try finding the contentlet version with the default language ID
-                Logger.info(this, "No contentlet version found for identifier " + relatedImageId + " in language " + contentlet.getLanguageId() + ", trying default language.");
+                Logger.debug(this, () -> "No contentlet version found for identifier " + relatedImageId + " in language " + contentlet.getLanguageId() + ", trying default language.");
                 contentletVersionInfo = this.versionableAPI.getContentletVersionInfo(relatedImageId,APILocator.getLanguageAPI().getDefaultLanguage().getId());
             }
 

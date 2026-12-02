@@ -214,7 +214,7 @@ public class FailedIndexingNotifier {
                         .addParam(inode)
                         .loadObjectResults())
                 .onFailure(e -> Logger.debug(FailedIndexingNotifier.class,
-                        "Unable to read withheld content " + inode + ": " + e.getMessage()))
+                        () -> "Unable to read withheld content " + inode + ": " + e.getMessage()))
                 .toJavaOptional()
                 .filter(rows -> !rows.isEmpty())
                 .map(rows -> rows.get(0))

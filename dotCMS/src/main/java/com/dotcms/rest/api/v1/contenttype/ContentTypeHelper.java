@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.dotcms.contenttype.model.field.CustomField;
 import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.FieldBuilder;
 import com.dotcms.contenttype.model.field.ImmutableCustomField;
 import com.dotcms.contenttype.model.field.layout.FieldLayout;
 import com.dotcms.contenttype.model.field.layout.FieldUtil;
@@ -32,6 +33,8 @@ import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.workflow.form.WorkflowSystemActionForm;
 import com.dotcms.workflow.helper.WorkflowHelper;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
@@ -64,6 +67,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -1148,6 +1153,39 @@ public class ContentTypeHelper implements Serializable {
     }
 
     /**
+     * The field to create on the content type named in the path. A body without
+     * {@code contentTypeId} gets the path's type; a body whose {@code contentTypeId} names another
+     * type (by id or variable) is refused rather than saved on that other type. The returned field
+     * always carries the type's id. Without a type in the path, the field is returned as given,
+     * so the body decides as before.
+     *
+     * @throws DotStateException (400) when the body and the path name different content types
+     */
+    public Field withContentTypeFromPath(final Field field, final String typeIdOrVarName,
+                                                final User user)
+            throws DotDataException, DotSecurityException {
+        if (!UtilMethods.isSet(typeIdOrVarName)) {
+            return field;
+        }
+        final ContentTypeAPI contentTypeAPI = APILocator.getContentTypeAPI(user);
+        final ContentType contentType = contentTypeAPI.find(typeIdOrVarName);
+        final String bodyType = field.contentTypeId();
+        if (UtilMethods.isSet(bodyType) && !bodyType.equals(contentType.id())) {
+            // The body may name the type by id or by variable, like the path does.
+            final String bodyTypeId = Try.of(() -> contentTypeAPI.find(bodyType).id())
+                    .getOrNull();
+            if (!contentType.id().equals(bodyTypeId)) {
+                throw new DotStateException(String.format(
+                        "The field's contentTypeId '%s' does not match the content type in the "
+                                + "path ('%s', id '%s'). Omit contentTypeId: the path decides "
+                                + "the type.",
+                        bodyType, typeIdOrVarName, contentType.id()));
+            }
+        }
+        return FieldBuilder.builder(field).contentTypeId(contentType.id()).build();
+    }
+
+    /**
      * Returns {@code true} if the raw request JSON has a {@code workflow} key, the only key that
      * sets workflow schemes. When it is absent, an update leaves the content type's schemes as
      * they are. The {@code workflows} key that GET returns is read-only and ignored on write. For
@@ -1225,4 +1263,35 @@ public class ContentTypeHelper implements Serializable {
             return false;
         }
     }
-} // E:O:F:ContentTypeHelper.
+
+    /**
+     * Lists the content types a user can write to, sorted by name, for a selector that must not
+     * offer types the user can only read (#37896: Content Drive's CSV import). Permissions are
+     * resolved for the whole list in one round-trip, rather than once per type.
+     *
+     * @param user    the user whose WRITE permission decides the list
+     * @param filter  text the name or variable must contain, ignoring case, or {@code null} for all
+     * @param exclude variables of content types to leave out, compared ignoring case; may be empty
+     * @return the matching content types, never {@code null}
+     * @throws DotDataException     if the content types or their permissions can't be read
+     * @throws DotSecurityException if the user can't list content types
+     */
+    public List<ContentTypeSummaryView> getWritableContentTypes(final User user, final String filter,
+            final Collection<String> exclude) throws DotDataException, DotSecurityException {
+        final String search = UtilMethods.isSet(filter) ? filter.trim().toLowerCase() : null;
+        final Set<String> excluded = exclude.stream()
+                .map(String::toLowerCase).collect(Collectors.toSet());
+        final List<ContentType> types = APILocator.getContentTypeAPI(user, false).findAll();
+        return APILocator.getPermissionAPI()
+                .filterCollection(types, PermissionAPI.PERMISSION_WRITE, user, false)
+                .stream()
+                .filter(type -> !excluded.contains(type.variable().toLowerCase()))
+                .filter(type -> search == null
+                        || type.name().toLowerCase().contains(search)
+                        || type.variable().toLowerCase().contains(search))
+                .sorted(Comparator.comparing(ContentType::name, String.CASE_INSENSITIVE_ORDER))
+                .map(type -> new ContentTypeSummaryView(type.id(), type.variable(), type.name(),
+                        type.baseType().name(), type.icon()))
+                .collect(Collectors.toList());
+    }
+}

@@ -81,6 +81,12 @@ export interface EditContentState {
 
     // UI state
     uiState: UIState;
+    /**
+     * Opens or closes the sidebar for the current item only, over the saved `uiState.isSidebarOpen`
+     * (`null`: no override). Set when content locked by someone else opens a sidebar the user keeps
+     * closed; kept outside `uiState` so it is never saved to localStorage (#38655).
+     */
+    sidebarOpenOverride: boolean | null;
 
     // Information state
     information: {
@@ -92,12 +98,15 @@ export interface EditContentState {
     // Lock state
     lockError: string | null;
     lockStatus: ComponentStatus;
-    canLock: boolean;
+    /**
+     * The backend's answer to `_canlock` for the current contentlet: `null` until it has
+     * answered, so an unchecked lock is never mistaken for a denied one (see `isReadOnly`).
+     */
+    canLock: boolean | null;
     lockSwitchLabel: string;
 
     // Form state
     formValues: FormValues;
-    formStatus: 'init' | 'valid' | 'invalid';
     /**
      * Whether the author has tried to save or publish at least once.
      *
@@ -107,7 +116,7 @@ export interface EditContentState {
      * immediately, which is the intent — the editor has moved from "being filled in" to
      * "being corrected".
      *
-     * Deliberately separate from `formStatus`: after one field is fixed the form can still be
+     * Deliberately not a form-wide status: after one field is fixed the form can still be
      * invalid because of another, yet the fixed field must clear on its own.
      */
     hasAttemptedSubmit: boolean;
@@ -238,6 +247,7 @@ export const initialRootState: EditContentState = {
         isBetaMessageVisible: true,
         localeSelectorTab: 'all'
     },
+    sidebarOpenOverride: null,
 
     // Information state
     information: {
@@ -249,12 +259,11 @@ export const initialRootState: EditContentState = {
     // Lock state
     lockError: null,
     lockStatus: ComponentStatus.IDLE,
-    canLock: false,
+    canLock: null,
     lockSwitchLabel: 'edit.content.unlocked',
 
     // Form state
     formValues: {},
-    formStatus: 'init',
     hasAttemptedSubmit: false,
 
     // Locales state

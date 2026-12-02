@@ -107,7 +107,7 @@ public class DotResourceCache implements ResourceCache, Cachable {
 
     public void addMiss(Object resourceKey) {
         final VelocityResourceKey key = new VelocityResourceKey(resourceKey);
-        Logger.info(this.getClass(), "velocityMiss:" + key);
+        Logger.debug(this.getClass(), () -> "velocityMiss:" + key);
     }
 
     public boolean isMiss(Object resourceKey) {

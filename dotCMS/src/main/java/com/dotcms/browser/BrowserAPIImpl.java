@@ -372,7 +372,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         int nextContentCursor;
         boolean hasMore = false;
 
-        Logger.debug(this, String.format(
+        Logger.debug(this, () -> String.format(
                 "[Starting content search by chunks]: content required %d, chunk size: %d, adaptive: %s, user: %s",
                 maxRows, effectiveChunkSize, adaptiveChunks, browserQuery.user.getFullName()));
 
@@ -420,7 +420,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             // actually fully paged through whenever the last (partial) chunk's ending point happens
             // to land on or past the budget (found in review, issue #37184).
             if (candidateChunkInodes.size() < requestedChunkSize) {
-                Logger.debug(this, String.format(
+                Logger.debug(this, () -> String.format(
                         "Reached end of results (partial chunk) - DB is exhausted. Total accumulated: %d",
                         accumulatedContent.size()));
                 nextContentCursor = dbOffset;
@@ -619,7 +619,7 @@ public class BrowserAPIImpl implements BrowserAPI {
                 ? safetyFactor : BROWSER_DB_CHUNK_ADAPTIVE_SAFETY_FACTOR_DEFAULT;
         if (effectiveCeiling != ceiling || effectiveMaxGrowth != maxGrowth
                 || effectiveSafetyFactor != safetyFactor) {
-            Logger.debug(BrowserAPIImpl.class, String.format(
+            Logger.debug(BrowserAPIImpl.class, () -> String.format(
                     "Invalid adaptive chunk setting (ceiling %d, max growth %d, safety factor %s); "
                             + "using ceiling %d, max growth %d, safety factor %s",
                     ceiling, maxGrowth, safetyFactor,
@@ -652,7 +652,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         final List<Contentlet> filtered = permissionAPI.filterCollection(
                 contentlets, PERMISSION_READ, browserQuery.respectFrontEndRoles, browserQuery.user);
 
-        Logger.debug(this, String.format("Content fetched %d → %d passed permission filter.",
+        Logger.debug(this, () -> String.format("Content fetched %d → %d passed permission filter.",
                 collectedInodes.size(), filtered.size()));
         return filtered;
     }
@@ -691,7 +691,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             nextContentCursor = indexInChunk >= 0
                     ? startOfCurrentChunk + indexInChunk + 1
                     : dbOffset;
-            Logger.debug(this, "Page limit reached. Setting next cursor to " + nextContentCursor);
+            Logger.debug(this, () -> "Page limit reached. Setting next cursor to " + nextContentCursor);
         } else {
             // Exactly the right number — no leftovers, advance past this chunk.
             nextContentCursor = dbOffset;
@@ -761,12 +761,12 @@ public class BrowserAPIImpl implements BrowserAPI {
                 // Log with seconds and milliseconds only
                 if (executionTimeMillis > 1000) {
                     // For longer operations, show seconds with high precision
-                    Logger.debug(this, String.format(
+                    Logger.debug(this, () -> String.format(
                             "===== Heuristic %s execution completed in %.3f seconds (%d ms) =====",
                             heuristicType.name(), executionTimeSeconds, executionTimeMillis));
                 } else {
                     // For shorter operations, show milliseconds
-                    Logger.debug(this, String.format(
+                    Logger.debug(this, () -> String.format(
                             "===== Heuristic %s execution completed in %d ms =====",
                             heuristicType.name(), executionTimeMillis));
                 }
@@ -876,7 +876,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             final boolean hasMore = startRow + contentlets.size() < totalMatches;
             final int nextCursor = startRow + contentlets.size();
 
-            Logger.debug(this, String.format("Pure ES completed: %d contentlets found (total: %d, hasMore: %b)",
+            Logger.debug(this, () -> String.format("Pure ES completed: %d contentlets found (total: %d, hasMore: %b)",
                 contentlets.size(), totalMatches, hasMore));
 
             return new ContentUnderParent(contentlets, hasMore, nextCursor);
@@ -1007,7 +1007,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         }
 
         String finalQuery = query.toString().trim();
-        Logger.debug(this, String.format("Pure ES query built: %s", finalQuery));
+        Logger.debug(this, () -> String.format("Pure ES query built: %s", finalQuery));
         return finalQuery;
     }
 
@@ -1199,7 +1199,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         final List<List<String>> batches = partitionInodesForES(
                 new ArrayList<>(inodes), baseQueryLength, maxQueryLength, maxInodesByClauses);
 
-        Logger.debug(this, String.format(
+        Logger.debug(this, () -> String.format(
                 "Direct ES processing: %d inodes, max per query: %d by clauses, %d characters → %d sub-queries",
                 totalInodes, maxInodesByClauses, maxQueryLength, batches.size()));
 
@@ -1461,7 +1461,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             final String luceneQuery = inodeFilter + baseQuery;
             final String esQuery = String.format(ES_QUERY_TEMPLATE, jsonEscape(luceneQuery), inodes.size());
 
-            Logger.debug(this, String.format("Single ES query: %d inodes", inodes.size()));
+            Logger.debug(this, () -> String.format("Single ES query: %d inodes", inodes.size()));
 
             searchAPI.search(esQuery, live, browserQuery.user, false).forEach(result -> {
                 final Contentlet contentlet = (Contentlet) result;
@@ -1469,7 +1469,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             });
 
             final long duration = System.currentTimeMillis() - startTime;
-            Logger.debug(this, String.format("Single ES query completed: %d inodes → %d matches in %d ms",
+            Logger.debug(this, () -> String.format("Single ES query completed: %d inodes → %d matches in %d ms",
                 inodes.size(), collectedInodes.size(), duration));
 
         } catch (final Exception e) {
@@ -1516,7 +1516,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         final int totalInodes = subBatches.stream().mapToInt(List::size).sum();
 
         final int batchCount = subBatches.size();
-        Logger.info(this, String.format("ES sub-query limits: splitting %d inodes into %d sub-queries (max %d characters per query)",
+        Logger.debug(this, () -> String.format("ES sub-query limits: splitting %d inodes into %d sub-queries (max %d characters per query)",
             totalInodes, batchCount, maxQueryLength));
 
         // Process sub-batches in parallel
@@ -1529,7 +1529,7 @@ public class BrowserAPIImpl implements BrowserAPI {
 
             futures[i] = CompletableFuture
                 .supplyAsync(() -> {
-                    Logger.debug(BrowserAPIImpl.this, String.format("Processing ES sub-query %d/%d: %d inodes",
+                    Logger.debug(BrowserAPIImpl.this, () -> String.format("Processing ES sub-query %d/%d: %d inodes",
                         batchIndex, batchCount, batch.size()));
                     try {
                         return processSingleESQuery(browserQuery, new LinkedHashSet<>(batch), System.currentTimeMillis());
@@ -1552,7 +1552,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             }
 
             final long totalDuration = System.currentTimeMillis() - startTime;
-            Logger.info(this, String.format("Multiple ES queries completed: %d inodes in %d sub-queries → %d matches in %d ms",
+            Logger.debug(this, () -> String.format("Multiple ES queries completed: %d inodes in %d sub-queries → %d matches in %d ms",
                 totalInodes, batchCount, allResults.size(), totalDuration));
 
         } catch (final InterruptedException e) {
@@ -1618,7 +1618,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         // Chunk size driven by BROWSER_CONTENTLET_PARALLEL_CHUNK_PERCENTAGE (default 30%)
         final int chunkSize = calculateContentletChunkSize(totalInodes);
 
-        Logger.debug(this, String.format("Loading contentlets in parallel: %d inodes, chunk size: %d",
+        Logger.debug(this, () -> String.format("Loading contentlets in parallel: %d inodes, chunk size: %d",
             totalInodes, chunkSize));
 
         final List<Contentlet> raw;
@@ -1665,7 +1665,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         try {
             final List<Contentlet> contentlets = APILocator.getContentletAPI().findContentlets(inodes);
             final long duration = System.currentTimeMillis() - startTime;
-            Logger.debug(this, String.format("Single contentlet load: %d inodes → %d contentlets in %d ms",
+            Logger.debug(this, () -> String.format("Single contentlet load: %d inodes → %d contentlets in %d ms",
                 inodes.size(), contentlets.size(), duration));
             return contentlets;
         } catch (Exception e) {
@@ -1684,7 +1684,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         // Create chunks for parallel processing
         final List<List<String>> chunks = createChunks(inodesList, chunkSize);
         final int chunkCount = chunks.size();
-        Logger.debug(this, String.format("Loading contentlets in parallel: %d inodes in %d chunks (chunk size: %d)",
+        Logger.debug(this, () -> String.format("Loading contentlets in parallel: %d inodes in %d chunks (chunk size: %d)",
             totalInodes, chunkCount, chunkSize));
 
         // Process chunks in parallel using CompletableFuture
@@ -1698,13 +1698,13 @@ public class BrowserAPIImpl implements BrowserAPI {
             futures[i] = CompletableFuture
                 .supplyAsync(() -> {
                     final long chunkStartTime = System.currentTimeMillis();
-                    Logger.debug(BrowserAPIImpl.this, String.format("Loading contentlet chunk %d/%d: %d inodes",
+                    Logger.debug(BrowserAPIImpl.this, () -> String.format("Loading contentlet chunk %d/%d: %d inodes",
                         chunkIndex, chunkCount, chunk.size()));
 
                     try {
                         final List<Contentlet> chunkContentlets = contentletAPI.findContentlets(chunk);
                         final long chunkDuration = System.currentTimeMillis() - chunkStartTime;
-                        Logger.debug(BrowserAPIImpl.this, String.format(
+                        Logger.debug(BrowserAPIImpl.this, () -> String.format(
                             "Contentlet chunk %d/%d completed: %d inodes → %d contentlets in %d ms",
                             chunkIndex, chunkCount, chunk.size(), chunkContentlets.size(), chunkDuration));
                         return chunkContentlets;
@@ -1739,7 +1739,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             }
 
             final long totalDuration = System.currentTimeMillis() - startTime;
-            Logger.debug(this, String.format(
+            Logger.debug(this, () -> String.format(
                 "Parallel contentlet loading completed: %d inodes in %d chunks → %d contentlets in %d ms",
                 totalInodes, chunkCount, allContentlets.size(), totalDuration));
 
@@ -1808,7 +1808,7 @@ public class BrowserAPIImpl implements BrowserAPI {
     private void warmUpUserCache(final List<Contentlet> contentlets) {
         for (final String userId : collectWarmUpUserIds(contentlets)) {
             Try.run(() -> userAPI.loadUserById(userId))
-                    .onFailure(e -> Logger.debug(this, String.format(
+                    .onFailure(e -> Logger.debug(this, () -> String.format(
                             "Warm-up: could not resolve user '%s' ahead of parallel hydration: %s",
                             userId, e.getMessage())));
         }
@@ -2391,7 +2391,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             return ESUtils.escape(value);
         }
         final String normalized = new SimpleDateFormat(ES_QUERY_DATE_PATTERN).format(parsed);
-        Logger.debug(this, String.format("Date range bound '%s' normalized to '%s'.", value,
+        Logger.debug(this, () -> String.format("Date range bound '%s' normalized to '%s'.", value,
                 normalized));
         return normalized;
     }
@@ -3199,7 +3199,7 @@ public class BrowserAPIImpl implements BrowserAPI {
             appendOrderByQuery(selectQuery, browserQuery.sortByDesc, useFolderCte);
         }
 
-        Logger.debug(this, "Select Query: " + selectQuery);
+        Logger.debug(this, () -> "Select Query: " + selectQuery);
 
         return new SelectQuery(selectQuery.toString(), parameters);
     }

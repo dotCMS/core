@@ -132,7 +132,7 @@ public class OpenAIImageTaggingContentListener implements ContentletListener<Con
 
     void logEvent(String eventType, Contentlet contentlet) {
         //System.out.println(  "GOT " + eventType + " for content: " + contentlet.getTitle() + " id:" + contentlet.getIdentifier());
-        Logger.info(OpenAIImageTaggingContentListener.class,
+        Logger.debug(OpenAIImageTaggingContentListener.class,
                 "GOT " + eventType + " for content: " + contentlet.getTitle() + " id:" + contentlet.getIdentifier());
     }
 
