@@ -11,6 +11,9 @@ import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.model.type.ContentTypeBuilder;
 import com.dotcms.contenttype.transform.contenttype.StructureTransformer;
+import com.dotcms.datagen.ContentletDataGen;
+import com.dotcms.datagen.FileAssetDataGen;
+import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
@@ -28,6 +31,7 @@ import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
 import com.dotmarketing.portlets.folders.business.FolderAPI;
+import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.portlets.workflows.business.BaseWorkflowIntegrationTest;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
@@ -35,6 +39,7 @@ import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UUIDGenerator;
+import com.liferay.util.FileUtil;
 import com.liferay.portal.model.User;
 import org.apache.velocity.context.Context;
 import org.junit.AfterClass;
@@ -43,6 +48,8 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import javax.servlet.http.HttpServletRequest;
+import java.io.File;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -418,6 +425,89 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
 
         Assert.assertEquals("field-ran", readFromResult(outcome[0]));
         Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * A script that hands a field's raw text to {@code #evaluate} runs that text with nothing editable, so it cannot
+     * change the processed content; once the directive returns, the script itself can change it again.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Evaluated_Field_Text_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($raw = $dotcontent.find($content.inode).getRaw(\"txt\"))\n"
+                + "#set($read = \"#evaluate($raw)\")\n"
+                + "$dotJSON.put(\"read\", $read)\n"
+                + "$content.setProperty(\"txt\", \"set after evaluate\")\n",
+                null, null, null, FIELD_VELOCITY);
+
+        Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        Assert.assertEquals("set after evaluate", outcome[0].getStringProperty("txt"));
+    }
+
+    /**
+     * {@code $render.eval} of a field's raw text runs that text with nothing editable, so it cannot change the
+     * processed content.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Render_Eval_Field_Text_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($raw = $dotcontent.find($content.inode).getRaw(\"txt\"))\n"
+                + "$dotJSON.put(\"read\", $render.eval($raw))\n",
+                null, null, null, FIELD_VELOCITY);
+
+        Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * {@code $render.recurse} of a field's raw text runs that text with nothing editable, so it cannot change the
+     * processed content.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Render_Recurse_Field_Text_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($raw = $dotcontent.find($content.inode).getRaw(\"txt\"))\n"
+                + "$dotJSON.put(\"read\", $render.recurse($raw))\n",
+                null, null, null, FIELD_VELOCITY);
+
+        Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * A script that keeps its logic in a {@code .vtl} file and runs it with {@code #dotParse} can still change the
+     * processed content: the script author names the file, and the file has its own edit permissions.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_DotParse_File_Can_Change_Processed_Content() throws Exception {
+
+        final Host site = APILocator.getHostAPI().findDefaultHost(APILocator.systemUser(), false);
+        final Folder folder = new FolderDataGen().site(site).nextPersisted();
+        final File file = File.createTempFile("workflow-script", ".vtl");
+        Contentlet fileAsset = null;
+        try {
+            FileUtil.write(file, "$content.setProperty(\"txt\", \"set by a file\")");
+            fileAsset = ContentletDataGen.publish(new FileAssetDataGen(folder, file).host(site).nextPersisted());
+            final String path = "//" + site.getHostname() + folder.getPath() + file.getName();
+
+            final Contentlet[] outcome = fireWithOtherContent(otherInode -> "#dotParse(\"" + path + "\")\n",
+                    null, null, null, null);
+
+            Assert.assertEquals("set by a file", outcome[0].getStringProperty("txt"));
+        } finally {
+            if (null != fileAsset) {
+                ContentletDataGen.remove(fileAsset);
+            }
+            FolderDataGen.remove(folder);
+            Files.deleteIfExists(file.toPath());
+        }
     }
 
     /**
