@@ -248,7 +248,7 @@ admin without the role, and an admin with the role.
 
 **Scope of the audit**
 
-- **FR-001**: The audit MUST read Velocity from all four stores: (a) templates in the database —
+- **FR-001**: The audit MUST read Velocity from every store that holds it: (a) templates in the database —
   body, header, footer and head code; (b) containers in the database — code, pre-loop, post-loop,
   and the per-content-type code of each container; (c) every `.vtl` file asset in any folder of
   any site — not only file templates (`/application/templates/`), file containers
@@ -259,14 +259,17 @@ admin without the role, and an admin with the role.
   hold Velocity (widget code, the widget pre-execute code, and custom fields); (e) the parameters
   of workflow action steps that evaluate Velocity — the Velocity script step, and also the steps
   whose parameters are rendered as Velocity (e-mail, notifications, comment, set value, move
-  content, send form e-mail).
+  content, send form e-mail); (f) `.vtl` files stored as the binary of a DotAsset (a content item
+  whose only field is a file), which have no folder path and are included with
+  `#dotParse("/dA/<id>")` — identified in findings by content id and title.
 - **FR-002**: The audit MUST NOT treat the template's visual layout definition or a container's
   content query as code.
 - **FR-003**: Includes (`#parse`, `#dotParse`) are followed for attribution, not for discovery:
-  since every `.vtl` file is audited on its own (FR-001c), a finding inside an included file MUST
-  list every object that includes it — template, container, widget, custom field or workflow step,
-  from any store. An include whose path is computed at render time MUST be reported as "include
-  not resolvable".
+  since every `.vtl` file is audited on its own (FR-001c and FR-001f), a finding inside an included
+  file MUST list every object that includes it — template, container, widget, custom field or
+  workflow step, from any store — whether the include names a folder path or a `/dA/` DotAsset
+  reference. An include whose path is computed at render time MUST be reported as "include not
+  resolvable".
 - **FR-003a**: For templates, containers and file assets the audit MUST inspect both the draft
   (working) and the published (live) version. An object whose draft is converted but whose
   published version still uses the deprecated calls MUST be reported as "converted, publish
@@ -288,10 +291,16 @@ admin without the role, and an admin with the role.
   each hit, and each contentlet item — into either (a) a neutral equivalent, with every form in
   which Velocity can write the old member (property and getter forms, e.g. `$r.took` and
   `$r.getTook()`) and its replacement, or (b) "no equivalent", with the reason shown to the
-  operator. No old member may be left unclassified. Known equivalents include `$estool.esRaw(` →
-  `$estool.raw(`, `$estool.esSearch(` → `$estool.search(`, `took` → `tookInMillis`,
-  `hits.getAt(n)` → `hits.hits.get(n)`, `count` → `size()`, and `$item.map.field` /
-  `$item.getStringProperty('field')` → `$item.field`. Rewriting is always subject to FR-008.
+  operator. No old member may be left unclassified. A replacement counts as an equivalent only if
+  it returns the same value, of the same type, with the same evaluation behavior; a replacement
+  that is merely close (same idea, different result in some case) is "no equivalent". Known
+  equivalents include `$estool.esRaw(` → `$estool.raw(`, `$estool.esSearch(` →
+  `$estool.search(`, `took` → `tookInMillis`, `hits.getAt(n)` → `hits.hits.get(n)`, `count` →
+  `hits.hits.size()` (the number of index hits — not `size()`, which counts only the items that
+  could be loaded), and `$item.map.field` → `$item.contentObject.map.field` /
+  `$item.getStringProperty('f')` → `$item.contentObject.getStringProperty('f')` (the same stored
+  value as before — not `$item.field`, which may evaluate Velocity inside the value and returns
+  objects for categories, files and other field types). Rewriting is always subject to FR-008.
 - **FR-007**: An `esSearch` or `esRaw` call MUST only be rewritten when **every** member read from
   its result, its hits and its items has a neutral equivalent in the table. Any use of a member
   with no equivalent makes the whole finding manual and names that member. In addition, the
@@ -316,7 +325,15 @@ admin without the role, and an admin with the role.
   version and MUST NOT publish anything.
 - **FR-012**: Apply MUST write only through the product's normal save paths so caches and
   generated Velocity files are invalidated exactly as for a manual edit; it MUST NOT write files
-  directly to disk.
+  directly to disk, and it MUST NOT save on behalf of another user.
+- **FR-012a**: Saving makes the operator the last editor of each rewritten object, and for some
+  files the last editor decides how they run: a scripting endpoint only executes if its last editor
+  may run scripts, and the secrets a script can read depend on that editor. The migration takes
+  priority — the object is rewritten anyway — and the run report MUST list separately every object
+  whose execution eligibility or secret access changed, with the previous and new last editor and
+  what was lost or gained. Revert also saves as the operator, so it does not restore the original
+  editor; those objects MUST remain in the report after a revert, and the fix is for a user with the
+  right role to save them again.
 - **FR-013**: Content type fields and workflow action steps have no draft/published split — saving
   them changes the live site immediately. Apply MUST NOT write them unless the request names them
   explicitly in a target list; without that list they are report-only.
@@ -324,6 +341,10 @@ admin without the role, and an admin with the role.
   idempotent measured on that version: applying when no draft has a remaining auto-rewritable
   finding writes nothing and records no run with changes. A published version that is still old
   while its draft is converted is a pending publish (FR-003a), not something to rewrite again.
+  When it installs the new draft, apply MUST verify atomically that the draft is still the one it
+  read (same version and same content); if an ordinary CMS save changed it in between, apply MUST
+  NOT write that object and MUST report it as a conflict. FR-014a serializes only the tool's own
+  operations; this check covers edits made through the CMS.
 - **FR-014a**: Only one writing operation (apply, publish or revert) MAY run at a time across the
   whole cluster. A writing request received while another is running MUST be refused as a conflict
   (409) naming the run in progress, without writing anything.
@@ -332,9 +353,12 @@ admin without the role, and an admin with the role.
 **Run record (manifest)**
 
 - **FR-016**: For every object touched, the manifest MUST record: the object identity and name,
-  the rules applied, the version that was current before the apply, and the version the apply
-  wrote. For content type fields and workflow action steps it MUST also store the full previous
-  code, since it is the only copy that will exist.
+  the rules applied; the draft and the published version that were current before the apply
+  (recording explicitly when there was no published version); the version the apply wrote; and a
+  fingerprint of the content it wrote. The fingerprint is needed because a draft can be edited in
+  place without changing its version identity (a same-user draft save keeps the inode). For
+  content type fields and workflow action steps it MUST also store the full previous code, since
+  it is the only copy that will exist.
 - **FR-017**: Run records MUST be persisted durably: they survive restarts and are visible from
   every node of a cluster.
 - **FR-017a**: Run records MUST live in storage dedicated to this tool and readable only through
@@ -350,17 +374,20 @@ admin without the role, and an admin with the role.
 **Publish**
 
 - **FR-019**: Publishing a run MUST publish, for each versioned object in its manifest, the draft
-  the run wrote — and only if the object's current draft is still exactly that version. Objects
-  edited after the apply MUST NOT be published and MUST be returned as "modified after apply —
-  publish manually".
+  the run wrote — and only if the object's current draft still has both the version identity and
+  the content fingerprint recorded by the apply, verified atomically at publish time. Objects
+  edited after the apply, including edits that kept the same version identity, MUST NOT be
+  published and MUST be returned as "modified after apply — publish manually".
 - **FR-020**: Publishing a reverted run MUST be refused without changes. Publishing a partially
   applied run is allowed and publishes only the objects the run actually wrote.
 
 **Revert**
 
 - **FR-021**: Reverting a run MUST restore each object to its pre-apply state: the draft for
-  unpublished runs, and both draft and published version for published runs; content type fields
-  and workflow steps from the manifest copy. An object whose current state is not the one the run
+  unpublished runs, and both draft and published version for published runs — restoring the
+  published version recorded before the apply, or unpublishing if there was none; content type
+  fields and workflow steps from the manifest copy. "The state the run left" is judged by version
+  identity and content fingerprint together. An object whose current state is not the one the run
   left MUST NOT be overwritten and MUST be reported as "modified after apply — revert manually".
   There is deliberately no option to force the revert over later edits: revert undoes what the
   tool did, never what a person did afterwards, and for content type fields and workflow steps a
