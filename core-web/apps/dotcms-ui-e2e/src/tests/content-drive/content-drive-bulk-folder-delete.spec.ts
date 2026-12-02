@@ -1,5 +1,6 @@
 import { ContentDrivePage } from '@pages';
 import { type Page } from '@playwright/test';
+import { withRunTrail } from '@utils/run-trail';
 
 import {
     FOLDER_RUN_URL,
@@ -37,6 +38,20 @@ const ACTIVE_DELETES_URL = '/api/v1/jobs/folderBulkDelete/active';
 
 /** Where Content Drive loads its listing. */
 const DRIVE_SEARCH_URL = '/api/v1/drive/search';
+
+/**
+ * How many empty subfolders the reload test seeds inside the folder it deletes.
+ *
+ * A delete of one bare folder is over within about a hundred milliseconds of being queued, because
+ * the queue wakes a worker as soon as a job is created rather than at the end of its idle backoff.
+ * The reloaded page's read of the queue then often found nothing running and marked nothing. A
+ * delete takes roughly twenty milliseconds per folder it removes, so this ballast keeps the run
+ * going for about 0.8 seconds, far longer than the read's round trip. Kept that short on purpose: a
+ * longer run widens the window in which a concurrent reset of the whole permission reference table,
+ * such as an admin cache flush, can deadlock the delete and fail it. It is nested under the deleted
+ * folder, so the listing under test still shows one row and the submission still names one path.
+ */
+const BALLAST_FOLDERS = 40;
 
 /** The title of every listing row marked as busy. */
 const BUSY_ROW_TITLE =
@@ -122,17 +137,18 @@ test.describe('Content Drive bulk folder delete', () => {
     }) => {
         const name = `cd-del-reload-${testSuffix}`;
 
+        const ballast = Array.from({ length: BALLAST_FOLDERS }, (_, index) => `big/b${index}`);
+
         return inSeededContainer(
-            { adminPage, apiHelpers, name, children: ['big'] },
+            { adminPage, apiHelpers, name, children: ['big', ...ballast] },
             async (_drive, preview) => {
                 const site = await apiHelpers.getDefaultSite();
 
                 // Re-established from the queue's active listing, not remembered by the page. The
-                // run must still be going when the reloaded page reads that listing, and a delete
-                // this size ends within a second or two, often before the page is back. So the read
+                // run must still be going when the reloaded page reads that listing. So the read
                 // is held until the folder is listed, the delete queued, and only then does the read
-                // reach the server. That narrows the race rather than closing it: the queue could
-                // still pick up and finish the run within the read's own round trip.
+                // reach the server; and the ballast inside `big` makes the run outlast the read's
+                // round trip, which a delete of one bare folder did not.
                 const listed = adminPage.waitForResponse(
                     (response) => response.url().includes(DRIVE_SEARCH_URL) && response.ok()
                 );
@@ -151,7 +167,9 @@ test.describe('Content Drive bulk folder delete', () => {
                 const busyRows = await recordFromNextLoad(adminPage, BUSY_ROW_TITLE);
 
                 await adminPage.reload();
-                await expectSeen(busyRows, 'big');
+                // The run trail says, on a failure, whether the read found the run and when its
+                // completion arrived.
+                await withRunTrail(adminPage, () => expectSeen(busyRows, 'big'));
 
                 await preview.expectGone('big');
             }
