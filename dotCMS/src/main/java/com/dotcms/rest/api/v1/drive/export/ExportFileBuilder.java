@@ -281,11 +281,14 @@ public class ExportFileBuilder {
     }
 
     /**
-     * Deletes a file, logging instead of throwing when it cannot be deleted.
+     * Deletes an export file and releases it from the files an export holds, logging instead of
+     * throwing when it cannot be deleted. A file left behind that way is no longer held, so the
+     * hourly sweep removes it. Every export file is deleted through here, including one the resource
+     * discards because it failed after the file was built.
      *
      * @param path the file to delete
      */
-    private static void deleteQuietly(final Path path) {
+    public static void deleteQuietly(final Path path) {
         ACTIVE.remove(path.toAbsolutePath().normalize());
         try {
             Files.deleteIfExists(path);

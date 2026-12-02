@@ -106,11 +106,19 @@ public class ConfigurationResource implements Serializable {
             FeatureFlagName.FEATURE_FLAG_DOTAI_CONFIG_UI,
             FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET);
 
-	private static final Set<String> WHITE_LIST = ImmutableSet.copyOf(
+	/**
+	 * Keys readable whatever {@code CONFIGURATION_WHITE_LIST} says, because a part of the UI
+	 * mirrors their server value and must never disagree with it. Setting the property replaces
+	 * the defaults below, so these are added to whatever it holds.
+	 */
+	private static final Set<String> ALWAYS_ALLOWED = ImmutableSet.of(
+			// Content Drive export selection limit (#37900, FR-004a): the Export button reads it
+			ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY);
+
+	private static final Set<String> WHITE_LIST = whiteList(
 			Config.getStringArrayProperty("CONFIGURATION_WHITE_LIST",
 					new String[] {"EMAIL_SYSTEM_ADDRESS",
-							// Content Drive export selection limit (#37900): the Export button reads it
-							ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY, "WYSIWYG_IMAGE_URL_PATTERN", "CHARSET","CONTENT_PALETTE_HIDDEN_CONTENT_TYPES", "DEFAULT_CONTAINER",
+							"WYSIWYG_IMAGE_URL_PATTERN", "CHARSET","CONTENT_PALETTE_HIDDEN_CONTENT_TYPES", "DEFAULT_CONTAINER",
 							FeatureFlagName.FEATURE_FLAG_EXPERIMENTS, FeatureFlagName.DOTFAVORITEPAGE_FEATURE_ENABLE, FeatureFlagName.FEATURE_FLAG_TEMPLATE_BUILDER_2,
 					"SHOW_VIDEO_THUMBNAIL", "EXPERIMENTS_MIN_DURATION", "EXPERIMENTS_MAX_DURATION", "EXPERIMENTS_DEFAULT_DURATION", FeatureFlagName.FEATURE_FLAG_SEO_IMPROVEMENTS,
 							FeatureFlagName.FEATURE_FLAG_SEO_PAGE_TOOLS, FeatureFlagName.FEATURE_FLAG_EDIT_URL_CONTENT_MAP, FeatureFlagName.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED, "CONTENT_EDITOR2_CONTENT_TYPE",
@@ -129,6 +137,18 @@ public class ConfigurationResource implements Serializable {
                             // sets: omitted here the key is silently dropped from the
                             // response and the frontend reads the switch as enabled.
                             FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET }));
+
+	/**
+	 * The keys the configuration endpoint may return: the configured whitelist plus
+	 * {@link #ALWAYS_ALLOWED}.
+	 *
+	 * @param configured the keys of {@code CONFIGURATION_WHITE_LIST}, or its defaults
+	 * @return the allowed keys
+	 */
+	@VisibleForTesting
+	static Set<String> whiteList(final String[] configured) {
+		return ImmutableSet.<String>builder().add(configured).addAll(ALWAYS_ALLOWED).build();
+	}
 
 	private boolean isOnBlackList(final String key) {
 		return ObfuscationUtil.matchesCustomPattern(key);

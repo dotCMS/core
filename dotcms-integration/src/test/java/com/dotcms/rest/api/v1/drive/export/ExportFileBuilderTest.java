@@ -353,6 +353,34 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: {@link ExportFileBuilder#deleteQuietly}
+     * Given Scenario: A finished export is discarded without being sent, as the resource does when
+     *                 it fails after the file was built, and its file is left behind at the same
+     *                 path, as when the delete fails
+     * ExpectedResult: Discarding releases the file, so the next export's sweep removes what is left
+     * once it is older than one hour
+     */
+    @Test
+    public void test_discardedFile_isSweptOnceLeftBehind() throws Exception {
+        final Path directory = Files.createTempDirectory("drive-export-discarded");
+        final ExportFileBuilder builder = new ExportFileBuilder(new FakeWriter(), directory);
+        final ExportFile discarded = builder.buildCsv(blog, List.of("inode-1"), user, request);
+
+        ExportFileBuilder.deleteQuietly(discarded.path());
+        Files.writeString(discarded.path(), "left behind");
+        Files.setLastModifiedTime(discarded.path(),
+                FileTime.from(Instant.now().minus(2, ChronoUnit.HOURS)));
+
+        final ExportFile next = builder.buildCsv(blog, List.of("inode-2"), user, request);
+        try {
+            assertFalse("a discarded file left behind is a leftover", Files.exists(discarded.path()));
+        } finally {
+            Files.deleteIfExists(discarded.path());
+            Files.deleteIfExists(next.path());
+        }
+    }
+
+    /**
      * Method to test: {@link ExportFileBuilder#buildCsv} and {@link ExportFileBuilder#buildZip}
      * Given Scenario: Every row became unreadable while writing, so the writer reports zero rows
      * ExpectedResult: The result reports zero rows and the temp file is already gone

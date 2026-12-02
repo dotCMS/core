@@ -27,6 +27,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
 import java.util.Map;
+import java.util.Set;
 import java.util.List;
 
 /**
@@ -430,6 +431,21 @@ public class ConfigurationResourceTest {
         ConfigurationResource.rejectProvisioningKeys(null);
     }
     // ── CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS (#37900) ─────────────────────
+
+    /**
+     * Method to test: {@link ConfigurationResource#whiteList}
+     * Given scenario: An installation sets its own {@code CONFIGURATION_WHITE_LIST}, which replaces
+     *   the defaults and leaves the export's selection limit out.
+     * Expected result: The selection limit is still readable, so the Export button and the server
+     *   never disagree about it (FR-004a); the configured keys are kept.
+     */
+    @Test
+    void whiteList_customList_stillExposesTheExportSelectionLimit() {
+        final Set<String> allowed = ConfigurationResource.whiteList(new String[] {"CHARSET"});
+
+        assertTrue(allowed.contains(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY));
+        assertTrue(allowed.contains("CHARSET"));
+    }
 
     /**
      * Method to test: {@link ConfigurationResource#getConfigVariables}

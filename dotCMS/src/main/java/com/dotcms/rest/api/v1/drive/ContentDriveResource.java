@@ -244,27 +244,14 @@ public class ContentDriveResource {
         } catch (final Exception e) {
             Logger.error(this, String.format("Content Drive export failed for user '%s': %s",
                     user.getUserId(), e.getMessage()), e);
-            // A file built before the failure is never sent, so nothing else would delete it
+            // A file built before the failure is never sent, so nothing else would delete it. The
+            // builder's delete also releases it from the files an export holds, so the sweep can
+            // remove it if the delete fails
             if (file != null) {
-                deleteQuietly(file.path());
+                ExportFileBuilder.deleteQuietly(file.path());
             }
             return errorResponse(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(),
                     EXPORT_FAILED_MESSAGE);
-        }
-    }
-
-    /**
-     * Deletes an export file that will not be sent, logging instead of throwing when it cannot be
-     * deleted; the export directory's hourly sweep removes it then.
-     *
-     * @param path the file to delete
-     */
-    private void deleteQuietly(final java.nio.file.Path path) {
-        try {
-            Files.deleteIfExists(path);
-        } catch (final Exception e) {
-            Logger.warn(this, String.format("Unable to delete export file '%s': %s", path,
-                    e.getMessage()));
         }
     }
 
