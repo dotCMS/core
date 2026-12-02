@@ -369,10 +369,16 @@ class DotCDNAPITest {
             when(contentlet.getIdentifier()).thenReturn("content-id");
             when(contentlet.isHTMLPage()).thenReturn(false);
 
-            final DotCDNAPI dotCDNAPI = DotCDNAPI.api(host);
+            try (MockedConstruction<CircuitBreakerUrlBuilder> ignoredUrlBuilder =
+                    mockConstruction(CircuitBreakerUrlBuilder.class,
+                        (urlBuilder, context) -> setCircuitBreakerUrlBuilderMock(urlBuilder))) {
+                final CircuitBreakerUrl.Response<String> okResponse = okResponse();
+                when(circuitBreakerUrl.doResponse()).thenReturn(okResponse);
+                final DotCDNAPI dotCDNAPI = DotCDNAPI.api(host);
 
-            assertFalse(dotCDNAPI.invalidateContentlet(contentlet));
-            assertFalse(dotCDNAPI.invalidateRelatedPages(contentlet, List.of()));
+                assertFalse(dotCDNAPI.invalidateContentlet(contentlet));
+                assertFalse(dotCDNAPI.invalidateRelatedPages(contentlet, List.of()));
+            }
         }
     }
 
@@ -393,11 +399,18 @@ class DotCDNAPITest {
             when(page.getIdentifier()).thenReturn("page-id");
             when(page.isHTMLPage()).thenReturn(true);
 
-            assertFalse(DotCDNAPI.api(host).invalidateContentlet(page));
+            try (MockedConstruction<CircuitBreakerUrlBuilder> ignoredUrlBuilder =
+                    mockConstruction(CircuitBreakerUrlBuilder.class,
+                        (urlBuilder, context) -> setCircuitBreakerUrlBuilderMock(urlBuilder))) {
+                final CircuitBreakerUrl.Response<String> okResponse = okResponse();
+                when(circuitBreakerUrl.doResponse()).thenReturn(okResponse);
+
+                assertFalse(DotCDNAPI.api(host).invalidateContentlet(page));
+            }
         }
     }
 
-    /** With working lookups and nothing related, the same calls report success. */
+    /** With working lookups, nothing related and a CDN that accepts every purge, it reports success. */
     @Test
     void test_invalidateContentlet_Should_Return_True_When_The_Lookups_Succeed()
             throws DotDataException, DotSecurityException {
@@ -412,7 +425,14 @@ class DotCDNAPITest {
             final Contentlet contentlet = org.mockito.Mockito.mock(Contentlet.class);
             when(contentlet.getIdentifier()).thenReturn("content-id");
 
-            assertTrue(DotCDNAPI.api(host).invalidateContentlet(contentlet));
+            try (MockedConstruction<CircuitBreakerUrlBuilder> ignoredUrlBuilder =
+                    mockConstruction(CircuitBreakerUrlBuilder.class,
+                        (urlBuilder, context) -> setCircuitBreakerUrlBuilderMock(urlBuilder))) {
+                final CircuitBreakerUrl.Response<String> okResponse = okResponse();
+                when(circuitBreakerUrl.doResponse()).thenReturn(okResponse);
+
+                assertTrue(DotCDNAPI.api(host).invalidateContentlet(contentlet));
+            }
         }
     }
 
@@ -523,6 +543,7 @@ class DotCDNAPITest {
         });
         when(urlBuilder.setMethod(any())).thenReturn(urlBuilder);
         when(urlBuilder.setThrowWhenError(anyBoolean())).thenReturn(urlBuilder);
+        when(urlBuilder.setRawData(anyString())).thenReturn(urlBuilder);
         when(urlBuilder.build()).thenReturn(circuitBreakerUrl);
     }
 

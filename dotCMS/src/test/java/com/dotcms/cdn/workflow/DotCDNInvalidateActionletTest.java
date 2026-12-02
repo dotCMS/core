@@ -135,12 +135,31 @@ class DotCDNInvalidateActionletTest {
         assertDoesNotThrow(this::runCommitListenersAndTasks);
     }
 
+    /**
+     * Block on Failure must report the purge result before the workflow continues, so it purges
+     * at once, inside the transaction, rather than after the commit.
+     */
+    @Test
+    void executeAction_blockOnFailure_purgesBeforeReturning() {
+        when(cdnApi.invalidateContentlet(any(), anyList())).thenReturn(true);
+
+        execute("true", "true");
+
+        verify(cdnApi).invalidateContentlet(contentlet, List.of("/extra"));
+        assertEquals(List.of(), commitListeners);
+    }
+
     private void execute(final String purgeContentlet) {
+        execute(purgeContentlet, "false");
+    }
+
+    private void execute(final String purgeContentlet, final String blockOnFailure) {
         final WorkflowProcessor processor = mock(WorkflowProcessor.class);
         when(processor.getContentlet()).thenReturn(contentlet);
         new DotCDNInvalidateActionlet().executeAction(processor, Map.of(
                 "purgeContentlet", parameter(purgeContentlet),
-                "purgeUrl", parameter("/extra")));
+                "purgeUrl", parameter("/extra"),
+                "blockOnFailure", parameter(blockOnFailure)));
     }
 
     private void runCommitListenersAndTasks() {
