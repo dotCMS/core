@@ -1117,8 +1117,8 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 	 * @param inode
 	 */
 	private void handleContentTypeNull(final ActionRequestImpl req, final String inode) {
-		Logger.info(this,
-                "The content type is null on adding new content with the inode: " + inode +
+		Logger.debug(this,
+                () -> "The content type is null on adding new content with the inode: " + inode +
                           ", throwing IllegalArgumentException");
 
 		final Locale locale = LocaleUtil.getLocale(req.getHttpServletRequest());
@@ -1914,7 +1914,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 	public void downloadToExcel(final HttpServletResponse response, final User user, final List<Map<String, String>> contentletsToExport, final String contentTypeInode) throws DotSecurityException, DotDataException {
 		PrintWriter writer = null;
 		if (!contentletsToExport.isEmpty()) {
-			Logger.info(this, String.format("Generating CSV data. Mapping content list of type '%s'", contentTypeInode));
+			Logger.debug(this, () -> String.format("Generating CSV data. Mapping content list of type '%s'", contentTypeInode));
 			final List<String> contentletInodes = new ArrayList<>();
 			for (int i = 2; i < contentletsToExport.size(); ++i) {
 				final Object contentletData = contentletsToExport.get(i);
@@ -2900,7 +2900,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 
 		HttpServletRequest httpReq = ((ActionRequestImpl) req).getHttpServletRequest();
 
-		Logger.info(this, "Calling Batch Reindex Method");
+		Logger.debug(this, "Calling Batch Reindex Method");
 		String [] inodes = req.getParameterValues("publishInode");
 
 		if (Boolean.parseBoolean(req.getParameter("fullCommand"))) {

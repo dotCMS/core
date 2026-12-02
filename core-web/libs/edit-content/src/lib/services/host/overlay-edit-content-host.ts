@@ -35,6 +35,8 @@ import {
  * - **The trail** is a per-instance signal (not the shared root store), so an open
  *   overlay never blanks the breadcrumb of a full-screen editor behind it.
  * - **The save result** is forwarded to the opener via {@link saved$}.
+ * - **The language** goes to the opener's URL: on {@link languageChanged$} when the editor loaded
+ *   another version, on {@link urlLanguage$} for a new, unsaved translation (#38655).
  * - **Content a field stacks** goes to the panel via {@link openContent$}, which hands it to the
  *   opener.
  *
@@ -49,6 +51,7 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly #navigation$ = new Subject<InPlaceNavigationRequest>();
     readonly #saved$ = new Subject<DotCMSContentlet>();
     readonly #left$ = new Subject<void>();
+    readonly #lockChanged$ = new Subject<DotCMSContentlet>();
     readonly #openContent$ = new Subject<DotOpenContentEvent>();
 
     /** Set once the edited content is deleted; later save reports would point at content that is gone. */
@@ -64,6 +67,9 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
 
     /** Emits each successful save so the dialog can notify its opener. */
     readonly saved$ = this.#saved$.asObservable();
+
+    /** Emits each lock or unlock, so the opener can announce it to a listing that shows the lock. */
+    readonly lockChanged$ = this.#lockChanged$.asObservable();
 
     /** Emits when the edited content was deleted and the side panel must close. */
     readonly left$ = this.#left$.asObservable();
@@ -96,6 +102,10 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         };
     }
 
+    reportLockChanged(contentlet: DotCMSContentlet): void {
+        this.#lockChanged$.next(contentlet);
+    }
+
     reportSaved(contentlet: DotCMSContentlet): void {
         // A delete also flags a successful action; it must not reach the opener as a save.
         if (this.#contentDeleted) {
@@ -105,15 +115,33 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         this.#saved$.next(contentlet);
     }
 
+    /**
+     * A switch to a language the content has: reloads the editor in place on that version, keeping
+     * the trail. The language is reported once the layout has run the reload ({@link reportLanguage}),
+     * never before, so a "keep editing" at the unsaved-changes prompt reports nothing. A language
+     * the content lacks never comes here; it is reported by {@link reportUrlLanguage}.
+     *
+     * @param inode The version to load.
+     * @param languageId Its language.
+     */
     reloadContent(inode: string, languageId?: number): void {
-        // Locale switch: reload the content, keep the current trail (no `trail`). The language
-        // is only reported once the layout runs the reload (`reportLanguage`).
         this.#navigation$.next(languageId ? { inode, languageId } : { inode });
     }
 
     /** Reports the language on {@link languageChanged$}. */
     reportLanguage(languageId: number): void {
         this.#languageChanged$.next(languageId);
+    }
+
+    /**
+     * Reports the language on {@link urlLanguage$} only. The panel's URL param names the language
+     * either way, so `pending` makes no difference here (#38655).
+     *
+     * @param languageId The language the URL should name.
+     * @param _pending Whether it has no saved version yet; the panel's param names it either way.
+     */
+    reportUrlLanguage(languageId: number, _pending: boolean): void {
+        this.#urlLanguage$.next(languageId);
     }
 
     setTrail(inodes: string[]): void {
@@ -164,6 +192,15 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
      */
     readonly languageChanged$ = this.#languageChanged$.asObservable();
 
+    readonly #urlLanguage$ = new Subject<number>();
+
+    /**
+     * The language the opener's URL should name when the editor shows no version in it yet: a new,
+     * unsaved translation, or back to the shown language when its dialog was dismissed. Kept apart
+     * from {@link languageChanged$}, on which a surface such as UVE reloads its page (#38655).
+     */
+    readonly urlLanguage$ = this.#urlLanguage$.asObservable();
+
     leaveDeletedContent(_contentType: string): void {
         // The side panel has no listing to return to; it closes on `left$`.
         this.#contentDeleted = true;
@@ -213,6 +250,9 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         this.#navigation$.complete();
         this.#saved$.complete();
         this.#left$.complete();
+        this.#lockChanged$.complete();
         this.#openContent$.complete();
+        this.#languageChanged$.complete();
+        this.#urlLanguage$.complete();
     }
 }

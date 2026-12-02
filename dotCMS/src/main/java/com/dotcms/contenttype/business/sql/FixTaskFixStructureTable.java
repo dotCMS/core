@@ -37,7 +37,7 @@ public class FixTaskFixStructureTable  implements FixTask {
 	
 	public List <Map <String,Object>> executeFix() throws DotDataException, DotRuntimeException {
 
-		Logger.info(CMSMaintenanceFactory.class,
+		Logger.debug(CMSMaintenanceFactory.class,
 				"Beginning fixAssetsInconsistencies");
 		int total = 0;
     	List <Map <String,Object>> returnValue= new ArrayList <> ();
@@ -125,7 +125,6 @@ public class FixTaskFixStructureTable  implements FixTask {
 					try {
 						o = x.getDeclaredConstructor().newInstance();
 					} catch (Exception e) {
-						Logger.info(MaintenanceUtil.class, "Unable to instaniate object");
 						Logger.debug(MaintenanceUtil.class,"Unable to instaniate object", e);
 						continue;
 					}
@@ -147,7 +146,6 @@ public class FixTaskFixStructureTable  implements FixTask {
 					try {
 						o = x.getDeclaredConstructor().newInstance();
 					} catch (Exception e) {
-						Logger.info(MaintenanceUtil.class,"Unable to instaniate object");
 						Logger.debug(MaintenanceUtil.class,"Unable to instaniate object", e);
 						continue;
 					}

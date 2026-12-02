@@ -4,17 +4,12 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.Map;
 import javax.imageio.ImageIO;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.util.Config;
-
-import com.dotmarketing.util.Logger;
 
 public class ThumbnailImageFilter extends ImageFilter {
     public String[] getAcceptedParameters() {
@@ -29,95 +24,67 @@ public class ThumbnailImageFilter extends ImageFilter {
     public static final Color DEFAULT_BG_COLOR = new Color(Config.getIntProperty("DEFAULT_BG_R_COLOR"),
                     Config.getIntProperty("DEFAULT_BG_G_COLOR"), Config.getIntProperty("DEFAULT_BG_B_COLOR"));
 
-    public File runFilter(File file, Map<String, String[]> parameters) {
+    /** Uses the bounded canvas size for rendition lookup, including chained thumbnails. */
+    @Override
+    public File prepare(final File file, final File metadataSource, final Map<String, String[]> parameters) {
+        return getResultsFile(file, bounded(metadataSource, parameters));
+    }
 
-        int height = parameters.get(getPrefix() + "h") != null ? Integer.parseInt(parameters.get(getPrefix() + "h")[0])
-                        : 0;
-        int width = parameters.get(getPrefix() + "w") != null ? Integer.parseInt(parameters.get(getPrefix() + "w")[0])
-                        : 0;
-        String rgb = parameters.get(getPrefix() + "bg") != null ? parameters.get(getPrefix() + "bg")[0] : "255255255";
-        Color color = new Color(Integer.parseInt(rgb.substring(0, 3)), Integer.parseInt(rgb.substring(3, 6)),
-                        Integer.parseInt(rgb.substring(6)));
-
-        File resultFile = getResultsFile(file, parameters);
-
-        if (!overwrite(resultFile, parameters)) {
-            return resultFile;
+    /** Renders the source centred in a canvas that fits the output budget. */
+    @Override
+    public File runFilter(final File file, final Map<String, String[]> parameters) {
+        final Map<String, String[]> bounded = bounded(file, parameters);
+        final File result = getResultsFile(file, bounded);
+        if (!overwrite(result, bounded)) {
+            return result;
         }
 
-        resultFile.delete();
+        final int width = Integer.parseInt(bounded.get(getPrefix() + "w")[0]);
+        final int height = Integer.parseInt(bounded.get(getPrefix() + "h")[0]);
+        final String rgb = parameters.getOrDefault(getPrefix() + "bg", new String[]{"255255255"})[0];
+        final Color color = new Color(Integer.parseInt(rgb.substring(0, 3)), Integer.parseInt(rgb.substring(3, 6)),
+                Integer.parseInt(rgb.substring(6)));
+
+        final File staged = stagingFileFor(result);
         try {
-
-            if (height <= 0 && width <= 0) {
-                height = DEFAULT_HEIGHT;
-                width = DEFAULT_WIDTH;
+            final ImageFilterAPI images = ImageFilterAPI.apiInstance.get();
+            final Dimension source = images.getWidthHeight(file);
+            final double scale = Math.min((double) width / source.width, (double) height / source.height);
+            final int thumbWidth = Math.clamp((int) Math.ceil(scale * source.width), 1, width);
+            final int thumbHeight = Math.clamp((int) Math.ceil(scale * source.height), 1, height);
+            final BufferedImage thumbnail = images.intelligentResize(file, thumbWidth, thumbHeight);
+            final BufferedImage canvas = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            final Graphics2D graphics = canvas.createGraphics();
+            try {
+                graphics.setColor(color);
+                graphics.fillRect(0, 0, width, height);
+                graphics.drawImage(thumbnail, (width - thumbnail.getWidth()) / 2,
+                        (height - thumbnail.getHeight()) / 2, null);
+            } finally {
+                graphics.dispose();
+                thumbnail.flush();
             }
 
-            if (color == null) {
-                color = DEFAULT_BG_COLOR;
+            try {
+                if (!ImageIO.write(canvas, FILE_EXT, staged)) {
+                    throw new IOException("unable to encode thumbnail");
+                }
+            } finally {
+                canvas.flush();
             }
-
-            Dimension widthHeight = ImageFilterAPI.apiInstance.get().getWidthHeight(file);
-
-            // determine thumbnail size from WIDTH and HEIGHT
-            int imageWidth = widthHeight.width;
-            int imageHeight = widthHeight.height;
-            double imageRatio = (double) imageWidth / (double) imageHeight;
-
-            int thumbWidth = width;
-            int thumbHeight = height;
-            if (thumbWidth <= 0)
-                thumbWidth = (int) (thumbHeight * imageRatio);
-            if (thumbHeight <= 0)
-                thumbHeight = (int) (thumbWidth / imageRatio);
-            double thumbRatio = (double) thumbWidth / (double) thumbHeight;
-
-            if (thumbRatio < imageRatio) {
-                thumbHeight = (int) Math.ceil((thumbWidth / imageRatio));
-            } else {
-                thumbWidth = (int) Math.ceil((thumbHeight * imageRatio));
-            }
-
-            if (thumbWidth == 0)
-                thumbWidth = 1;
-            if (thumbHeight == 0)
-                thumbHeight = 1;
-
-            if (width <= 0)
-                width = (int) Math.ceil(height * imageRatio);
-            if (height <= 0)
-                height = (int) Math.ceil(width / imageRatio);
-
-            // draw original image to thumbnail image object and
-            // scale it to the new size on-the-fly
-            BufferedImage bgImage = new BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB);
-            Graphics2D resultGraphics = bgImage.createGraphics();
-            resultGraphics.setColor(color);
-            resultGraphics.fillRect(0, 0, width, height);
-
-            BufferedImage thumbImage =
-                            ImageFilterAPI.apiInstance.get().intelligentResize(file, thumbWidth, thumbHeight);
-
-            // compute offsets to center image in its space
-            int offsetX = (width - thumbImage.getWidth()) / 2;
-            int offsetY = (height - thumbImage.getHeight()) / 2;
-
-            resultGraphics.drawImage(thumbImage, null, offsetX, offsetY);
-            resultGraphics.dispose();
-
-            final File tempResultFile =
-                            new File(resultFile.getAbsoluteFile() + "_" + System.currentTimeMillis() + ".tmp");
-
-            ImageIO.write(bgImage, "png", tempResultFile);
-            bgImage.flush();
-
-            tempResultFile.renameTo(resultFile);
+            publishRendition(staged, result);
+            return result;
         } catch (Exception e) {
-            throw new DotRuntimeException("unable to convert file:" + file + " : " + e.getMessage(), e);
+            throw new DotRuntimeException("unable to convert file: " + file, e);
+        } finally {
+            staged.delete();
         }
+    }
 
-        return resultFile;
-
+    /** Normalizes cache and render parameters without decoding pixels. */
+    private Map<String, String[]> bounded(final File source, final Map<String, String[]> parameters) {
+        return ResizeCalc.thumbnailParams(getPrefix(), parameters,
+                () -> ImageFilterAPI.apiInstance.get().getWidthHeight(source));
     }
 
 }

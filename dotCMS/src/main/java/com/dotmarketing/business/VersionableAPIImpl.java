@@ -730,7 +730,7 @@ public class VersionableAPIImpl implements VersionableAPI {
 	@CloseDBIfOpened
 	public List<ContentletVersionInfo> findContentletVersionInfos(final String identifier) throws DotDataException, DotStateException {
 
-        Logger.debug(this, "Finding the contentlet version infos, for the id: " + identifier);
+        Logger.debug(this, () -> "Finding the contentlet version infos, for the id: " + identifier);
 	    return versionableFactory.findAllContentletVersionInfos(identifier);
 	}
 

@@ -245,6 +245,27 @@ ENTRYPOINT ["/usr/bin/tini", "--", "/srv/entrypoint.sh"]
 > overrides this to port `5005` via the `debug.port` property in `parent/pom.xml` —
 > that's a separate, run-time-only port mapping, not a Dockerfile change.
 
+### Ubuntu mirror fallback
+
+The runtime stage's first apt step runs `dotCMS/src/main/docker/original/apt-select-mirror.sh`
+instead of a plain `apt update`, so a Canonical archive outage does not fail the build. The script
+runs `apt-get update --error-on=any` against the image's default sources and, if that fails for any
+reason (name resolution, timeout, refused connection, HTTP error), against each mirror in the
+`APT_FALLBACK_MIRROR` build argument in turn. It logs one line naming the mirror used
+(`apt mirror: <url>`), and the later apt steps use the same mirror.
+
+- `APT_FALLBACK_MIRROR` is a space-separated, ordered list of mirror URLs, for example
+  `--build-arg APT_FALLBACK_MIRROR="http://mirror-a/ubuntu/ http://mirror-b/ubuntu/"`. The default is
+  `http://azure.archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/`. An empty value
+  disables the fallback. A URL must not contain `&`, `#` or `\`.
+- A mirror replaces both the archive and the security URI. On arm64 the sources use
+  `ports.ubuntu.com`, which these mirrors do not carry, so the mirrors are skipped there.
+- Attempts that have another mirror to fall back to use a 10 second connection timeout and no
+  retries. The last attempt uses apt's defaults, so one dropped connection does not fail the build.
+- Release signatures are still verified with the image's Ubuntu keyring.
+- The last apt step restores the original `ubuntu.sources`, so the shipped image always has Ubuntu's
+  default sources, whichever mirror the build used.
+
 ## Development Startup: docker-start Profile
 
 ⚠️ **IMPORTANT**: The `docker-start` profile is for RUNNING pre-built Docker images, NOT for building them. All dotCMS builds automatically create docker-ready builds unless explicitly skipped with `-Ddocker.skip`.

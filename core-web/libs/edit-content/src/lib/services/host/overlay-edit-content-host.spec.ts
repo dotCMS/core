@@ -163,6 +163,20 @@ describe('OverlayEditContentHost', () => {
             }));
     });
 
+    // A lock is not a save, but a listing shows the lock (#38379).
+    describe('lockChanged$', () => {
+        it('emits the contentlet reported via reportLockChanged', () =>
+            new Promise<void>((done) => {
+                const contentlet = { inode: 'x', locked: true } as DotCMSContentlet;
+                host.lockChanged$.subscribe((c) => {
+                    expect(c).toBe(contentlet);
+                    done();
+                });
+
+                host.reportLockChanged(contentlet);
+            }));
+    });
+
     // Chrome intents overlay another context, so they are safe no-ops.
     it('treats title/breadcrumb as no-ops', () => {
         expect(() => host.setContentTitle('x')).not.toThrow();
@@ -270,6 +284,31 @@ describe('OverlayEditContentHost', () => {
             host.reportLanguage(2);
 
             expect(spy).toHaveBeenCalledWith(2);
+        });
+    });
+
+    // The URL-only report: it names the language in the opener's URL without telling the
+    // surface the editor changed language (UVE reloads its page on `languageChanged$`).
+    describe('reportUrlLanguage', () => {
+        it('emits the language on urlLanguage$ and not on languageChanged$', () => {
+            const urlSpy = vi.fn();
+            const languageSpy = vi.fn();
+            host.urlLanguage$.subscribe(urlSpy);
+            host.languageChanged$.subscribe(languageSpy);
+
+            host.reportUrlLanguage(3, true);
+
+            expect(urlSpy).toHaveBeenCalledWith(3);
+            expect(languageSpy).not.toHaveBeenCalled();
+        });
+
+        it('emits the shown language when the translation was dismissed', () => {
+            const urlSpy = vi.fn();
+            host.urlLanguage$.subscribe(urlSpy);
+
+            host.reportUrlLanguage(1, false);
+
+            expect(urlSpy).toHaveBeenCalledWith(1);
         });
     });
 

@@ -42,11 +42,15 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
     let spectator: Spectator<AddRelationshipsComponent>;
 
     const messageServiceMock = new MockDotMessageService({
-        'dot.relationship.add.dialog.title': 'Add Relationships',
+        'dot.relationship.add.dialog.title': 'Select {0}',
+        'dot.asset.picker.header.browse': 'Select Content',
         'dot.relationship.add.dialog.search.placeholder': 'Search by name...',
-        'dot.relationship.add.dialog.confirm': 'Add Relationships',
+        'dot.relationship.add.dialog.confirm': 'Select',
         'dot.common.dialog.reject': 'Cancel',
-        'dot.relationship.add.dialog.empty': 'No content found'
+        'dot.relationship.add.dialog.empty': 'No content found',
+        'dot.file.relationship.dialog.content.already.related':
+            'This content is already related to another item',
+        'dot.file.relationship.dialog.content.already.related.to': 'Already related to {0}'
     });
 
     /**
@@ -139,9 +143,14 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
     };
 
     beforeEach(() => {
-        input = { contentTypeId: 'target-type-id', selected: [], selectionMode: 'multiple' };
+        input = {
+            contentTypeId: 'target-type-id',
+            contentTypeName: 'Activity',
+            selected: [],
+            selectionMode: 'multiple'
+        };
         searchMock.mockReset().mockReturnValue(of(emptyResponse));
-        constrainedMock.mockReset().mockReturnValue(of(new Set<string>()));
+        constrainedMock.mockReset().mockReturnValue(of(new Map<string, string>()));
         spectator = createComponent();
         spectator.detectChanges();
     });
@@ -173,9 +182,20 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
     });
 
     describe('dialog chrome', () => {
-        it('is titled "Add Relationships"', () => {
-            expect(spectator.query(byTestId('dialog-title'))?.textContent).toContain(
-                'Add Relationships'
+        it('is titled "Select" plus the target content type', () => {
+            expect(spectator.query(byTestId('dialog-title'))?.textContent?.trim()).toBe(
+                'Select Activity'
+            );
+        });
+
+        /** The Content Drive filter chip opens the dialog without knowing the target type. */
+        it('falls back to "Select Content" when no content type name is given', () => {
+            input = { ...input, contentTypeName: undefined };
+            spectator = createComponent();
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('dialog-title'))?.textContent?.trim()).toBe(
+                'Select Content'
             );
         });
 
@@ -188,9 +208,18 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
             expect(spectator.query(byTestId('dialog-close-btn'))).toBeTruthy();
         });
 
-        it('offers Cancel and Add Relationships in the footer', () => {
+        /** Dialog header controls are gray (secondary), never the primary blue. */
+        it('draws the full-screen toggle gray (secondary)', () => {
+            expect(
+                spectator.query(byTestId('add-relationships-fullscreen'))?.querySelector('button')
+            ).toHaveClass('p-button-secondary');
+        });
+
+        it('offers Cancel and Select in the footer', () => {
             expect(spectator.query(byTestId('add-relationships-cancel'))).toBeTruthy();
-            expect(spectator.query(byTestId('add-relationships-confirm'))).toBeTruthy();
+            expect(
+                spectator.query(byTestId('add-relationships-confirm'))?.textContent?.trim()
+            ).toBe('Select');
         });
     });
 
@@ -219,13 +248,13 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
 
     describe('empty states', () => {
         /**
-         * The **table's** empty state, not one of the dialog's own: replacing the table with a
-         * message took the header row and the paging footer with it, and with them the controls
-         * that get the editor out of an empty result.
+         * The listing's empty state, not one of the dialog's own. An empty first page shows the
+         * message alone, with no table header, as every listing does (#38379); the dialog's own
+         * search and filters stay, and they are what get the editor out of an empty result.
          */
-        it('shows the table empty state when a search matches nothing', () => {
+        it('shows the listing empty state, with no table, when a search matches nothing', () => {
             expect(spectator.query(byTestId('empty-state'))).toBeTruthy();
-            expect(spectator.query(byTestId('header-row'))).toBeTruthy();
+            expect(spectator.query(byTestId('header-row'))).toBeNull();
         });
 
         it('shows an empty state, not an error, when the target content type has no content', () => {
@@ -345,7 +374,7 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
          * visible.
          */
         it('hands the claimed identifiers to the list as its unselectable rows', () => {
-            constrainedMock.mockReturnValue(of(new Set(['id-1'])));
+            constrainedMock.mockReturnValue(of(new Map([['id-1', '']])));
             input = {
                 ...input,
                 cardinality: 2,
@@ -356,6 +385,35 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
             mountWith(withResults);
 
             expect(spectator.query(DotFolderListViewComponent)?.$unselectable()).toEqual(['id-1']);
+        });
+
+        /**
+         * A greyed-out row with nothing saying why reads as a fault (#37958). Each refused row
+         * names the item that already holds it, or says so generically when that item has no
+         * title.
+         */
+        it('tells the list why each claimed row is refused, naming the item that holds it', () => {
+            constrainedMock.mockReturnValue(
+                of(
+                    new Map([
+                        ['id-1', 'Parent A'],
+                        ['id-2', '']
+                    ])
+                )
+            );
+            input = {
+                ...input,
+                cardinality: 2,
+                isParentField: true,
+                parentContentTypeId: 'parent-type',
+                fieldVariable: 'rel'
+            };
+            mountWith(withResults);
+
+            expect(spectator.query(DotFolderListViewComponent)?.$unselectableReasons()).toEqual({
+                'id-1': 'Already related to Parent A',
+                'id-2': 'This content is already related to another item'
+            });
         });
 
         it('leaves every row selectable when nothing is claimed', () => {
@@ -409,6 +467,36 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
             spectator.detectChanges();
 
             expect(spectator.component.store.sort()).toEqual({ field: 'title', order: 'desc' });
+        });
+
+        /**
+         * An empty search renders no table, so the list's rows-per-page picker is rebuilt when
+         * results come back. Bound from the store, it comes back at the size the store fetches
+         * instead of the list's default 20.
+         */
+        it('gives the list the page size the store fetches', () => {
+            mountWith(withResults);
+
+            spectator.query(DotFolderListViewComponent)?.paginate.emit({
+                first: 0,
+                rows: 40,
+                page: 1
+            });
+            spectator.detectChanges();
+
+            expect(spectator.query(DotFolderListViewComponent)?.$rows()).toBe(40);
+        });
+
+        /** Same as the page size: the rebuilt table shows the sort the store fetches. */
+        it('gives the list the sort the store fetches', () => {
+            mountWith(withResults);
+
+            spectator.query(DotFolderListViewComponent)?.sort.emit({ field: 'title', order: 1 });
+            spectator.detectChanges();
+
+            const list = spectator.query(DotFolderListViewComponent);
+            expect(list?.$sortField()).toBe('title');
+            expect(list?.$sortOrder()).toBe(1);
         });
 
         it('stays on the first page when the list reports no page', () => {

@@ -231,7 +231,7 @@ public class ContentHandler implements IHandler {
                     APILocator.getReindexQueueAPI().addIdentifierReindex(cvinfo._1, Priority.STRUCTURE.dbValue());
                 } else {
 
-                    Logger.info(this,
+                    Logger.debug(this,
                             "Skipping reindex on related child content {title:" + (contentlet != null
                                     ? contentlet.getTitle() : "ukn content")
                                     + "},{id:"
@@ -395,7 +395,7 @@ public class ContentHandler implements IHandler {
 						}
 
 						alreadyDeleted.add(contentId);
-						Logger.info(this, () -> "Content deleted: " + contentId
+						Logger.debug(this, () -> "Content deleted: " + contentId
 								+ " , inode: " + contentInode + " , language: " + languageId);
 					}
 				} catch (final FileAssetValidationException e1){

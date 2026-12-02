@@ -18,6 +18,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import {
     DotActionUrlService,
     DotContentChange,
+    DotContentChangeKind,
     DotContentChangeService,
     DotContentletEditUrlService,
     DotContentletService,
@@ -789,7 +790,7 @@ describe('DotEditContentOpenerService', () => {
 
             config.outputs?.['saved'](contentlet as never);
 
-            expect(changes).toEqual([{ kind: 'saved', contentlet, depth: 0 }]);
+            expect(changes).toEqual([{ kind: DotContentChangeKind.SAVED, contentlet, depth: 0 }]);
             expect(order).toEqual(['handler', 'notification']);
         });
 
@@ -804,8 +805,8 @@ describe('DotEditContentOpenerService', () => {
             deeper.outputs?.['saved'](contentlet as never);
 
             expect(changes).toEqual([
-                { kind: 'saved', contentlet, depth: 1 },
-                { kind: 'saved', contentlet, depth: 2 }
+                { kind: DotContentChangeKind.SAVED, contentlet, depth: 1 },
+                { kind: DotContentChangeKind.SAVED, contentlet, depth: 2 }
             ]);
         });
 
@@ -818,7 +819,7 @@ describe('DotEditContentOpenerService', () => {
             config.outputs?.['saved'](contentlet as never);
 
             expect(component === loaded.legacy).toBe(true);
-            expect(changes).toEqual([{ kind: 'saved', contentlet, depth: 0 }]);
+            expect(changes).toEqual([{ kind: DotContentChangeKind.SAVED, contentlet, depth: 0 }]);
         });
 
         it('announces a delete with the content the panel had, after its own handler', async () => {
@@ -832,7 +833,7 @@ describe('DotEditContentOpenerService', () => {
             expect(deleted).toHaveBeenCalledTimes(1);
             expect(changes).toEqual([
                 {
-                    kind: 'deleted',
+                    kind: DotContentChangeKind.DELETED,
                     contentlet: expect.objectContaining({ inode: 'abc', identifier: 'id-1' }),
                     depth: 0
                 }
@@ -848,7 +849,26 @@ describe('DotEditContentOpenerService', () => {
             config.outputs?.['saved'](saved as never);
             config.outputs?.['deleted'](undefined as never);
 
-            expect(changes[1]).toEqual({ kind: 'deleted', contentlet: saved, depth: 0 });
+            expect(changes[1]).toEqual({
+                kind: DotContentChangeKind.DELETED,
+                contentlet: saved,
+                depth: 0
+            });
+        });
+
+        // A lock is not a save, but a listing shows the lock: it goes through the same one stream,
+        // as its own kind (#38379).
+        it('announces a lock change with the content as the panel reports it', async () => {
+            const changes = announced();
+            spectator.service.open(EDIT_REQUEST, { injector });
+            const { config } = await lastOpen();
+            const locked = createFakeContentlet({ inode: 'abc', identifier: 'id-1', locked: true });
+
+            config.outputs?.['lockChanged'](locked as never);
+
+            expect(changes).toEqual([
+                { kind: DotContentChangeKind.LOCKED, contentlet: locked, depth: 0 }
+            ]);
         });
 
         it('announces nothing for a panel that only closes', async () => {
@@ -1122,8 +1142,9 @@ describe('DotEditContentOpenerService', () => {
             expect(update).not.toHaveBeenCalled();
         });
 
-        // Switching to a language the content lacks reports no language: the new translation's
-        // first save is the first the URL hears of it. Content Drive did this itself until #38303.
+        // A switch to a language the content lacks is named in the URL as soon as the author
+        // confirms it (`urlLanguageChanged`). The first save still renames it as a fallback, for an
+        // editor that never reports it (the legacy one). Content Drive did this itself until #38303.
         it('names the language of a new translation in place when it is first saved', async () => {
             const ref = spectator.service.open(EDIT_REQUEST, { injector, url: {} });
             const { config } = await lastOpen();
@@ -1140,6 +1161,59 @@ describe('DotEditContentOpenerService', () => {
             const [updatedRef, params] = update.mock.calls[0];
             expect(updatedRef === ref).toBe(true);
             expect(params).toEqual({ editContent: 'id-1', editContentLang: '2' });
+        });
+
+        // The URL-only report: a new, unsaved translation (or back to the shown language when its
+        // dialog is dismissed). It reaches the URL but not the surface, whose `languageChanged`
+        // means "the editor now shows an existing version" (UVE reloads its page on it).
+        describe('the URL-only language report', () => {
+            it('rewrites the language in place without telling the caller', async () => {
+                const languageChanged = vi.fn();
+                const ref = spectator.service.open(EDIT_REQUEST, {
+                    injector,
+                    languageChanged,
+                    url: {}
+                });
+                const { config } = await lastOpen();
+
+                config.outputs?.['urlLanguageChanged'](3 as never);
+
+                expect(update).toHaveBeenCalledTimes(1);
+                const [updatedRef, params] = update.mock.calls[0];
+                expect(updatedRef === ref).toBe(true);
+                expect(params).toEqual({ editContent: 'id-1', editContentLang: '3' });
+                expect(languageChanged).not.toHaveBeenCalled();
+            });
+
+            it('is not wired when the panel is not written to the URL, and never reaches the caller', async () => {
+                const languageChanged = vi.fn();
+                spectator.service.open(EDIT_REQUEST, { injector, languageChanged });
+                const { config } = await lastOpen();
+
+                expect(config.outputs?.['urlLanguageChanged']).toBeUndefined();
+                expect(languageChanged).not.toHaveBeenCalled();
+                expect(update).not.toHaveBeenCalled();
+            });
+
+            it('does not rename again when the translation it named is first saved', async () => {
+                spectator.service.open(EDIT_REQUEST, { injector, url: {} });
+                const { config } = await lastOpen();
+
+                config.outputs?.['urlLanguageChanged'](3 as never);
+                config.outputs?.['saved'](
+                    createFakeContentlet({
+                        inode: 'abc-it',
+                        identifier: 'id-1',
+                        languageId: 3
+                    }) as never
+                );
+
+                expect(update).toHaveBeenCalledTimes(1);
+                expect(update.mock.calls[0][1]).toEqual({
+                    editContent: 'id-1',
+                    editContentLang: '3'
+                });
+            });
         });
 
         // Related content opened in place inside the panel saves under another identifier.
@@ -1265,6 +1339,7 @@ class AskingPanelComponent {
     readonly createUrl = input<string | null>(null);
     readonly saved = output<DotCMSContentlet>();
     readonly deleted = output<void>();
+    readonly lockChanged = output<DotCMSContentlet>();
     readonly openContent = output<DotOpenContentEvent>();
     readonly #injector = inject(Injector);
 

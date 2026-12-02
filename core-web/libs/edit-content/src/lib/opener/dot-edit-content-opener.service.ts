@@ -17,6 +17,7 @@ import { map, switchMap, takeUntil, tap } from 'rxjs/operators';
 
 import {
     DotActionUrlService,
+    DotContentChangeKind,
     DotContentChangeService,
     DotContentEditor,
     DotContentEditorChoice,
@@ -452,18 +453,28 @@ export class DotEditContentOpenerService {
                 url.languageChanged(languageId);
                 options.languageChanged?.(languageId);
             };
+            // URL only: the editor shows no version in this language yet, so the surface is not
+            // told (UVE would reload its page in a language the content lacks) (#38655).
+            outputs['urlLanguageChanged'] = (languageId: number) => url.languageChanged(languageId);
         }
 
         outputs['saved'] = (contentlet: DotCMSContentlet) => {
             lastSaved = contentlet;
             url?.saved(contentlet);
             options.saved?.(contentlet);
-            this.#changes.notify({ kind: 'saved', contentlet, depth });
+            this.#changes.notify({ kind: DotContentChangeKind.SAVED, contentlet, depth });
         };
         outputs['deleted'] = () => {
             options.deleted?.();
-            this.#changes.notify({ kind: 'deleted', contentlet: lastSaved ?? opened(), depth });
+            this.#changes.notify({
+                kind: DotContentChangeKind.DELETED,
+                contentlet: lastSaved ?? opened(),
+                depth
+            });
         };
+        // Only the new editor locks from the panel; the legacy one never emits it.
+        outputs['lockChanged'] = (contentlet: DotCMSContentlet) =>
+            this.#changes.notify({ kind: DotContentChangeKind.LOCKED, contentlet, depth });
 
         return outputs;
     }
@@ -548,7 +559,12 @@ class DotPanelUrlTracker {
         this.#registerWith(ref, this.#editParams(request.identifier, request.languageId));
     }
 
-    /** The author switched language: the URL names that version, in place. */
+    /**
+     * The author switched language, to a version the content has or to a new translation: the URL
+     * names that language, in place.
+     *
+     * @param languageId The language to name.
+     */
     languageChanged(languageId: number): void {
         if (this.#ref && this.#identifier) {
             this.#rename(this.#identifier, languageId);
@@ -558,9 +574,12 @@ class DotPanelUrlTracker {
     /**
      * A save. A create's first save makes it an edit: the URL names the new content, in place. A
      * save of the content the URL names, in another language, is a new translation's first save:
-     * switching to a language the content lacks reports no language, so this is the first the URL
-     * hears of it. A save of other content, such as related content opened in place, leaves the URL
+     * the new editor already named that language when the author confirmed the translation
+     * (`urlLanguageChanged`, #38655), so this only renames when nothing did, as with the legacy
+     * editor. A save of other content, such as related content opened in place, leaves the URL
      * alone.
+     *
+     * @param contentlet The saved content.
      */
     saved(contentlet: DotCMSContentlet): void {
         if (!this.#ref || !contentlet.identifier) {

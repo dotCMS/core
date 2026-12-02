@@ -24,7 +24,15 @@ public class JpegImageFilter extends ImageFilter {
 
 		};
 	}
-	public File runFilter(File file,   Map<String, String[]> parameters) {
+    /** Keep the JPEG intermediate path identical in the cache lookup and writer. */
+    @Override
+    public File getResultsFile(final File file, final Map<String, String[]> parameters) {
+        return getResultsFile(file, parameters, "jpg");
+    }
+
+    /** Encode the source as JPEG with the requested quality and progressive mode. */
+    @Override
+    public File runFilter(final File file, final Map<String, String[]> parameters) {
 		int quality = parameters.get(getPrefix() +"q") != null?Integer.parseInt(parameters.get(getPrefix() +"q")[0]):85;
         boolean progressive = (parameters.get(getPrefix() +"p") != null);
 
@@ -33,13 +41,12 @@ public class JpegImageFilter extends ImageFilter {
 		Double q = Double.valueOf(quality);
 		q = q/100;
 		
-		File resultFile = getResultsFile(file, parameters, "jpg");
+		File resultFile = getResultsFile(file, parameters);
 
 		if(!overwrite(resultFile,parameters)){
 			return resultFile;
 		}
 		
-		resultFile.delete();
 
 		try {
 			Iterator<ImageWriter> iter = ImageIO.getImageWritersByFormatName("jpeg");
@@ -51,7 +58,7 @@ public class JpegImageFilter extends ImageFilter {
 			if(progressive){
 			  iwp.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
 			}
-			BufferedImage src = ImageIO.read(file);
+			BufferedImage src = StrictImageReader.read(file);
 			BufferedImage dst = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_3BYTE_BGR);
 			Graphics2D graphics = dst.createGraphics();  
 
@@ -61,7 +68,7 @@ public class JpegImageFilter extends ImageFilter {
 			graphics.drawImage(src, 0, 0, src.getWidth(), src.getHeight(),null);
 			
 			
-            final File tempResultFile = new File(resultFile.getAbsoluteFile() + "_" + System.currentTimeMillis() +".tmp.jpg");
+            final File tempResultFile = stagingFileFor(resultFile);
 
             
 			try(ImageOutputStream ios = ImageIO.createImageOutputStream(tempResultFile)){
@@ -71,7 +78,7 @@ public class JpegImageFilter extends ImageFilter {
     			writer.dispose();
 			}
 			
-	        tempResultFile.renameTo(resultFile);
+	        publishRendition(tempResultFile, resultFile);
 
 
 		} catch (Exception e) {

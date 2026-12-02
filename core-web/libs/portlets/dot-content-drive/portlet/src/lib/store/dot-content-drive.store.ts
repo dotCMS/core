@@ -23,10 +23,13 @@ import {
     DotLanguagesService,
     DotRouterService,
     DotSessionStorageService,
-    DotUploadFileService
+    DotUploadFileService,
+    DotActiveImport,
+    DotContentImportService
 } from '@dotcms/data-access';
 import {
     DotBulkUploadActiveRun,
+    DotCMSContentlet,
     DotCMSContentTypeField,
     DotContentDriveItem,
     DotContentDriveSearchRequest,
@@ -470,6 +473,35 @@ export const DotContentDriveStore = signalStore(
             },
             setSelectedItems(items: DotContentDriveItem[]) {
                 patchState(store, { selectedItems: items });
+            },
+            /**
+             * Gives the row of that content its new lock, and the selection too, so actions read
+             * it. The edit side panel reports a lock change with the content; taking the lock from
+             * it costs no list request and leaves the rest of the page as it is (#38379).
+             *
+             * @param contentlet The content that was locked or unlocked, as the panel reports it.
+             */
+            updateItemLock(contentlet: DotCMSContentlet) {
+                const { inode, locked, lockedBy, lockedByName, lockedOn } = contentlet;
+                const withLock = (item: DotContentDriveItem): DotContentDriveItem =>
+                    item.inode === inode
+                        ? ({
+                              ...item,
+                              locked,
+                              lockedBy,
+                              lockedByName,
+                              lockedOn
+                          } as DotContentDriveItem)
+                        : item;
+
+                if (!store.items().some((item) => item.inode === inode)) {
+                    return;
+                }
+
+                patchState(store, {
+                    items: store.items().map(withLock),
+                    selectedItems: store.selectedItems().map(withLock)
+                });
             },
             /**
              * Resolves the logged-in user's CMS Administrator role, once per portlet load.
@@ -958,6 +990,7 @@ export const DotContentDriveStore = signalStore(
         const folderBulkDeleteService = inject(DotFolderBulkDeleteService);
         const folderBulkDuplicateService = inject(DotFolderBulkDuplicateService);
         const uploadFileService = inject(DotUploadFileService);
+        const contentImportService = inject(DotContentImportService);
         const currentUserService = inject(DotCurrentUserService);
 
         return {
@@ -1002,10 +1035,15 @@ export const DotContentDriveStore = signalStore(
                     uploads: uploadFileService
                         .readActiveUploads()
                         .pipe(catchError(() => of([] as DotBulkUploadActiveRun[]))),
+                    imports: contentImportService
+                        .readActiveImports()
+                        .pipe(catchError(() => of([] as DotActiveImport[]))),
                     user: currentUserService.getCurrentUser().pipe(catchError(() => of(null)))
                 })
-                    .pipe(take(1), takeUntilDestroyed(destroyRef))
-                    .subscribe(({ duplicates, uploads, user }) => {
+                    // `forkJoin` emits once and completes; this only unsubscribes if the store is
+                    // destroyed before it answers.
+                    .pipe(takeUntilDestroyed(destroyRef))
+                    .subscribe(({ duplicates, uploads, imports, user }) => {
                         // With no author, no run can be told apart as theirs, so none is restored.
                         // The upload restore still runs, with nothing: it is what stops holding
                         // completions for a claim that would otherwise never come.
@@ -1015,6 +1053,8 @@ export const DotContentDriveStore = signalStore(
 
                         store.restoreDuplicateRuns(duplicates.filter(isAuthors));
                         store.restoreUploadRuns(uploads.filter(isAuthors));
+                        // CSV imports (#37896) come back the same way: only the author's.
+                        store.restoreImportRuns(imports.filter(isAuthors));
                     });
 
                 /**

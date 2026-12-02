@@ -74,6 +74,8 @@ describe('DotEditContentSidePanelComponent', () => {
     let saved$: Subject<DotCMSContentlet>;
     let left$: Subject<void>;
     let languageChanged$: Subject<number>;
+    let urlLanguage$: Subject<number>;
+    let lockChanged$: Subject<DotCMSContentlet>;
     let openContent$: Subject<DotOpenContentEvent>;
     let panel: { close: Mock; closed: Subject<void> };
 
@@ -107,6 +109,8 @@ describe('DotEditContentSidePanelComponent', () => {
         saved$ = new Subject<DotCMSContentlet>();
         left$ = new Subject<void>();
         languageChanged$ = new Subject<number>();
+        urlLanguage$ = new Subject<number>();
+        lockChanged$ = new Subject<DotCMSContentlet>();
         openContent$ = new Subject<DotOpenContentEvent>();
         panel = panelRef();
 
@@ -118,6 +122,8 @@ describe('DotEditContentSidePanelComponent', () => {
                         saved$: saved$.asObservable(),
                         left$: left$.asObservable(),
                         languageChanged$: languageChanged$.asObservable(),
+                        urlLanguage$: urlLanguage$.asObservable(),
+                        lockChanged$: lockChanged$.asObservable(),
                         openContent$: openContent$.asObservable()
                     }
                 },
@@ -182,6 +188,35 @@ describe('DotEditContentSidePanelComponent', () => {
         languageChanged$.next(2);
 
         expect(languageSpy).toHaveBeenCalledWith(2);
+    });
+
+    // A URL-only report (a new, unsaved translation, or back to the shown language) goes out on
+    // its own output, so the opener can write it to the URL without telling the surface the editor
+    // changed language.
+    it('should forward the host URL language to the `urlLanguageChanged` output', async () => {
+        await openRequest();
+        const urlLanguageSpy = vi.fn();
+        const languageSpy = vi.fn();
+        spectator.output('urlLanguageChanged').subscribe(urlLanguageSpy);
+        spectator.output('languageChanged').subscribe(languageSpy);
+
+        urlLanguage$.next(3);
+
+        expect(urlLanguageSpy).toHaveBeenCalledWith(3);
+        expect(languageSpy).not.toHaveBeenCalled();
+    });
+
+    // A lock is not a save, but a listing shows the lock: the panel passes it on so the opener can
+    // announce it (#38379).
+    it('should forward a lock change to the `lockChanged` output', async () => {
+        await openRequest();
+        const lockSpy = vi.fn();
+        spectator.output('lockChanged').subscribe(lockSpy);
+
+        const contentlet = { inode: 'inode-1', locked: true } as DotCMSContentlet;
+        lockChanged$.next(contentlet);
+
+        expect(lockSpy).toHaveBeenCalledWith(contentlet);
     });
 
     /**
@@ -475,6 +510,8 @@ describe('DotEditContentSidePanelComponent — form bridge frames when panels st
                                     saved$: new Subject<DotCMSContentlet>(),
                                     left$: new Subject<void>(),
                                     languageChanged$: new Subject<number>(),
+                                    urlLanguage$: new Subject<number>(),
+                                    lockChanged$: new Subject<DotCMSContentlet>(),
                                     openContent$: new Subject<DotOpenContentEvent>()
                                 })
                             }
