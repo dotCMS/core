@@ -169,7 +169,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
 
         while (!success && retriesCount <= pushRetries) {
             try {
-                Logger.info(this, "Pushing File with explicit key: " + filePath + ", retries: " + retriesCount);
+                Logger.debug(this, "Pushing File with explicit key: " + filePath + ", retries: " + retriesCount);
                 this.pushExactFile(bucketName, bucketRootPrefix, filePath, file);
                 success = true;
             } catch (final InterruptedException e) {
@@ -236,7 +236,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
                                      final String filePath, final File file) throws DotPublishingException {
 
         if (file.isDirectory()) {
-            Logger.info(this, "Pushing Folder: " + file.getAbsolutePath());
+            Logger.debug(this, () -> "Pushing Folder: " + file.getAbsolutePath());
 
             try{
                 this.pushDirectory(bucketName, bucketRootPrefix, filePath, file);
@@ -284,7 +284,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
 
         while (!success && retriesCount <= pushRetries){
             try {
-                Logger.info(this, "Pushing File: " + filePath + ", retries: " + retriesCount);
+                Logger.debug(this, "Pushing File: " + filePath + ", retries: " + retriesCount);
                 this.pushFile(bucketName, bucketRootPrefix, filePath, file);
                 success = true;
             } catch (Exception e) {
@@ -366,7 +366,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
 
             if (null != subTransfers) {
 
-                Logger.info(this, "Directory: " + filteredFile + " has been uploaded");
+                Logger.debug(this, () -> "Directory: " + filteredFile + " has been uploaded");
                 for (Upload upload : subTransfers) {
 
                     result = upload.waitForUploadResult();

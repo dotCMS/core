@@ -66,7 +66,7 @@ public class AnalyticsAPIImpl implements AnalyticsAPI, EventSubscriber<SystemTab
 
     @Override
     public void notify(final SystemTableUpdatedKeyEvent event) {
-        Logger.info(this, String.format("Received event with key [%s]", event.getKey()));
+        Logger.debug(this, () -> String.format("Received event with key [%s]", event.getKey()));
         if (event.getKey().contains(ANALYTICS_IDP_URL_KEY)) {
             analyticsIdpUrl.set(resolveAnalyticsIdpUrl());
         } else if (event.getKey().contains(ANALYTICS_ACCESS_TOKEN_RENEW_TIMEOUT_KEY)) {
@@ -103,9 +103,9 @@ public class AnalyticsAPIImpl implements AnalyticsAPI, EventSubscriber<SystemTab
     public AccessToken getAccessToken(final AnalyticsApp analyticsApp,
                                       final AccessTokenFetchMode fetchMode) throws AnalyticsException {
         if (fetchMode == AccessTokenFetchMode.FORCE_RENEW) {
-            Logger.info(
+            Logger.debug(
                 this,
-                String.format(
+                () -> String.format(
                     "Forcing ACCESS_TOKEN refresh for clientId %s",
                     analyticsApp.getAnalyticsProperties().clientId()));
             // renew it right away

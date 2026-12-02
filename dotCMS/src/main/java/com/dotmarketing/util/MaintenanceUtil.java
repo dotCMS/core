@@ -71,7 +71,7 @@ public class MaintenanceUtil {
 		File file = new File(velocityRootPath + File.separator + "menus");
 		if (file.isDirectory())	{
 			FileUtil.deltree(file, false);
-			Logger.debug(MaintenanceUtil.class,"The directory " + file.getPath() + " has been deleted");
+			Logger.debug(MaintenanceUtil.class,() -> "The directory " + file.getPath() + " has been deleted");
 		}else{
 			Logger.error(MaintenanceUtil.class,file.getPath() + " is not a directory");
 		}
@@ -134,7 +134,6 @@ public class MaintenanceUtil {
 				try {
 					o = x.getDeclaredConstructor().newInstance();
 				} catch (Exception e) {
-					Logger.info(MaintenanceUtil.class, "Unable to instaniate object");
 					Logger.debug(MaintenanceUtil.class,"Unable to instaniate object", e);
 					continue;
 				}
@@ -155,7 +154,6 @@ public class MaintenanceUtil {
 				try {
 					o = x.getDeclaredConstructor().newInstance();
 				} catch (Exception e) {
-					Logger.info(MaintenanceUtil.class,"Unable to instaniate object");
 					Logger.debug(MaintenanceUtil.class,"Unable to instaniate object", e);
 					continue;
 				}
@@ -254,7 +252,7 @@ public class MaintenanceUtil {
 		dc.setSQL(deleteSQL);
 		dc.addParam(inodeType);
 		if(tableName.contains("event")){
-			Logger.info(MaintenanceUtil.class,inodeType);
+			Logger.debug(MaintenanceUtil.class,inodeType);
 		}
 		dc.getResult();
 	}
@@ -449,10 +447,10 @@ public class MaintenanceUtil {
 	public static boolean DBSearchAndReplace(String textToSearchFor, String textToReplaceWith){
 		boolean hasErros = false;
 		if(!UtilMethods.isSet(textToSearchFor)){
-			Logger.info(MaintenanceUtil.class, "Returning because text to search for is null or empty");
+			Logger.debug(MaintenanceUtil.class, "Returning because text to search for is null or empty");
 		}
 		if(textToReplaceWith == null){
-			Logger.info(MaintenanceUtil.class, "Returning because text to replace is null");
+			Logger.debug(MaintenanceUtil.class, "Returning because text to replace is null");
 		}
 		DotConnect dc = new DotConnect();
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE COLUMNS text[1-25] ON THE CONTENTLET TABLE");

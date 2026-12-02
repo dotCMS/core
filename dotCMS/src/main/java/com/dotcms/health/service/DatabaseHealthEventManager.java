@@ -228,26 +228,26 @@ public class DatabaseHealthEventManager implements HealthEventManager {
     }
     
     private boolean testDatabaseRecovery() {
-        Logger.info(this, "Starting database recovery test...");
+        Logger.debug(this, "Starting database recovery test...");
         try {
             boolean result = HealthCheckUtils.executeWithTimeout(() -> {
-                Logger.info(this, "Recovery test: Attempting to get database connection...");
+                Logger.debug(this, "Recovery test: Attempting to get database connection...");
                 try (Connection conn = DbConnectionFactory.getConnection()) {
                     if (conn == null) {
                         Logger.warn(this, "Database recovery test: connection is null");
                         return false;
                     }
                     
-                    Logger.info(this, String.format("Recovery test: Connection obtained: %s", conn.getClass().getSimpleName()));
+                    Logger.debug(this, () -> String.format("Recovery test: Connection obtained: %s", conn.getClass().getSimpleName()));
                     
                     // CRITICAL: Don't rely on conn.isValid() alone - it can be unreliable with stale connections
                     // Instead, execute an actual lightweight query to verify database connectivity
                     try (var stmt = conn.prepareStatement("SELECT 1")) {
-                        Logger.info(this, "Recovery test: Executing 'SELECT 1' query...");
+                        Logger.debug(this, "Recovery test: Executing 'SELECT 1' query...");
                         var rs = stmt.executeQuery();
                         boolean hasResult = rs.next() && rs.getInt(1) == 1;
                         
-                        Logger.info(this, String.format(
+                        Logger.debug(this, () -> String.format(
                             "Database recovery test: query 'SELECT 1' completed successfully = %s", 
                             hasResult
                         ));
@@ -264,7 +264,7 @@ public class DatabaseHealthEventManager implements HealthEventManager {
             }, Config.getIntProperty("health.check.database.recovery.timeout.ms", 3000), 
                "database-recovery-test");
                
-            Logger.info(this, String.format("Database recovery test FINAL result: %s", result));
+            Logger.debug(this, () -> String.format("Database recovery test FINAL result: %s", result));
             return result;
         } catch (Exception e) {
             Logger.warn(this, "Database recovery test failed with exception: " + e.getMessage(), e);

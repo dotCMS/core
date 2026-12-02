@@ -100,7 +100,7 @@ public class DotConnect {
         try {
             return Integer.parseInt((String) ((HashMap) results.get(cursor)).get(x));
         } catch (Exception e) {
-            Logger.debug(this, "getInt: " + e);
+            Logger.debug(this, () -> "getInt: " + e);
             throw new DotRuntimeException(e.toString(), e);
         }
     }
@@ -121,7 +121,7 @@ public class DotConnect {
         try {
             return Integer.parseInt(String.valueOf(loadObjectResults(conn).get(0).get(lowerColumnName)));
         } catch (final Exception e) {
-            Logger.debug(this, String.format(LOAD_INT_FAILED_ERROR_MSG, columnName, ExceptionUtil.getErrorMessage(e)));
+            Logger.debug(this, () -> String.format(LOAD_INT_FAILED_ERROR_MSG, columnName, ExceptionUtil.getErrorMessage(e)));
             throw new DotDataException(e.toString(), e);
         }
     }
@@ -150,7 +150,7 @@ public class DotConnect {
         try {
             return Long.parseLong(String.valueOf(loadObjectResults().get(0).get(x)));
         } catch (final Exception e) {
-            Logger.debug(this, "loadLong: " + e);
+            Logger.debug(this, () -> "loadLong: " + e);
             throw new DotDataException(e.toString(), e);
         }
     }
@@ -168,7 +168,7 @@ public class DotConnect {
         try {
             return loadObjectResults().stream().map(o -> (String) o.get(columnName)).collect(Collectors.toList());
         } catch (final Exception e) {
-            Logger.debug(this, "loadStringArray: " + e);
+            Logger.debug(this, () -> "loadStringArray: " + e);
             throw new DotDataException(e.toString(), e);
         }
     }
@@ -210,7 +210,7 @@ public class DotConnect {
     }
 
     public Object getObject(Object x) {
-        Logger.debug(this, "getObject(Object " + x.toString() + ")");
+        Logger.debug(this, () -> "getObject(Object " + x.toString() + ")");
 
         // if we don't have a result set, get one
         if (gotResult == false) {
@@ -303,7 +303,7 @@ public class DotConnect {
         try {
             executeQuery(conn);
         } catch (Exception e) {
-            Logger.debug(this, "getResult(): unable to execute query " + e.getMessage(), e);
+            Logger.debug(this, e, () -> "getResult(): unable to execute query " + e.getMessage());
             throw new DotDataException(e.getMessage(), e);
         }
 
@@ -312,7 +312,7 @@ public class DotConnect {
     public boolean executeStatement(String sql) throws SQLException {
         Connection conn = DbConnectionFactory.getConnection();
         Statement stmt = conn.createStatement();
-        Logger.debug(this, "Executing " + sql);
+        Logger.debug(this, () -> "Executing " + sql);
         boolean ret = stmt.execute(sql);
         stmt.close();
         return ret;
@@ -320,9 +320,9 @@ public class DotConnect {
 
     public boolean executeStatement(String sql, Connection con) throws SQLException {
         Statement stmt = con.createStatement();
-        Logger.debug(this, "Executing " + sql);
+        Logger.debug(this, () -> "Executing " + sql);
         boolean ret = stmt.execute(sql);
-        Logger.debug(this, "Finished Executing " + sql);
+        Logger.debug(this, () -> "Finished Executing " + sql);
         stmt.close();
         return ret;
     }
@@ -363,7 +363,7 @@ public class DotConnect {
         startRow = 0;
         maxRows = -1;
 
-        Logger.debug(this, "setSQL: " + x);
+        Logger.debug(this, () -> "setSQL: " + x);
         return this;
     }
 
@@ -512,13 +512,13 @@ public class DotConnect {
     }
 
     public DotConnect addObject(Object x) {
-        Logger.debug(this, "db.addParam " + paramList.size() + " (Object): " + x);
+        Logger.debug(this, () -> "db.addParam " + paramList.size() + " (Object): " + x);
         paramList.add(paramList.size(), x);
         return this;
     }
 
     public DotConnect addParam(Object x) {
-        Logger.debug(this, "db.addParam " + paramList.size() + " (Object): " + x);
+        Logger.debug(this, () -> "db.addParam " + paramList.size() + " (Object): " + x);
         paramList.add(paramList.size(), x);
         return this;
     }
@@ -529,7 +529,7 @@ public class DotConnect {
      * @param x The feature to be added to the Param attribute
      */
     public DotConnect addParam(boolean x) {
-        Logger.debug(this, "db.addParam " + paramList.size() + " (boolean): " + x);
+        Logger.debug(this, () -> "db.addParam " + paramList.size() + " (boolean): " + x);
         paramList.add(paramList.size(), x);
         return this;
     }
@@ -540,7 +540,7 @@ public class DotConnect {
      * @param x The feature to be added to the Param attribute
      */
     public DotConnect addParam(int x) {
-        Logger.debug(this, "db.addParam " + paramList.size() + " (int): " + x);
+        Logger.debug(this, () -> "db.addParam " + paramList.size() + " (int): " + x);
         paramList.add(paramList.size(), x);
         return this;
     }
@@ -551,7 +551,7 @@ public class DotConnect {
      * @param x The feature to be added to the Param attribute
      */
     public DotConnect addParam(String x) {
-        Logger.debug(this, "db.addParam " + paramList.size() + " (String): " + x);
+        Logger.debug(this, () -> "db.addParam " + paramList.size() + " (String): " + x);
         paramList.add(paramList.size(), x);
         return this;
 
@@ -563,7 +563,7 @@ public class DotConnect {
      * @param x The feature to be added to the Param attribute
      */
     public DotConnect addParam(long x) {
-        Logger.debug(this, "db.addParam " + paramList.size() + " (long): " + x);
+        Logger.debug(this, () -> "db.addParam " + paramList.size() + " (long): " + x);
         paramList.add(paramList.size(), x);
         return this;
     }
@@ -574,7 +574,7 @@ public class DotConnect {
      * @param x The feature to be added to the Param attribute
      */
     public DotConnect addParam(double x) {
-        Logger.debug(this, "db.addParam " + paramList.size() + " (double): " + x);
+        Logger.debug(this, () -> "db.addParam " + paramList.size() + " (double): " + x);
         paramList.add(paramList.size(), x);
         return this;
     }
@@ -585,7 +585,7 @@ public class DotConnect {
      * @param x The feature to be added to the Param attribute
      */
     public DotConnect addParam(java.util.Date x) {
-        Logger.debug(this, "db.addParam " + paramList.size() + " (date): " + x);
+        Logger.debug(this, () -> "db.addParam " + paramList.size() + " (date): " + x);
         paramList.add(paramList.size(), x != null ? new Timestamp(x.getTime()) : x);
         return this;
     }
@@ -1368,7 +1368,7 @@ public class DotConnect {
         public void execute(PreparedStatement statement, int parameterIndex, Object parameter) {
             if (parameter instanceof Date) {
                 try {
-                    Logger.debug(TimestampTimeZoneAware.class, String.format(
+                    Logger.debug(TimestampTimeZoneAware.class, () -> String.format(
                             "Setting param %s with index %d through StatementObjectSetter",
                             parameter, parameterIndex));
                     final Date date = (Date) parameter;
