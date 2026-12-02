@@ -353,6 +353,85 @@ public class ContentHandlerTest {
 
     /**
      * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The receiver has an item with a binary. A bundle brings a new version of it
+     * (same identifier, new inode) whose binary value is empty and carries no binary file, which
+     * is what a sender bundles for a version whose binary was removed.
+     * Expected Result: The receiver's new version has no binary, so the removal arrives, and the
+     * previous version keeps its own.
+     */
+    @Test
+    public void TEST_NEW_VERSION_WITHOUT_BINARY_HAS_NO_BINARY() throws Exception {
+        assertNewVersionWithoutBundledFileHasNoBinary(null);
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The receiver has an item with a binary. A bundle brings a new version of it
+     * (same identifier, new inode) and carries no binary file, while the binary value in its
+     * content XML names a path that does not exist on the receiver, as a sender's own path does.
+     * Expected Result: The receiver's new version has no binary, and the previous version keeps
+     * its own.
+     */
+    @Test
+    public void TEST_NEW_VERSION_WITH_SENDER_BINARY_PATH_AND_NO_FILE_HAS_NO_BINARY() throws Exception {
+        final File tempFolder = Files.createTempDirectory("ct-sender").toFile();
+        try {
+            final File senderPath = new File(tempFolder, "missing/" + BINARY_VAR + "/sender.txt");
+            assertFalse("The sender's path must not exist on the receiver", senderPath.exists());
+            assertNewVersionWithoutBundledFileHasNoBinary(senderPath);
+        } finally {
+            FileUtils.deleteQuietly(tempFolder);
+        }
+    }
+
+    /**
+     * Pushes a new version of a receiver item that has a binary, with no binary file in the bundle,
+     * and checks that the new version has no binary while the previous one keeps its own.
+     *
+     * @param binaryValue the path the binary value names in the content XML, or {@code null} for
+     *                    no value at all
+     */
+    private static void assertNewVersionWithoutBundledFileHasNoBinary(final File binaryValue)
+            throws Exception {
+        final ContentType contentType = binaryContentType();
+        final File bundleFolder = newBundleFolder();
+        try {
+            final Contentlet receiverItem = persistedSource(contentType, "receiver binary");
+            final String identifier = receiverItem.getIdentifier();
+            final String previousInode = receiverItem.getInode();
+            final long languageId = receiverItem.getLanguageId();
+            final String newInode = UUIDGenerator.generateUuid();
+            writeContentXml(bundleFolder, receiverItem, newInode, identifier, binaryValue);
+            final File xmlFile = new File(bundleFolder, "working/1/0-content.content.xml");
+            if (binaryValue == null) {
+                final XStream xstream = XStreamHandler.newXStreamInstance();
+                final ContentWrapper wrapper = (ContentWrapper) xstream.fromXML(xmlFile);
+                wrapper.getContent().getMap().remove(BINARY_VAR);
+                FileUtils.writeStringToFile(xmlFile, xstream.toXML(wrapper), StandardCharsets.UTF_8);
+            }
+            assertFalse("The bundle must not name the receiver's own binary file",
+                    FileUtils.readFileToString(xmlFile, StandardCharsets.UTF_8).contains("source.txt"));
+            new File(bundleFolder, "assets").mkdirs();
+
+            handlerFor(bundleFolder).handle(bundleFolder);
+
+            final Contentlet working = APILocator.getContentletAPI().findContentletByIdentifier(
+                    identifier, false, languageId, APILocator.systemUser(), false);
+            assertEquals("The bundle's version must be the working version", newInode,
+                    working.getInode());
+            assertNull("A version pushed without a binary must have none on the receiver",
+                    working.getBinary(BINARY_VAR));
+            final Contentlet previous = APILocator.getContentletAPI().find(previousInode,
+                    APILocator.systemUser(), false);
+            assertNotNull("The previous version must keep its binary", previous.getBinary(BINARY_VAR));
+        } finally {
+            FileUtils.deleteQuietly(bundleFolder);
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
      * Given scenario: The bundle's {@code assets} entry is a symbolic link to a folder outside the
      * bundle, which holds a regular file at the {@code <i0>/<i1>/<inode>/<field>/} path the item's
      * binary is read from.
