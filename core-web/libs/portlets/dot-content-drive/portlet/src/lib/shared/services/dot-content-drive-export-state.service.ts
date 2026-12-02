@@ -7,22 +7,20 @@ import { catchError, map } from 'rxjs/operators';
 
 import { DotPropertiesService } from '@dotcms/data-access';
 
+import { toPositiveInteger } from '../../utils/functions';
 import { MAX_SELECTED_ITEMS_KEY, MAX_SELECTION_ITEMS } from '../constants';
 
 /**
- * What every Content Drive Export button shares (#37900): whether an export is running (FR-036)
+ * What outlives the Content Drive Export button (#37900): whether an export is running (FR-036)
  * and the selection limit (FR-004a).
  *
- * The toolbar renders two Export buttons, one first in the Upload / Add New block when nothing is
- * selected and one first in the selection block, before the workflow actions, and changing the selection swaps one for the other while an export may still be
- * running. Each button reads the running flag here rather than keeping its own, so the one that
- * appears cannot start a second export until the first one ends. The selection limit is read
- * once, here, for the same reason: a button created when a selection starts takes the value that
- * is already known instead of starting from the default while its own request is pending.
- *
  * Provided in `root` because the export request is not tied to any component: it keeps running
- * when the button that started it is removed, so the flag has to outlive that button as well. It
- * is not part of `DotContentDriveStore`, which is at the `signalStore` feature limit.
+ * when the toolbar that started it is destroyed, for example when the author leaves Drive and
+ * comes back. The button mounted on return reads the running flag here, so it cannot start a
+ * second export until the first one ends, and the shell reads it to report the export in the
+ * status toast. The selection limit is read once, here, so a new button takes the value already
+ * known instead of starting from the default while its own request is pending. It is not part of
+ * `DotContentDriveStore`, which is at the `signalStore` feature limit.
  */
 @Injectable({ providedIn: 'root' })
 export class DotContentDriveExportStateService {
@@ -63,21 +61,4 @@ export class DotContentDriveExportStateService {
     end(): void {
         this.#exporting.set(false);
     }
-}
-
-/**
- * Reads a configuration value as a positive whole number.
- *
- * @param value the value as the configuration endpoint returns it
- * @returns the number, or `null` when the value is missing, not a whole number, or not positive
- */
-function toPositiveInteger(value: string | boolean | null | undefined): number | null {
-    const parsed = Number(value);
-
-    return typeof value === 'string' &&
-        value.trim() !== '' &&
-        Number.isInteger(parsed) &&
-        parsed > 0
-        ? parsed
-        : null;
 }

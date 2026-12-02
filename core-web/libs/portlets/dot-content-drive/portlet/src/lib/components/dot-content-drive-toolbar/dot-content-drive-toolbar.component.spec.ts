@@ -790,9 +790,9 @@ describe('DotContentDriveToolbarComponent', () => {
             expect(exportButton.nextElementSibling).toBe(workflowActions);
         });
 
-        // Changing the selection swaps one Export button for the other while an export may still
-        // be running; the one that appears must not start a second export until the first ends
-        // (#37900 T106, FR-036, US1 scenario 10).
+        // Changing the selection switches the one Export button between its modes while an export
+        // may still be running; it must not start a second export until the first ends (#37900
+        // T106, FR-036, US1 scenario 10).
         describe('while an export runs and the selection changes', () => {
             let answer: Subject<DotContentDriveExportResult>;
             let exportService: SpyObject<DotContentDriveExportService>;

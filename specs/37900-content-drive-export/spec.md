@@ -524,9 +524,8 @@ file.
   every other toolbar button (before Upload with nothing selected, before the workflow actions
   with a selection). The two modes MUST read differently, so the user knows what a click exports:
   "Export results" in filter mode and "Export selected" in selection mode. The Action Center MUST
-  NOT list an Export row. With more items
-  selected than the configured selection limit (FR-004a), the button MUST be disabled and tell the
-  user that at most that many items can be exported at once.
+  NOT list an Export row. With more items selected than the configured selection limit (FR-004a),
+  the button MUST be disabled. It shows no tooltip (PR review, 2026-12-02).
 - **FR-036**: While an export runs, the Export button MUST be disabled, and Drive MUST report the
   export in its status toast ("Preparing the export…"), as it reports uploads and other runs. The
   button shows no spinner of its own (changed in the PR review, 2026-12-01). The file comes back in

@@ -1,9 +1,8 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, DestroyRef, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { TooltipModule } from 'primeng/tooltip';
 
 import { finalize } from 'rxjs/operators';
 
@@ -33,13 +32,13 @@ import { isFolder } from '../../../../utils/functions';
  * selected folders and contentlets (selection mode): one CSV when every row is of one content
  * type, otherwise a zip with one CSV per content type.
  *
- * It reads the store, and shares whether an export is running with the other Export button
- * through `DotContentDriveExportStateService`; it adds nothing to the store, which is at the
- * `signalStore` feature limit.
+ * It reads the store, and keeps whether an export is running in
+ * `DotContentDriveExportStateService`, which outlives it; it adds nothing to the store, which is at
+ * the `signalStore` feature limit.
  */
 @Component({
     selector: 'dot-content-drive-export-button',
-    imports: [ButtonModule, TooltipModule],
+    imports: [ButtonModule],
     templateUrl: './dot-content-drive-export-button.component.html'
 })
 export class DotContentDriveExportButtonComponent {
@@ -50,9 +49,27 @@ export class DotContentDriveExportButtonComponent {
     readonly #dotMessageService = inject(DotMessageService);
     readonly #exportState = inject(DotContentDriveExportStateService);
 
+    /** Downloads whose file is still held in memory, by object URL, with the timer releasing it. */
+    readonly #pendingReleases = new Map<string, ReturnType<typeof setTimeout>>();
+
+    /** Set once the button is destroyed: a download that lands after that is released at once. */
+    #destroyed = false;
+
+    constructor() {
+        // No release timer outlives the button: the pending ones are cleared and their files freed
+        inject(DestroyRef).onDestroy(() => {
+            this.#destroyed = true;
+            this.#pendingReleases.forEach((timer, url) => {
+                clearTimeout(timer);
+                URL.revokeObjectURL(url);
+            });
+            this.#pendingReleases.clear();
+        });
+    }
+
     /**
-     * True from a click on either Export button until that export answers, so neither button can
-     * start another one meanwhile, even the one that appears when the selection changes.
+     * True from a click on Export until that export answers, so no second export can start
+     * meanwhile, even from a button mounted after the first one was destroyed.
      */
     protected readonly $exporting = this.#exportState.$exporting;
 
@@ -65,8 +82,8 @@ export class DotContentDriveExportButtonComponent {
     );
 
     /**
-     * The selection limit the server enforces, shared with the other Export button so one that
-     * appears later does not start from the default (`CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`).
+     * The selection limit the server enforces, read once in the shared state so a button mounted
+     * later does not start from the default (`CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`).
      */
     readonly #maxSelectedItems = this.#exportState.$maxSelectedItems;
 
@@ -161,21 +178,6 @@ export class DotContentDriveExportButtonComponent {
     );
 
     /**
-     * The message that says why the button is disabled, with the configured limit, or an empty
-     * string when there is nothing to say. Only the selection limit is explained: the other
-     * disabled states are either brief (an export running) or visible in the listing itself
-     * (nothing to export).
-     */
-    protected readonly $tooltip = computed<string>(() =>
-        this.$selectionMode() && this.#selectionTooLarge()
-            ? this.#dotMessageService.get(
-                  'content-drive.export.tooltip.max-items',
-                  String(this.#maxSelectedItems())
-              )
-            : ''
-    );
-
-    /**
      * Exports what the button stands for and downloads the file under the name the server gave it,
      * then confirms with a toast that carries the number of exported items and files. When nothing
      * readable matched, a warning toast says so; when the export fails, an error toast shows the
@@ -216,10 +218,7 @@ export class DotContentDriveExportButtonComponent {
 
                     const link = getDownloadLink(result.blob, result.fileName);
                     link.click();
-                    // Release the file, which otherwise stays in memory until the page is closed,
-                    // once the browser has had time to take it: revoking at once can abort a large
-                    // download in some browsers
-                    setTimeout(() => URL.revokeObjectURL(link.href), EXPORT_DOWNLOAD_URL_LIFETIME);
+                    this.#releaseLater(link.href);
 
                     this.#messageService.add({
                         severity: 'success',
@@ -242,6 +241,27 @@ export class DotContentDriveExportButtonComponent {
                     });
                 }
             });
+    }
+
+    /**
+     * Releases a downloaded file, which otherwise stays in memory until the page is closed, once
+     * the browser has had time to take it: revoking at once can abort a large download in some
+     * browsers. If the button is already gone the file is released at once, so no timer outlives it.
+     *
+     * @param url The object URL of the downloaded file.
+     */
+    #releaseLater(url: string): void {
+        if (this.#destroyed) {
+            URL.revokeObjectURL(url);
+
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            this.#pendingReleases.delete(url);
+            URL.revokeObjectURL(url);
+        }, EXPORT_DOWNLOAD_URL_LIFETIME);
+        this.#pendingReleases.set(url, timer);
     }
 
     /**

@@ -1,12 +1,8 @@
 @if ($visible()) {
-    <!-- The tooltip sits on a wrapper, not on the button: a disabled button gets no hover, so a
-         tooltip bound there would never say why it is disabled. -->
-    <span [pTooltip]="$tooltip()" data-testid="content-drive-export-tooltip" class="inline-flex">
-        <p-button
-            [label]="$label()"
-            [text]="true"
-            [disabled]="$disabled()"
-            data-testid="content-drive-export-button"
-            (click)="onExport()" />
-    </span>
+    <p-button
+        [label]="$label()"
+        [text]="true"
+        [disabled]="$disabled()"
+        data-testid="content-drive-export-button"
+        (click)="onExport()" />
 }
