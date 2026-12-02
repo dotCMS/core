@@ -37,6 +37,7 @@ import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.portlets.containers.model.Container;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
+import com.dotmarketing.portlets.contentlet.transform.strategy.RenderFieldStrategy;
 import com.dotmarketing.portlets.templates.model.Template;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
@@ -710,6 +711,25 @@ public class SecureIntrospectorRenderTest {
 
         assertEquals(5L, posted.getTime());
         assertEquals("changed", note.get("k"));
+    }
+
+    /**
+     * A field value that the content transformers render as Velocity cannot change its content, even while a workflow
+     * action's editing scope names that content: the value was written by whoever edited the content, not by the
+     * workflow.
+     */
+    @Test
+    public void rendered_field_value_cannot_change_content_inside_an_editable_scope() throws Exception {
+        final Contentlet content = newContent();
+
+        final Object rendered;
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(content)) {
+            rendered = RenderFieldStrategy.renderFieldValue(null, null,
+                    "field-ran$!content.setProperty('title', 'changed by a field')", content, "title");
+        }
+
+        assertEquals("field-ran", rendered);
+        assertEquals("Original title", content.getStringProperty("title"));
     }
 
     /**

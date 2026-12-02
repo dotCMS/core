@@ -12,6 +12,8 @@ import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.model.type.ContentTypeBuilder;
 import com.dotcms.contenttype.transform.contenttype.StructureTransformer;
 import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.rendering.velocity.util.VelocityUtil;
+import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
 import com.dotcms.rendering.velocity.viewtools.secrets.DotVelocitySecretAppConfigThreadLocal;
 import com.dotcms.rendering.velocity.viewtools.secrets.DotVelocitySecretAppKeys;
 import com.dotcms.security.apps.AppSecrets;
@@ -31,8 +33,10 @@ import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
+import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UUIDGenerator;
 import com.liferay.portal.model.User;
+import org.apache.velocity.context.Context;
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
@@ -377,6 +381,102 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * Velocity stored in a text field that tries to change the content the action is processing; it prints
+     * {@code field-ran} so a test can tell the field was evaluated.
+     */
+    private static final String FIELD_VELOCITY =
+            "field-ran$!content.setProperty(\"title\", \"changed by a field\")";
+
+    /**
+     * Reading another content item's field through the content map evaluates the Velocity stored in that field, but
+     * that Velocity cannot change the content the action is processing: only the script itself may.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Other_Content_Field_Velocity_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($other = $dotcontent.find(\"" + otherInode + "\"))\n"
+                + "$dotJSON.put(\"read\", \"$other.txt\")\n",
+                null, null, FIELD_VELOCITY, null);
+
+        Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * Reading the processed content's own field through the content map evaluates the Velocity stored in it, and
+     * that Velocity cannot change the content being processed either.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Own_Field_Velocity_Cannot_Change_Processed_Content() throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($self = $dotcontent.find($content.inode))\n"
+                + "$dotJSON.put(\"read\", \"$self.txt\")\n",
+                null, null, null, FIELD_VELOCITY);
+
+        Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * Outside a workflow action, a template that reads a field holding Velocity through the content map cannot change
+     * the content object that template has in its context.
+     */
+    @Test
+    public void Test_Template_Field_Velocity_Cannot_Change_Content_Outside_Workflow() throws Exception {
+
+        final User admin = APILocator.systemUser();
+        ContentType type = null;
+        final List<Contentlet> saved = new ArrayList<>();
+        try {
+            type = createTestType(contentTypeAPI);
+            final Contentlet fieldDraft = new Contentlet();
+            fieldDraft.setContentType(type);
+            fieldDraft.setProperty("title", "Field holder");
+            fieldDraft.setProperty("txt", FIELD_VELOCITY);
+            saved.add(contentletAPI.checkin(fieldDraft, admin, false));
+            final Contentlet pageDraft = new Contentlet();
+            pageDraft.setContentType(type);
+            pageDraft.setProperty("title", "Page content");
+            saved.add(contentletAPI.checkin(pageDraft, admin, false));
+
+            final Contentlet pageContent = contentletAPI.find(saved.get(1).getInode(), admin, false);
+            final Context ctx = VelocityUtil.getBasicContext();
+            ctx.put("content", pageContent);
+            ctx.put("holder", new ContentMap(contentletAPI.find(saved.get(0).getInode(), admin, false), admin,
+                    PageMode.PREVIEW_MODE, APILocator.systemHost(), ctx));
+
+            final String rendered = VelocityUtil.eval("$holder.txt", ctx);
+
+            Assert.assertEquals("field-ran", rendered.trim());
+            Assert.assertEquals("Page content", pageContent.getStringProperty("title"));
+            Assert.assertEquals("Page content",
+                    contentletAPI.find(saved.get(1).getInode(), admin, false).getStringProperty("title"));
+        } finally {
+            for (final Contentlet content : saved) {
+                try {
+                    contentletAPI.destroy(content, admin, false);
+                } catch (Exception ignored) { /* best-effort */ }
+            }
+            if (null != type) {
+                contentTypeAPI.delete(type);
+            }
+        }
+    }
+
+    /**
+     * Returns what the script put in {@code $dotJSON} under {@code read}.
+     *
+     * @param result the content the action returned
+     * @return the value the script read
+     */
+    private static Object readFromResult(final Contentlet result) {
+        return ((DotJSON) ((Map<String, Object>) result.get("result")).get("dotJSON")).get("read");
+    }
+
+    /**
      * Saves a content item titled "Other title", fires a Velocity Script action whose script is built from that
      * item's inode on a second, new content item, and reports what the action left behind. The script must end by
      * putting the title of the other item it changed, {@code $other}, in {@code $dotJSON} under {@code otherTitle}.
@@ -393,6 +493,20 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * Same as {@link #fireWithOtherContent(Function, Class, String, String, String)} with no {@code txt} value on
+     * either content item.
+     *
+     * @param scriptForOtherInode builds the first script from the other item's inode
+     * @param secondActionlet     the actionlet run after the script, or {@code null} for none
+     * @param secondScript        the second actionlet's script when it is a Velocity Script actionlet, else {@code null}
+     * @return see {@link #fireWithOtherContent(Function, Class, String, String, String)}
+     */
+    private Contentlet[] fireWithOtherContent(final Function<String, String> scriptForOtherInode,
+            final Class<? extends WorkFlowActionlet> secondActionlet, final String secondScript) throws Exception {
+        return fireWithOtherContent(scriptForOtherInode, secondActionlet, secondScript, null, null);
+    }
+
+    /**
      * Saves a content item titled "Other title", then fires an action on a second content item titled "Processed
      * title". The action runs a Velocity Script actionlet whose script is built from the other item's inode, then
      * optionally a second actionlet.
@@ -400,11 +514,14 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
      * @param scriptForOtherInode builds the first script from the other item's inode
      * @param secondActionlet     the actionlet run after the script, or {@code null} for none
      * @param secondScript        the second actionlet's script when it is a Velocity Script actionlet, else {@code null}
+     * @param otherTxt            the other item's {@code txt} value, or {@code null} for none
+     * @param processedTxt        the processed item's {@code txt} value, or {@code null} for none
      * @return the content the action returned; the other item looked up by its inode after the action; the other
      *         item's working version after the action; and the processed item as saved before the action
      */
     private Contentlet[] fireWithOtherContent(final Function<String, String> scriptForOtherInode,
-            final Class<? extends WorkFlowActionlet> secondActionlet, final String secondScript) throws Exception {
+            final Class<? extends WorkFlowActionlet> secondActionlet, final String secondScript,
+            final String otherTxt, final String processedTxt) throws Exception {
 
         final User admin = APILocator.systemUser();
         WorkflowScheme scheme = null;
@@ -417,6 +534,7 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
             final Contentlet otherDraft = new Contentlet();
             otherDraft.setContentType(type);
             otherDraft.setProperty("title", "Other title");
+            otherDraft.setProperty("txt", otherTxt);
             other = contentletAPI.checkin(otherDraft, admin, false);
 
             final CreateSchemeStepActionResult schemeResult = createSchemeStepActionActionlet(
@@ -438,6 +556,7 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
             final Contentlet draft = new Contentlet();
             draft.setContentType(type);
             draft.setProperty("title", "Processed title");
+            draft.setProperty("txt", processedTxt);
             checkedIn = contentletAPI.checkin(draft, admin, false);
 
             final Contentlet result = workflowAPI.fireContentWorkflow(checkedIn,
