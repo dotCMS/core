@@ -1509,6 +1509,44 @@ public class UserResourceIntegrationTest {
 
     /**
      * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator asks for users with a permission on an asset ({@code assetinode} and
+     * {@code permission}) and also sends {@code status=inactive}.
+     * ExpectedResult: {@link BadRequestException} (400): the asset-permission query cannot filter by status, so the
+     * combination is rejected instead of returning rows that ignore the status with a total that applies it.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byStatus_withAssetPermissionQuery_isBadRequest() throws Exception {
+        resource.filter(mockRequest(), response, null, 0, 40, null, "ASC", false, false,
+                "asset-" + uniq(), 1, null, null, false, "inactive");
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator asks for users with a permission on an asset and also sends a
+     * {@code roleKey}.
+     * ExpectedResult: {@link BadRequestException} (400): the asset-permission query cannot filter by role either.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byRoleKey_withAssetPermissionQuery_isBadRequest() throws Exception {
+        resource.filter(mockRequest(), response, null, 0, 40, null, "ASC", false, false,
+                "asset-" + uniq(), 1, List.of(Role.DOTCMS_BACK_END_USER), null, false, null);
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
+     * Given Scenario: A CMS Administrator asks for users with a permission on an asset and also sends a
+     * {@code roleId}.
+     * ExpectedResult: {@link BadRequestException} (400), as for {@code roleKey}.
+     */
+    @Test(expected = BadRequestException.class)
+    public void test_filter_byRoleId_withAssetPermissionQuery_isBadRequest() throws Exception {
+        final String backEndRoleId = APILocator.getRoleAPI().loadBackEndUserRole().getId();
+        resource.filter(mockRequest(), response, null, 0, 40, null, "ASC", false, false,
+                "asset-" + uniq(), 1, null, List.of(backEndRoleId), false, null);
+    }
+
+    /**
+     * Method to test: {@link UserResource#filter}
      * Given Scenario: A CMS Administrator sends the literal text {@code status=null}.
      * ExpectedResult: {@link BadRequestException} (400), like any other value that is neither active nor
      * inactive, instead of being treated as an absent status.
@@ -2083,6 +2121,7 @@ public class UserResourceIntegrationTest {
         final String suffix = uniq();
         final com.dotmarketing.business.Layout layout = new com.dotcms.datagen.LayoutDataGen()
                 .name("Users and Roles " + suffix).portletIds("users", "roles").nextPersisted();
+        layoutsToClean.add(layout);
         final Role toolsRole = new RoleDataGen().layout(layout).nextPersisted();
         rolesToClean.add(toolsRole);
 
@@ -2113,6 +2152,7 @@ public class UserResourceIntegrationTest {
         final String suffix = uniq();
         final com.dotmarketing.business.Layout layout = new com.dotcms.datagen.LayoutDataGen()
                 .name("Tools " + String.join("+", portletIds) + " " + suffix).portletIds(portletIds).nextPersisted();
+        layoutsToClean.add(layout);
         final Role toolsRole = new RoleDataGen().layout(layout).nextPersisted();
         rolesToClean.add(toolsRole);
         final User user = new UserDataGen().firstName("Tools").lastName("User" + suffix)

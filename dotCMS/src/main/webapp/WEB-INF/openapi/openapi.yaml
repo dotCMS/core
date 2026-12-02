@@ -20301,7 +20301,9 @@ paths:
         name: includedefault
         schema:
           type: boolean
-      - description: Asset inode for permission-based filtering
+      - description: "Asset inode for permission-based filtering: with `permission`,\
+          \ lists the users who hold that permission on the asset. Cannot be combined\
+          \ with `roleKey`, `roleId` or `status` (400)"
         in: query
         name: assetinode
         schema:
@@ -20363,7 +20365,8 @@ paths:
           content:
             application/json: {}
           description: "Bad request - a provided roleKey or roleId does not match\
-            \ any existing Role, or status is neither active nor inactive"
+            \ any existing Role, or status is neither active nor inactive, or roleKey/roleId/status\
+            \ is combined with assetinode/permission"
         "401":
           content:
             application/json: {}
