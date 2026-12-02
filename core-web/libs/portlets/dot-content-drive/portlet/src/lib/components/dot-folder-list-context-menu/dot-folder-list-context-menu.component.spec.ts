@@ -837,6 +837,24 @@ describe('DotFolderListViewContextMenuComponent', () => {
                 });
             });
 
+            // The menu measures itself when it opens, to decide whether it fits below the click or
+            // must open upward. Opened before its items render, it measures an empty list, opens
+            // downward and then grows past the bottom of the page, which overflows the document.
+            it('should open only once its items are rendered, so it measures its real height', async () => {
+                const menu = spectator.query(ContextMenu) as ContextMenu;
+                const itemsWhenShown: number[] = [];
+                vi.spyOn(menu, 'show').mockImplementation(() => {
+                    itemsWhenShown.push(menu.model?.length ?? 0);
+                });
+
+                await component.getMenuItems(mockFolderContextMenuData);
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
+
+                expect(itemsWhenShown).toHaveLength(1);
+                expect(itemsWhenShown[0]).toBeGreaterThan(0);
+            });
+
             it('should show context menu for folders', async () => {
                 const mockContextMenu = {
                     show: vi.fn(),
@@ -847,6 +865,9 @@ describe('DotFolderListViewContextMenuComponent', () => {
                 vi.spyOn(component, 'contextMenu').mockReturnValue(mockContextMenu);
 
                 await component.getMenuItems(mockFolderContextMenuData);
+                // The menu opens after its items render
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
 
                 expect(mockContextMenu.show).toHaveBeenCalledWith(mockEvent);
             });
@@ -1066,8 +1087,10 @@ describe('DotFolderListViewContextMenuComponent', () => {
                 } as unknown as ContextMenu;
                 vi.spyOn(component, 'contextMenu').mockReturnValue(menu);
 
-                // A contentlet first, which does have actions.
+                // A contentlet first, which does have actions. The menu opens after they render.
                 await component.getMenuItems(mockContextMenuData);
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
                 expect(menu.show).toHaveBeenCalled();
 
                 // Then a folder with nothing on offer.

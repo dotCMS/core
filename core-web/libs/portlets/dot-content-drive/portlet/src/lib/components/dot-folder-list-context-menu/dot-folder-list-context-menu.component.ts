@@ -2,10 +2,12 @@ import { lastValueFrom } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+    afterNextRender,
     ChangeDetectionStrategy,
     Component,
     effect,
     inject,
+    Injector,
     signal,
     untracked,
     viewChild
@@ -119,6 +121,8 @@ const contentAllows = (contentlet: DotCMSContentlet, bit: number): boolean => {
 })
 export class DotFolderListViewContextMenuComponent {
     contextMenu = viewChild<ContextMenu>('contextMenu');
+
+    readonly #injector = inject(Injector);
 
     #dotMessageService = inject(DotMessageService);
     #workflowsActionsService = inject(DotWorkflowsActionsService);
@@ -252,6 +256,26 @@ export class DotFolderListViewContextMenuComponent {
     }
 
     /**
+     * Opens the menu once the items just set are rendered. The menu measures its own height when it
+     * opens, to decide whether it fits below the click or must open upward; opened in the same turn
+     * as `$items.set`, it would measure the previous, often empty, list, open downward near the
+     * bottom of the page and then grow past it, overflowing the document.
+     *
+     * @param triggeredEvent The event the menu opens at.
+     */
+    #showWhenRendered(triggeredEvent: Event): void {
+        afterNextRender(
+            () => {
+                // A newer click, or the listing's reset, while waiting: this menu is stale
+                if (this.#currentTrigger === triggeredEvent) {
+                    this.contextMenu()?.show(triggeredEvent);
+                }
+            },
+            { injector: this.#injector }
+        );
+    }
+
+    /**
      * Retrieves and displays the context menu items for a given contentlet.
      * It checks if the menu has already been memoized and displays it if available.
      * Otherwise, it fetches the workflow actions and builds the menu.
@@ -275,7 +299,7 @@ export class DotFolderListViewContextMenuComponent {
 
         if (opensOneItem && memoizedMenuItems[key]) {
             this.$items.set(memoizedMenuItems[key]);
-            this.contextMenu()?.show(triggeredEvent);
+            this.#showWhenRendered(triggeredEvent);
             return;
         }
 
@@ -392,7 +416,7 @@ export class DotFolderListViewContextMenuComponent {
                 ...this.$memoizedMenuItems(),
                 [key]: folderMenuItems
             });
-            this.contextMenu()?.show(triggeredEvent);
+            this.#showWhenRendered(triggeredEvent);
             return;
         }
 
@@ -551,7 +575,7 @@ export class DotFolderListViewContextMenuComponent {
             });
         }
 
-        this.contextMenu()?.show(triggeredEvent);
+        this.#showWhenRendered(triggeredEvent);
     }
 
     /**
