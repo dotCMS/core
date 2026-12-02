@@ -1297,6 +1297,42 @@ describe('DotUveContentEditorComponent', () => {
             expect(confirmationService.confirm).toHaveBeenCalledTimes(1);
         });
 
+        // The page in the iframe reloads it once it is ready (CLIENT_READY): asking again would
+        // open a second prompt over the editor the first one opened.
+        it('should not ask again when the same page reloads in the same language', () => {
+            loadPageInSpanish();
+
+            store.uveStatus.set(UVE_STATUS.LOADING);
+            spectator.detectChanges();
+            store.pageTranslateProps.set({ page: { ...PAGE }, currentLanguage: { ...SPANISH } });
+            store.uveStatus.set(UVE_STATUS.LOADED);
+            spectator.detectChanges();
+
+            expect(confirmationService.confirm).toHaveBeenCalledTimes(1);
+        });
+
+        it('should ask again when the page comes back to that language after showing in one it has', () => {
+            loadPageInSpanish();
+
+            store.pageTranslateProps.set({ page: PAGE, currentLanguage: ENGLISH });
+            spectator.detectChanges();
+            loadPageInSpanish();
+
+            expect(confirmationService.confirm).toHaveBeenCalledTimes(2);
+        });
+
+        it('should ask for another page in that language', () => {
+            loadPageInSpanish();
+
+            store.pageTranslateProps.set({
+                page: { ...PAGE, identifier: 'another-page' },
+                currentLanguage: SPANISH
+            });
+            spectator.detectChanges();
+
+            expect(confirmationService.confirm).toHaveBeenCalledTimes(2);
+        });
+
         it('should not ask when the page has a version in its language', () => {
             store.pageTranslateProps.set({
                 page: PAGE,
