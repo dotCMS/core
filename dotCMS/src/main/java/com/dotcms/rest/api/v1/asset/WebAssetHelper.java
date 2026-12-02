@@ -26,8 +26,10 @@ import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Treeable;
 import com.dotcms.rest.exception.ConflictException;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
+import com.dotmarketing.portlets.contentlet.business.DotContentletValidationException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.fileassets.business.FileAsset;
 import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
@@ -35,6 +37,7 @@ import com.dotmarketing.portlets.folders.business.FolderAPI;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.portlets.languagesmanager.business.LanguageAPI;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
+import com.dotmarketing.portlets.workflows.model.WorkflowStep;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UUIDUtil;
 import com.dotmarketing.util.UtilMethods;
@@ -59,6 +62,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.BooleanUtils;
@@ -507,11 +511,19 @@ public class WebAssetHelper {
                 final AssetView asset = versions.get(0);
 
                 checkFolderPublishPermissions(user, folder);
-                handleArchivedVersions(user, asset, lang.get());
-                //now checkout and create a new version of the asset in the given language
-                final Contentlet checkout = contentletAPI.checkout(asset.inode(), user, false);
-                updateFileAsset(tempFile.file, assetName, host, folder, lang.get(), checkout);
-                savedAsset = checkinOrPublish(checkout, user, live);
+                final String archivedCheck = handleArchivedVersions(user, asset, lang.get());
+                String stepsBeforeSave = "not read";
+                try {
+                    //now checkout and create a new version of the asset in the given language
+                    final Contentlet checkout = contentletAPI.checkout(asset.inode(), user, false);
+                    updateFileAsset(tempFile.file, assetName, host, folder, lang.get(), checkout);
+                    // the cached steps the save's available-action check is about to read
+                    stepsBeforeSave = workflowStepNames(checkout);
+                    savedAsset = checkinOrPublish(checkout, user, live);
+                } catch (final DotDataException | DotSecurityException | RuntimeException e) {
+                    logUpdateFailure(asset, lang.get(), archivedCheck, stepsBeforeSave, user, e);
+                    throw e;
+                }
 
             } else {
                 checkFolderPublishPermissions(user, folder);
@@ -559,25 +571,32 @@ public class WebAssetHelper {
      * @param user the user performing the action
      * @param asset the asset to check
      * @param language the language to check
-     * @throws DotSecurityException
-     * @throws DotDataException
+     * @return what the check saw for each version in the language, for example
+     *         {@code [inode=..., archived=true]}, so a failed save can report it
+     * @throws DotSecurityException any security violation exception
+     * @throws DotDataException any data-related exception
      */
-    private void handleArchivedVersions(User user, AssetView asset, Language language)
+    private String handleArchivedVersions(User user, AssetView asset, Language language)
             throws DotSecurityException, DotDataException {
         //Always verify if any prior version remains archived for the give language, if so get rid of the problem
-        contentletAPI.findAllVersions( new Identifier(asset.identifier()), user, false)
+        return contentletAPI.findAllVersions( new Identifier(asset.identifier()), user, false)
                 .stream().filter(contentlet -> language.getId() == contentlet.getLanguageId())
-                .forEach(contentlet -> handleArchivedContent(contentlet, user));
+                .map(contentlet -> handleArchivedContent(contentlet, user))
+                .collect(Collectors.toList()).toString();
     }
 
     /**
-     * Handles archived content
+     * Unarchives the given version if it is archived.
      * @param contentlet the contentlet to handle
      * @param user the user performing the action
+     * @return the version's inode and the value {@link Contentlet#isArchived()} returned for it
      */
-    private void handleArchivedContent(final Contentlet contentlet, final User user) {
+    private String handleArchivedContent(final Contentlet contentlet, final User user) {
+        String archived = "not read";
         try {
-            if (contentlet.isArchived()) {
+            final boolean isArchived = contentlet.isArchived();
+            archived = String.valueOf(isArchived);
+            if (isArchived) {
                 contentletAPI.unarchive(contentlet, user, false);
             }
         } catch (DotSecurityException | DotDataException e) {
@@ -585,6 +604,71 @@ public class WebAssetHelper {
                     "An error occurred handling archived piece of content with id [%s]. ",
                     contentlet.getIdentifier()), e);
         }
+        return "inode=" + contentlet.getInode() + " archived=" + archived;
+    }
+
+    /**
+     * Logs why saving a new version of an existing asset failed: what the archived check saw before
+     * the save, and the workflow state the save ran against. The workflow step comes from two
+     * places that can disagree: the task row, which the action validation reads, and the cached
+     * steps, which decide whether an action is offered. The cached steps are reported as read just
+     * before the save, because the failed save can replace them. The other reads run before
+     * rollback, inside the transaction of the failed save; after an SQL error that transaction is
+     * aborted and they report the exception instead.
+     * <p>
+     * A failure caused by the state of the content (a {@link DotRuntimeException} that is not a
+     * validation error, such as a workflow action not offered in the current step or a checkin of
+     * archived content) is logged as a warning, since that is the case this message diagnoses.
+     * Other failures, such as permission or validation errors, are expected and logged at debug
+     * level only, and the extra reads are skipped unless debug logging is on.
+     *
+     * @param asset           the existing asset being updated
+     * @param language        the language of the new version
+     * @param archivedCheck   what {@link #handleArchivedVersions(User, AssetView, Language)} saw
+     * @param stepsBeforeSave what {@link #workflowStepNames(Contentlet)} returned just before the save
+     * @param user            the user performing the save
+     * @param failure         the exception the save threw
+     */
+    private void logUpdateFailure(final AssetView asset, final Language language,
+            final String archivedCheck, final String stepsBeforeSave, final User user,
+            final Exception failure) {
+
+        final Supplier<String> message = () -> {
+            final var workflowAPI = APILocator.getWorkflowAPI();
+            final Contentlet current = Try.of(() -> contentletAPI.findContentletByIdentifier(
+                    asset.identifier(), false, language.getId(), user, false)).getOrNull();
+            final String taskStep = Try.of(() -> workflowAPI.findTaskByContentlet(current))
+                    .map(task -> null == task ? "no task"
+                            : Try.of(() -> workflowAPI.findStep(task.getStatus()).getName())
+                                    .getOrElse(task.getStatus()))
+                    .getOrElseGet(Throwable::toString);
+            return String.format(
+                    "Saving a new version of the existing asset [%s] in language [%d] failed with [%s]. "
+                            + "Archived check before the save, per version: %s. Workflow steps the "
+                            + "available-action check saw before the save: %s; before rollback: %s. "
+                            + "Workflow step in the task before rollback: [%s]",
+                    asset.identifier(), language.getId(), failure, archivedCheck, stepsBeforeSave,
+                    workflowStepNames(current), taskStep);
+        };
+        if (failure instanceof DotRuntimeException
+                && !(failure instanceof DotContentletValidationException)) {
+            Logger.warn(WebAssetHelper.class, message.get());
+        } else {
+            Logger.debug(WebAssetHelper.class, message);
+        }
+    }
+
+    /**
+     * Returns the names of the workflow steps the given content is in, as the available-action
+     * check of a save reads them (from the workflow cache when present).
+     *
+     * @param contentlet the content, identified by its identifier and language
+     * @return the step names, or the exception if they cannot be read
+     */
+    private String workflowStepNames(final Contentlet contentlet) {
+        return Try.of(() -> APILocator.getWorkflowAPI().findStepsByContentlet(contentlet).stream()
+                        .map(WorkflowStep::getName).collect(Collectors.toList()).toString())
+                .getOrElseGet(Throwable::toString);
     }
 
     /**
