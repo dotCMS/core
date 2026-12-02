@@ -353,6 +353,30 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: {@link ExportFileBuilder#buildCsv}
+     * Given Scenario: A finished export whose file was never sent, as when the response's stream
+     *                 is never written because the client left, last modified more than a day ago
+     * ExpectedResult: The sweep removes it: an export holds its file for at most a day, so a file
+     * whose sending never started cannot stay forever
+     */
+    @Test
+    public void test_startingAnExport_sweepsAFileHeldForMoreThanADay() throws Exception {
+        final Path directory = Files.createTempDirectory("drive-export-abandoned");
+        final ExportFileBuilder builder = new ExportFileBuilder(new FakeWriter(), directory);
+        final ExportFile abandoned = builder.buildCsv(blog, List.of("inode-1"), user, request);
+        Files.setLastModifiedTime(abandoned.path(),
+                FileTime.from(Instant.now().minus(25, ChronoUnit.HOURS)));
+
+        final ExportFile next = builder.buildCsv(blog, List.of("inode-2"), user, request);
+        try {
+            assertFalse("a file held for more than a day is abandoned", Files.exists(abandoned.path()));
+        } finally {
+            Files.deleteIfExists(abandoned.path());
+            Files.deleteIfExists(next.path());
+        }
+    }
+
+    /**
      * Method to test: {@link ExportFileBuilder#deleteQuietly}
      * Given Scenario: A finished export is discarded without being sent, as the resource does when
      *                 it fails after the file was built, and its file is left behind at the same

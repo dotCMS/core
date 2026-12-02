@@ -43,9 +43,17 @@ public class ExportFileBuilder {
     static final Duration LEFTOVER_AGE = Duration.ofHours(1);
 
     /**
-     * Files an export still holds: created and not yet deleted. The sweep skips them whatever their
-     * age, so an export whose file waits long for a slow client is not cut off; only a file no
-     * export holds any more, such as one left by a crash, is a leftover.
+     * How long an export may hold its file before the sweep treats it as abandoned. A held file is
+     * normally deleted once it is sent; one whose sending never started (the client left before the
+     * response was written) would otherwise be held forever.
+     */
+    static final Duration ABANDONED_AGE = Duration.ofDays(1);
+
+    /**
+     * Files an export still holds: created and not yet deleted. The sweep skips them for up to
+     * {@link #ABANDONED_AGE}, so an export whose file waits long for a slow client is not cut off;
+     * a file no export holds any more, such as one left by a crash, is a leftover after
+     * {@link #LEFTOVER_AGE}.
      */
     private static final Set<Path> ACTIVE = ConcurrentHashMap.newKeySet();
 
@@ -230,15 +238,17 @@ public class ExportFileBuilder {
     /**
      * Deletes files in the export directory last modified more than {@link #LEFTOVER_AGE} ago: the
      * remains of an export whose sending never ended, for instance after a crash. A younger file may
-     * be another export in progress and is kept, and so is a file an export still holds, whatever
-     * its age.
+     * be another export in progress and is kept, and so is a file an export still holds, unless it
+     * has been held for more than {@link #ABANDONED_AGE} without being sent.
      */
     private void sweepLeftovers() {
         final Instant cutoff = Instant.now().minus(LEFTOVER_AGE);
+        final Instant abandonedCutoff = Instant.now().minus(ABANDONED_AGE);
         try (Stream<Path> files = Files.list(directory)) {
             files.filter(Files::isRegularFile)
-                    .filter(path -> !ACTIVE.contains(path.toAbsolutePath().normalize()))
-                    .filter(path -> isOlderThan(path, cutoff))
+                    .filter(path -> ACTIVE.contains(path.toAbsolutePath().normalize())
+                            ? isOlderThan(path, abandonedCutoff)
+                            : isOlderThan(path, cutoff))
                     .forEach(ExportFileBuilder::deleteQuietly);
         } catch (final IOException e) {
             Logger.warn(ExportFileBuilder.class, String.format(
