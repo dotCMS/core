@@ -38,6 +38,13 @@ import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.Role;
+import com.dotmarketing.portlets.workflows.model.WorkflowAction;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
+import com.dotmarketing.portlets.workflows.model.WorkflowHistory;
+import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
+import com.dotmarketing.portlets.workflows.model.WorkflowStep;
+import com.dotmarketing.portlets.workflows.model.WorkflowTask;
 import com.dotmarketing.portlets.containers.model.Container;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.transform.strategy.RenderFieldStrategy;
@@ -52,6 +59,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -65,6 +73,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import javax.servlet.ServletRequest;
 import javax.servlet.ServletRequestWrapper;
 import javax.servlet.http.HttpServletRequest;
@@ -759,6 +768,53 @@ public class SecureIntrospectorRenderTest {
 
         assertEquals("field-ran", rendered.trim());
         assertEquals("Original title", content.getStringProperty("title"));
+    }
+
+    /**
+     * The objects a workflow processor hands to templates (its user, the next role to assign, the action, step,
+     * scheme, task, history entries and action classes) cannot be changed by Velocity that runs with nothing
+     * editable, such as a field's value read during a workflow action, and the user's time zone is read as a copy.
+     * Outside such a scope the same calls still change them.
+     */
+    @Test
+    public void workflow_objects_cannot_be_changed_while_nothing_is_editable() throws Exception {
+        final User user = new User();
+        user.setTimeZoneId("UTC");
+        final Role role = new Role();
+        final WorkflowAction action = new WorkflowAction();
+        final WorkflowStep step = new WorkflowStep();
+        final WorkflowScheme scheme = new WorkflowScheme();
+        final WorkflowTask task = new WorkflowTask();
+        final WorkflowHistory history = new WorkflowHistory();
+        final WorkflowActionClass actionClass = new WorkflowActionClass();
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("u", user);
+        ctx.put("role", role);
+        ctx.put("action", action);
+        ctx.put("step", step);
+        ctx.put("scheme", scheme);
+        ctx.put("task", task);
+        ctx.put("history", history);
+        ctx.put("actionClass", actionClass);
+        final String change = "$u.setFirstName('changed')$role.setName('changed')$action.setName('changed')"
+                + "$step.setName('changed')$scheme.setName('changed')$task.setTitle('changed')"
+                + "$history.setChangeDescription('changed')$actionClass.setClazz('changed')"
+                + "$u.timeZone.setRawOffset(3600000)";
+        final Supplier<List<String>> values = () -> Arrays.asList(user.getFirstName(), role.getName(),
+                action.getName(), step.getName(), scheme.getName(), task.getTitle(), history.getChangeDescription(),
+                actionClass.getClazz());
+
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            VelocityUtil.eval(change, ctx);
+        }
+        assertTrue("values after the change with nothing editable: " + values.get(),
+                values.get().stream().noneMatch("changed"::equals));
+        assertEquals("the user's own time zone is read as a copy", 0, user.getTimeZone().getRawOffset());
+
+        VelocityUtil.eval(change, ctx);
+        assertTrue("values after the change outside any scope: " + values.get(),
+                values.get().stream().allMatch("changed"::equals));
+        assertEquals(3600000, user.getTimeZone().getRawOffset());
     }
 
     /**

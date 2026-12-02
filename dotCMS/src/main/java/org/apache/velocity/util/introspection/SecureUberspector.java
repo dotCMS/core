@@ -33,6 +33,7 @@ import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,7 +47,18 @@ import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
 import com.dotcms.rendering.velocity.viewtools.content.LazyLoaderContentMap;
+import com.dotmarketing.beans.Permission;
+import com.dotmarketing.business.Role;
+import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
+import com.dotmarketing.portlets.structure.model.ContentletRelationships;
+import com.dotmarketing.portlets.workflows.model.WorkflowAction;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
+import com.dotmarketing.portlets.workflows.model.WorkflowHistory;
 import com.dotmarketing.portlets.workflows.model.WorkflowProcessor;
+import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
+import com.dotmarketing.portlets.workflows.model.WorkflowStep;
+import com.dotmarketing.portlets.workflows.model.WorkflowTask;
+import com.liferay.portal.model.User;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 
@@ -125,9 +137,9 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * {@code getMap()}, returns a copy of it; see {@link #readOnlyValue(Object, Object)}. A workflow script's
      * {@code $workflow.setContentlet} is ignored on the same terms unless its argument is the object
      * {@link TemplateEditableObject} names, because the actionlets that run after the script edit and save whatever
-     * content the {@link WorkflowProcessor} holds. The processor's other state changes ({@code abortProcessor} and
-     * its setters) are ignored while Velocity that the workflow script did not write runs, such as a field's value;
-     * see {@link #mayChange(Object)}. At those times the maps and lists the processor hands out are copies.
+     * content the {@link WorkflowProcessor} holds. While Velocity that the workflow script did not write runs, such as
+     * a field's value, changes to the processor and to the objects it hands out (see {@link #WORKFLOW_TYPES}) are
+     * ignored, and the maps and lists read from them are copies; see {@link #mayChange(Object)}.
      *
      * @param obj object the method is called on
      * @param methodName name of the method
@@ -197,24 +209,58 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
-     * Tells whether a call changes a {@link WorkflowProcessor}'s state, which the actionlets that run after the current
-     * one act on: {@code abortProcessor}, which stops them, and the setters, such as {@code setContentletDependencies},
-     * {@code setNextAssign}, {@code setNextStep} or {@code setWorkflowMessage}. {@code setContentlet} has its own
-     * check; see {@link #isWorkflowContentSetter(Object, String)}.
+     * The {@link WorkflowProcessor} and the classes of the objects it hands to templates that can be changed: the
+     * dependencies the action was fired with (with their relationships and permissions), which the actionlets that
+     * save the content use, and the user, roles, action, action classes, steps, scheme, task and history entries,
+     * which the later actionlets act on and which the caches share with other requests. The content the processor
+     * holds is a model type, and so are the categories the dependencies list. Strings, numbers, booleans and enums
+     * cannot be changed.
+     */
+    private static final List<Class<?>> WORKFLOW_TYPES = List.of(WorkflowProcessor.class,
+            ContentletDependencies.class, ContentletRelationships.class,
+            ContentletRelationships.ContentletRelationshipRecords.class, Permission.class, User.class, Role.class,
+            WorkflowAction.class, WorkflowActionClass.class, WorkflowStep.class, WorkflowScheme.class,
+            WorkflowTask.class, WorkflowHistory.class);
+
+    /**
+     * Methods on the {@link #WORKFLOW_TYPES} that change the object although their name does not start with
+     * {@code set}: {@code abortProcessor} stops the actionlets that follow, {@code reorderRecords} sorts a
+     * relationship's records in place and {@code protect} clears a user's sensitive values.
+     */
+    private static final Set<String> WORKFLOW_CHANGES = Set.of("abortProcessor", "reorderRecords", "protect");
+
+    /**
+     * Tells whether the class is one of the {@link #WORKFLOW_TYPES} or a subclass of one.
+     *
+     * @param clazz the class of the object a template calls a method on or reads from
+     * @return {@code true} for the workflow processor and the objects it hands out
+     */
+    private static boolean isWorkflowType(final Class<?> clazz)
+    {
+        return WORKFLOW_TYPES.stream().anyMatch(type -> type.isAssignableFrom(clazz));
+    }
+
+    /**
+     * Tells whether a call changes the workflow processor or an object it hands out: a setter, such as
+     * {@code setContentletDependencies}, {@code setNextStep}, {@code setPermission} or {@code setClazz}, or one of the
+     * {@link #WORKFLOW_CHANGES}. The processor's {@code setContentlet} has its own check; see
+     * {@link #isWorkflowContentSetter(Object, String)}.
      *
      * @param obj        the object the call is made on
      * @param methodName the method the call resolves to
-     * @return {@code true} for {@code abortProcessor} or a setter on a workflow processor
+     * @return {@code true} for a call that changes one of the {@link #WORKFLOW_TYPES}
      */
     private static boolean isWorkflowStateChange(final Object obj, final String methodName)
     {
-        return obj instanceof WorkflowProcessor && ("abortProcessor".equals(methodName) || methodName.startsWith("set"));
+        return isWorkflowType(obj.getClass())
+                && (methodName.startsWith("set") || WORKFLOW_CHANGES.contains(methodName));
     }
 
     /**
      * Resolves a property assignment ({@code #set($obj.prop = value)}). On the model types it is ignored on the same
-     * terms as a changing method call, and so are {@code #set($workflow.contentlet = value)} and the assignment of the
-     * workflow processor's other properties; see {@link #getMethod(Object, String, Object[], Info)}.
+     * terms as a changing method call, and so are {@code #set($workflow.contentlet = value)} and the assignment of a
+     * property of the workflow processor or an object it hands out; see
+     * {@link #getMethod(Object, String, Object[], Info)}.
      *
      * @param obj object the property is assigned on
      * @param identifier property name
@@ -255,14 +301,15 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     /**
      * Tells whether what a template reads from an object of this class goes through
      * {@link #readOnlyValue(Object, Object)}: the model types, the {@link #CONTENT_WRAPPERS} and the
-     * {@link WorkflowProcessor}, whose context maps the actionlets that run after the current one read.
+     * {@link #WORKFLOW_TYPES}, whose lists and maps (the processor's context maps, the dependencies' categories and
+     * permissions) the actionlets that run after the current one read.
      *
      * @param clazz the class of the object a template reads from
      * @return {@code true} if values read from it are copied when they could be changed in place
      */
     private static boolean copiesReads(final Class<?> clazz)
     {
-        return SecureIntrospectorImpl.isModelType(clazz) || WorkflowProcessor.class.isAssignableFrom(clazz)
+        return SecureIntrospectorImpl.isModelType(clazz) || isWorkflowType(clazz)
                 || CONTENT_WRAPPERS.stream().anyMatch(wrapper -> wrapper.isAssignableFrom(clazz));
     }
 
@@ -272,17 +319,18 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     /**
      * Tells whether template code may change this object now: the flag is on, or the object is the one the current
      * {@link TemplateEditableObject} scope names. For a content map wrapper, the object checked is the content it
-     * wraps, so a workflow action's Velocity still changes its content through {@code $dotContentMap}. A
-     * {@link WorkflowProcessor} may be changed unless the innermost scope allows nothing, which is the case while
-     * Velocity the workflow script did not write runs (see {@link TemplateEditableObject#isNothingEditable()}); the
-     * script itself, and any code that has the processor outside such a scope, still changes it.
+     * wraps, so a workflow action's Velocity still changes its content through {@code $dotContentMap}. The
+     * {@link WorkflowProcessor} and the objects it hands out ({@link #WORKFLOW_TYPES}) may be changed unless the
+     * innermost scope allows nothing, which is the case while Velocity the workflow script did not write runs (see
+     * {@link TemplateEditableObject#isNothingEditable()}); the script itself, and any code outside such a scope, still
+     * changes them.
      *
      * @param target the object about to be changed or read from
      * @return {@code true} if the change may go ahead
      */
     private static boolean mayChange(final Object target)
     {
-        if (target instanceof WorkflowProcessor)
+        if (target != null && isWorkflowType(target.getClass()))
         {
             return !TemplateEditableObject.isNothingEditable() || allowsModelMutators();
         }
@@ -465,7 +513,8 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
 
     /**
      * Returns what a read method on a model object returned, or a copy of it when the value could be changed in place
-     * and the object may not be changed. Dates, maps, collections and arrays are copied, including those nested
+     * and the object may not be changed. Dates, time zones (a user's, for instance), maps, collections and arrays are
+     * copied, including those nested
      * inside them, so a template cannot reach the object's own values through what it reads; it can still change
      * its copy. Other values are returned as they are: strings, numbers and booleans cannot be changed, and model
      * objects are read-only through this class. A read that returns none of the copied types costs a few type checks;
@@ -488,12 +537,12 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * Tells whether {@link #readOnlyValue(Object, Object)} copies a value of this type.
      *
      * @param value a value read from a model object
-     * @return {@code true} for a date, map, collection or array, including an array of a primitive type
+     * @return {@code true} for a date, time zone, map, collection or array, including an array of a primitive type
      */
     private static boolean isCopied(final Object value)
     {
-        return value instanceof Date || value instanceof Map || value instanceof Collection
-                || (value != null && value.getClass().isArray());
+        return value instanceof Date || value instanceof TimeZone || value instanceof Map
+                || value instanceof Collection || (value != null && value.getClass().isArray());
     }
 
     /**
@@ -514,6 +563,10 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         if (value instanceof Date)
         {
             return ((Date) value).clone();
+        }
+        if (value instanceof TimeZone)
+        {
+            return ((TimeZone) value).clone();
         }
         if (!isCopied(value))
         {

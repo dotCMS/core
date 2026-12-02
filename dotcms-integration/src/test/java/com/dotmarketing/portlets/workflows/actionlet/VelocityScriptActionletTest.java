@@ -24,15 +24,20 @@ import com.dotcms.security.apps.AppSecrets;
 import com.dotcms.security.apps.AppsAPI;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
+import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.AlreadyExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.portlets.categories.model.Category;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
 import com.dotmarketing.portlets.folders.business.FolderAPI;
 import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.portlets.structure.model.ContentletRelationships;
+import com.dotmarketing.portlets.structure.model.Relationship;
 import com.dotmarketing.portlets.workflows.business.BaseWorkflowIntegrationTest;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
@@ -57,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
 
@@ -545,6 +551,45 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * Velocity stored in a text field that tries to change the dependencies the action was fired with, which the
+     * actionlets that save the content use: it clears the categories, lowers a permission and clears the relationship
+     * records. It prints {@code field-ran}.
+     */
+    private static final String DEPENDENCIES_FIELD_VELOCITY = "field-ran"
+            + "$!workflow.contentletDependencies.categories.clear()"
+            + "$!workflow.contentletDependencies.permissions.get(0).setPermission(0)"
+            + "$!workflow.contentletDependencies.relationships.relationshipsRecords.clear()";
+
+    /**
+     * Velocity stored in a field and evaluated during a workflow action cannot change the dependencies the action was
+     * fired with: the actionlet after the script still sees the category, the permission and the relationship record
+     * it was given.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Field_Velocity_Cannot_Change_Dependencies() throws Exception {
+
+        final ContentletRelationships relationships = new ContentletRelationships(null);
+        relationships.setRelationshipsRecords(new ArrayList<>(List.of(
+                relationships.new ContentletRelationshipRecords(new Relationship(), true))));
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($self = $dotcontent.find($content.inode))\n"
+                + "$dotJSON.put(\"read\", \"$self.txt\")\n",
+                VelocityScriptActionlet.class,
+                "#set($d = $workflow.contentletDependencies)\n"
+                + "$content.setProperty(\"title\", \"categories=$d.categories.size()"
+                + " permission=$d.permissions.get(0).permission"
+                + " relationships=$d.relationships.relationshipsRecords.size()\")\n",
+                null, DEPENDENCIES_FIELD_VELOCITY,
+                builder -> builder.categories(new ArrayList<>(List.of(new Category("Kept"))))
+                        .permissions(new ArrayList<>(List.of(new Permission("someInode", "someRole",
+                                PermissionAPI.PERMISSION_READ))))
+                        .relationships(relationships));
+
+        Assert.assertEquals("categories=1 permission=" + PermissionAPI.PERMISSION_READ + " relationships=1",
+                outcome[0].getStringProperty("title"));
+    }
+
+    /**
      * The script itself still changes the processor's state: a value it leaves in the context map reaches the
      * actionlet after it.
      */
@@ -714,6 +759,26 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     private Contentlet[] fireWithOtherContent(final Function<String, String> scriptForOtherInode,
             final Class<? extends WorkFlowActionlet> secondActionlet, final String secondScript,
             final String otherTxt, final String processedTxt) throws Exception {
+        return fireWithOtherContent(scriptForOtherInode, secondActionlet, secondScript, otherTxt, processedTxt,
+                UnaryOperator.identity());
+    }
+
+    /**
+     * Same as {@link #fireWithOtherContent(Function, Class, String, String, String)}, with more dependencies for the
+     * action to be fired with.
+     *
+     * @param scriptForOtherInode builds the first script from the other item's inode
+     * @param secondActionlet     the actionlet run after the script, or {@code null} for none
+     * @param secondScript        the second actionlet's script when it is a Velocity Script actionlet, else {@code null}
+     * @param otherTxt            the other item's {@code txt} value, or {@code null} for none
+     * @param processedTxt        the processed item's {@code txt} value, or {@code null} for none
+     * @param dependencies        adds to the dependencies, which already name the user and the action
+     * @return see {@link #fireWithOtherContent(Function, Class, String, String, String)}
+     */
+    private Contentlet[] fireWithOtherContent(final Function<String, String> scriptForOtherInode,
+            final Class<? extends WorkFlowActionlet> secondActionlet, final String secondScript,
+            final String otherTxt, final String processedTxt,
+            final UnaryOperator<ContentletDependencies.Builder> dependencies) throws Exception {
 
         final User admin = APILocator.systemUser();
         WorkflowScheme scheme = null;
@@ -752,9 +817,9 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
             checkedIn = contentletAPI.checkin(draft, admin, false);
 
             final Contentlet result = workflowAPI.fireContentWorkflow(checkedIn,
-                    new ContentletDependencies.Builder()
+                    dependencies.apply(new ContentletDependencies.Builder()
                             .modUser(admin)
-                            .workflowActionId(schemeResult.getAction().getId())
+                            .workflowActionId(schemeResult.getAction().getId()))
                             .build());
 
             return new Contentlet[] {result, contentletAPI.find(other.getInode(), admin, false),
