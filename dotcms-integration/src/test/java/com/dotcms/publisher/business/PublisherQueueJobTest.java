@@ -27,6 +27,7 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotcms.publisher.assets.bean.PushedAsset;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.languagesmanager.business.UniqueLanguageDataGen;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
@@ -571,6 +572,97 @@ public class PublisherQueueJobTest {
             assertFalse("The scheduled queue rows must be kept",
                     PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).isEmpty());
         } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when a bundle's assets were saved
+     * without a publish date (issue #36343 review).
+     * <p>
+     * Given scenario: a failed bundle whose endpoint was deleted had its assets saved again with
+     * {@link PublisherAPI#saveBundleAssets}, which stores them with a {@code null} publish date, so
+     * they are never due.
+     * <p>
+     * Expected result: the audit pass leaves the bundle alone and keeps the saved queue rows, instead
+     * of counting attempts and deleting them.
+     */
+    @Test
+    public void test_emptyTrackingMap_unscheduledSavedAssets_areKept() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            PublisherAPI.getInstance().saveBundleAssets(list(contentlet.getIdentifier()), bundle.getId(), user);
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_SENT));
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatusPojo());
+            APILocator.getPublisherEndPointAPI().deleteEndPointById(endpoint.getId());
+
+            for (int pass = 0; pass < PublisherQueueJob.MAX_NUM_TRIES; pass++) {
+                invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+            }
+
+            assertFalse("A bundle that was only saved must not be failed",
+                    Status.FAILED_TO_PUBLISH == statusOf(bundle.getId()));
+            assertFalse("The saved queue rows must be kept",
+                    PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when it finalizes a bundle with no
+     * endpoint to poll (issue #36343 review).
+     * <p>
+     * Given scenario: the bundle recorded a pushed asset for its environment, its endpoint was
+     * deleted, and the audit pass ran {@link PublisherQueueJob#MAX_NUM_TRIES} times.
+     * <p>
+     * Expected result: the bundle ends as {@link Status#FAILED_TO_PUBLISH} and its pushed-asset
+     * record is removed, as on the normal failure path, so a later bundle does not leave out
+     * dependencies that were never delivered.
+     */
+    @Test
+    public void test_emptyTrackingMap_finalizedBundle_clearsItsPushedAssets() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            APILocator.getPushedAssetsAPI().savePushedAsset(new PushedAsset(bundle.getId(),
+                    contentlet.getIdentifier(), "contentlet", new Date(), environment.getId(),
+                    endpoint.getId(), user.getUserId()));
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_SENT));
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatusPojo());
+            APILocator.getPublisherEndPointAPI().deleteEndPointById(endpoint.getId());
+            assertFalse("Precondition: the pushed asset is recorded", APILocator.getPushedAssetsAPI()
+                    .getPushedAssetsByBundleIdAndEnvironmentId(bundle.getId(), environment.getId()).isEmpty());
+
+            for (int pass = 0; pass < PublisherQueueJob.MAX_NUM_TRIES; pass++) {
+                invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+            }
+
+            assertEquals(Status.FAILED_TO_PUBLISH, statusOf(bundle.getId()));
+            assertTrue("The pushed-asset record of a failed bundle must be removed",
+                    APILocator.getPushedAssetsAPI().getPushedAssetsByBundleIdAndEnvironmentId(
+                            bundle.getId(), environment.getId()).isEmpty());
+        } finally {
+            APILocator.getPushedAssetsAPI().deletePushedAssetsByBundleId(bundle.getId());
             PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
             cleanUpAudit(bundle);
             PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);

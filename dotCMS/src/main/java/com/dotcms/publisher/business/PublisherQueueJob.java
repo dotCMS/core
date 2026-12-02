@@ -373,18 +373,20 @@ public class PublisherQueueJob implements StatefulJob {
 	}
 
 	/**
-	 * Tells whether the bundle has queue rows scheduled for a date still to come, such as a failed bundle
-	 * that was pushed again for later. Finalizing it now would delete that push. If the queue cannot be
-	 * read, the bundle is treated as scheduled, so nothing is finalized on a guess.
+	 * Tells whether the bundle has queue rows that are not due yet: scheduled for a date still to come,
+	 * such as a failed bundle that was pushed again for later, or saved without any publish date (see
+	 * {@link PublisherAPI#saveBundleAssets}), which are never due. Finalizing it now would delete them.
+	 * If the queue cannot be read, the bundle is treated as not due, so nothing is finalized on a guess.
 	 *
 	 * @param bundleId the bundle to look for
-	 * @return {@code true} if a queue row has a publish date after now, or the queue could not be read
+	 * @return {@code true} if a queue row has no publish date or one after now, or the queue could not
+	 *         be read
 	 */
 	private boolean hasFutureScheduledQueueRows(final String bundleId) {
 		try {
 			final Date now = new Date();
 			return pubAPI.getQueueElementsByBundleId(bundleId).stream()
-					.anyMatch(element -> element.getPublishDate() != null && element.getPublishDate().after(now));
+					.anyMatch(element -> element.getPublishDate() == null || element.getPublishDate().after(now));
 		} catch (final Exception e) {
 			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
 					+ ExceptionUtil.getErrorMessage(e));
@@ -456,7 +458,9 @@ public class PublisherQueueJob implements StatefulJob {
 	 * Marks a bundle as a terminal failure ({@link Status#FAILED_TO_PUBLISH}) and removes it from the
 	 * publishing queue. Used when the bundle has exhausted its retries but the remote endpoint cannot
 	 * be reached to confirm its status, so {@link #updateBundleStatus} never gets the chance to
-	 * finalize it. Any failure is logged rather than propagated, to keep the audit pass resilient.
+	 * finalize it. Like the normal failure path, it also clears the bundle's pushed-asset records, so a
+	 * later bundle does not leave out dependencies that were never delivered. Any failure is logged
+	 * rather than propagated, to keep the audit pass resilient.
 	 *
 	 * @param bundleAudit The audit status of the bundle to finalize.
 	 */
@@ -467,6 +471,7 @@ public class PublisherQueueJob implements StatefulJob {
 				pubAuditAPI.updatePublishAuditStatus(bundleAudit.getBundleId(),
 						PublishAuditStatus.Status.FAILED_TO_PUBLISH, bundleAudit.getStatusPojo());
 				pubAPI.deleteElementsFromPublishQueueTable(bundleAudit.getBundleId());
+				APILocator.getPushedAssetsAPI().deletePushedAssetsByBundleId(bundleAudit.getBundleId());
 				return null;
 			});
 		} catch (final Exception e) {
