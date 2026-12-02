@@ -670,8 +670,9 @@ public class ContentHandler implements IHandler {
 
 	/**
 	 * Returns the file a bundle carries for a binary field of a content item, which the sender puts
-	 * in {@code assets/<i0>/<i1>/<inode>/<field>/}. Only a regular file inside the bundle's
-	 * {@code assets} folder is returned.
+	 * in {@code assets/<i0>/<i1>/<inode>/<field>/}. Only a regular file whose real location is
+	 * inside the bundle's {@code assets} folder, which must itself be inside the bundle folder, is
+	 * returned: a link on any folder of that path that leads out of the bundle means no file.
 	 *
 	 * @param bundleFolder The folder the bundle was extracted to.
 	 * @param inode        The item's inode, already checked by {@link #requireIdFormat(Contentlet)}.
@@ -686,8 +687,10 @@ public class ContentHandler implements IHandler {
 		final File[] files = binaryFolder.listFiles(
 				file -> Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS));
 		// The files come from an uploaded archive, so the check resolves the real location of the
-		// file (following any link in the folders above it) rather than judging the path alone
-		if (files == null || files.length == 0 || !PathContainmentUtil.isContainedIn(assetsFolder, files[0])) {
+		// file (following any link in the folders above it) rather than judging the path alone. The
+		// assets folder is checked against the bundle folder too, since it may itself be a link
+		if (files == null || files.length == 0 || !PathContainmentUtil.isContainedIn(bundleFolder, assetsFolder)
+				|| !PathContainmentUtil.isContainedIn(assetsFolder, files[0])) {
 			return null;
 		}
 		return files[0];

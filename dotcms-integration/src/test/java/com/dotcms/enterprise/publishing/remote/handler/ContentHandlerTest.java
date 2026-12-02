@@ -54,6 +54,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import org.apache.commons.io.FileUtils;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -340,6 +341,72 @@ public class ContentHandlerTest {
                     binary.getCanonicalPath().startsWith(new File(
                             APILocator.getFileAssetAPI().getRealAssetsRootPath()).getCanonicalPath() + File.separator));
         } finally {
+            FileUtils.deleteQuietly(bundleFolder);
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The bundle's {@code assets} entry is a symbolic link to a folder outside the
+     * bundle, which holds a regular file at the {@code <i0>/<i1>/<inode>/<field>/} path the item's
+     * binary is read from.
+     * Expected Result: The item is imported without a binary: the file does not resolve inside the
+     * bundle folder.
+     */
+    @Test
+    public void TEST_BUNDLE_ASSETS_FOLDER_LINKED_OUTSIDE_THE_BUNDLE_IS_NOT_IMPORTED() throws Exception {
+        assertLinkedBinaryNotImported(inode -> "assets");
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The bundle's {@code assets/<i0>} folder is a symbolic link to a folder outside
+     * the bundle, which holds a regular file at the {@code <i1>/<inode>/<field>/} path below it.
+     * Expected Result: The item is imported without a binary: the file does not resolve inside the
+     * bundle folder.
+     */
+    @Test
+    public void TEST_BUNDLE_ASSETS_SUBFOLDER_LINKED_OUTSIDE_THE_BUNDLE_IS_NOT_IMPORTED() throws Exception {
+        assertLinkedBinaryNotImported(inode -> "assets/" + inode.charAt(0));
+    }
+
+    /**
+     * Imports a bundle in which one folder on the path to the item's binary is a symbolic link to a
+     * folder outside the bundle that holds the binary file, and checks that the item is imported
+     * without it.
+     *
+     * @param linkedPath given the item's inode, the path, relative to the bundle folder, of the
+     *                   folder that is replaced by the link
+     */
+    private static void assertLinkedBinaryNotImported(final Function<String, String> linkedPath)
+            throws Exception {
+        final ContentType contentType = binaryContentType();
+        final File bundleFolder = newBundleFolder();
+        final File outsideFolder = Files.createTempDirectory("ct-outside").toFile();
+        try {
+            final Contentlet source = persistedSource(contentType, "bundle binary");
+            final String inode = UUIDGenerator.generateUuid();
+            writeContentXml(bundleFolder, source, inode, UUIDGenerator.generateUuid(), null);
+            final String binaryPath = "assets/" + inode.charAt(0) + "/" + inode.charAt(1) + "/" + inode
+                    + "/" + BINARY_VAR + "/outside.txt";
+            final String link = linkedPath.apply(inode);
+            FileUtils.writeStringToFile(new File(outsideFolder, binaryPath.substring(link.length() + 1)),
+                    "outside the bundle", StandardCharsets.UTF_8);
+            final File linkFile = new File(bundleFolder, link);
+            linkFile.getParentFile().mkdirs();
+            Files.createSymbolicLink(linkFile.toPath(), outsideFolder.toPath());
+            assertTrue("The test file must be reachable through the link",
+                    new File(bundleFolder, binaryPath).isFile());
+
+            handlerFor(bundleFolder).handle(bundleFolder);
+
+            final Contentlet imported = APILocator.getContentletAPI().find(inode, APILocator.systemUser(), false);
+            assertNotNull("The item itself must still be imported", imported);
+            assertNull("A file reached through a link out of the bundle must not become the item's binary",
+                    imported.getBinary(BINARY_VAR));
+        } finally {
+            FileUtils.deleteQuietly(outsideFolder);
             FileUtils.deleteQuietly(bundleFolder);
             ContentTypeDataGen.remove(contentType);
         }
