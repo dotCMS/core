@@ -6,8 +6,7 @@ import { inject, Injectable } from '@angular/core';
 import { catchError, map, switchMap } from 'rxjs/operators';
 
 import { DotContentDriveExportRequest, DotContentDriveExportResult } from '@dotcms/dotcms-models';
-
-import { readErrorMessage, toExportResult } from './dot-content-drive-export.utils';
+import { readErrorMessage, toExportResult } from '@dotcms/utils';
 
 import { DotMessageService } from '../dot-messages/dot-messages.service';
 
