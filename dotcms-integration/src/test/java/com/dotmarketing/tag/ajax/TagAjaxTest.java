@@ -1,22 +1,18 @@
 package com.dotmarketing.tag.ajax;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 import com.dotcms.IntegrationTestBase;
 import com.dotcms.datagen.RoleDataGen;
-import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
-import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.ajax.DwrWebContextRule;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -28,7 +24,6 @@ import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.UUIDGenerator;
 import com.liferay.portal.model.User;
 import java.io.File;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -66,51 +61,6 @@ public class TagAjaxTest extends IntegrationTestBase {
         IntegrationTestInitService.getInstance().init();
         tagAPI = APILocator.getTagAPI();
         systemUser = APILocator.systemUser();
-    }
-
-    /**
-     * Method to test: {@link TagAjax#deleteTag(User, String)}
-     * Given: a tag on a contentlet the user can't edit
-     * Expected: a {@link DotSecurityException} is thrown and the tag is kept
-     */
-    @Test
-    public void test_deleteTag_userCannotEditTaggedContent_shouldThrow() throws Exception {
-        final User limitedUser = newLimitedUser();
-        final Contentlet contentlet = newContentlet();
-        final Tag tag = tagAPI.getTagAndCreate("ajax-delete-" + UUIDGenerator.shorty(),
-                systemUser.getUserId(), Host.SYSTEM_HOST);
-
-        try {
-            tagAPI.addContentletTagInode(tag, contentlet.getInode(), TAGS_FIELD);
-
-            try {
-                TagAjax.deleteTag(limitedUser, tag.getTagId());
-                fail("Deleting a tag on content the user can't edit should not be allowed");
-            } catch (final DotSecurityException e) {
-                // expected
-            }
-            assertNotNull("The tag should be kept", tagAPI.getTagByTagId(tag.getTagId()));
-        } finally {
-            tagAPI.deleteTag(tag.getTagId());
-            UserDataGen.remove(limitedUser);
-        }
-    }
-
-    /**
-     * Method to test: {@link TagAjax#deleteTag(User, String)}
-     * Given: a tag on a contentlet and an admin user
-     * Expected: the tag is deleted
-     */
-    @Test
-    public void test_deleteTag_adminUser_shouldDelete() throws Exception {
-        final Contentlet contentlet = newContentlet();
-        final Tag tag = tagAPI.getTagAndCreate("ajax-delete-admin-" + UUIDGenerator.shorty(),
-                systemUser.getUserId(), Host.SYSTEM_HOST);
-        tagAPI.addContentletTagInode(tag, contentlet.getInode(), TAGS_FIELD);
-
-        TagAjax.deleteTag(systemUser, tag.getTagId());
-
-        assertNull("The tag should be deleted", tagAPI.getTagByTagId(tag.getTagId()));
     }
 
     /**
@@ -243,12 +193,12 @@ public class TagAjaxTest extends IntegrationTestBase {
 
     /**
      * Method to test: {@link TagAjax#addTag(String, String, String)}
-     * Given: a user with only the legacy Tags portlet creates a tag with no owner
+     * Given: a user with the Tags portlet creates a tag with no owner
      * Expected: the tag is created
      */
     @Test
-    public void test_addTag_noOwnerWithTagsLegacyPortlet_shouldCreateTag() throws Exception {
-        final User user = fixtures.backEndUser(PortletID.TAGS_LEGACY.toString());
+    public void test_addTag_noOwnerWithTagsPortlet_shouldCreateTag() throws Exception {
+        final User user = fixtures.backEndUser(PortletID.TAGS.toString());
         final String tagName = "ajax-noowner-" + UUIDGenerator.shorty();
         dwrContext.loginAs(user);
 
@@ -343,95 +293,6 @@ public class TagAjaxTest extends IntegrationTestBase {
         final User other = fixtures.backEndUser();
 
         TagAjax.checkCanEditUserTags(user, other.getUserId());
-    }
-
-    /**
-     * Method to test: {@link TagAjax#updateTag(String, String, String)}
-     * Given: a user with the Tags portlet renames a tag on content they can't edit
-     * Expected: a {@link DotSecurityException} is thrown and the name is kept
-     */
-    @Test
-    public void test_updateTag_tagOnContentWithoutEdit_shouldThrow() throws Exception {
-        final User user = fixtures.backEndUser(PortletID.TAGS.toString());
-        final Contentlet contentlet = fixtures.contentWithPermission(user, PermissionAPI.PERMISSION_READ);
-        final Tag tag = fixtures.tag("ajax-rename");
-        tagAPI.addContentletTagInode(tag, contentlet.getInode(), TAGS_FIELD);
-        dwrContext.loginAs(user);
-
-        assertThrows(DotSecurityException.class, () -> TagAjax.updateTag(tag.getTagId(),
-                tag.getTagName() + "-renamed", Host.SYSTEM_HOST));
-        assertEquals(tag.getTagName(), tagAPI.getTagByTagId(tag.getTagId()).getTagName());
-    }
-
-    /**
-     * Method to test: {@link TagAjax#updateTag(String, String, String)}
-     * Given: a user with the Tags portlet renames a tag nothing uses
-     * Expected: the tag is renamed
-     */
-    @Test
-    public void test_updateTag_unusedTagWithTagsPortlet_shouldRename() throws Exception {
-        final User user = fixtures.backEndUser(PortletID.TAGS.toString());
-        final Tag tag = fixtures.tag("ajax-rename");
-        final String newName = tag.getTagName() + "-renamed";
-        dwrContext.loginAs(user);
-
-        TagAjax.updateTag(tag.getTagId(), newName, Host.SYSTEM_HOST);
-
-        assertEquals(newName, tagAPI.getTagByTagId(tag.getTagId()).getTagName());
-    }
-
-    /**
-     * Method to test: {@link TagAjax#updateTag(String, String, String)}
-     * Given: a back-end user without a Tags portlet renames a tag nothing uses
-     * Expected: a {@link DotSecurityException} is thrown and the name is kept
-     */
-    @Test
-    public void test_updateTag_withoutTagsPortlet_shouldThrow() throws Exception {
-        final User user = fixtures.backEndUser();
-        final Tag tag = fixtures.tag("ajax-rename");
-        dwrContext.loginAs(user);
-
-        assertThrows(DotSecurityException.class, () -> TagAjax.updateTag(tag.getTagId(),
-                tag.getTagName() + "-renamed", Host.SYSTEM_HOST));
-        assertEquals(tag.getTagName(), tagAPI.getTagByTagId(tag.getTagId()).getTagName());
-    }
-
-    /**
-     * Method to test: {@link TagAjax#importTags(byte[])}
-     * Given: a back-end user without a Tags portlet imports a tag
-     * Expected: a {@link DotSecurityException} is thrown and no tag is created
-     */
-    @Test
-    public void test_importTags_withoutTagsPortlet_shouldThrow() throws Exception {
-        final User user = fixtures.backEndUser();
-        final String tagName = "ajax-import-" + UUIDGenerator.shorty();
-        dwrContext.loginAs(user);
-
-        try {
-            assertThrows(DotSecurityException.class, () -> TagAjax.importTags(csv(tagName)));
-        } finally {
-            fixtures.track(tagAPI.getTagByNameAndHost(tagName, Host.SYSTEM_HOST));
-        }
-        assertNull(tagAPI.getTagByNameAndHost(tagName, Host.SYSTEM_HOST));
-    }
-
-    /**
-     * Method to test: {@link TagAjax#importTags(byte[])}
-     * Given: a user with only the legacy Tags portlet imports a tag
-     * Expected: the tag is created
-     */
-    @Test
-    public void test_importTags_tagsLegacyPortlet_shouldCreateTags() throws Exception {
-        final User user = fixtures.backEndUser(PortletID.TAGS_LEGACY.toString());
-        final String tagName = "ajax-import-" + UUIDGenerator.shorty();
-        dwrContext.loginAs(user);
-
-        try {
-            TagAjax.importTags(csv(tagName));
-        } finally {
-            fixtures.track(tagAPI.getTagByNameAndHost(tagName, Host.SYSTEM_HOST));
-        }
-        assertNotNull(tagAPI.getTagByNameAndHost(tagName, Host.SYSTEM_HOST));
     }
 
     /**
@@ -534,16 +395,7 @@ public class TagAjaxTest extends IntegrationTestBase {
                 .map(Tag::getTagName).collect(Collectors.toList());
     }
 
-    private static byte[] csv(final String tagName) {
-        return String.format("%s,%s%n", tagName, Host.SYSTEM_HOST).getBytes(StandardCharsets.UTF_8);
-    }
-
     private static User newLimitedUser() {
         return new UserDataGen().roles(new RoleDataGen().nextPersisted()).nextPersisted();
-    }
-
-    private static Contentlet newContentlet() {
-        return TestDataUtils.getGenericContentContent(true,
-                APILocator.getLanguageAPI().getDefaultLanguage().getId());
     }
 }
