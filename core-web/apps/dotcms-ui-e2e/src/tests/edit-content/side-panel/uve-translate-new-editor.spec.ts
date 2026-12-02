@@ -114,20 +114,19 @@ test.describe('The UVE translates a page in the editor its type uses', () => {
 
     test.afterEach(async ({ page, request }, testInfo) => {
         // Failure path only: what the page-exists check answered, and when, against the save
-        // and the page loads around it.
+        // and the page loads around it. Reported as an assertion after the cleanup rather than
+        // attached: CI's console reporter cuts text attachments at 300 characters.
+        let record: string | null = null;
         if (testInfo.status !== testInfo.expectedStatus) {
             const dialogOpen = await page
                 .getByRole('alertdialog', { name: 'Create New Language Version?' })
                 .isVisible()
                 .catch((error: Error) => `(unreadable: ${error.message})`);
-            await testInfo.attach('page language checks', {
-                contentType: 'text/plain',
-                body: [
-                    `Translating into language ${otherLanguage?.id}. "Create New Language Version?" open at the end: ${dialogOpen}`,
-                    'Language checks (language id=has a version), page loads, the save and URL changes, oldest first:',
-                    ...pageChecks.map((entry) => `  ${entry}`)
-                ].join('\n')
-            });
+            record = [
+                `Translating into language ${otherLanguage?.id}. "Create New Language Version?" open at the end: ${dialogOpen}`,
+                'Language checks (language id=has a version), page loads, the save and URL changes, oldest first:',
+                ...pageChecks.map((entry) => `  ${entry}`)
+            ].join('\n');
         }
         pageChecks = [];
 
@@ -140,6 +139,9 @@ test.describe('The UVE translates a page in the editor its type uses', () => {
             await deleteContentType(request, pageType.id);
             pageType = null;
         }
+
+        // Soft, so it is reported next to the failure: a thrown error would be dropped.
+        expect.soft(record, 'page language checks on this failure').toBeNull();
     });
 
     test('creates the translation in the new editor, copied from the page @critical', async ({
