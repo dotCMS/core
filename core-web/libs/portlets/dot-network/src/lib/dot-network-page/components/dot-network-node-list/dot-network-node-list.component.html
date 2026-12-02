@@ -41,13 +41,7 @@
                 {{ node.name ?? '—' }}
             </span>
             <span class="text-sm text-gray-500" data-testid="network-node-contacted">
-                @if (node.lastContactSeconds === null) {
-                    {{ 'network.node.contacted.never' | dm }}
-                } @else {
-                    {{
-                        'network.node.contacted' | dm: [node.lastContactSeconds | dotNetworkElapsed]
-                    }}
-                }
+                {{ 'network.node.contacted' | dm: [node.lastContactSeconds | dotNetworkElapsed] }}
             </span>
         </div>
     </ng-template>

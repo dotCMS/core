@@ -62,8 +62,11 @@ export interface DotClusterNode {
     readonly ipAddress: string | null;
     /** dotCMS release version running on the node. */
     readonly version: string | null;
-    /** Seconds since the node last wrote its heartbeat. `null` when it never did. */
-    readonly lastContactSeconds: number | null;
+    /**
+     * Seconds since the node last wrote its heartbeat. Never null: the backend only lists servers
+     * with a heartbeat inside the heartbeat window.
+     */
+    readonly lastContactSeconds: number;
     /** `false` when the node did not answer the cluster status request in time. */
     readonly responded: boolean;
     readonly status: DotClusterNodeStatus;

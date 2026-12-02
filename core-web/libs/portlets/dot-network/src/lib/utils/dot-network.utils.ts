@@ -20,11 +20,7 @@ export interface DotNetworkMessage {
 }
 
 /** Relative time for "Contacted N ago", from the seconds since the last heartbeat. */
-export function toElapsedMessage(seconds: number | null): DotNetworkMessage {
-    if (seconds === null) {
-        return { key: 'network.node.contacted.never', args: [] };
-    }
-
+export function toElapsedMessage(seconds: number): DotNetworkMessage {
     const value = Math.max(0, Math.floor(seconds));
 
     if (value < 60) {

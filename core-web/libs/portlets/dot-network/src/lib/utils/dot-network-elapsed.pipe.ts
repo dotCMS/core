@@ -9,7 +9,13 @@ import { toElapsedMessage } from './dot-network.utils';
 export class DotNetworkElapsedPipe implements PipeTransform {
     readonly #messageService = inject(DotMessageService);
 
-    transform(seconds: number | null): string {
+    transform(seconds: number): string {
+        // The backend never sends a missing time (#38032), but if a regression did, show the
+        // "no value" placeholder rather than "0 seconds ago" or "NaN days ago".
+        if (!Number.isFinite(seconds)) {
+            return '—';
+        }
+
         const { key, args } = toElapsedMessage(seconds);
 
         return this.#messageService.get(key, ...args);

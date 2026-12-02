@@ -11,7 +11,6 @@ const MESSAGES = {
     'network.nodes': 'Nodes',
     'network.node.this-node': 'This node',
     'network.node.contacted': 'Contacted {0}',
-    'network.node.contacted.never': 'No heartbeat recorded',
     'network.time.seconds-ago': '{0} seconds ago',
     'network.time.minutes-ago': '{0} minutes ago',
     'network.status.up': 'Up',
@@ -114,11 +113,19 @@ describe('DotNetworkNodeListComponent', () => {
         expect(spectator.query(byTestId('network-node-name'))).toHaveText('—');
     });
 
-    it('should say when a node never wrote a heartbeat', () => {
-        spectator.setInput('nodes', [createDownNode({ lastContactSeconds: null })]);
+    it.each([
+        ['null', null],
+        ['missing', undefined]
+    ])(
+        'should show a placeholder, not a wrong time, when the last contact is %s (FR-052)',
+        (_label, value) => {
+            // The backend contract (#38032) never sends this; the guard keeps a regression from
+            // showing "0 seconds ago" or "NaN days ago".
+            spectator.setInput('nodes', [
+                createNode({ lastContactSeconds: value as unknown as number })
+            ]);
 
-        expect(spectator.query(byTestId('network-node-contacted'))).toHaveText(
-            'No heartbeat recorded'
-        );
-    });
+            expect(spectator.query(byTestId('network-node-contacted'))).toHaveText('Contacted —');
+        }
+    );
 });
