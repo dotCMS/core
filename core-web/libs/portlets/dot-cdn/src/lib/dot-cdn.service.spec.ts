@@ -1,26 +1,35 @@
 import { createHttpFactory, HttpMethod, SpectatorHttp } from '@openng/spectator/vitest';
 import { Subject } from 'rxjs';
 
+import { signal, WritableSignal } from '@angular/core';
+
 import { SiteService } from '@dotcms/dotcms-js';
+import { GlobalStore } from '@dotcms/store';
 
 import { DotCDNService } from './dot-cdn.service';
 
 describe('DotCDNService', () => {
     let spectator: SpectatorHttp<DotCDNService>;
-    let site$: Subject<{ identifier: string }>;
+    let siteId: WritableSignal<string | null>;
 
     const createHttp = createHttpFactory({
         service: DotCDNService,
         providers: [
+            // The toolbar switches sites through the GlobalStore; the legacy SiteService does not
+            // follow those switches, so it must not be where the purge takes its site from.
             {
                 provide: SiteService,
-                useFactory: () => ({ getCurrentSite: () => site$ })
+                useFactory: () => ({ getCurrentSite: () => new Subject() })
+            },
+            {
+                provide: GlobalStore,
+                useFactory: () => ({ currentSiteId: siteId })
             }
         ]
     });
 
     beforeEach(() => {
-        site$ = new Subject();
+        siteId = signal<string | null>('site-1');
         spectator = createHttp();
     });
 
@@ -43,7 +52,6 @@ describe('DotCDNService', () => {
     it('purges the URLs once, for the site selected when called', () => {
         spectator.service.purgeCache(['/a']).subscribe();
 
-        site$.next({ identifier: 'site-1' });
         const req = spectator.expectOne('/api/v1/dotcdn', HttpMethod.DELETE);
         expect(req.request.body).toEqual({
             urls: ['/a'],
@@ -52,19 +60,18 @@ describe('DotCDNService', () => {
         });
         req.flush({ entity: { success: false } });
 
-        site$.next({ identifier: 'site-2' });
+        siteId.set('site-2');
         spectator.controller.expectNone('/api/v1/dotcdn');
     });
 
     it('purges the whole zone once, not again on a later site switch', () => {
         spectator.service.purgeCacheAll().subscribe();
 
-        site$.next({ identifier: 'site-1' });
         const req = spectator.expectOne('/api/v1/dotcdn', HttpMethod.DELETE);
         expect(req.request.body).toEqual({ urls: [], invalidateAll: true, hostId: 'site-1' });
         req.flush({ entity: { success: true } });
 
-        site$.next({ identifier: 'site-2' });
+        siteId.set('site-2');
         spectator.controller.expectNone('/api/v1/dotcdn');
     });
 });
