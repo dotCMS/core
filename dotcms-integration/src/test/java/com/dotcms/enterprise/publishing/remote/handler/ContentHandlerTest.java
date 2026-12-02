@@ -27,6 +27,9 @@ import com.dotcms.publisher.pusher.wrapper.PushContentWrapper;
 import com.dotcms.publishing.DotPublishingException;
 import com.dotcms.publishing.PublisherConfig;
 import com.dotcms.storage.FileMetadataAPI;
+import com.dotcms.storage.StoragePersistenceAPI;
+import com.dotcms.storage.StoragePersistenceProvider;
+import com.dotcms.storage.StorageType;
 import com.dotcms.storage.model.BasicMetadataFields;
 import com.dotcms.storage.model.Metadata;
 import com.dotcms.test.util.FileTestUtil;
@@ -40,6 +43,7 @@ import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.model.ContentletSearch;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.tag.model.Tag;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.UUIDGenerator;
 import org.apache.commons.lang3.tuple.Pair;
@@ -671,6 +675,81 @@ public class ContentHandlerTest {
         } finally {
             ContentTypeDataGen.remove(contentType);
         }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#persistMetadata(Contentlet, Map)} with the database
+     * metadata store
+     * Given scenario: Two saved items hold byte-identical metadata for their binary field (only a
+     * custom attribute, as right after check-in), so the database store keeps one copy of the
+     * data that both entries reference by hash. The first item's metadata is then generated and
+     * replaced, the bundle's metadata map having no entry for the field.
+     * Expected Result: The second item's metadata can still be read from storage, unchanged, and
+     * the first item's metadata holds the generated keys and the custom attribute.
+     */
+    @Test
+    public void TEST_REPLACING_METADATA_IN_DB_STORE_KEEPS_IDENTICAL_METADATA_OF_ANOTHER_ITEM()
+            throws Exception {
+        final StoragePersistenceProvider provider = StoragePersistenceProvider.INSTANCE.get();
+        final StorageType activeType = StoragePersistenceProvider.getStorageType();
+        final StoragePersistenceAPI activeStorage = provider.getStorage(activeType);
+        final StoragePersistenceAPI dbStorage = provider.getStorage(StorageType.DB);
+        provider.addStorageInitializer(activeType, () -> dbStorage);
+        provider.forceInitialize();
+        final ContentType contentType = binaryContentType();
+        final FileMetadataAPI metadataAPI = APILocator.getFileMetadataAPI();
+        final List<Contentlet> items = new ArrayList<>();
+        try {
+            final Map<String, Metadata> customOnly = Map.of(BINARY_VAR, new Metadata(BINARY_VAR,
+                    Map.of(Metadata.CUSTOM_PROP_PREFIX + "focalpoint", "0.25,0.75")));
+            final Contentlet replaced = persistedSource(contentType, "receiver binary");
+            final Contentlet other = persistedSource(contentType, "receiver binary");
+            items.add(replaced);
+            items.add(other);
+            // indexing generates metadata on another thread, so it must be done before the test
+            // writes the metadata it starts from
+            for (final Contentlet item : items) {
+                assertTrue("The item must be indexed",
+                        APILocator.getContentletAPI().isInodeIndexed(item.getInode(), 30));
+            }
+            metadataAPI.setMetadata(replaced, customOnly);
+            metadataAPI.setMetadata(other, customOnly);
+            final Map<String, Serializable> otherBefore = metadataAPI
+                    .getFullMetadataNoCache(other, BINARY_VAR).getMap();
+            assertEquals("Both items' metadata must share one stored copy",
+                    storedHash(metadataAPI.getFileName(replaced, BINARY_VAR)),
+                    storedHash(metadataAPI.getFileName(other, BINARY_VAR)));
+
+            handlerFor(new File("ct-bundle-" + UUIDGenerator.shorty())).persistMetadata(replaced, Map.of());
+
+            final Metadata otherStored = metadataAPI.getFullMetadataNoCache(other, BINARY_VAR);
+            assertNotNull("The other item's metadata must still be stored", otherStored);
+            assertEquals("The other item's metadata must be unchanged", otherBefore,
+                    otherStored.getMap());
+            final Metadata replacedStored = metadataAPI.getFullMetadataNoCache(replaced, BINARY_VAR);
+            assertNotNull("The replaced item's metadata must be stored", replacedStored);
+            assertTrue("The replaced item's metadata must be generated, found " + replacedStored,
+                    replacedStored.getSize() > 0);
+            assertEquals("The replaced item's custom attribute must be kept, found " + replacedStored,
+                    "0.25,0.75", replacedStored.getCustomMeta().get("focalpoint"));
+        } finally {
+            for (final Contentlet item : items) {
+                metadataAPI.removeMetadata(item);
+            }
+            provider.addStorageInitializer(activeType, () -> activeStorage);
+            provider.forceInitialize();
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * The hash of the database store's entry for a metadata path, which is the hash of its data.
+     */
+    private static String storedHash(final String metadataPath) throws Exception {
+        return new DotConnect().setSQL("SELECT hash FROM storage WHERE group_name = ? AND path = ?")
+                .addParam(Config.getStringProperty(FileMetadataAPI.METADATA_GROUP_NAME,
+                        FileMetadataAPI.DOT_METADATA).toLowerCase())
+                .addParam(metadataPath.toLowerCase()).getString("hash");
     }
 
     private static final String BINARY_VAR = "upload";
