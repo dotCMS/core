@@ -518,9 +518,8 @@ file.
   which exports the selection. In both modes the button MUST sit in the same place: first, before
   every other toolbar button (before Upload with nothing selected, before the workflow actions
   with a selection). The two modes MUST read differently, so the user knows what a click exports:
-  "Export results" in filter mode, with a tooltip naming the content type and saying the filters
-  apply, and "Export selected" in selection mode, with a tooltip saying selected folders export
-  everything inside them. The Action Center MUST NOT list an Export row. With more items
+  "Export results" in filter mode and "Export selected" in selection mode. The Action Center MUST
+  NOT list an Export row. With more items
   selected than the configured selection limit (FR-004a), the button MUST be disabled and tell the
   user that at most that many items can be exported at once.
 - **FR-036**: While an export runs, the Export button MUST be disabled, and Drive MUST report the

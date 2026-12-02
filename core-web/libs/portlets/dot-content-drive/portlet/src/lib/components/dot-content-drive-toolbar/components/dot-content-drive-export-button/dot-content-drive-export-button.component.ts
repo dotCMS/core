@@ -161,25 +161,19 @@ export class DotContentDriveExportButtonComponent {
     );
 
     /**
-     * What a click exports, or, when the selection is over the limit, why the button is disabled
-     * and what the configured limit is. Filter mode names the content type the file holds.
+     * The message that says why the button is disabled, with the configured limit, or an empty
+     * string when there is nothing to say. Only the selection limit is explained: the other
+     * disabled states are either brief (an export running) or visible in the listing itself
+     * (nothing to export).
      */
-    protected readonly $tooltip = computed<string>(() => {
-        if (this.$selectionMode()) {
-            return this.#selectionTooLarge()
-                ? this.#dotMessageService.get(
-                      'content-drive.export.tooltip.max-items',
-                      String(this.#maxSelectedItems())
-                  )
-                : this.#dotMessageService.get('content-drive.export.tooltip.selected');
-        }
-
-        const contentType = this.#contentType.hasValue() ? this.#contentType.value() : undefined;
-
-        return contentType
-            ? this.#dotMessageService.get('content-drive.export.tooltip.results', contentType.name)
-            : '';
-    });
+    protected readonly $tooltip = computed<string>(() =>
+        this.$selectionMode() && this.#selectionTooLarge()
+            ? this.#dotMessageService.get(
+                  'content-drive.export.tooltip.max-items',
+                  String(this.#maxSelectedItems())
+              )
+            : ''
+    );
 
     /**
      * Exports what the button stands for and downloads the file under the name the server gave it,
