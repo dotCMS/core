@@ -721,6 +721,54 @@ public class PublisherQueueJobTest {
     }
 
     /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when the bundle's only enabled
+     * endpoint speaks a protocol that no publisher handles (issue #36343 review).
+     * <p>
+     * Given scenario: a due bundle with one attempt left, whose audit tracks only a deleted endpoint,
+     * and which now points at an enabled endpoint with an unsupported protocol. The send loop picks
+     * its publishers by protocol, so it finds none and never counts an attempt.
+     * <p>
+     * Expected result: the audit pass is the only place that counts, so it counts the last attempt
+     * and finalizes the bundle as {@link Status#FAILED_TO_PUBLISH} instead of leaving it for a send
+     * that will never happen.
+     */
+    @Test
+    public void test_emptyTrackingMap_dueBundleWithUnsupportedProtocol_isStillFinalized() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment oldEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint oldEndpoint = PublisherTestUtil.createEndpoint(oldEnvironment);
+        final Environment newEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint newEndpoint = PublisherTestUtil.createEndpoint(newEnvironment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, newEnvironment);
+        try {
+            newEndpoint.setProtocol("ftp");
+            APILocator.getPublisherEndPointAPI().updateEndPoint(newEndpoint);
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            seedAudit(bundle, oldEnvironment, Map.of(oldEndpoint.getId(), Status.FAILED_TO_SENT));
+            final PublishAuditHistory history = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            history.setNumTries(PublisherQueueJob.MAX_NUM_TRIES - 1);
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS, history);
+            PublisherTestUtil.cleanBundleEndpointEnv(null, oldEndpoint, oldEnvironment);
+            assertTrue("The bundle must be due", isBundleQueued(bundle.getId()));
+
+            invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+
+            assertEquals("No publisher can send it, so the audit pass must finalize it",
+                    Status.FAILED_TO_PUBLISH, statusOf(bundle.getId()));
+            assertFalse("The bundle must be removed from the publishing queue", isBundleQueued(bundle.getId()));
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, newEndpoint, newEnvironment);
+        }
+    }
+
+    /**
      * Method to test: {@link PublisherQueueJob} audit-status pass for a bundle parked as
      * {@link Status#PUBLISHING_BUNDLE} before this fix, whose audit tracks only deleted endpoints
      * (issue #36343 review).

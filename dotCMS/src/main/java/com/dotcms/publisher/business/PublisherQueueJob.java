@@ -251,8 +251,9 @@ public class PublisherQueueJob implements StatefulJob {
 	 * queue for good. The pass counts one attempt for it and, once the attempts reach {@link #MAX_NUM_TRIES},
 	 * finalizes it as {@link Status#FAILED_TO_PUBLISH} (#36343). Two cases are left alone: an audit kept by a
 	 * server that is receiving the bundle, which never has endpoints to ask, and a bundle with queue rows
-	 * scheduled for later, whose push would be deleted by finalizing it. A due bundle that has an enabled
-	 * endpoint to be sent to now is also left alone, because the send loop counts that attempt itself.
+	 * scheduled for later, whose push would be deleted by finalizing it. A due bundle that a publisher can
+	 * send now (it has an enabled endpoint whose protocol a publisher handles) is also left alone, because
+	 * the send loop counts that attempt itself.
 	 *
 	 * @param bundlesInQueue The list of bundles that are currently in the publishing queue.
 	 *
@@ -286,7 +287,7 @@ public class PublisherQueueJob implements StatefulJob {
 							continue;
 						}
 						if (isBundleInQueue(bundleAudit.getBundleId(), bundlesInQueue)
-								&& hasEnabledSendTarget(bundleAudit.getBundleId())) {
+								&& hasRunnablePublisher(bundleAudit.getBundleId())) {
 							Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
 									+ "' has no endpoint to poll but will be sent this run, leaving it as is");
 							continue;
@@ -395,30 +396,20 @@ public class PublisherQueueJob implements StatefulJob {
 	}
 
 	/**
-	 * Tells whether the bundle has an enabled endpoint to be sent to right now. The send loop picks its
-	 * targets from the environments the bundle belongs to at this moment, not from the endpoints its audit
-	 * remembers, so a bundle pushed again to a new environment can be sent while its audit only tracks
-	 * endpoints that no longer exist. If the lookup fails, the bundle is treated as having a target, so
-	 * nothing is counted or finalized on a guess.
+	 * Tells whether the send loop has a publisher to send the bundle with right now. The send loop picks
+	 * its publishers from the enabled endpoints of the environments the bundle belongs to at this moment,
+	 * matching each endpoint's protocol to a publisher (see {@link #getPublishersForBundle}), not from the
+	 * endpoints its audit remembers. So a bundle pushed again to a new environment can be sent while its
+	 * audit only tracks endpoints that no longer exist, but an enabled endpoint whose protocol no
+	 * publisher handles gives it nothing to send with, and the send loop would never count an attempt.
+	 * If the publishers cannot be resolved the answer is {@code false}, so the audit pass counts the
+	 * attempt instead of leaving the bundle waiting for a send that may not happen.
 	 *
 	 * @param bundleId the bundle to look for
-	 * @return {@code true} if one of the bundle's environments has an enabled endpoint, or the lookup failed
+	 * @return {@code true} if at least one publisher can send the bundle
 	 */
-	private boolean hasEnabledSendTarget(final String bundleId) {
-		try {
-			for (final Environment environment : environmentAPI.findEnvironmentsByBundleId(bundleId)) {
-				final List<PublishingEndPoint> endpoints =
-						publisherEndPointAPI.findSendingEndPointsByEnvironment(environment.getId());
-				if (UtilMethods.isSet(endpoints) && endpoints.stream().anyMatch(PublishingEndPoint::isEnabled)) {
-					return true;
-				}
-			}
-			return false;
-		} catch (final Exception e) {
-			Logger.warn(this, "Unable to read the endpoints of bundle '" + bundleId + "': "
-					+ ExceptionUtil.getErrorMessage(e));
-			return true;
-		}
+	private boolean hasRunnablePublisher(final String bundleId) {
+		return !getPublishersForBundle(bundleId).isEmpty();
 	}
 
 	/**
