@@ -256,10 +256,12 @@ export class DotFolderListViewContextMenuComponent {
     }
 
     /**
-     * Opens the menu once the items just set are rendered. The menu measures its own height when it
-     * opens, to decide whether it fits below the click or must open upward; opened in the same turn
-     * as `$items.set`, it would measure the previous, often empty, list, open downward near the
-     * bottom of the page and then grow past it, overflowing the document.
+     * Opens the menu once the items just set are rendered, then places it again once its items are
+     * on screen. The menu measures its own height to decide whether it fits below the click or must
+     * open upward, but it takes that measure as its panel is created, before the items inside it are
+     * drawn. Near the bottom of the page it then sees an almost empty panel, opens downward and grows
+     * past the page, overflowing the document. Placing it again after it rendered measures the full
+     * list, so it flips upward when it does not fit.
      *
      * @param triggeredEvent The event the menu opens at.
      */
@@ -267,9 +269,14 @@ export class DotFolderListViewContextMenuComponent {
         afterNextRender(
             () => {
                 // A newer click, or the listing's reset, while waiting: this menu is stale
-                if (this.#currentTrigger === triggeredEvent) {
-                    this.contextMenu()?.show(triggeredEvent);
+                if (this.#currentTrigger !== triggeredEvent) {
+                    return;
                 }
+
+                this.contextMenu()?.show(triggeredEvent);
+                afterNextRender(() => this.contextMenu()?.position(), {
+                    injector: this.#injector
+                });
             },
             { injector: this.#injector }
         );

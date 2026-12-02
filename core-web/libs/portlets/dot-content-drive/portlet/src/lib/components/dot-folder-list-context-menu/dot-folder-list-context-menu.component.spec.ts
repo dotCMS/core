@@ -855,6 +855,23 @@ describe('DotFolderListViewContextMenuComponent', () => {
                 expect(itemsWhenShown[0]).toBeGreaterThan(0);
             });
 
+            // The menu takes its first measure as its panel is created, before the items inside it
+            // are drawn, so it is placed again once it has rendered.
+            it('should place the menu again once it has rendered', async () => {
+                const menu = spectator.query(ContextMenu) as ContextMenu;
+                const calls: string[] = [];
+                vi.spyOn(menu, 'show').mockImplementation(() => calls.push('show'));
+                vi.spyOn(menu, 'position').mockImplementation(() => calls.push('position'));
+
+                await component.getMenuItems(mockFolderContextMenuData);
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
+
+                expect(calls).toEqual(['show', 'position']);
+            });
+
             it('should show context menu for folders', async () => {
                 const mockContextMenu = {
                     show: vi.fn(),
