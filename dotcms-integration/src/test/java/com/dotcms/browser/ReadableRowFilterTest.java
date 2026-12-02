@@ -2,10 +2,12 @@ package com.dotcms.browser;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -25,6 +27,7 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -233,7 +236,7 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
 
         assertEquals(identifiers(rows), identifiers(kept));
         verify(listing, never()).loadReadableContentlets(anyList(), any(User.class),
-                anyBoolean());
+                anyBoolean(), anyBoolean());
     }
 
     /**
@@ -253,7 +256,26 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
         assertEquals(List.of(individuallyReadable.getIdentifier()), identifiers(kept));
         verify(listing).loadReadableContentlets(
                 List.of(individuallyReadable.getInode(), unreadable.getInode()), limitedUser,
-                false);
+                false, true);
+    }
+
+    /**
+     * Method to test: {@link ReadableRowFilter#filter(List, User)}
+     * Given Scenario: Loading the rows' contentlets fails, as when the database is unavailable
+     * ExpectedResult: The failure propagates, so the export fails instead of leaving the rows out
+     * and reporting success; the listing keeps skipping a failed batch, as it always has (FR-020a)
+     */
+    @Test
+    public void test_filter_loadFailurePropagates() throws Exception {
+        final BrowserAPIImpl listing = spy(new BrowserAPIImpl());
+        doThrow(new DotDataException("database unavailable")).when(listing)
+                .findContentlets(anyList());
+        final ReadableRowFilter filter = new ReadableRowFilter(listing);
+
+        assertThrows(DotDataException.class, () -> filter.filter(
+                List.of(row(individuallyReadable), row(unreadable)), limitedUser));
+        assertTrue("the listing still skips a failed batch", listing.loadReadableContentlets(
+                List.of(individuallyReadable.getInode()), limitedUser, false).isEmpty());
     }
 
     /**

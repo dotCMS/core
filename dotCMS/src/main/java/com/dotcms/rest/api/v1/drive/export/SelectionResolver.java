@@ -28,7 +28,6 @@ import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
-import io.vavr.control.Try;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -277,7 +276,10 @@ public class SelectionResolver {
                 .append(String.join(",", Collections.nCopies(folderPaths.size(), "?")))
                 .append(") ");
         if (after != null) {
-            sql.append("and (cvi.identifier, cvi.lang) > (?, ?) ");
+            // Spelled out, as in BrowserAPIImpl.readExportChunk: PostgreSQL cannot seek with the
+            // row comparison (cvi.identifier, cvi.lang) > (?, ?), so each chunk would read and sort
+            // every row of the selected folders again
+            sql.append("and (cvi.identifier > ? or (cvi.identifier = ? and cvi.lang > ?)) ");
         }
         sql.append("order by cvi.identifier, cvi.lang limit ?");
 
@@ -285,6 +287,7 @@ public class SelectionResolver {
         dotConnect.addParam(site.getIdentifier());
         folderPaths.forEach(dotConnect::addParam);
         if (after != null) {
+            dotConnect.addParam(after.identifier());
             dotConnect.addParam(after.identifier());
             dotConnect.addParam(after.languageId());
         }
@@ -309,8 +312,13 @@ public class SelectionResolver {
      */
     private Optional<ExportRow> contentletRow(final ExportContentletRefForm ref, final Host site,
             final Map<String, Optional<ContentType>> typesByVariable) throws DotDataException {
-        final Optional<ContentletVersionInfo> versionInfo =
-                versionableAPI.getContentletVersionInfo(ref.identifier(), ref.languageId());
+        // findContentletVersionInfos rather than getContentletVersionInfo, which turns a database
+        // failure into "no version": a failure must fail the export, not drop the row (FR-020a)
+        final Optional<ContentletVersionInfo> versionInfo = versionableAPI
+                .findContentletVersionInfos(ref.identifier(), VariantAPI.DEFAULT_VARIANT.name())
+                .stream()
+                .filter(info -> info.getLang() == ref.languageId())
+                .findFirst();
         if (versionInfo.isEmpty() || !UtilMethods.isSet(versionInfo.get().getWorkingInode())) {
             return Optional.empty();
         }
@@ -322,14 +330,42 @@ public class SelectionResolver {
         if (!site.getIdentifier().equals(hostId) && !Host.SYSTEM_HOST.equals(hostId)) {
             return Optional.empty();
         }
-        final Optional<ContentType> contentType = typesByVariable.computeIfAbsent(
-                identifier.getAssetSubType(),
-                variable -> Try.of(() -> contentTypeAPI.find(variable)).toJavaOptional());
+        final Optional<ContentType> contentType = contentType(identifier.getAssetSubType(),
+                typesByVariable);
         if (contentType.isEmpty() || !isExportable(contentType.get())) {
             return Optional.empty();
         }
         return Optional.of(new ExportRow(versionInfo.get().getWorkingInode(), ref.identifier(),
                 ref.languageId(), contentType.get().id()));
+    }
+
+    /**
+     * The content type of a selected contentlet, looked up once per variable. A type that does not
+     * exist is absent and its rows are dropped; a failure to read it propagates, so it fails the
+     * export instead of dropping the rows (FR-020a).
+     *
+     * @param variable        the content type variable
+     * @param typesByVariable content types already looked up, by variable
+     * @return the content type, or empty when it does not exist
+     * @throws DotDataException if the content type cannot be read
+     */
+    private Optional<ContentType> contentType(final String variable,
+            final Map<String, Optional<ContentType>> typesByVariable) throws DotDataException {
+        final Optional<ContentType> known = typesByVariable.get(variable);
+        if (known != null) {
+            return known;
+        }
+        Optional<ContentType> found;
+        try {
+            found = Optional.ofNullable(contentTypeAPI.find(variable));
+        } catch (final NotFoundInDbException e) {
+            found = Optional.empty();
+        } catch (final DotSecurityException e) {
+            // Read as the system user, so this does not happen; treat it as a failure, not a skip
+            throw new DotDataException(e.getMessage(), e);
+        }
+        typesByVariable.put(variable, found);
+        return found;
     }
 
     /**

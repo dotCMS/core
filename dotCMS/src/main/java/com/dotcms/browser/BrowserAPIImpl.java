@@ -95,6 +95,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -670,8 +671,29 @@ public class BrowserAPIImpl implements BrowserAPI {
      */
     List<Contentlet> loadReadableContentlets(final List<String> inodes, final User user,
             final boolean respectFrontEndRoles) throws DotDataException, DotSecurityException {
-        return permissionAPI.filterCollection(findContentletsInParallel(inodes), PERMISSION_READ,
-                respectFrontEndRoles, user);
+        return loadReadableContentlets(inodes, user, respectFrontEndRoles, false);
+    }
+
+    /**
+     * {@link #loadReadableContentlets(List, User, boolean)}, choosing what a batch that fails to
+     * load does. The listing skips it and shows the rest of the page; the export passes
+     * {@code failOnError} so a database failure fails the export instead of leaving rows out of a
+     * file reported as complete (FR-020a).
+     *
+     * @param inodes               the contentlet versions to check, in the order to keep
+     * @param user                 the {@link User} reading them
+     * @param respectFrontEndRoles whether front-end roles apply
+     * @param failOnError          {@code true} to throw when a batch fails or times out
+     * @return the readable contentlets, in input order; missing inodes are skipped
+     * @throws DotDataException     if a batch fails with {@code failOnError}, or a permission
+     *                              lookup fails at the data layer
+     * @throws DotSecurityException if a security boundary is violated during filtering
+     */
+    List<Contentlet> loadReadableContentlets(final List<String> inodes, final User user,
+            final boolean respectFrontEndRoles, final boolean failOnError)
+            throws DotDataException, DotSecurityException {
+        return permissionAPI.filterCollection(findContentletsInParallel(inodes, failOnError),
+                PERMISSION_READ, respectFrontEndRoles, user);
     }
 
     /**
@@ -1625,6 +1647,25 @@ public class BrowserAPIImpl implements BrowserAPI {
      * @return List of loaded contentlets in the same order as inodesOrdered; missing inodes are skipped
      */
     private List<Contentlet> findContentletsInParallel(List<String> inodesOrdered) {
+        try {
+            return findContentletsInParallel(inodesOrdered, false);
+        } catch (final DotDataException e) {
+            // Unreachable: without failOnError a failed batch is skipped, never thrown
+            throw new DotRuntimeException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * {@link #findContentletsInParallel(List)}, choosing what a batch that fails to load does.
+     *
+     * @param inodesOrdered the inodes in the desired result order
+     * @param failOnError   {@code true} to throw when a batch fails or times out; {@code false} to
+     *                      skip it, as the listing does
+     * @return the loaded contentlets, in input order; missing inodes are skipped
+     * @throws DotDataException if a batch fails or times out with {@code failOnError}
+     */
+    private List<Contentlet> findContentletsInParallel(final List<String> inodesOrdered,
+            final boolean failOnError) throws DotDataException {
         if (inodesOrdered == null || inodesOrdered.isEmpty()) {
             return new ArrayList<>();
         }
@@ -1640,9 +1681,10 @@ public class BrowserAPIImpl implements BrowserAPI {
 
         final List<Contentlet> raw;
         if (totalInodes <= chunkSize) {
-            raw = loadContentletsSingle(inodesOrdered, startTime);
+            raw = loadContentletsSingle(inodesOrdered, startTime, failOnError);
         } else {
-            raw = loadContentletsParallel(new LinkedHashSet<>(inodesOrdered), chunkSize, startTime);
+            raw = loadContentletsParallel(new LinkedHashSet<>(inodesOrdered), chunkSize, startTime,
+                    failOnError);
         }
 
         // Reorder to match inodesOrdered; does not depend on API return order
@@ -1676,25 +1718,50 @@ public class BrowserAPIImpl implements BrowserAPI {
     }
 
     /**
-     * Loads contentlets in a single request (for small sets).
+     * Loads one batch of contentlets. Every load of the listing and the export goes through here,
+     * so tests can make a batch fail.
+     *
+     * @param inodes the contentlet versions to load
+     * @return the contentlets found
+     * @throws DotDataException     if they cannot be read
+     * @throws DotSecurityException if a security boundary is violated
      */
-    private List<Contentlet> loadContentletsSingle(List<String> inodes, long startTime) {
+    List<Contentlet> findContentlets(final List<String> inodes)
+            throws DotDataException, DotSecurityException {
+        return APILocator.getContentletAPI().findContentlets(inodes);
+    }
+
+    /**
+     * Loads contentlets in a single request (for small sets).
+     *
+     * @param failOnError {@code true} to throw when the load fails instead of returning nothing
+     * @throws DotDataException if the load fails with {@code failOnError}
+     */
+    private List<Contentlet> loadContentletsSingle(List<String> inodes, long startTime,
+            final boolean failOnError) throws DotDataException {
         try {
-            final List<Contentlet> contentlets = APILocator.getContentletAPI().findContentlets(inodes);
+            final List<Contentlet> contentlets = findContentlets(inodes);
             final long duration = System.currentTimeMillis() - startTime;
             Logger.debug(this, () -> String.format("Single contentlet load: %d inodes → %d contentlets in %d ms",
                 inodes.size(), contentlets.size(), duration));
             return contentlets;
         } catch (Exception e) {
             Logger.error(this, String.format("Failed to load %d contentlets: %s", inodes.size(), e.getMessage()), e);
+            if (failOnError) {
+                throw new DotDataException(e.getMessage(), e);
+            }
             return new ArrayList<>();
         }
     }
 
     /**
      * Loads contentlets in parallel chunks for better performance and reliability.
+     *
+     * @param failOnError {@code true} to throw when a chunk fails or times out instead of skipping it
+     * @throws DotDataException if a chunk fails or times out with {@code failOnError}
      */
-    private List<Contentlet> loadContentletsParallel(Set<String> inodes, int chunkSize, long startTime) {
+    private List<Contentlet> loadContentletsParallel(Set<String> inodes, int chunkSize, long startTime,
+            final boolean failOnError) throws DotDataException {
         final List<String> inodesList = new ArrayList<>(inodes);
         final int totalInodes = inodesList.size();
 
@@ -1707,7 +1774,6 @@ public class BrowserAPIImpl implements BrowserAPI {
         // Process chunks in parallel using CompletableFuture
         final DotSubmitter submitter = DotConcurrentFactory.getInstance().getSubmitter();
         final CompletableFuture<List<Contentlet>>[] futures = new CompletableFuture[chunkCount];
-        final ContentletAPI contentletAPI = APILocator.getContentletAPI();
         for (int i = 0; i < chunkCount; i++) {
             final List<String> chunk = chunks.get(i);
             final int chunkIndex = i + 1;
@@ -1719,7 +1785,7 @@ public class BrowserAPIImpl implements BrowserAPI {
                         chunkIndex, chunkCount, chunk.size()));
 
                     try {
-                        final List<Contentlet> chunkContentlets = contentletAPI.findContentlets(chunk);
+                        final List<Contentlet> chunkContentlets = findContentlets(chunk);
                         final long chunkDuration = System.currentTimeMillis() - chunkStartTime;
                         Logger.debug(BrowserAPIImpl.this, () -> String.format(
                             "Contentlet chunk %d/%d completed: %d inodes → %d contentlets in %d ms",
@@ -1728,6 +1794,9 @@ public class BrowserAPIImpl implements BrowserAPI {
                     } catch (Exception e) {
                         Logger.error(BrowserAPIImpl.this, String.format("Contentlet chunk %d failed: %s",
                             chunkIndex, e.getMessage()), e);
+                        if (failOnError) {
+                            throw new CompletionException(e);
+                        }
                         return new ArrayList<Contentlet>();
                     }
                 }, submitter)
@@ -1735,6 +1804,11 @@ public class BrowserAPIImpl implements BrowserAPI {
                 .exceptionally(throwable -> {
                     Logger.error(BrowserAPIImpl.this, String.format("Contentlet chunk %d timed out or failed: %s",
                         chunkIndex, throwable.getMessage()), throwable);
+                    if (failOnError) {
+                        throw throwable instanceof CompletionException
+                                ? (CompletionException) throwable
+                                : new CompletionException(throwable);
+                    }
                     return new ArrayList<>();
                 });
         }
@@ -1752,6 +1826,9 @@ public class BrowserAPIImpl implements BrowserAPI {
                 } catch (Exception e) {
                     Logger.warn(this, "Failed to get result from contentlet chunk future: " + e.getMessage());
                     Thread.currentThread().interrupt();
+                    if (failOnError) {
+                        throw new DotDataException(e.getMessage(), e);
+                    }
                 }
             }
 
@@ -1763,10 +1840,19 @@ public class BrowserAPIImpl implements BrowserAPI {
         } catch (InterruptedException e) {
             Logger.error(this, "Parallel contentlet loading interrupted: " + e.getMessage(), e);
             Thread.currentThread().interrupt();
+            if (failOnError) {
+                throw new DotDataException(e.getMessage(), e);
+            }
         } catch (ExecutionException e) {
             Logger.error(this, "Parallel contentlet loading execution error: " + e.getMessage(), e);
+            if (failOnError) {
+                throw new DotDataException(e.getMessage(), e);
+            }
         } catch (TimeoutException e) {
             Logger.error(this, "Parallel contentlet loading timed out: " + e.getMessage(), e);
+            if (failOnError) {
+                throw new DotDataException(e.getMessage(), e);
+            }
         }
 
         return allContentlets;

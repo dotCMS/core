@@ -8,11 +8,15 @@ import { catchError, map } from 'rxjs/operators';
 import { DotPropertiesService } from '@dotcms/data-access';
 
 import { toPositiveInteger } from '../../utils/functions';
-import { MAX_SELECTED_ITEMS_KEY, MAX_SELECTION_ITEMS } from '../constants';
+import {
+    EXPORT_DOWNLOAD_URL_LIFETIME,
+    MAX_SELECTED_ITEMS_KEY,
+    MAX_SELECTION_ITEMS
+} from '../constants';
 
 /**
- * What outlives the Content Drive Export button (#37900): whether an export is running (FR-036)
- * and the selection limit (FR-004a).
+ * What outlives the Content Drive Export button (#37900): whether an export is running (FR-036),
+ * the selection limit (FR-004a), and the release of downloaded files.
  *
  * Provided in `root` because the export request is not tied to any component: it keeps running
  * when the toolbar that started it is destroyed, for example when the author leaves Drive and
@@ -60,5 +64,17 @@ export class DotContentDriveExportStateService {
     /** Marks the running export as ended, whether it downloaded a file, found nothing or failed. */
     end(): void {
         this.#exporting.set(false);
+    }
+
+    /**
+     * Releases a downloaded file, which otherwise stays in memory until the page is closed, once
+     * the browser has had time to take it: revoking at once can abort a large download in some
+     * browsers. Kept here rather than in the button, so the download outlives the button that
+     * started it and no timer is left with a component that is gone.
+     *
+     * @param url The object URL of the downloaded file.
+     */
+    releaseLater(url: string): void {
+        setTimeout(() => URL.revokeObjectURL(url), EXPORT_DOWNLOAD_URL_LIFETIME);
     }
 }

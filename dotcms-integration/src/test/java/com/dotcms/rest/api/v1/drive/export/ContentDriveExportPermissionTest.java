@@ -3,9 +3,14 @@ package com.dotcms.rest.api.v1.drive.export;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.dotcms.IntegrationTestBase;
+import com.dotcms.browser.ReadableRowFilter;
+import com.dotcms.contenttype.business.ContentTypeAPI;
 import com.dotcms.contenttype.model.field.TextField;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.datagen.ContentTypeDataGen;
@@ -27,6 +32,8 @@ import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.business.VersionableAPI;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.util.Config;
@@ -485,5 +492,46 @@ public class ContentDriveExportPermissionTest extends IntegrationTestBase {
             assertEquals(one.identifier(), 204,
                     exportSelection(selection(List.of(), List.of(one))).getStatus());
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // lookup failures (FR-020a): a data failure fails the export, it never drops a row
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Method to test: {@link SelectionResolver#resolve}
+     * Given Scenario: Finding the working version of a selected contentlet fails with a data error,
+     *                 as when the database is unavailable
+     * ExpectedResult: The failure propagates instead of the contentlet being skipped as if it did
+     * not exist
+     */
+    @Test
+    public void test_selectedContentlet_versionLookupFailure_propagates() throws Exception {
+        final VersionableAPI failing = mock(VersionableAPI.class);
+        when(failing.findContentletVersionInfos(anyString(), anyString()))
+                .thenThrow(new DotDataException("database unavailable"));
+        final SelectionResolver resolver = new SelectionResolver(failing,
+                APILocator.getIdentifierAPI(), APILocator.getContentTypeAPI(systemUser),
+                new ReadableRowFilter());
+
+        assertThrows(DotDataException.class, () -> resolver.resolve(
+                selection(List.of(), List.of(ref(a1.getIdentifier()))), site, limitedUser, 100));
+    }
+
+    /**
+     * Method to test: {@link SelectionResolver#resolve}
+     * Given Scenario: Finding the content type of a selected contentlet fails with a data error
+     * ExpectedResult: The failure propagates instead of the contentlet being skipped as if its type
+     * did not exist
+     */
+    @Test
+    public void test_selectedContentlet_typeLookupFailure_propagates() throws Exception {
+        final ContentTypeAPI failing = mock(ContentTypeAPI.class);
+        when(failing.find(anyString())).thenThrow(new DotDataException("database unavailable"));
+        final SelectionResolver resolver = new SelectionResolver(APILocator.getVersionableAPI(),
+                APILocator.getIdentifierAPI(), failing, new ReadableRowFilter());
+
+        assertThrows(DotDataException.class, () -> resolver.resolve(
+                selection(List.of(), List.of(ref(a1.getIdentifier()))), site, limitedUser, 100));
     }
 }

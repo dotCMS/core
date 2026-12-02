@@ -9,6 +9,7 @@ import com.dotcms.api.system.event.message.builder.SystemMessageBuilder;
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.content.export.ContentletCsvWriter;
 import com.dotcms.content.export.HostFolderMode;
+import com.dotcms.rest.api.v1.drive.export.ExportFileBuilder;
 import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.contenttype.business.ContentTypeAPI;
 import com.dotcms.contenttype.model.field.*;
@@ -1956,7 +1957,11 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 			// partway sends nothing instead of a file that stops short
 			Path csvFile = null;
 			try {
-				csvFile = Files.createTempFile("content-search-export-", ".csv");
+				// The Drive export's folder under the asset temp path, so the same hourly sweep
+				// removes a file left behind by a crash
+				final Path exportDirectory = ExportFileBuilder.defaultDirectory();
+				Files.createDirectories(exportDirectory);
+				csvFile = Files.createTempFile(exportDirectory, "content-search-export-", ".csv");
 				try (final Writer out = Files.newBufferedWriter(csvFile, StandardCharsets.UTF_8)) {
 					// The Content Drive export writes the same file through the same writer
 					totalSize = csvWriter.write(contentType, contentletInodes, user,

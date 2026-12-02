@@ -42,7 +42,6 @@ import { DotContentDriveExportButtonComponent } from './dot-content-drive-export
 import {
     DEFAULT_PAGE,
     ERROR_MESSAGE_LIFE,
-    EXPORT_DOWNLOAD_URL_LIFETIME,
     MAX_SELECTION_ITEMS,
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
@@ -153,6 +152,8 @@ class FakeExportState {
     end(): void {
         this.#exporting.set(false);
     }
+
+    readonly releaseLater = vi.fn();
 }
 
 // The describes at this level are filter mode (nothing selected); selection mode has its own block
@@ -403,46 +404,31 @@ describe('DotContentDriveExportButtonComponent', () => {
             expect(anchorClick).toHaveBeenCalledTimes(1);
         });
 
-        it('should release the downloaded file from memory a while after the download starts', async () => {
-            // The test DOM has no revokeObjectURL, so one is put in place for this test only
-            const original = URL.revokeObjectURL;
-            const revokeObjectURL = vi.fn();
-            URL.revokeObjectURL = revokeObjectURL;
+        // The shared state releases the file on its own timer (its spec covers when), so the
+        // download outlives this button
+        it('should hand the downloaded file to the shared state to release', async () => {
+            await render();
 
-            try {
-                await render();
-                vi.useFakeTimers();
+            spectator.click(exportButton() as HTMLElement);
 
-                spectator.click(exportButton() as HTMLElement);
-
-                // Not right away: some browsers abort a large download whose URL is revoked at once
-                vi.advanceTimersByTime(EXPORT_DOWNLOAD_URL_LIFETIME - 1);
-                expect(revokeObjectURL).not.toHaveBeenCalled();
-
-                vi.advanceTimersByTime(1);
-                expect(revokeObjectURL).toHaveBeenCalledWith(DOWNLOAD_HREF);
-            } finally {
-                vi.useRealTimers();
-                URL.revokeObjectURL = original;
-            }
+            expect(exportState.releaseLater).toHaveBeenCalledWith(DOWNLOAD_HREF);
         });
 
-        it('should release a pending download at once when the button is destroyed, leaving no timer', async () => {
+        it('should not release the download itself when it is destroyed', async () => {
             const original = URL.revokeObjectURL;
             const revokeObjectURL = vi.fn();
             URL.revokeObjectURL = revokeObjectURL;
 
             try {
                 await render();
-                vi.useFakeTimers();
 
                 spectator.click(exportButton() as HTMLElement);
                 spectator.fixture.destroy();
 
-                expect(revokeObjectURL).toHaveBeenCalledWith(DOWNLOAD_HREF);
-                expect(vi.getTimerCount()).toBe(0);
+                // Releasing it now could abort a large download still in progress
+                expect(revokeObjectURL).not.toHaveBeenCalled();
+                expect(exportState.releaseLater).toHaveBeenCalledWith(DOWNLOAD_HREF);
             } finally {
-                vi.useRealTimers();
                 URL.revokeObjectURL = original;
             }
         });

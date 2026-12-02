@@ -94,7 +94,9 @@ public class ReadableRowFilter {
         final List<String> inodes = chunk.stream().map(ExportRow::inode)
                 .collect(Collectors.toList());
         try {
-            return listing.loadReadableContentlets(inodes, user, false).stream()
+            // failOnError: a batch that fails to load fails the export instead of leaving its
+            // rows out of a file reported as complete (FR-020a)
+            return listing.loadReadableContentlets(inodes, user, false, true).stream()
                     .map(Contentlet::getInode).collect(Collectors.toSet());
         } catch (final DotSecurityException e) {
             throw new DotDataException(e.getMessage(), e);

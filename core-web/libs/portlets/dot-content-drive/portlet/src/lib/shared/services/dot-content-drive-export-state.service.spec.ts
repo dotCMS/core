@@ -9,7 +9,11 @@ import { FEATURE_FLAG_NOT_FOUND } from '@dotcms/dotcms-models';
 
 import { DotContentDriveExportStateService } from './dot-content-drive-export-state.service';
 
-import { MAX_SELECTED_ITEMS_KEY, MAX_SELECTION_ITEMS } from '../constants';
+import {
+    EXPORT_DOWNLOAD_URL_LIFETIME,
+    MAX_SELECTED_ITEMS_KEY,
+    MAX_SELECTION_ITEMS
+} from '../constants';
 
 describe('DotContentDriveExportStateService', () => {
     let spectator: SpectatorService<DotContentDriveExportStateService>;
@@ -46,6 +50,30 @@ describe('DotContentDriveExportStateService', () => {
     // FR-004a: every Export button asks the service for the limit, so one that appears later (the
     // selection block's, when a selection starts) starts from the configured value and not from
     // the default while its own request is pending.
+    // The downloaded file is released here rather than by the button, so a download outlives the
+    // button that started it and no timer is left with a component that is gone
+    describe('releasing a downloaded file', () => {
+        it('should release the file once the browser has had time to take it, not before', () => {
+            const original = URL.revokeObjectURL;
+            const revokeObjectURL = vi.fn();
+            URL.revokeObjectURL = revokeObjectURL;
+            vi.useFakeTimers();
+
+            try {
+                spectator.service.releaseLater('blob:http://localhost/file');
+
+                vi.advanceTimersByTime(EXPORT_DOWNLOAD_URL_LIFETIME - 1);
+                expect(revokeObjectURL).not.toHaveBeenCalled();
+
+                vi.advanceTimersByTime(1);
+                expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/file');
+            } finally {
+                vi.useRealTimers();
+                URL.revokeObjectURL = original;
+            }
+        });
+    });
+
     describe('selection limit', () => {
         it('should start from the default until the configuration answers', () => {
             spectator = createService();

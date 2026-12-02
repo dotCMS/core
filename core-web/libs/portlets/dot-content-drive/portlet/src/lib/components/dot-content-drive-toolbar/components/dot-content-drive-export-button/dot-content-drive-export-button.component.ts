@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 
 import { MessageService } from 'primeng/api';
@@ -16,7 +16,6 @@ import { getDownloadLink } from '@dotcms/utils';
 
 import {
     ERROR_MESSAGE_LIFE,
-    EXPORT_DOWNLOAD_URL_LIFETIME,
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
 } from '../../../../shared/constants';
@@ -48,24 +47,6 @@ export class DotContentDriveExportButtonComponent {
     readonly #messageService = inject(MessageService);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #exportState = inject(DotContentDriveExportStateService);
-
-    /** Downloads whose file is still held in memory, by object URL, with the timer releasing it. */
-    readonly #pendingReleases = new Map<string, ReturnType<typeof setTimeout>>();
-
-    /** Set once the button is destroyed: a download that lands after that is released at once. */
-    #destroyed = false;
-
-    constructor() {
-        // No release timer outlives the button: the pending ones are cleared and their files freed
-        inject(DestroyRef).onDestroy(() => {
-            this.#destroyed = true;
-            this.#pendingReleases.forEach((timer, url) => {
-                clearTimeout(timer);
-                URL.revokeObjectURL(url);
-            });
-            this.#pendingReleases.clear();
-        });
-    }
 
     /**
      * True from a click on Export until that export answers, so no second export can start
@@ -218,7 +199,7 @@ export class DotContentDriveExportButtonComponent {
 
                     const link = getDownloadLink(result.blob, result.fileName);
                     link.click();
-                    this.#releaseLater(link.href);
+                    this.#exportState.releaseLater(link.href);
 
                     this.#messageService.add({
                         severity: 'success',
@@ -241,27 +222,6 @@ export class DotContentDriveExportButtonComponent {
                     });
                 }
             });
-    }
-
-    /**
-     * Releases a downloaded file, which otherwise stays in memory until the page is closed, once
-     * the browser has had time to take it: revoking at once can abort a large download in some
-     * browsers. If the button is already gone the file is released at once, so no timer outlives it.
-     *
-     * @param url The object URL of the downloaded file.
-     */
-    #releaseLater(url: string): void {
-        if (this.#destroyed) {
-            URL.revokeObjectURL(url);
-
-            return;
-        }
-
-        const timer = setTimeout(() => {
-            this.#pendingReleases.delete(url);
-            URL.revokeObjectURL(url);
-        }, EXPORT_DOWNLOAD_URL_LIFETIME);
-        this.#pendingReleases.set(url, timer);
     }
 
     /**
