@@ -4,7 +4,12 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import javax.servlet.FilterChain;
 import javax.servlet.ServletException;
 import javax.servlet.ServletRequest;
@@ -35,7 +40,10 @@ import com.dotmarketing.filters.Constants;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
+import com.dotcms.util.network.IPUtils;
+import com.dotmarketing.util.UUIDGenerator;
 import com.liferay.portal.model.User;
+import com.sun.net.httpserver.HttpServer;
 import com.liferay.util.FileUtil;
 import org.mockito.Mockito;
 
@@ -141,42 +149,60 @@ public class VanityUrlFilterTest {
     }
 
     /**
-     * this tests that the vanityURL proxies requests that are made to different hosts.
-     * In this case, we will request an url from dotcms and check to see that we get the results from dotcms.com
+     * Method to test: {@link VanityURLFilter#doFilter(ServletRequest, ServletResponse, FilterChain)}
+     * Given Scenario: a vanity URL with action 200 forwards to a full URL on another host. The
+     * other host is an HTTP server this test starts on the loopback address, serving a known page,
+     * so the test does not depend on any site outside this machine.
+     * ExpectedResult: the filter fetches the forward URL and writes that page into the response,
+     * and the local server sees exactly one request, for the forward path.
      */
     @Test
     public void test_that_vanity_url_filter_handles_proxy_requests() throws Exception {
 
+        final String forwardPath = "/proxied-page";
+        final String marker = "vanity-proxy-body-" + UUIDGenerator.generateUuid();
+        final byte[] page = ("<html><body>" + marker + "</body></html>").getBytes(StandardCharsets.UTF_8);
+        final List<String> receivedPaths = new CopyOnWriteArrayList<>();
 
-        String title = "VanityURL"  + System.currentTimeMillis();
-        String site = defaultHost.getIdentifier();
-        String uri = "/testing_forward" + System.currentTimeMillis();
-        String forwardTo = "https://www.dotcms.com";
-        int action = 200;
-        int order = 1;
+        final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            receivedPaths.add(exchange.getRequestURI().getPath());
+            exchange.getResponseHeaders().add("Content-Type", "text/html; charset=UTF-8");
+            exchange.sendResponseHeaders(200, page.length);
+            try (OutputStream body = exchange.getResponseBody()) {
+                body.write(page);
+            }
+        });
+        server.start();
+        // The proxy refuses loopback and private addresses by default; lift that only for this test
+        IPUtils.disabledIpPrivateSubnet(true);
+        try {
+            final String forwardTo = "http://127.0.0.1:" + server.getAddress().getPort() + forwardPath;
+            final String uri = "/testing_forward" + System.currentTimeMillis();
+            final Contentlet contentlet1 = filtersUtil.createVanityUrl("VanityURL" + System.currentTimeMillis(),
+                    defaultHost, uri, forwardTo, 200, 1, defaultLanguage.getId());
+            filtersUtil.publishVanityUrl(contentlet1);
 
-        Contentlet contentlet1 = filtersUtil.createVanityUrl(title, defaultHost, uri,
-                forwardTo, action, order, defaultLanguage.getId());
-        filtersUtil.publishVanityUrl(contentlet1);
+            final HttpServletRequest request = new MockHttpRequestIntegrationTest(defaultHost.getHostname(), uri).request();
 
-        final HttpServletRequest request = new MockHttpRequestIntegrationTest(defaultHost.getHostname(), uri).request();
-  
-        final File tmp = File.createTempFile("testingVanity", "test");
-        tmp.deleteOnExit();
+            final File tmp = File.createTempFile("testingVanity", "test");
+            tmp.deleteOnExit();
 
-        try(OutputStream outputStream = new FileOutputStream(tmp)) {
-            final HttpServletResponse response = new MockHttpCaptureResponse(
-                    new MockHttpResponse().response(), outputStream).response();
+            try (OutputStream outputStream = new FileOutputStream(tmp)) {
+                final HttpServletResponse response = new MockHttpCaptureResponse(
+                        new MockHttpResponse().response(), outputStream).response();
 
-            final VanityURLFilter filter = new VanityURLFilter();
+                new VanityURLFilter().doFilter(request, response, null);
+            }
 
-            filter.doFilter(request, response, null);
-
-            assert (tmp.exists());
-            String content = FileUtil.read(tmp);
-            assert (content != null);
-            assert (content.contains("All rights reserved"));
-            assert (content.contains("content=\"dotCMS\""));
+            final String content = FileUtil.read(tmp);
+            Assert.assertEquals("The local server should get exactly one request, for the forward path "
+                    + forwardTo, List.of(forwardPath), receivedPaths);
+            Assert.assertTrue("The response should carry the page served at " + forwardTo
+                    + ", but it was: [" + content + "]", content.contains(marker));
+        } finally {
+            IPUtils.disabledIpPrivateSubnet(false);
+            server.stop(0);
         }
     }
 
