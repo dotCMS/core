@@ -58,11 +58,18 @@ public class Task251212AddVersionColumnIndicesTableTest {
      * that hold index pointers, so the next test resolves the same active indices as before.
      * The upgrade task runs first because it is idempotent and guarantees the column and the
      * {@code (index_type, index_version)} constraint exist, whatever state the test left them in.
+     * Does nothing when {@link #saveIndicies()} failed, so the table is never emptied without
+     * its rows to put back.
      *
      * @throws Exception if the table cannot be restored
      */
     @After
     public void restoreIndicies() throws Exception {
+        // JUnit 4 runs @After even when @Before threw; with nothing saved, deleting the rows
+        // would leave the table empty, which is the very state this teardown exists to prevent.
+        if (savedIndicies == null) {
+            return;
+        }
         DbConnectionFactory.getConnection().setAutoCommit(true);
         new Task251212AddVersionColumnIndicesTable().executeUpgrade();
         new DotConnect().setSQL("DELETE FROM indicies").loadResult();
