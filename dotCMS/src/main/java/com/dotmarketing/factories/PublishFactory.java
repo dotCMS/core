@@ -216,7 +216,7 @@ public class PublishFactory {
 		if (user != null &&
 				!permissionAPI.doesUserHavePermission(folder, PermissionAPI.PERMISSION_EDIT,
 						user)) {
-			Logger.debug(PublishFactory.class, "publishAsset: user = " + user.getEmailAddress()
+			Logger.debug(PublishFactory.class, () -> "publishAsset: user = " + user.getEmailAddress()
 					+ ", don't have permissions to publish: " + folder);
 			return false;
 		}
@@ -249,7 +249,7 @@ public class PublishFactory {
 			//publishes each one
 			Contentlet contentlet = (Contentlet) contentletsIter.next();
 			Logger.debug(PublishFactory.class,
-					"*****I'm a Folder -- Publishing my Inode Child=" + contentlet.getInode());
+					() -> "*****I'm a Folder -- Publishing my Inode Child=" + contentlet.getInode());
 			if (!contentlet.isLive() && !contentlet.isArchived()
 					&& (permissionAPI.doesUserHavePermission(contentlet, PERMISSION_PUBLISH, user,
 					respectFrontendRoles))) {
@@ -310,12 +310,12 @@ public class PublishFactory {
 
 				Container container =(Container) identifiersIter.next();
 
-				Logger.debug(PublishFactory.class, "*****I'm a Template -- Publishing my Container Child=" + container.getInode());
+				Logger.debug(PublishFactory.class, () -> "*****I'm a Template -- Publishing my Container Child=" + container.getInode());
 				if(!container.isLive()){
 					if (permissionAPI.doesUserHavePermission(container, PERMISSION_PUBLISH, user, respectFrontendRoles)) {
 						publishAsset(container,user, respectFrontendRoles, isNewVersion);
 					} else {
-						Logger.debug(PublishFactory.class, "publishAsset: user = " + user.getUserId()
+						Logger.debug(PublishFactory.class, () -> "publishAsset: user = " + user.getUserId()
 								+ " does not have permission to publish the container " + container.getInode() + ", skipping it");
 					}
 				}
@@ -411,14 +411,14 @@ public class PublishFactory {
         //Publishing related pieces of content
         for ( Object asset : relatedNotPublished ) {
             if ( asset instanceof Contentlet ) {
-                Logger.debug( PublishFactory.class, "*****I'm an HTML Page -- Publishing my Contentlet Child=" + ((Contentlet) asset).getInode() );
+                Logger.debug( PublishFactory.class, () -> "*****I'm an HTML Page -- Publishing my Contentlet Child=" + ((Contentlet) asset).getInode() );
                 try {
                     contentletAPI.publish( (Contentlet) asset, user, false );
                     contentletLoader.invalidate(asset);
 
                 } catch ( DotSecurityException e ) {
                     //User has no permission to publish the content in the page so we just skip it
-                    Logger.debug( PublishFactory.class, "publish html page: User has no permission to publish the content inode = " + ((Contentlet) asset).getInode() + " in the page, skipping it." );
+                    Logger.debug( PublishFactory.class, () -> "publish html page: User has no permission to publish the content inode = " + ((Contentlet) asset).getInode() + " in the page, skipping it." );
                 } catch (DotRuntimeException e) {
 					final Throwable rootCause = ExceptionUtil.getRootCause(e);
 
@@ -427,7 +427,7 @@ public class PublishFactory {
 					}
 				}
             } else if ( asset instanceof Template ) {
-                Logger.debug( PublishFactory.class, "*****I'm an HTML Page -- Publishing Template =" + ((Template) asset).getInode() );
+                Logger.debug( PublishFactory.class, () -> "*****I'm an HTML Page -- Publishing Template =" + ((Template) asset).getInode() );
                 APILocator.getTemplateAPI().publishTemplate(Template.class.cast(asset),user,respectFrontendRoles);
             }
         }
@@ -534,7 +534,7 @@ public class PublishFactory {
 
 		ContentletAPI conAPI = APILocator.getContentletAPI();
 
-		Logger.debug(PublishFactory.class, "*****I'm a Folder -- PrePublishing" + folder.getName());
+		Logger.debug(PublishFactory.class, () -> "*****I'm a Folder -- PrePublishing" + folder.getName());
 
 		//gets all subfolders
 		List<Folder> foldersListSubChildren = APILocator.getFolderAPI()

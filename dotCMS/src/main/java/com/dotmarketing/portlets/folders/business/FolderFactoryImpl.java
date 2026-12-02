@@ -1435,7 +1435,7 @@ public class FolderFactoryImpl extends FolderFactory {
 
     parameters.add(folder.getDefaultBaseType());
 
-    Logger.debug(this, "Upserting Folder: " + folder.getPath());
+    Logger.debug(this, () -> "Upserting Folder: " + folder.getPath());
 
     upsertContentletCommand.execute(new DotConnect(), replacements, parameters.toArray());
 

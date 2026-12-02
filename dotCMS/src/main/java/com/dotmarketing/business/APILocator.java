@@ -269,7 +269,7 @@ public class APILocator extends Locator<APIIndex> {
 
 				try {
 
-					Logger.debug(APILocator.class, "Destroying resource: " + closeable);
+					Logger.debug(APILocator.class, () -> "Destroying resource: " + closeable);
 					closeable.close();
 				} catch (IOException e) {
 

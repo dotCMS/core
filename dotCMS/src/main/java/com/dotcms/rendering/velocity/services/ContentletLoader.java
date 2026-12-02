@@ -597,7 +597,7 @@ public class ContentletLoader implements DotLoader {
     @SuppressWarnings("unchecked")
     public List<Contentlet> sortContentlets(List<Contentlet> contentletList, String sortBy) {
 
-        Logger.debug(this.getClass(), "I'm ordering by " + sortBy);
+        Logger.debug(this.getClass(), () -> "I'm ordering by " + sortBy);
 
         if (sortBy.equals("tree_order")) {
             Collections.sort(contentletList, new WebAssetSortOrderComparator());
@@ -704,7 +704,7 @@ public class ContentletLoader implements DotLoader {
 
         final String liveWorkingLabel = getOrDefault(key.mode.showLive,()->"live",()->"working");
 
-        Logger.debug(this, String.format("DotResourceLoader:\tWriting out contentlet \"%s\" inode = %s", liveWorkingLabel, inode));
+        Logger.debug(this, () -> String.format("DotResourceLoader:\tWriting out contentlet \"%s\" inode = %s", liveWorkingLabel, inode));
         if (null == contentlet) {
             throw new ResourceNotFoundException("cannot find content for: " + key);
         }

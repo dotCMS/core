@@ -246,7 +246,7 @@ public class ExportStarterUtil {
                     new DotConcurrentFactory.SubmitterConfigBuilder().poolSize(POOL_SIZE.get()).maxPoolSize(MAX_POOL_SIZE.get()).queueCapacity(QUEUE_CAPACITY.get()).build());
             final CompletionService<List<FileEntry>> completionService = new ExecutorCompletionService<>(dotSubmitter);
             final List<Future<List<FileEntry>>> futures = new ArrayList<>();
-            Logger.debug(this, String.format("Generating Starter Data JSON files for %d database tables", dotcmsTables.size()));
+            Logger.debug(this, () -> String.format("Generating Starter Data JSON files for %d database tables", dotcmsTables.size()));
             for (final List<Class<?>> dotCMSTables : dotcmsTablesSubset) {
                 final Future<List<FileEntry>> future = completionService.submit(() -> this.getStarterDataAsJSON(dotCMSTables));
                 futures.add(future);
@@ -355,7 +355,7 @@ public class ExportStarterUtil {
         List<?> resultList;
         final ObjectMapper defaultObjectMapper = tableDataMapper();
         try {
-            Logger.debug(this, String.format("Retrieving data from tables: %s", dbTablesAsClasses));
+            Logger.debug(this, () -> String.format("Retrieving data from tables: %s", dbTablesAsClasses));
             for (final Class<?> clazz : dbTablesAsClasses) {
                 int i;
                 int step = EXPORTED_RECORDS_PAGE_SIZE;
@@ -514,7 +514,7 @@ public class ExportStarterUtil {
             contentAsJson = defaultObjectMapper.writeValueAsString(experiments);
             starterFiles.add(new FileEntry("Experiment" + JSON_FILE_EXT, contentAsJson));
 
-            Logger.debug(this, String.format("Additional exportable entries added = %d", starterFiles.size()));
+            Logger.debug(this, () -> String.format("Additional exportable entries added = %d", starterFiles.size()));
             Logger.debug(this, "Additional exportable JSON files have been generated successfully!");
         } catch (final Exception e) {
             Logger.error(this, e.getMessage(), e);

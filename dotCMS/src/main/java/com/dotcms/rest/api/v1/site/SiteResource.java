@@ -426,7 +426,7 @@ public class SiteResource implements Serializable {
           .rejectWhenNoUser(true)
           .init().getUser();
 
-        Logger.debug(this, "Switching to default host for user: " + user.getUserId());
+        Logger.debug(this, () -> "Switching to default host for user: " + user.getUserId());
 
         try {
             final Host host = siteHelper.switchToDefaultHost(request, user);
@@ -658,7 +658,7 @@ public class SiteResource implements Serializable {
                 .requiredPortlet(PortletID.SITES.toString())
                 .init().getUser();
 
-        Logger.debug(this, "Archiving site: " + siteId);
+        Logger.debug(this, () -> "Archiving site: " + siteId);
 
         final PageMode      pageMode      = PageMode.get(httpServletRequest);
         final Host site = pageMode.respectAnonPerms? this.siteHelper.getSite(user, siteId):
@@ -1100,7 +1100,7 @@ public class SiteResource implements Serializable {
             throw new IllegalArgumentException("Invalid site name format");
         }
 
-        Logger.debug(this, "Creating the site: " + newSiteForm);
+        Logger.debug(this, () -> "Creating the site: " + newSiteForm);
         newSite.setHostname(newSiteForm.getSiteName());
         if (UtilMethods.isSet(newSiteForm.getSiteThumbnail())) {
 
@@ -1466,7 +1466,7 @@ public class SiteResource implements Serializable {
             throw new IllegalArgumentException("siteName can not be Null");
         }
 
-        Logger.debug(this, "Updating the site: " + siteIdentifier +
+        Logger.debug(this, () -> "Updating the site: " + siteIdentifier +
                 ", with: " + newSiteForm);
 
         //Property need to update the siteName
