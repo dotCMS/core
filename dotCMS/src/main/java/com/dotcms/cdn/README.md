@@ -1,0 +1,23 @@
+# dotCDN invalidation
+
+Content invalidation adds Bunny cache-tag purges for full content identifiers to
+existing URL purges. Related pages/content keep their existing purge scope;
+with **Purge Contentlet** disabled, only related pages are purged by tag.
+Tag or URL failures make the invalidation result unsuccessful.
+
+Tag purging requires origin responses with `cdn-tag: <identifier>`, introduced
+in [core PR #38637](https://github.com/dotCMS/core/pull/38637). Keep
+`DOT_CDN_TAG_HEADER` enabled. Existing URL purges cover older, untagged entries.
+Site App secrets fall back to System Host when no site configuration exists.
+
+The **dotCDN Purge** workflow actionlet adds **Block on Failure**:
+
+- `false` (default, including missing, null, or blank values): asynchronous;
+  configuration, scheduling, and purge failures are logged without failing the workflow.
+  Unconfigured hosts retain the existing debug-level skip.
+- `true`: synchronous; configuration errors, exceptions, and unsuccessful purge
+  results fail the workflow. This waits for the API result, not global edge eviction.
+
+Push-publish receiver invalidations also send identifier-tag purges. Configuring
+App secrets alone does not attach invalidation to every local publish; local
+publishing must execute the workflow actionlet.

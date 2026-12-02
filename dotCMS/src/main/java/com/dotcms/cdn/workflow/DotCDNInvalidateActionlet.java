@@ -21,9 +21,14 @@ import java.util.StringTokenizer;
 
 public class DotCDNInvalidateActionlet extends WorkFlowActionlet {
 
+    private enum FailureMode {
+        CONTINUE, BLOCK
+    }
+
     private static final long serialVersionUID = 1L;
     private static final String PURGE_CONTENTLET_PARAM = "purgeContentlet";
     private static final String PURGE_URL_PARAM = "purgeUrl";
+    private static final String BLOCK_ON_FAILURE_PARAM = "blockOnFailure";
 
     @Override
     public List<WorkflowActionletParameter> getParameters() {
@@ -32,6 +37,8 @@ public class DotCDNInvalidateActionlet extends WorkFlowActionlet {
                 "Purge Contentlet", "true", false));
         params.add(new WorkflowActionletParameter(PURGE_URL_PARAM,
                 "Additional Url(s) to Purge", "", false));
+        params.add(new WorkflowActionletParameter(BLOCK_ON_FAILURE_PARAM,
+                "Block on Failure", "false", false));
         return params;
     }
 
@@ -46,64 +53,87 @@ public class DotCDNInvalidateActionlet extends WorkFlowActionlet {
                 + "Use comma (,) as a delimiter.</br>"
                 + "<strong>Purge Contentlet:</strong> It creates a list of patterns that should "
                 + "be purged using the $contentlet object."
-                + "e.g. /dA/$contentlet.identifier/* or /dA/$contentlet.shortyInode/*";
+                + "e.g. /dA/$contentlet.identifier/* or /dA/$contentlet.shortyInode/*</br>"
+                + "<strong>Block on Failure:</strong> Defaults to false. When true, waits for the purge "
+                + "and fails the workflow if it fails.";
     }
 
     /**
-     * Purges the contentlet's CDN URLs, plus any extra URLs set on the action, when dotCDN is
-     * configured for the contentlet's site. The purge runs on a background thread, so a failure is
-     * logged and never fails the workflow action.
+     * Purges the contentlet's CDN URLs and identifier tags, plus any extra URLs set on the action.
+     * By default, purges run asynchronously and failures are logged. Block on Failure waits for
+     * the purge and fails the workflow on configuration errors or unsuccessful purge results.
      *
      * @param processor the {@link WorkflowProcessor} holding the contentlet the action runs on
-     * @param params the action's parameters: whether to purge the contentlet, and extra URLs
-     * @throws WorkflowActionFailureException if the action cannot be executed
+     * @param params whether to purge the contentlet, extra URLs, and whether to block on failure
+     * @throws WorkflowActionFailureException if Block on Failure is enabled and the purge fails
      */
     @Override
     public void executeAction(WorkflowProcessor processor,
             Map<String, WorkflowActionClassParameter> params)
             throws WorkflowActionFailureException {
 
-        final Contentlet contentlet = processor.getContentlet();
-        final String purgeUrls = params.get(PURGE_URL_PARAM).getValue();
-        final boolean isPurgeContentlet = Try.of(
-                () -> Boolean.parseBoolean(
-                        params.get(PURGE_CONTENTLET_PARAM).getValue().trim()))
-                .getOrElse(true);
-        final Host host = Try.of(() -> APILocator.getHostAPI()
-                .find(contentlet.getHost(), APILocator.systemUser(), false))
-                .getOrNull();
-        if (host == null) {
-            Logger.warn(this.getClass().getName(), "Contentlet Host is Null");
-            return;
+        final boolean blockOnFailure = Try.of(() -> Boolean.parseBoolean(
+                params.get(BLOCK_ON_FAILURE_PARAM).getValue().trim())).getOrElse(false);
+
+        try {
+            final Contentlet contentlet = processor.getContentlet();
+            final String purgeUrls = params.get(PURGE_URL_PARAM).getValue();
+            final String purgeContentlet = Try.of(() -> params.get(PURGE_CONTENTLET_PARAM).getValue())
+                    .getOrNull();
+
+            // Blocking mode must observe the purge result before the workflow continues.
+            if (blockOnFailure) {
+                purge(contentlet, purgeUrls, purgeContentlet, FailureMode.BLOCK);
+                return;
+            }
+
+            DotConcurrentFactory.getInstance().getSubmitter().submit(() -> {
+                Try.run(() -> purge(contentlet, purgeUrls, purgeContentlet, FailureMode.CONTINUE))
+                        .onFailure(e -> Logger.warn(this.getClass().getName(),
+                                "CDN purge failed; workflow is unaffected", e));
+            });
+        } catch (Exception e) {
+            if (blockOnFailure) {
+                throw new WorkflowActionFailureException("CDN purge failed", e);
+            }
+
+            Logger.warn(this.getClass().getName(),
+                    "Unable to schedule CDN purge; workflow will continue", e);
         }
+    }
+
+    private void purge(final Contentlet contentlet, final String purgeUrls, final String purgeContentlet,
+            final FailureMode failureMode) throws Exception {
+        final Host host = APILocator.getHostAPI()
+                .find(contentlet.getHost(), APILocator.systemUser(), false);
+        if (host == null) {
+            throw new WorkflowActionFailureException("CDN purge failed: contentlet host not found");
+        }
+
         if (!DotCDNAPI.isConfigured(host)) {
+            if (failureMode == FailureMode.BLOCK) {
+                throw new WorkflowActionFailureException(
+                        "dotCDN not configured for host: " + host.getHostname());
+            }
+
             Logger.debug(this.getClass().getName(),
                     "dotCDN not configured for host: " + host.getHostname() + ", skipping");
             return;
         }
-        final DotCDNAPI cdnApi = DotCDNAPI.api(host);
-        final List<String> urlsToPurge = new ArrayList<>();
 
-        if (!UtilMethods.isEmpty(purgeUrls)) {
-            urlsToPurge.addAll(parseUrlsParam(purgeUrls));
-        }
+        final DotCDNAPI cdnApi = DotCDNAPI.api(host);
+        final List<String> urlsToPurge = parseUrlsParam(purgeUrls);
+        final boolean isPurgeContentlet = Try.of(() -> Boolean.parseBoolean(purgeContentlet.trim()))
+                .getOrElse(true);
 
         Logger.debug(this, () -> "dotCDN purge for contentlet " + contentlet.getIdentifier()
                 + ", purge the contentlet itself: " + isPurgeContentlet);
-        if (isPurgeContentlet) {
-            DotConcurrentFactory.getInstance().getSubmitter().submit(() -> {
-                Try.of(() -> cdnApi.invalidateContentlet(contentlet, urlsToPurge))
-                        .onFailure(e -> Logger.warn(DotCDNInvalidateActionlet.class,
-                                "CDN purge failed for contentlet: "
-                                        + contentlet.getIdentifier() + " - " + e.getMessage()));
-            });
-        } else {
-            DotConcurrentFactory.getInstance().getSubmitter().submit(() -> {
-                Try.of(() -> cdnApi.invalidateRelatedPages(contentlet, urlsToPurge))
-                        .onFailure(e -> Logger.warn(DotCDNInvalidateActionlet.class,
-                                "CDN purge (related pages) failed for contentlet: "
-                                        + contentlet.getIdentifier() + " - " + e.getMessage()));
-            });
+        final boolean purged = isPurgeContentlet
+                ? cdnApi.invalidateContentlet(contentlet, urlsToPurge)
+                : cdnApi.invalidateRelatedPages(contentlet, urlsToPurge);
+        if (!purged) {
+            throw new WorkflowActionFailureException(
+                    "CDN purge incomplete for contentlet: " + contentlet.getIdentifier());
         }
     }
 

@@ -22,6 +22,7 @@ import io.vavr.control.Try;
 
 import javax.ws.rs.client.Client;
 import javax.ws.rs.client.Entity;
+import javax.ws.rs.core.HttpHeaders;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.io.UnsupportedEncodingException;
@@ -43,6 +44,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public class DotCDNAPIImpl implements DotCDNAPI {
+
+    private static final String CACHE_TAG_FIELD = "CacheTag";
 
     private static final Pattern URL_WITH_SCHEME = Pattern.compile("^[a-zA-Z][a-zA-Z0-9+.-]*://");
 
@@ -254,7 +257,9 @@ public class DotCDNAPIImpl implements DotCDNAPI {
                                     + e.getMessage()));
         });
 
-        return this.invalidate(urlsToPurge);
+        final boolean tagsPurged = invalidateTags(contentletList);
+        final boolean urlsPurged = this.invalidate(urlsToPurge);
+        return tagsPurged && urlsPurged;
     }
 
     @Override
@@ -267,14 +272,61 @@ public class DotCDNAPIImpl implements DotCDNAPI {
             urlsToPurge.addAll(urlsToPurgeParam);
         }
 
-        findPagesUsingContent(contentlet).forEach(contentletItem -> {
+        final List<Contentlet> relatedPages = findPagesUsingContent(contentlet);
+        relatedPages.forEach(contentletItem -> {
             Try.of(() -> urlsToPurge.addAll(createUrlsToPurgeForContentlet(contentletItem)))
                     .onFailure(e -> Logger.warn(this.getClass().getName(),
                             "Unable to create urls to purge based on the contentlet: "
                                     + e.getMessage()));
         });
 
-        return this.invalidate(urlsToPurge);
+        final boolean tagsPurged = invalidateTags(relatedPages);
+        final boolean urlsPurged = this.invalidate(urlsToPurge);
+        return tagsPurged && urlsPurged;
+    }
+
+    private boolean invalidateTags(final List<Contentlet> contentlets) {
+        // Match core's cdn-tag identifiers; blank tags must never reach the zone-purge endpoint.
+        final List<String> tags = contentlets.stream()
+                .map(Contentlet::getIdentifier)
+                .filter(tag -> tag != null && !tag.isBlank())
+                .distinct()
+                .collect(Collectors.toList());
+
+        boolean results = true;
+        for (final String tag : tags) {
+            Logger.debug(this.getClass().getName(), "Purging cache tag: " + tag);
+
+            final CircuitBreakerUrl.Response<String> response = Try.of(() ->
+                    this.urlBuilder(invalidateAllUrl())
+                            .setMethod(Method.POST)
+                            .setHeaders(Map.of("AccessKey", accessKey,
+                                    HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON,
+                                    HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON))
+                            .setRawData(new JSONObject(Map.of(CACHE_TAG_FIELD, tag)).toString())
+                            .setThrowWhenError(false)
+                            .build()
+                            .doResponse()
+            ).getOrNull();
+
+            if (response == null) {
+                Logger.warn(this.getClass().getName(), "Tag purge failed (no response) for: " + tag);
+                results = false;
+                continue;
+            }
+
+            if (!CircuitBreakerUrl.isSuccessResponse(response.getStatusCode())) {
+                Logger.warn(this.getClass().getName(),
+                        "Tag purge failed for: " + tag
+                                + " - HTTP " + response.getStatusCode()
+                                + " - " + response.getResponse());
+                results = false;
+                continue;
+            }
+
+            Logger.debug(this.getClass().getName(), "Tag purge successful for: " + tag);
+        }
+        return results;
     }
 
     /**

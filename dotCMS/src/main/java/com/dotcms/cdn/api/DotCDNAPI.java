@@ -71,14 +71,14 @@ public interface DotCDNAPI {
     boolean invalidate(final List<String> urls);
 
     /**
-     * Invalidate all urls related to the contentlet
+     * Invalidate URLs and identifier cache tags related to the contentlet.
      * @param contentlet {@link Contentlet}
      * @return boolean
      */
     boolean invalidateContentlet(final Contentlet contentlet);
 
     /**
-     * Invalidate all urls related to the contentlet, in addition can pass extra urls to purge
+     * Invalidate related URLs and identifier cache tags, plus any extra URLs to purge.
      * @param contentlet {@link Contentlet}
      * @param urlsToPurge {@link List}
      * @return boolean
@@ -86,7 +86,7 @@ public interface DotCDNAPI {
     boolean invalidateContentlet(final Contentlet contentlet, final List<String> urlsToPurge);
 
     /**
-     * Invalidate all pages urls related to the contentlet, in addition can pass extra urls to purge
+     * Invalidate related pages by URL and identifier cache tag, plus any extra URLs to purge.
      * @param contentlet {@link Contentlet}
      * @param urlsToPurge {@link List}
      * @return boolean
