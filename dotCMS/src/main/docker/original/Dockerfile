@@ -184,6 +184,27 @@ RUN cat /tmp/emudhra/blocked.certs >> /java/lib/security/blocked.certs && \
 # the pure-JVM engine and VipsParityTest self-skips - so this must be explicit.
 RUN /usr/local/libvips/share/verify-libvips.sh
 
+# The entrypoint keeps libvips off Highway's SVE targets, which give false colours on
+# 256-bit SVE CPUs (/srv/37-set-libvips-defaults.sh explains why). Fail the build if
+# that default no longer does it (the entrypoint stopped sourcing the script, the
+# script is gone, or a Highway upgrade renumbered the target bits) or if vips can no
+# longer report its targets. The SVE check only
+# bites on builders whose CPU (or QEMU) has SVE; elsewhere no SVE target is
+# supported and it passes.
+RUN bash -euo pipefail -c ' \
+    if ! grep -qx "source /srv/37-set-libvips-defaults.sh" /srv/entrypoint.sh; then \
+        echo "/srv/entrypoint.sh no longer sources 37-set-libvips-defaults.sh" >&2; exit 1; \
+    fi; \
+    source /srv/37-set-libvips-defaults.sh; \
+    supported="$(/usr/local/libvips/bin/vips --targets | sed -n "s/^supported targets: *//p")"; \
+    if [ -z "$supported" ]; then \
+        echo "vips --targets listed no supported targets; cannot verify the SVE default" >&2; exit 1; \
+    fi; \
+    case " $supported " in \
+        *" SVE"*) echo "libvips still dispatches to an SVE target ($supported); the VIPS_VECTOR default is missing or no longer matches Highway target bits" >&2; exit 1 ;; \
+    esac; \
+    echo "libvips SIMD targets: $supported"'
+
 USER $USER_UID:$USER_GID
 ENV JAVA_HOME="/java"
 ENV PATH=$PATH:/java/bin:/usr/local/libvips/bin
