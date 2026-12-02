@@ -481,7 +481,14 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
             copy[n] = copyOf(((Object[]) value)[n], copies);
             fitsType &= copy[n] == null || type.isInstance(copy[n]);
         }
-        return fitsType ? Arrays.copyOf(copy, length, (Class<? extends Object[]>) value.getClass()) : copy;
+        if (!fitsType || value.getClass() == Object[].class)
+        {
+            return copy;
+        }
+        // Recorded again so the next time this array is met it gets the typed copy, not the array of objects
+        final Object[] typed = Arrays.copyOf(copy, length, (Class<? extends Object[]>) value.getClass());
+        copies.put(value, typed);
+        return typed;
     }
 
     /**

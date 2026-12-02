@@ -480,6 +480,39 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
+     * An array a model object's value holds twice is copied once: both places in the copy hold the same copied array,
+     * of the original's type, and an outer array of that type keeps its type too. An array of objects that holds
+     * itself is copied as an array that holds its copy.
+     */
+    @Test
+    public void array_held_twice_is_copied_once_with_its_type() throws Exception {
+        final String[] row = {"s"};
+        final Contentlet content = new Contentlet();
+        content.getMap().put("grid", new String[][] {row, row});
+        content.getMap().put("rows", new ArrayList<>(List.of(row, row)));
+        final Object[] loop = new Object[1];
+        loop[0] = loop;
+        content.getMap().put("loop", loop);
+
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("c", content);
+        VelocityUtil.eval("#set($grid = $c.get('grid'))#set($rows = $c.get('rows'))"
+                + "#set($loop = $c.get('loop'))", ctx);
+
+        final Object grid = ctx.get("grid");
+        assertTrue("copy: " + grid, grid instanceof String[][]);
+        assertNotSame(row, ((String[][]) grid)[0]);
+        assertSame(((String[][]) grid)[0], ((String[][]) grid)[1]);
+        final List<?> rows = (List<?>) ctx.get("rows");
+        assertTrue("copy: " + rows.get(0), rows.get(0) instanceof String[]);
+        assertNotSame(row, rows.get(0));
+        assertSame(rows.get(0), rows.get(1));
+        final Object[] loopCopy = (Object[]) ctx.get("loop");
+        assertNotSame(loop, loopCopy);
+        assertSame(loopCopy, loopCopy[0]);
+    }
+
+    /**
      * With the switch on, template code changes model objects as it did before.
      */
     @Test
