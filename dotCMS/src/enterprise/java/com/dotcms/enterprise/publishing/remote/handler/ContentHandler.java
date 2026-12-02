@@ -1839,7 +1839,8 @@ public class ContentHandler implements IHandler {
 	 * field, would lose the metadata stored for it, custom attributes included. Those fields keep
 	 * what is stored when it holds metadata generated from the binary, full metadata included.
 	 * When it holds only custom attributes, as right after check-in, their metadata is generated
-	 * from the binary and merged with those attributes. Generation happens before the replacement
+	 * from the binary and merged with those attributes, and kept as stored when the binary
+	 * cannot be read, so generation skips the field. Generation happens before the replacement
 	 * because the file system storage does not overwrite a metadata file that already exists.
 	 *
 	 * @param contentlet       the {@link Contentlet} version just checked in
@@ -1859,28 +1860,32 @@ public class ContentHandler implements IHandler {
                         && null != contentlet.get(fieldVar))
                 .collect(Collectors.toSet());
         final Map<String, Metadata> metadata = new HashMap<>(binariesMetadata);
-        final Set<String> fieldsToGenerate = new HashSet<>();
+        final Map<String, Metadata> storedToGenerate = new HashMap<>();
         for (final String fieldVar : fieldsWithoutBundleMetadata) {
             final Metadata stored = fileMetadataAPI.getFullMetadataNoCache(contentlet, fieldVar);
             if (hasGeneratedMetadata(stored)) {
                 metadata.put(fieldVar, stored);
             } else {
-                fieldsToGenerate.add(fieldVar);
+                // a HashMap, because there may be nothing stored for the field
+                storedToGenerate.put(fieldVar, stored);
             }
         }
-        if (!fieldsToGenerate.isEmpty()) {
+        if (!storedToGenerate.isEmpty()) {
             final ContentletMetadata current;
             try {
                 current = fileMetadataAPI.generateContentletMetadata(contentlet);
             } catch (final IOException e) {
                 throw new DotDataException(e);
             }
-            for (final String fieldVar : fieldsToGenerate) {
+            for (final Map.Entry<String, Metadata> entry : storedToGenerate.entrySet()) {
+                final String fieldVar = entry.getKey();
                 final Metadata generated = null != current.getFullMetadataMap().get(fieldVar)
                         ? current.getFullMetadataMap().get(fieldVar)
                         : current.getBasicMetadataMap().get(fieldVar);
-                if (null != generated) {
-                    metadata.put(fieldVar, generated);
+                // generation skips a field whose binary cannot be read: keep what is stored
+                final Metadata kept = null != generated ? generated : entry.getValue();
+                if (null != kept) {
+                    metadata.put(fieldVar, kept);
                 }
             }
         }

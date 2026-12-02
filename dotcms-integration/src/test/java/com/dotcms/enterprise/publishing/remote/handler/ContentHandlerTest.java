@@ -630,6 +630,45 @@ public class ContentHandlerTest {
 
     /**
      * Method to test: {@link ContentHandler#persistMetadata(Contentlet, Map)}
+     * Given scenario: A saved item's binary field holds only a custom attribute in storage, as
+     * right after check-in, so its metadata has to be generated, but the binary file cannot be
+     * read, so generation skips the field. The bundle's metadata map has no entry for it.
+     * Expected Result: What was stored for the field before the call is still stored after it.
+     */
+    @Test
+    public void TEST_FIELD_WHOSE_BINARY_CANNOT_BE_READ_KEEPS_STORED_METADATA() throws Exception {
+        final ContentType contentType = binaryContentType();
+        final FileMetadataAPI metadataAPI = APILocator.getFileMetadataAPI();
+        File binary = null;
+        try {
+            final Contentlet item = persistedSource(contentType, "receiver binary");
+            // indexing generates metadata on another thread, so it must be done before the test
+            // writes the metadata it starts from
+            assertTrue("The item must be indexed",
+                    APILocator.getContentletAPI().isInodeIndexed(item.getInode(), 30));
+            metadataAPI.setMetadata(item, Map.of(BINARY_VAR, new Metadata(BINARY_VAR,
+                    Map.of(Metadata.CUSTOM_PROP_PREFIX + "focalpoint", "0.25,0.75"))));
+            final Map<String, Serializable> before = metadataAPI.getFullMetadataNoCache(item,
+                    BINARY_VAR).getMap();
+            binary = item.getBinary(BINARY_VAR);
+            assertTrue("The binary file must be made unreadable",
+                    binary.setReadable(false, false) && !binary.canRead());
+
+            handlerFor(new File("ct-bundle-" + UUIDGenerator.shorty())).persistMetadata(item, Map.of());
+
+            final Metadata stored = metadataAPI.getFullMetadataNoCache(item, BINARY_VAR);
+            assertNotNull("The item's stored metadata must be kept", stored);
+            assertEquals("Everything stored before the call must be kept", before, stored.getMap());
+        } finally {
+            if (null != binary) {
+                binary.setReadable(true, false);
+            }
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#persistMetadata(Contentlet, Map)}
      * Given scenario: A saved item's binary field was indexed when its metadata was generated, so
      * full metadata is stored for it, with a custom attribute. The field is then made not indexed,
      * so generation now treats it as a basic-metadata field, and the bundle's metadata map has no
