@@ -251,7 +251,8 @@ public class PublisherQueueJob implements StatefulJob {
 	 * queue for good. The pass counts one attempt for it and, once the attempts reach {@link #MAX_NUM_TRIES},
 	 * finalizes it as {@link Status#FAILED_TO_PUBLISH} (#36343). Two cases are left alone: an audit kept by a
 	 * server that is receiving the bundle, which never has endpoints to ask, and a bundle with queue rows
-	 * scheduled for later, whose push would be deleted by finalizing it.
+	 * scheduled for later, whose push would be deleted by finalizing it. A due bundle that has an enabled
+	 * endpoint to be sent to now is also left alone, because the send loop counts that attempt itself.
 	 *
 	 * @param bundlesInQueue The list of bundles that are currently in the publishing queue.
 	 *
@@ -276,10 +277,18 @@ public class PublisherQueueJob implements StatefulJob {
 						// No endpoint could be asked, so updateBundleStatus() would read "0 publishing out
 						// of 0 endpoints" as "publishing everywhere" and park the bundle for good (#36343).
 						// A receiving server's own audit is skipped, as it never has endpoints to ask, and
-						// a push scheduled for later is kept, since it is not due to be sent yet.
+						// a push scheduled for later is kept, since it is not due to be sent yet. A due bundle
+						// that has an enabled endpoint to be sent to now is left to the send loop below, which
+						// counts its own attempt, so the audit pass does not use up its last one first.
 						if (hasFutureScheduledQueueRows(bundleAudit.getBundleId())) {
 							Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
 									+ "' has no endpoint to poll but is scheduled for later, leaving it as is");
+							continue;
+						}
+						if (isBundleInQueue(bundleAudit.getBundleId(), bundlesInQueue)
+								&& hasEnabledSendTarget(bundleAudit.getBundleId())) {
+							Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
+									+ "' has no endpoint to poll but will be sent this run, leaving it as is");
 							continue;
 						}
 						PushPublishLogger.log(this.getClass(), "Status Update: no endpoint to poll for bundle '"
@@ -378,6 +387,33 @@ public class PublisherQueueJob implements StatefulJob {
 					.anyMatch(element -> element.getPublishDate() != null && element.getPublishDate().after(now));
 		} catch (final Exception e) {
 			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
+					+ ExceptionUtil.getErrorMessage(e));
+			return true;
+		}
+	}
+
+	/**
+	 * Tells whether the bundle has an enabled endpoint to be sent to right now. The send loop picks its
+	 * targets from the environments the bundle belongs to at this moment, not from the endpoints its audit
+	 * remembers, so a bundle pushed again to a new environment can be sent while its audit only tracks
+	 * endpoints that no longer exist. If the lookup fails, the bundle is treated as having a target, so
+	 * nothing is counted or finalized on a guess.
+	 *
+	 * @param bundleId the bundle to look for
+	 * @return {@code true} if one of the bundle's environments has an enabled endpoint, or the lookup failed
+	 */
+	private boolean hasEnabledSendTarget(final String bundleId) {
+		try {
+			for (final Environment environment : environmentAPI.findEnvironmentsByBundleId(bundleId)) {
+				final List<PublishingEndPoint> endpoints =
+						publisherEndPointAPI.findSendingEndPointsByEnvironment(environment.getId());
+				if (UtilMethods.isSet(endpoints) && endpoints.stream().anyMatch(PublishingEndPoint::isEnabled)) {
+					return true;
+				}
+			}
+			return false;
+		} catch (final Exception e) {
+			Logger.warn(this, "Unable to read the endpoints of bundle '" + bundleId + "': "
 					+ ExceptionUtil.getErrorMessage(e));
 			return true;
 		}
