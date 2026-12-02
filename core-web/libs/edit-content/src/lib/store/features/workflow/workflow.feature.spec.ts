@@ -403,12 +403,6 @@ describe('WorkflowFeature', () => {
     });
 
     describe('computed properties', () => {
-        // The top-bar "select a workflow" banner is gone; the sidebar's workflow selector
-        // decides from workflowSelectionState instead (#38648).
-        it('should no longer expose showSelectWorkflowWarning', () => {
-            expect('showSelectWorkflowWarning' in store).toBe(false);
-        });
-
         // Options of the single select shown when 2+ schemes are usable (#38648).
         describe('workflowSelectOptions', () => {
             // Developer, 2026-12-01 (bug 2): the same order as the assign multiselect, which the

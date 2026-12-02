@@ -9,7 +9,7 @@ import {
 } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { of, Subject } from 'rxjs';
-import { Mock, vi } from 'vitest';
+import { afterEach, Mock, vi } from 'vitest';
 
 import { fakeAsync, tick } from '@angular/core/testing';
 
@@ -218,6 +218,9 @@ describe('LocalesFeature', () => {
             store.updateContent({ identifier: '123', languageId: 1 } as DotCMSContentlet);
         });
 
+        // The remembered scheme lives in localStorage: clear it whatever a test does.
+        afterEach(() => localStorage.clear());
+
         it('should delegate a translated-locale switch to the host', fakeAsync(() => {
             spectator.flushEffects();
             store.switchLocale(MOCK_LANGUAGES[1]);
@@ -287,7 +290,6 @@ describe('LocalesFeature', () => {
                 })
             );
             const blogsId = twoSchemes[1].scheme.id;
-            localStorage.clear();
             rememberWorkflowScheme(CONTENT_TYPE_MOCK.id, blogsId);
             store.setContentType(CONTENT_TYPE_MOCK);
             workflowActionService.getDefaultActions.mockReturnValue(of(twoSchemes));
@@ -301,7 +303,6 @@ describe('LocalesFeature', () => {
 
             expect(store.initialContentletState()).toEqual('copy');
             expect(store.currentSchemeId()).toBe(blogsId);
-            localStorage.clear();
         }));
 
         it('should open dialog, update state for untranslated locale doing manual copy', fakeAsync(() => {

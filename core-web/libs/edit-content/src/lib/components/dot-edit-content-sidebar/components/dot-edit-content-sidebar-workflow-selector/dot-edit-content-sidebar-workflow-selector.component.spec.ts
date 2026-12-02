@@ -3,6 +3,8 @@ import { expect, vi } from 'vitest';
 
 import { SelectItem } from 'primeng/api';
 import { ButtonDirective } from 'primeng/button';
+import { ConfirmDialog } from 'primeng/confirmdialog';
+import { Dialog } from 'primeng/dialog';
 import { MultiSelect } from 'primeng/multiselect';
 import { Select } from 'primeng/select';
 
@@ -151,7 +153,8 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
             expect(assignSpy).toHaveBeenCalledTimes(1);
             expect(assignSpy).toHaveBeenCalledWith([SYSTEM.id, BLOGS.id]);
-            expect(spectator.query('p-dialog, p-confirmdialog')).toBeNull();
+            expect(spectator.query(Dialog)).toBeNull();
+            expect(spectator.query(ConfirmDialog)).toBeNull();
         });
 
         // When loading the options fails, the store reports the error and leaves the list

@@ -95,12 +95,25 @@ export const getContentletStateFromStatus = (status: {
  */
 export const WORKFLOW_SCHEME_STORAGE_KEY = 'dotcms.edit-content.workflow-schemes';
 
-/** Reads the remembered schemes; unreadable or unavailable storage counts as none. */
+/**
+ * Reads the remembered schemes; unreadable or unavailable storage counts as none, and an entry
+ * whose value is not a scheme id (an old or hand-edited value) is left out.
+ */
 const readRememberedWorkflowSchemes = (): Record<string, string> => {
     try {
-        const stored = JSON.parse(localStorage.getItem(WORKFLOW_SCHEME_STORAGE_KEY) ?? '{}');
+        const stored: unknown = JSON.parse(
+            localStorage.getItem(WORKFLOW_SCHEME_STORAGE_KEY) ?? '{}'
+        );
 
-        return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+        if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+            return {};
+        }
+
+        return Object.fromEntries(
+            Object.entries(stored).filter(
+                (entry): entry is [string, string] => typeof entry[1] === 'string'
+            )
+        );
     } catch {
         return {};
     }

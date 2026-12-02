@@ -43,6 +43,16 @@ import {
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
+/** Logged when the Workflows portlet access check fails; the link to it is then hidden. */
+const PORTLET_ACCESS_CHECK_FAILED =
+    '[edit-content] The access check for the ' +
+    WORKFLOW_SCHEMES_PORTLET_ID +
+    ' portlet failed; the link to it is hidden.';
+
+/** Logged when the content-type write permission check fails; assigning is then allowed. */
+const WRITE_PERMISSION_CHECK_FAILED =
+    '[edit-content] The content-type write permission check failed; the save decides.';
+
 /** The workflow part of the state, as reloaded after assigning schemes to the content type. */
 type ReloadedWorkflow = Pick<
     EditContentState,
@@ -304,7 +314,8 @@ export function withWorkflowSelection() {
                     /**
                      * Asks once whether the user can open the Workflows portlet, so the
                      * `no-actions` message links to it only for users who can. A failed check
-                     * counts as no access: the plain message is shown, with no error.
+                     * counts as no access: the plain message is shown, with no error toast, and
+                     * the failure is logged to the console.
                      */
                     loadWorkflowSchemesPortletAccess: rxMethod<void>(
                         pipe(
@@ -321,10 +332,12 @@ export function withWorkflowSelection() {
                                                 patchState(store, {
                                                     canAccessWorkflowSchemes: canAccess
                                                 }),
-                                            error: () =>
+                                            error: (error: unknown) => {
+                                                console.warn(PORTLET_ACCESS_CHECK_FAILED, error);
                                                 patchState(store, {
                                                     canAccessWorkflowSchemes: false
-                                                })
+                                                });
+                                            }
                                         })
                                     );
                             })
@@ -335,7 +348,7 @@ export function withWorkflowSelection() {
                      * Asks once whether the user may edit content types (STRUCTURES write), so
                      * the assign controls start disabled, with no request, for users who may not.
                      * A failed check, or an answer without STRUCTURES, counts as allowed: the
-                     * save's 403 still decides.
+                     * save's 403 still decides. A failed check is logged to the console.
                      */
                     loadContentTypeWritePermission: rxMethod<void>(
                         pipe(
@@ -366,8 +379,10 @@ export function withWorkflowSelection() {
                                                     permissions?.[PermissionsType.STRUCTURES]
                                                         ?.canWrite !== false
                                             }),
-                                        error: () =>
-                                            patchState(store, { canEditContentTypes: true })
+                                        error: (error: unknown) => {
+                                            console.warn(WRITE_PERMISSION_CHECK_FAILED, error);
+                                            patchState(store, { canEditContentTypes: true });
+                                        }
                                     })
                                 );
                             })

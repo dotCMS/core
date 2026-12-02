@@ -178,6 +178,32 @@ describe('Workflow Utils', () => {
             expect(getRememberedWorkflowScheme('type-a')).toBeNull();
         });
 
+        // Arca's review: an old or hand-edited value must not pass a non-string id on.
+        it('should ignore a remembered value that is not a scheme id', () => {
+            localStorage.setItem(
+                WORKFLOW_SCHEME_STORAGE_KEY,
+                JSON.stringify({ 'type-a': 42, 'type-b': { id: 'x' }, 'type-c': 'blogs-id' })
+            );
+
+            expect(getRememberedWorkflowScheme('type-a')).toBeNull();
+            expect(getRememberedWorkflowScheme('type-b')).toBeNull();
+            expect(getRememberedWorkflowScheme('type-c')).toBe('blogs-id');
+        });
+
+        it('should drop non-string entries when remembering another scheme', () => {
+            localStorage.setItem(
+                WORKFLOW_SCHEME_STORAGE_KEY,
+                JSON.stringify({ 'type-a': 42, 'type-c': 'blogs-id' })
+            );
+
+            rememberWorkflowScheme('type-b', 'system-id');
+
+            expect(JSON.parse(localStorage.getItem(WORKFLOW_SCHEME_STORAGE_KEY) ?? '{}')).toEqual({
+                'type-b': 'system-id',
+                'type-c': 'blogs-id'
+            });
+        });
+
         it('should not throw when storage is unavailable', () => {
             vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
                 throw new Error('QuotaExceededError');

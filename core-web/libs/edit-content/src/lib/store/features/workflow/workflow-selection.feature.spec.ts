@@ -6,9 +6,14 @@ import {
     withMethods,
     withState
 } from '@ngrx/signals';
-import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
+import {
+    createServiceFactory,
+    mockProvider,
+    SpectatorService,
+    SpyObject
+} from '@openng/spectator/vitest';
 import { NEVER, of, Subject, throwError } from 'rxjs';
-import { expect, Mock, vi } from 'vitest';
+import { afterEach, expect, Mock, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, signal } from '@angular/core';
@@ -49,7 +54,8 @@ import {
 import {
     getRememberedWorkflowScheme,
     parseCurrentActions,
-    parseWorkflows
+    parseWorkflows,
+    WORKFLOW_SCHEMES_PORTLET_ID
 } from '../../../utils/workflows.utils';
 import { EditContentState, initialRootState } from '../../edit-content.store';
 import { withLock } from '../lock/lock.feature';
@@ -141,14 +147,11 @@ describe('WorkflowSelectionFeature', () => {
             MessageService
         ],
         providers: [
-            {
-                provide: DotMessageService,
-                useValue: {
-                    get: vi.fn((key: string, ...args: string[]) =>
-                        args.length ? `${key}:${args.join(',')}` : key
-                    )
-                }
-            },
+            mockProvider(DotMessageService, {
+                get: vi.fn((key: string, ...args: string[]) =>
+                    args.length ? `${key}:${args.join(',')}` : key
+                )
+            }),
             {
                 provide: EDIT_CONTENT_HOST,
                 useValue: { reportLockChanged: vi.fn() }
@@ -348,6 +351,25 @@ describe('WorkflowSelectionFeature', () => {
             expect(dotHttpErrorManagerService.handle).not.toHaveBeenCalled();
         });
 
+        // Arca's review: a failed check must be told apart from a user who may edit types.
+        describe('when the check fails', () => {
+            afterEach(() => vi.restoreAllMocks());
+
+            it('should log the error before allowing the assign', () => {
+                const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+                const error = new HttpErrorResponse({ status: 500 });
+                dotCurrentUserService.getUserPermissions.mockReturnValue(throwError(() => error));
+
+                setup(NEW_UNASSIGNED);
+
+                expect(warn).toHaveBeenCalledTimes(1);
+                expect(warn).toHaveBeenCalledWith(
+                    expect.stringContaining('content-type write permission'),
+                    error
+                );
+            });
+        });
+
         it('should offer to assign when the current user cannot be read, leaving the 403 to decide', () => {
             dotCurrentUserService.getCurrentUser.mockReturnValue(
                 throwError(() => new HttpErrorResponse({ status: 500 }))
@@ -517,6 +539,25 @@ describe('WorkflowSelectionFeature', () => {
             setup(NO_ACTIONS);
 
             expect(store.canAccessWorkflowSchemes()).toBe(false);
+        });
+
+        // Arca's review: hiding the link is fine, but why it is missing should be traceable.
+        describe('when the check fails', () => {
+            afterEach(() => vi.restoreAllMocks());
+
+            it('should log the error with the portlet id', () => {
+                const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+                const error = new HttpErrorResponse({ status: 500 });
+                dotCurrentUserService.hasAccessToPortlet.mockReturnValue(throwError(() => error));
+
+                setup(NO_ACTIONS);
+
+                expect(warn).toHaveBeenCalledTimes(1);
+                expect(warn).toHaveBeenCalledWith(
+                    expect.stringContaining(WORKFLOW_SCHEMES_PORTLET_ID),
+                    error
+                );
+            });
         });
     });
 
@@ -930,6 +971,41 @@ describe('WorkflowSelectionFeature', () => {
             expect(store.currentContentActions()).toEqual({});
             expect(store.isAssigningWorkflow()).toBe(false);
             expect(messageService.add).not.toHaveBeenCalled();
+        });
+
+        // Arca's review: the early return and a failed fetch of the raw type.
+        it('should do nothing for an empty list of schemes', () => {
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([]);
+
+            expect(dotContentTypeService.getContentType).not.toHaveBeenCalled();
+            expect(dotContentTypeService.updateContentType).not.toHaveBeenCalled();
+            expect(store.isAssigningWorkflow()).toBe(false);
+        });
+
+        it('should do nothing without a content type', () => {
+            setup({ ...NEW_UNASSIGNED, contentType: null });
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(dotContentTypeService.getContentType).not.toHaveBeenCalled();
+            expect(dotContentTypeService.updateContentType).not.toHaveBeenCalled();
+            expect(store.isAssigningWorkflow()).toBe(false);
+        });
+
+        it('should report a failed fetch of the raw content type and stay in assign', () => {
+            const error = new HttpErrorResponse({ status: 500 });
+            dotContentTypeService.getContentType.mockReturnValue(throwError(() => error));
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            expect(dotHttpErrorManagerService.handle).toHaveBeenCalledWith(error);
+            expect(dotContentTypeService.updateContentType).not.toHaveBeenCalled();
+            expect(store.workflowSelectionState()).toBe('assign');
+            expect(store.workflowAssign.denied()).toBe(false);
+            expect(store.isAssigningWorkflow()).toBe(false);
         });
 
         it('should switch to assign-denied on a 403, without a toast or a reload', () => {
