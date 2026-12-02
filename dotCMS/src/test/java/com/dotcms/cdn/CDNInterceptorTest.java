@@ -89,4 +89,24 @@ class CDNInterceptorTest {
 
         verify(request, never()).getHeader(anyString());
     }
+
+    /**
+     * Only headers on the list of ones known to be safe have their value read and logged. Any
+     * other header, such as a custom token header nobody thought to list, is never read, so its
+     * value cannot reach the log.
+     */
+    @Test
+    void intercept_debugSwitchOnWithTheParameter_readsOnlyHeadersKnownToBeSafe() {
+        Config.setProperty(DEBUG_HEADERS, true);
+        when(request.getParameter("recordDotHeaders")).thenReturn("true");
+        when(request.getHeaderNames()).thenReturn(Collections.enumeration(
+                java.util.List.of("X-Forwarded-For", "X-Api-Token", "Referer")));
+        when(request.getHeader("X-Forwarded-For")).thenReturn("203.0.113.7");
+
+        interceptor.intercept(request, response);
+
+        verify(request).getHeader("X-Forwarded-For");
+        verify(request, never()).getHeader("X-Api-Token");
+        verify(request, never()).getHeader("Referer");
+    }
 }
