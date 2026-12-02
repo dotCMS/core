@@ -12,7 +12,7 @@ switch the current scheme (AC-010, test id `sidebar-workflow-switch`).
 | `contentTypeName` | `string` | `{0}` in the assign message |
 | `assignOptions` | `DotCMSWorkflow[]` | multiselect options, shown as given |
 | `assignOptionsLoading` | `boolean` | multiselect `loading` |
-| `assigning` | `boolean` | Assign button `loading` + disabled (the button is also disabled in `assign-denied`) |
+| `assigning` | `boolean` | Assign button `loading` + disabled, and the multiselect disabled, so the pick can't change mid-save (both are also disabled in `assign-denied`) |
 | `selectOptions` | `SelectItem[]` | `{ value: schemeId, label: name }` |
 | `canAccessWorkflowSchemes` | `boolean \| null` | link only when `true` |
 | `selectedSchemeId` | `string \| null` | the current scheme when switching; with a value the select shows it and the notice is left out |

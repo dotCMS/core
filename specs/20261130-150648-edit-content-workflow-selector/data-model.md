@@ -57,6 +57,12 @@ status scheme. Unreadable or unavailable storage counts as nothing remembered.
 - `assign` → Assign → 403 → `assign-denied` (sticky for that type id); computed `isWorkflowAssignRejected` is true,
   so the notice is soft red (an up-front denial stays yellow).
 - `assign` → Assign → other error → stays `assign`, error toast.
+- Assign in flight → the editor moves to another content type (the dialog reuses the store) → the late result only
+  sets `status: IDLE`; it doesn't change the new type, and a late 403 doesn't deny it.
+- The options load ignores a repeat call while LOADING or LOADED for the same type (checked before `switchMap`), so
+  opening the multiselect during the automatic load doesn't cancel it.
+- The assign PUT leaves out `systemActionMappings` (GET returns objects; the save reads action ids), so the backend
+  keeps the type's mappings.
 - `select` → choose → `setSelectedWorkflow(id)` (remembered for the type) → `ok` or `no-actions`.
 - `ok` with `canSwitchWorkflow` → choose another scheme → `setSelectedWorkflow(id)` → actions and step follow it.
 - `no-actions` → (effect) portlet access loaded once.

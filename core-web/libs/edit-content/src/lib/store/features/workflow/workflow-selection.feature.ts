@@ -15,7 +15,7 @@ import { computed, effect, inject, Signal, untracked } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
 
-import { catchError, exhaustMap, map, switchMap } from 'rxjs/operators';
+import { catchError, exhaustMap, filter, map, switchMap } from 'rxjs/operators';
 
 import {
     DotContentTypeService,
@@ -382,18 +382,23 @@ export function withWorkflowSelection() {
                      */
                     loadWorkflowSchemeOptions: rxMethod<void>(
                         pipe(
-                            switchMap(() => {
-                                const contentType = store.contentType();
+                            // Checked before switchMap, so a call while the options load (the
+                            // multiselect opened during the automatic load) is dropped instead
+                            // of cancelling the running request; another content type still
+                            // replaces it.
+                            map(() => store.contentType()),
+                            filter((contentType): contentType is DotCMSContentType => {
                                 const assign = store.workflowAssign();
-
                                 const isSameType = assign.contentTypeId === contentType?.id;
                                 const isLoadingOrLoaded =
                                     assign.optionsStatus === ComponentStatus.LOADING ||
                                     assign.optionsStatus === ComponentStatus.LOADED;
 
-                                if (!contentType || (isSameType && isLoadingOrLoaded)) {
-                                    return EMPTY;
-                                }
+                                return !!contentType && !(isSameType && isLoadingOrLoaded);
+                            }),
+                            switchMap((contentType) => {
+                                const assign = store.workflowAssign();
+                                const isSameType = assign.contentTypeId === contentType.id;
 
                                 patchState(store, {
                                     workflowAssign: {
@@ -443,7 +448,9 @@ export function withWorkflowSelection() {
                      * If only that reload fails, the copy still gets the schemes and the toast
                      * shows, and the reload error is reported.
                      * A 403 on the save means the user may not edit the type: the state becomes
-                     * `assign-denied`. A second call while one is running is ignored.
+                     * `assign-denied`. A second call while one is running is ignored. A result
+                     * that arrives after the editor moved to another content type only stops the
+                     * saving flag.
                      *
                      * @param schemeIds The ids of the schemes to assign.
                      */
@@ -455,6 +462,11 @@ export function withWorkflowSelection() {
                                 if (!contentType || !schemeIds.length) {
                                     return EMPTY;
                                 }
+
+                                // The dialog reuses the store when it moves to related content, so
+                                // the editor may show another content type by the time this ends.
+                                const hasLeftType = () =>
+                                    store.contentType()?.id !== contentType.id;
 
                                 patchState(store, {
                                     workflowAssign: {
@@ -475,8 +487,16 @@ export function withWorkflowSelection() {
                                     switchMap((rawContentType) => {
                                         // The content-type API takes `workflow` (ids) on save and
                                         // returns `workflows` (objects); send only the former.
-                                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-                                        const { workflows: _workflows, ...rest } = rawContentType;
+                                        // The system action mappings come back as objects but
+                                        // are saved as action ids, so they are left out, and
+                                        // the backend keeps them as they are.
+                                        const {
+                                            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                                            workflows: _workflows,
+                                            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                                            systemActionMappings: _systemActionMappings,
+                                            ...rest
+                                        } = rawContentType;
 
                                         return dotContentTypeService.updateContentType(
                                             contentType.id,
@@ -485,17 +505,34 @@ export function withWorkflowSelection() {
                                     }),
                                     // The save went through: a failed reload is reported here and
                                     // the type still follows the saved schemes.
+                                    // The editor moved to another content type meanwhile:
+                                    // there is nothing to reload for it.
                                     switchMap(() =>
-                                        reloadWorkflow(contentType, firstAssignedId).pipe(
-                                            catchError((error: HttpErrorResponse) => {
-                                                dotHttpErrorManagerService.handle(error);
+                                        hasLeftType()
+                                            ? of(null)
+                                            : reloadWorkflow(contentType, firstAssignedId).pipe(
+                                                  catchError((error: HttpErrorResponse) => {
+                                                      dotHttpErrorManagerService.handle(error);
 
-                                                return of(null);
-                                            })
-                                        )
+                                                      return of(null);
+                                                  })
+                                              )
                                     ),
                                     tapResponse({
                                         next: (workflow: ReloadedWorkflow | null) => {
+                                            // The editor moved to another content type meanwhile
+                                            // (the dialog reuses the store): only stop saving.
+                                            if (hasLeftType()) {
+                                                patchState(store, {
+                                                    workflowAssign: {
+                                                        ...store.workflowAssign(),
+                                                        status: ComponentStatus.IDLE
+                                                    }
+                                                });
+
+                                                return;
+                                            }
+
                                             const schemeId = workflow?.currentSchemeId;
 
                                             // Remember the default picked among several.
@@ -523,19 +560,29 @@ export function withWorkflowSelection() {
                                         },
                                         // Only the fetch or the save failed here.
                                         error: (error: HttpErrorResponse) => {
-                                            const denied =
+                                            const forbidden =
                                                 error.status === HttpStatusCode.Forbidden;
 
-                                            if (!denied) {
+                                            if (!forbidden) {
                                                 dotHttpErrorManagerService.handle(error);
                                             }
 
+                                            // The editor moved to another content type
+                                            // meanwhile: only stop saving, so a late 403 does not
+                                            // deny the type now shown.
+                                            const stillOnType = !hasLeftType();
+
                                             patchState(store, {
-                                                workflowAssign: {
-                                                    ...store.workflowAssign(),
-                                                    status: ComponentStatus.IDLE,
-                                                    denied
-                                                }
+                                                workflowAssign: stillOnType
+                                                    ? {
+                                                          ...store.workflowAssign(),
+                                                          status: ComponentStatus.IDLE,
+                                                          denied: forbidden
+                                                      }
+                                                    : {
+                                                          ...store.workflowAssign(),
+                                                          status: ComponentStatus.IDLE
+                                                      }
                                             });
                                         }
                                     })

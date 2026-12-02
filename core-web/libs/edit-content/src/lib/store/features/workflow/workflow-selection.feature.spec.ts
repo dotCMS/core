@@ -558,6 +558,25 @@ describe('WorkflowSelectionFeature', () => {
             expect(dotWorkflowService.getSchemaContentType).not.toHaveBeenCalled();
         });
 
+        // dotreviewer F2: opening the multiselect during the automatic load cancelled it, and
+        // the loading guard then stopped any retry, so the list spun for good.
+        it('should keep the running request when the multiselect opens while it loads', () => {
+            const options$ = new Subject<{
+                contentTypeSchemes: never[];
+                schemes: DotCMSWorkflow[];
+            }>();
+            dotWorkflowService.getSchemaContentType.mockReturnValue(options$);
+            setup(NEW_UNASSIGNED);
+
+            store.loadWorkflowSchemeOptions();
+            options$.next({ contentTypeSchemes: [], schemes: [SYSTEM] });
+            options$.complete();
+
+            expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledTimes(1);
+            expect(store.workflowAssign.options()).toEqual([SYSTEM]);
+            expect(store.workflowAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
+        });
+
         it('should report an error without touching the editor state', () => {
             const error = new HttpErrorResponse({ status: 500 });
             dotWorkflowService.getSchemaContentType.mockReturnValue(throwError(() => error));
@@ -689,12 +708,25 @@ describe('WorkflowSelectionFeature', () => {
             expect(dotContentTypeService.updateContentType).toHaveBeenCalledTimes(1);
             const [id, payload] = (dotContentTypeService.updateContentType as Mock).mock.calls[0];
             expect(id).toBe(RENDERED_TYPE.id);
+            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+            const { systemActionMappings: _mappings, ...rawWithoutMappings } = RAW_TYPE;
             expect(payload).toEqual({
-                ...RAW_TYPE,
+                ...rawWithoutMappings,
                 workflow: [SYSTEM.id],
                 workflows: undefined
             });
             expect('workflows' in payload).toBe(false);
+        });
+
+        // dotreviewer F1: GET returns the mappings as objects, but the save reads action ids, so
+        // they are left out and the backend keeps the type's mappings as they are.
+        it('should not send the system action mappings back', () => {
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+
+            const [, payload] = (dotContentTypeService.updateContentType as Mock).mock.calls[0];
+            expect('systemActionMappings' in payload).toBe(false);
         });
 
         it('should keep the rendered content type and add the assigned schemes to it', () => {
@@ -823,6 +855,54 @@ describe('WorkflowSelectionFeature', () => {
             put$.complete();
 
             expect(store.isAssigningWorkflow()).toBe(false);
+        });
+
+        // dotreviewer F4: the dialog reuses the store when it moves to related content.
+        it('should ignore the result when the editor moved to another content type, and stop saving', () => {
+            const put$ = new Subject<DotCMSContentType>();
+            dotContentTypeService.updateContentType.mockReturnValue(put$);
+            const OTHER_TYPE: DotCMSContentType = { ...RENDERED_TYPE, id: 'another-type' };
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.set({ contentType: OTHER_TYPE });
+            put$.next(RAW_TYPE);
+            put$.complete();
+
+            expect(store.contentType()).toEqual(OTHER_TYPE);
+            expect(store.currentSchemeId()).toBeNull();
+            expect(store.schemes()).toEqual({});
+            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(messageService.add).not.toHaveBeenCalled();
+        });
+
+        it('should not deny the new content type when a late 403 arrives after moving to it', () => {
+            const put$ = new Subject<DotCMSContentType>();
+            dotContentTypeService.updateContentType.mockReturnValue(put$);
+            const OTHER_TYPE: DotCMSContentType = { ...RENDERED_TYPE, id: 'another-type' };
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.set({ contentType: OTHER_TYPE });
+            spectator.flushEffects();
+            put$.error(new HttpErrorResponse({ status: 403 }));
+
+            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.workflowSelectionState()).not.toBe('assign-denied');
+            expect(store.isWorkflowAssignRejected()).toBe(false);
+        });
+
+        it('should not reload the workflow when the editor moved to another content type', () => {
+            const put$ = new Subject<DotCMSContentType>();
+            dotContentTypeService.updateContentType.mockReturnValue(put$);
+            setup(NEW_UNASSIGNED);
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.set({ contentType: { ...RENDERED_TYPE, id: 'another-type' } });
+            put$.next(RAW_TYPE);
+            put$.complete();
+
+            expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
         });
 
         it('should switch to assign-denied on a 403, without a toast or a reload', () => {

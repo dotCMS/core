@@ -184,6 +184,14 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(multiSelect()?.modelValue() ?? []).toEqual([]);
         });
 
+        // dotreviewer: the pick could change while the earlier one was being saved.
+        it('should disable the multiselect while saving', () => {
+            spectator.setInput('assigning', true);
+            spectator.detectChanges();
+
+            expect(multiSelect()?.$disabled()).toBe(true);
+        });
+
         it('should disable Assign and show it loading while saving', () => {
             spectator.triggerEventHandler(ASSIGN_SELECT, 'ngModelChange', [SYSTEM]);
             spectator.setInput('assigning', true);

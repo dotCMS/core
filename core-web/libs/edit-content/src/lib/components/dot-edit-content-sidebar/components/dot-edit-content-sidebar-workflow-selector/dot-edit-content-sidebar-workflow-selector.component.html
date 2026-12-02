@@ -58,7 +58,7 @@
                     [maxSelectedLabels]="3"
                     [options]="$assignOptions()"
                     [loading]="$assignOptionsLoading()"
-                    [disabled]="state === 'assign-denied'"
+                    [disabled]="state === 'assign-denied' || $assigning()"
                     [placeholder]="'edit.content.sidebar.workflow.assign.placeholder' | dm"
                     [ngModel]="$selectedSchemes()"
                     (ngModelChange)="$selectedSchemes.set($event)"
