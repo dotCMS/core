@@ -61,7 +61,7 @@ public class VelocityUtil {
         try {
             engine.init(SystemProperties.getProperties());
 
-            Logger.debug(VelocityUtil.class, SystemProperties.getProperties().toString());
+            Logger.debug(VelocityUtil.class, () -> SystemProperties.getProperties().toString());
         } catch (Exception e) {
             Logger.error(VelocityUtil.class, e.getMessage(), e);
             throw new DotRuntimeException(e);
@@ -326,6 +326,14 @@ public class VelocityUtil {
     return getWebContext(getBasicContext(), request, response);
   }
 
+    /**
+     * Builds a Velocity context for the request, including its host, user, and language.
+     *
+     * @param ctx the base context, or null to use the basic context
+     * @param requestIn the request being rendered
+     * @param response the response available to templates
+     * @return the Velocity context for the request
+     */
     @RequestCost(Price.VELOCITY_BUILD_CONTEXT)
 	public static ChainedContext getWebContext(Context ctx, final HttpServletRequest requestIn, HttpServletResponse response) {
 
@@ -376,11 +384,12 @@ public class VelocityUtil {
 		// put the list of languages on the page
 		context.put("languages", getLanguages());
 		
-		if(!UtilMethods.isSet(request.getAttribute(WebKeys.HTMLPAGE_LANGUAGE)) && session!=null) {
-		    context.put("language", (String) session.getAttribute(com.dotmarketing.util.WebKeys.HTMLPAGE_LANGUAGE));
-		}else {
-		    context.put("language", request.getAttribute(WebKeys.HTMLPAGE_LANGUAGE));
-		}
+		// Fall back to the configured default without creating a session.
+		final Object requestLanguage = request.getAttribute(WebKeys.HTMLPAGE_LANGUAGE);
+		final Object language = !UtilMethods.isSet(requestLanguage) && session != null
+				? session.getAttribute(WebKeys.HTMLPAGE_LANGUAGE) : requestLanguage;
+		context.put("language", UtilMethods.isSet(language)
+				? language : String.valueOf(APILocator.getLanguageAPI().getDefaultLanguage().getId()));
 		
 
 		Host host= WebAPILocator.getHostWebAPI().getCurrentHostNoThrow(request);
@@ -537,7 +546,7 @@ public class VelocityUtil {
 				} catch (Exception e) {
 					Logger.debug(
 					        VelocityUtil.class,
-							"The page is not available in language "
+							() -> "The page is not available in language "
 									+ language.getId() + ". Just keep going.");
 
 					if(APILocator.getLanguageAPI().canDefaultPageToDefaultLanguage()) {

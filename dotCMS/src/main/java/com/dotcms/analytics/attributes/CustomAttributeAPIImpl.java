@@ -83,7 +83,7 @@ public class CustomAttributeAPIImpl implements CustomAttributeAPI {
             Logger.debug(CustomAttributeAPIImpl.class, () -> "Loading custom attribute mappings into cache");
             final Map<String, Map<String, String>> all = customAttributeFactory.getAll();
             all.forEach(customAttributeCache::put);
-            Logger.info(CustomAttributeAPIImpl.class, () -> "Loaded " + all.size() + " event type mapping(s) into cache");
+            Logger.debug(CustomAttributeAPIImpl.class, () -> "Loaded " + all.size() + " event type mapping(s) into cache");
         } catch (DotDataException e) {
             Logger.error(CustomAttributeAPIImpl.class, e.getMessage(), e);
             throw new DotRuntimeException(e);

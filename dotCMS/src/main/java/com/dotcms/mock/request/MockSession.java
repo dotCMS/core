@@ -31,7 +31,7 @@ public class MockSession implements HttpSession {
         this.creationTime = System.currentTimeMillis();
         if (sessionIn != null && sessionIn.getAttributeNames() != null) {
             Collections.list(sessionIn.getAttributeNames())
-                    .forEach(k -> valmap.put(k, sessionIn.getAttribute(k)));
+                    .forEach(k -> setAttribute(k, sessionIn.getAttribute(k)));
         }
     }
 
@@ -40,9 +40,21 @@ public class MockSession implements HttpSession {
         // has no effect
     }
 
+    /**
+     * Binds a value to the session under the given name. As the servlet specification requires,
+     * a {@code null} value removes the attribute instead of storing a null entry, so the name no
+     * longer appears in {@link #getAttributeNames()}.
+     *
+     * @param name  the attribute name
+     * @param value the value to bind, or {@code null} to remove the attribute
+     */
     @Override
-    public void setAttribute(String arg0, Object arg1) {
-        valmap.put(arg0, arg1);
+    public void setAttribute(final String name, final Object value) {
+        if (value == null) {
+            valmap.remove(name);
+        } else {
+            valmap.put(name, value);
+        }
     }
 
     @Override
@@ -57,10 +69,16 @@ public class MockSession implements HttpSession {
 
     }
 
+    /**
+     * Deprecated servlet alias of {@link #setAttribute(String, Object)}, with the same behaviour:
+     * a {@code null} value removes the attribute.
+     *
+     * @param name  the attribute name
+     * @param value the value to bind, or {@code null} to remove the attribute
+     */
     @Override
-    public void putValue(String arg0, Object arg1) {
-        valmap.put(arg0, arg1);
-
+    public void putValue(final String name, final Object value) {
+        setAttribute(name, value);
     }
 
     @Override

@@ -64,7 +64,7 @@ public class VelocityServlet extends HttpServlet {
     public static PageMode processPageMode (final User user, final HttpServletRequest request) {
 
         final LoginMode loginMode = LoginMode.get(request);
-        Logger.debug(VelocityServlet.class, "VelocityServlet_processPageMode LoginMode: " + loginMode.toString());
+        Logger.debug(VelocityServlet.class, () -> "VelocityServlet_processPageMode LoginMode: " + loginMode.toString());
 
         if (null != request.getParameter(WebKeys.PAGE_MODE_PARAMETER)){
             return PageMode.get(request);
@@ -139,7 +139,7 @@ public class VelocityServlet extends HttpServlet {
         HttpServletRequestThreadLocal.INSTANCE.setRequest(request);
         HttpServletResponseThreadLocal.INSTANCE.setResponse(response);
 
-        Logger.debug(this, "VelocityServlet_service Uri: " + uri);
+        Logger.debug(this, () -> "VelocityServlet_service Uri: " + uri);
 
         final User user = (userApi.getLoggedInUser(request)!=null)
                 ? userApi.getLoggedInUser(request)
@@ -147,11 +147,11 @@ public class VelocityServlet extends HttpServlet {
                 ? userApi.getLoggedInFrontendUser(request)
                 : userApi.getAnonymousUserNoThrow();
 
-        Logger.debug(this, "VelocityServlet_service User " + user.toString());
+        Logger.debug(this, () -> "VelocityServlet_service User " + user.toString());
 
         request.setRequestUri(uri);
         final PageMode mode = processPageMode(user, request);
-        Logger.debug(this, "VelocityServlet_service Pagemode: " + mode.toString());
+        Logger.debug(this, () -> "VelocityServlet_service Pagemode: " + mode.toString());
 
         // if you are hitting the servlet without running through the other filters
         if (uri == null) {
@@ -172,14 +172,14 @@ public class VelocityServlet extends HttpServlet {
                     .setUser(user)
                     .setPageMode(mode)
                     .build();
-            Logger.debug(this, "VelocityServlet_service PageContext: " + pageContextBuild.toString());
+            Logger.debug(this, () -> "VelocityServlet_service PageContext: " + pageContextBuild.toString());
             final String pageHtml = htmlPageAssetRenderedAPI.getPageHtml(
                     pageContextBuild,
                     request,
                     response
             );
 
-            Logger.debug(this, "VelocityServlet_service pageHtml: " + pageHtml);
+            Logger.debug(this, () -> "VelocityServlet_service pageHtml: " + pageHtml);
             APILocator.getRequestCostAPI().addCostHeader(request, response);
             if (mode == PageMode.LIVE) {
                 tagDeliveredPage(request, response);

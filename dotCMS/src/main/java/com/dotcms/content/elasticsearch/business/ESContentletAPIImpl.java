@@ -481,7 +481,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         }
                     }
                 } catch (Exception e) {
-                    Logger.debug(this, "Could not populate URL for HTML Page: " + e.getMessage());
+                    Logger.debug(this, () -> "Could not populate URL for HTML Page: " + e.getMessage());
                 }
             }
             
@@ -766,7 +766,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
             throws DotDataException, DotSecurityException, DotContentletStateException{
         final Contentlet contentlet = contentFactory.findContentletByIdentifier(identifier, languageId, variantId, timeMachineDate);
         if (contentlet == null) {
-            Logger.debug(this, "Contentlet not found for identifier: " + identifier + " lang:" + languageId + " variant:" + variantId + " date:" + timeMachineDate);
+            Logger.debug(this, () -> "Contentlet not found for identifier: " + identifier + " lang:" + languageId + " variant:" + variantId + " date:" + timeMachineDate);
             return null;
         }
         if (permissionAPI.doesUserHavePermission(contentlet, PermissionAPI.PERMISSION_READ, user, respectFrontendRoles)) {
@@ -1160,7 +1160,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                     user, respectFrontendRoles);
             if (contentletOpt.isPresent()) {
 
-                Logger.debug(this, "A Workflow has been run instead of a simple publish: " +
+                Logger.debug(this, () -> "A Workflow has been run instead of a simple publish: " +
                         contentlet.getIdentifier());
                 if (!contentlet.getInode().equals(contentletOpt.get().getInode())) {
                     this.copyProperties(contentlet, contentletOpt.get().getMap());
@@ -1409,12 +1409,12 @@ public class ESContentletAPIImpl implements ContentletAPI {
         for (Link link : links) {
 
             Logger.debug(this,
-                    "*****I'm a Contentlet -- Publishing my Link Child=" + link.getInode());
+                    () -> "*****I'm a Contentlet -- Publishing my Link Child=" + link.getInode());
             try {
 
                 PublishFactory.publishAsset(link, systemUser, false, isNewVersion);
             } catch (DotSecurityException e) {
-                Logger.debug(this, "User has permissions to publish the content = "
+                Logger.debug(this, () -> "User has permissions to publish the content = "
                         + contentlet.getIdentifier()
                         + " but not the related link = " + link.getIdentifier());
                 throw new DotStateException(
@@ -1460,51 +1460,35 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 PermissionAPI.PERMISSION_READ);
     }
 
+    /**
+     * Loads contentlets in index hit order, preserving the total hit count for pagination.
+     */
     @Override
     public List<Contentlet> search(String luceneQuery, int limit, int offset, String sortBy,
             User user, boolean respectFrontendRoles, int requiredPermission)
             throws DotDataException, DotSecurityException {
-        Logger.debug(this, "search - search: " + luceneQuery);
-        Logger.debug(this, "search - limit: " + limit);
-        Logger.debug(this, "search - offset: " + offset);
-        Logger.debug(this, "search - sortBy: " + sortBy);
-        Logger.debug(this, "search - user: " + user);
-        Logger.debug(this, "search - respectFrontendRoles: " + respectFrontendRoles);
-        Logger.debug(this, "search - requiredPermission: " + requiredPermission);
-
         PaginatedArrayList<Contentlet> contents = new PaginatedArrayList<>();
         ArrayList<String> inodes = new ArrayList<>();
 
         PaginatedArrayList<ContentletSearch> list = (PaginatedArrayList) searchIndex(luceneQuery,
                 limit, offset, sortBy, user, respectFrontendRoles);
         contents.setTotalResults(list.getTotalResults());
-        Logger.debug(this, "search - list size: " + contents.getTotalResults());
         for (ContentletSearch conwrap : list) {
             inodes.add(conwrap.getInode());
-            Logger.debug(this, "search - inode Added: " + conwrap.getInode());
         }
 
-        Logger.debug(this, "search - inodes: " + inodes);
         List<Contentlet> contentlets = findContentlets(inodes);
-        Logger.debug(this, "search - contentlets size: " + contentlets.size());
-        Logger.debug(this, "search - contentlets: " + contentlets);
         Map<String, Contentlet> map = new HashMap<>(contentlets.size());
         for (Contentlet contentlet : contentlets) {
-            Logger.debug(this, "search - contentlet: " + contentlet);
-            Logger.debug(this, "search - contentlet inode: " + contentlet.getInode());
             map.put(contentlet.getInode(), contentlet);
-            Logger.debug(this, "search - map size: " + map.size());
         }
-        Logger.debug(this, "search - map: " + map);
         for (String inode : inodes) {
-            Logger.debug(this, "search - inode: " + inode);
             if (map.get(inode) != null) {
-                Logger.debug(this, "search - map.get(inode): " + map.get(inode));
                 contents.add(map.get(inode));
-                Logger.debug(this, "search - contents size: " + contents.size());
             }
         }
-        Logger.debug(this, "search - contents: " + contents);
+        Logger.debug(this, () -> "search - returned: " + contents.size()
+                + ", total hits: " + contents.getTotalResults());
         return contents;
     }
 
@@ -1592,7 +1576,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
             throws DotDataException, DotStateException,
             DotSecurityException {
 
-        Logger.debug(this, "Experiments - getAllContentByVariants: " + Arrays.toString(variantNames));
+        Logger.debug(this, () -> "Experiments - getAllContentByVariants: " + Arrays.toString(variantNames));
 
         final String queryWithoutParenthesis = Arrays.stream(variantNames)
                 .map((variant) -> "variant:" + variant)
@@ -1600,12 +1584,12 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
         final String query = "+(" + queryWithoutParenthesis + ")";
 
-        Logger.debug(this, "Experiments - getAllContentByVariants: query: " + query);
+        Logger.debug(this, () -> "Experiments - getAllContentByVariants: query: " + query);
 
         final List<Contentlet> search = search(query, -1, 0, null,
                 user, respectFrontendRoles);
 
-        Logger.debug(this, "Experiments - getAllContentByVariants: search: " + search);
+        Logger.debug(this, () -> "Experiments - getAllContentByVariants: search: " + search);
 
         return search;
     }
@@ -3363,9 +3347,8 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         "Error destroying Contentlet from Publishing Queue with Identifier: "
                                 + contentlet.getIdentifier());
                 Logger.debug(getClass(),
-                        "Error destroying Contentlet from Publishing Queue with Identifier: "
-                                + contentlet.getIdentifier(),
-                        e);
+                        e, () -> "Error destroying Contentlet from Publishing Queue with Identifier: "
+                                + contentlet.getIdentifier());
             }
         }
     }
@@ -3590,8 +3573,8 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                 "Error deleting Contentlet from Publishing Queue with Identifier: "
                                         + contentlet.getIdentifier());
                         Logger.debug(getClass(),
-                                "Error deleting Contentlet from Publishing Queue with Identifier: "
-                                        + contentlet.getIdentifier(), e);
+                                e, () -> "Error deleting Contentlet from Publishing Queue with Identifier: "
+                                        + contentlet.getIdentifier());
                     }
                 }
             }
@@ -3986,7 +3969,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
         } catch (DotContentletStateException ce) {
 
             Logger.debug(this,
-                    "No live contentlet found for identifier = " + contentlet.getIdentifier());
+                    () -> "No live contentlet found for identifier = " + contentlet.getIdentifier());
         }
 
         this.canLock(contentlet, user);
@@ -5077,8 +5060,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
             }
         } catch (DotCacheException e) {
             Logger.debug(this,
-                    String.format("Cache entry with key %s was not found.", contentletIdentifier),
-                    e);
+                    e, () -> String.format("Cache entry with key %s was not found.", contentletIdentifier));
         }
 
         if (relatedIds == null) {
@@ -5389,8 +5371,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 HibernateUtil.commitTransaction();
             }
         } catch (Exception exception) {
-            Logger.debug(this.getClass(), "Failed to relate content. : " + exception.toString(),
-                    exception);
+            Logger.debug(this.getClass(), exception, () -> "Failed to relate content. : " + exception.toString());
             if (localTransaction) {
                 HibernateUtil.rollbackTransaction();
             }
@@ -6472,7 +6453,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
                         if (SKIP_FILE_ASSET_BINARY_VALIDATION_FLAG.get()) {
                             Logger.debug(this,
-                                    "Missing binary field " + FileAssetAPI.BINARY_FIELD
+                                    () -> "Missing binary field " + FileAssetAPI.BINARY_FIELD
                                             + " for identifier: " + binaryIdentifier
                                             + ", inode: " + binaryNode);
                         } else {
@@ -7010,7 +6991,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         if (workingContentlet != contentlet) {
                             //This copies the metadata from version to version so we don't lose any any custom attribute previously added
                             fileMetadataAPI.copyCustomMetadata(workingContentlet, contentlet);
-                            Logger.debug(ESContentletAPIImpl.class, String.format(
+                            Logger.debug(ESContentletAPIImpl.class, () -> String.format(
                                     "Metadata copied from inode: `%s` to  inode `%s` ",
                                     workingContentlet
                                             .getInode(), contentlet.getInode()));
@@ -7029,7 +7010,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                         contentlet,
                                         ImmutableMap.of(velocityVarNm, tempMeta.getCustomMeta()));
                                 Logger.debug(ESContentletAPIImpl.class,
-                                        String.format("Metadata copied from temp resource: `%s` ",
+                                        () -> String.format("Metadata copied from temp resource: `%s` ",
                                                 tempResourceId.get()));
                             }
                         }
@@ -8000,7 +7981,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
     @CloseDBIfOpened
     @Override
     public List<Contentlet> findAllVersions(final SearchCriteria searchCriteria) throws DotSecurityException, DotDataException {
-        Logger.debug(this.getClass(), String.format("Retrieving all versions for Identifier [ %s ], " +
+        Logger.debug(this.getClass(), () -> String.format("Retrieving all versions for Identifier [ %s ], " +
                         "Language ID [ %s ], bringOldVersions [ %b ], limit [ %d ], offset [ %d ]",
                 searchCriteria.identifier(), searchCriteria.languageId(), searchCriteria.bringOldVersions(),
                 searchCriteria.limit(), searchCriteria.offset()));
@@ -9370,7 +9351,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                 .dbRelatedContent(rel, contentlet, checkParent, false, null, 1, 0)
                                 .isEmpty();
                         if (hasExistingRelatedContent) {
-                            Logger.debug(this, String.format("Required %s relationship [%s] not present in contentRelationships but found existing related content for contentlet [%s]",
+                            Logger.debug(this, () -> String.format("Required %s relationship [%s] not present in contentRelationships but found existing related content for contentlet [%s]",
                                     (checkParent ? "child" : "parent"), rel.getRelationTypeValue(), contentletId));
                         }
                     } catch (final DotDataException e) {
@@ -9840,10 +9821,10 @@ public class ESContentletAPIImpl implements ContentletAPI {
             BinaryRemovalAfterCommit.schedule("the metadata of " + contentlet.getInode(), () -> {
                 metadataRemoval.run();
                 Logger.debug(ESContentletAPIImpl.class,
-                        String.format("metadata removed for %s", identifier));
+                        () -> String.format("metadata removed for %s", identifier));
                 if (last) {
                     Logger.debug(ESContentletAPIImpl.class,
-                            String.format("Done removing metadata for %d elements.", count));
+                            () -> String.format("Done removing metadata for %d elements.", count));
                 }
             });
         }
@@ -10462,7 +10443,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 copyName = originalName + copySuffix;
             }
         }
-        Logger.debug(this, "new copy file will be named: " + copyName);
+        Logger.debug(this, () -> "new copy file will be named: " + copyName);
         return copyName;
     }
 

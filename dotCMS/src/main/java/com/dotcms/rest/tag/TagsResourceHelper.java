@@ -235,13 +235,13 @@ public class TagsResourceHelper {
             throws IOException, DotDataException, JSONException, DotSecurityException {
         
         return processMultipart(multipart, (file, bodyMultipart) -> {
-            Logger.debug(TagsResourceHelper.class, String.format(
+            Logger.debug(TagsResourceHelper.class, () -> String.format(
                 "Starting tag import for user '%s', file: %s (%.2f KB)", 
                 user.getUserId(), file.getName(), file.length() / 1024.0));
             
             final TagImportResult result = importTagsInternal(file, user, request);
             
-            Logger.debug(TagsResourceHelper.class, String.format(
+            Logger.debug(TagsResourceHelper.class, () -> String.format(
                 "Tag import processing completed. File: %s, Success: %d, Errors: %d", 
                 file.getName(), result.successCount, result.errors.size()));
             

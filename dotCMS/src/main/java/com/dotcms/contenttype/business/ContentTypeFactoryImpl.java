@@ -27,6 +27,8 @@ import com.dotmarketing.business.RelationshipAPI;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.util.SQLUtil;
 import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.HibernateUtil;
+import com.dotmarketing.db.HibernateUtil.TransactionListenerStatus;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
@@ -47,12 +49,14 @@ import io.vavr.control.Try;
 import org.apache.commons.lang.time.DateUtils;
 
 import javax.validation.constraints.NotNull;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -145,10 +149,27 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
     this.cache = CacheLocator.getContentTypeCache2();
   }
 
+    /**
+     * Finds a content type by id, inode or variable name, from the cache when it is there and
+     * from the database otherwise, caching what the database returns.
+     * <p>
+     * A type this transaction has written is never read from or put into the shared cache while
+     * the transaction is open, because another thread may have cached the version committed
+     * before the write. Those reads come from the database inside the transaction instead, see
+     * {@link WrittenInTransaction}.
+     *
+     * @param id the id, inode or variable name of the {@link ContentType}
+     * @return the {@link ContentType}
+     * @throws DotDataException when it does not exist or the database cannot be read
+     */
     @Override
     public ContentType find(String id) throws DotDataException {
 
-        ContentType type = cache.byVarOrInode(id);
+        final Optional<WrittenInTransaction> written = WrittenInTransaction.current()
+                .filter(transaction -> transaction.wrote(id));
+        ContentType type = written.isPresent()
+                ? written.get().readBack(id)
+                : cache.byVarOrInode(id);
 
         if (type == null) {
 
@@ -170,7 +191,11 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
 
             type.fieldMap();
             Logger.debug(this.getClass(), "found type by db:" + type.name());
-            cache.add(type);
+            if (written.isPresent()) {
+                written.get().rememberReadBack(type);
+            } else {
+                cache.add(type);
+            }
         }
 
         return type;
@@ -212,10 +237,16 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
       return dbAll("structuretype,upper(name)");
   }
 
+  /**
+   * Deletes the content type's row and evicts it from the cache.
+   *
+   * @param type the {@link ContentType} to delete
+   * @throws DotDataException when the database write fails
+   */
   @Override
   public void delete(ContentType type) throws DotDataException {
       dbDelete(type);
-      cache.remove(type);
+      evictWritten(type);
   }
 
   @Override
@@ -356,11 +387,20 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
       return dbByType(type);
   }
 
+  /**
+   * Inserts or updates the content type and returns it as stored. Inside a transaction the
+   * returned type is read from the database, not from the shared cache, see
+   * {@link WrittenInTransaction}.
+   *
+   * @param type the {@link ContentType} to save
+   * @return the saved {@link ContentType}
+   * @throws DotDataException when the database write fails
+   */
   @Override
   public ContentType save(ContentType type) throws DotDataException {
 
       ContentType returnType = dbSaveUpdate(type);
-      cache.remove(returnType);
+      evictWritten(returnType);
       if (type instanceof UrlMapable) {
         cache.clearURLMasterPattern();
       }
@@ -369,13 +409,20 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
       return find(returnType.id());
   }
 
+  /**
+   * Makes the given content type the default one, clearing the flag on every other type.
+   *
+   * @param type the {@link ContentType} to make the default
+   * @return the saved default {@link ContentType}
+   * @throws DotDataException when the database write fails
+   */
   @Override
   public ContentType setAsDefault(ContentType type) throws DotDataException {
     final ContentType oldDefault = findDefaultType();
     if (!type.equals(oldDefault)) {
         ContentType returnType = dbUpdateDefaultToTrue(type);
-        cache.remove(type);
-        cache.remove(oldDefault);
+        evictWritten(type);
+        evictWritten(oldDefault);
         return returnType;
     }
 
@@ -493,7 +540,7 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
     try {
       oldContentType = dbById(saveType.id());
     } catch (final NotFoundInDbException notThere) {
-      Logger.debug(getClass(), String.format("Content Type ID '%s' not found in the database", saveType.id()));
+      Logger.debug(getClass(), () -> String.format("Content Type ID '%s' not found in the database", saveType.id()));
     }
 
     // The id generator needs to use the CT variable. Since we're gonna need it upfront generating
@@ -1403,13 +1450,19 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
 
   }
 
+ /**
+  * Sets the content type's modification date to now and evicts it from the cache.
+  *
+  * @param type the {@link ContentType} whose modification date changes
+  * @throws DotDataException when the database write fails
+  */
  @Override
  public void updateModDate(ContentType type) throws DotDataException {
 	 ContentTypeBuilder builder =
 		        ContentTypeBuilder.builder(type).modDate(DateUtils.round(new Date(), Calendar.SECOND));
 	 type = builder.build();
 	 dbUpdateModDate(type);
-	 cache.remove(type);
+	 evictWritten(type);
  }
 
     @Override
@@ -1883,7 +1936,190 @@ public class ContentTypeFactoryImpl implements ContentTypeFactory {
        dotConnect.setSQL(ContentTypeSql.MARK_FOR_DELETION);
        dotConnect.addParam(type.inode());
        dotConnect.loadResult();
-       cache.remove(type);
+       evictWritten(type);
+    }
+
+    /**
+     * Evicts a content type this factory has just written from the cache and, inside a
+     * transaction, records the write, so the type is read from the database until the transaction
+     * commits and is evicted again once it has, see {@link WrittenInTransaction}.
+     *
+     * @param type the {@link ContentType} that was written
+     */
+    private void evictWritten(final ContentType type) {
+        cache.remove(type);
+        if (type != null) {
+            HibernateUtil.getOrAddSyncCommitListener(WrittenInTransaction.LISTENER_TAG,
+                    () -> new WrittenInTransaction(cache)).ifPresent(written -> written.add(type));
+        }
+    }
+
+    /**
+     * The content types written in the current transaction.
+     * <p>
+     * Every write evicts the type from the shared cache before the transaction commits. Another
+     * thread that reads the type in that window gets the previous committed row from the database
+     * and puts it back in the cache. A cache-first read later in the same transaction (the value a
+     * save returns, or the type a REST endpoint answers with) would then return the type as it was
+     * before the write. So while the transaction is open, reads of these types skip the shared
+     * cache: they are read from the database inside the transaction and kept here until the next
+     * write of the same type. After the commit the types are evicted again, on the committing
+     * thread before the commit returns, so an entry another thread cached before the commit does
+     * not outlive it. A reader that read the old row before the commit and caches it after this
+     * eviction can still leave a stale entry; the cache administrator's own after-commit flushes
+     * cover that case as before.
+     * <p>
+     * There is one instance per transaction, registered as a synchronous commit listener by the
+     * first write. A rollback discards it with the transaction's other listeners; nothing it read
+     * was put in the shared cache, so nothing needs undoing.
+     * <p>
+     * A transaction ended through {@code DbConnectionFactory.closeAndCommit} does not clear the
+     * commit listeners, and {@code DbConnectionFactory.startTransactionIfNeeded} or
+     * {@code DbConnectionFactory.setAutoCommit(false)} start one without clearing them, so a
+     * record can still be registered when a later transaction starts on the same thread. The
+     * record therefore remembers the connection of the transaction it belongs to: it is ignored on
+     * any other connection, and the first write on another connection starts it over. A
+     * transaction committed or rolled back directly on the JDBC connection and then restarted on
+     * that same connection, without going through {@link HibernateUtil}, is not detected.
+     */
+    private static final class WrittenInTransaction implements Runnable {
+
+        private static final String LISTENER_TAG = WrittenInTransaction.class.getName();
+
+        private final ContentTypeCache2 cache;
+        private final Map<String, ContentType> written = new HashMap<>();
+        private final Map<String, ContentType> readBack = new HashMap<>();
+        private Connection connection;
+
+        private WrittenInTransaction(final ContentTypeCache2 cache) {
+            this.cache = cache;
+            this.connection = DbConnectionFactory.getConnection();
+        }
+
+        /**
+         * Returns the current transaction's record of written types, if it has written any.
+         * <p>
+         * A record can outlive its transaction on a pooled thread, see the class description, so
+         * it is only used while a transaction is open on the connection it was recorded on. These
+         * checks run only when a record exists, so a thread that has written nothing pays one map
+         * lookup.
+         *
+         * @return the record, empty outside a transaction, before the first write, or when the
+         * registered record belongs to an earlier transaction
+         */
+        static Optional<WrittenInTransaction> current() {
+            return HibernateUtil.<WrittenInTransaction>getSyncCommitListener(LISTENER_TAG)
+                    .filter(record -> DbConnectionFactory.inTransaction()
+                            && record.belongsToCurrentTransaction());
+        }
+
+        /**
+         * Tells whether this record was made in the transaction open on the thread's connection.
+         * The connection wrappers compare by the pooled connection they wrap, and the pool hands
+         * out a new connection object on every checkout, so a connection closed at the end of an
+         * earlier transaction never equals the current one.
+         *
+         * @return true when the record belongs to the current transaction
+         */
+        private boolean belongsToCurrentTransaction() {
+            return this.connection.equals(DbConnectionFactory.getConnection());
+        }
+
+        /**
+         * Records a write of the type and drops any copy read back before it. When the record is
+         * left over from an earlier transaction, what it holds is discarded first and it is bound
+         * to the current one. Only called inside a transaction.
+         *
+         * @param type the {@link ContentType} that was written
+         */
+        void add(final ContentType type) {
+            if (!belongsToCurrentTransaction()) {
+                this.written.clear();
+                this.readBack.clear();
+                this.connection = DbConnectionFactory.getConnection();
+            }
+            keys(type).forEach(key -> {
+                this.written.put(key, type);
+                this.readBack.remove(key);
+            });
+        }
+
+        /**
+         * Tells whether this transaction wrote the type with the given id, inode or variable name.
+         *
+         * @param idOrVar the id, inode or variable name
+         * @return true when the transaction wrote it
+         */
+        boolean wrote(final String idOrVar) {
+            return idOrVar != null && this.written.containsKey(idOrVar.toLowerCase());
+        }
+
+        /**
+         * Returns the copy of a written type read from the database since its last write.
+         *
+         * @param idOrVar the id, inode or variable name
+         * @return the copy, or null when it has to be read again
+         */
+        ContentType readBack(final String idOrVar) {
+            return this.readBack.get(idOrVar.toLowerCase());
+        }
+
+        /**
+         * Keeps a written type as read from the database, for later reads in this transaction.
+         *
+         * @param type the {@link ContentType} read from the database
+         */
+        void rememberReadBack(final ContentType type) {
+            keys(type).forEach(key -> this.readBack.put(key, type));
+        }
+
+        /**
+         * Evicts every written type from the cache once the transaction has committed. A failure
+         * is logged rather than thrown: the write has already committed, and an exception here
+         * would report it to the caller as failed.
+         * <p>
+         * Synchronous commit listeners run inside a new local transaction, where the cache
+         * administrator would register another round of after-commit flushes for each removal;
+         * the in-transaction removals already scheduled those. Listeners are disabled while
+         * evicting, so the cache administrator runs each flush at once instead of registering
+         * it: each key is removed (and broadcast to the cluster) twice, right away, and nothing
+         * is left to run after this local transaction commits.
+         */
+        @Override
+        public void run() {
+            final TransactionListenerStatus status = HibernateUtil.getTransactionListenersStatus();
+            HibernateUtil.setTransactionListenersStatus(TransactionListenerStatus.DISABLED);
+            try {
+                new HashSet<>(this.written.values()).forEach(type -> {
+                    try {
+                        this.cache.remove(type);
+                    } catch (final RuntimeException e) {
+                        Logger.warn(ContentTypeFactoryImpl.class, String.format(
+                                "Unable to evict content type '%s' from the cache after commit: %s",
+                                type.id(), e.getMessage()), e);
+                    }
+                });
+            } finally {
+                HibernateUtil.setTransactionListenersStatus(status);
+            }
+        }
+
+        /**
+         * Returns the lower-cased id and variable name the type can be looked up by.
+         *
+         * @param type the {@link ContentType}
+         * @return its lookup keys
+         */
+        private static Set<String> keys(final ContentType type) {
+            final Set<String> keys = new HashSet<>();
+            if (type.id() != null) {
+                keys.add(type.id().toLowerCase());
+            }
+            if (type.variable() != null) {
+                keys.add(type.variable().toLowerCase());
+            }
+            return keys;
+        }
     }
 
 }

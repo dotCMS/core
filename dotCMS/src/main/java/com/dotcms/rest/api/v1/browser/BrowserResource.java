@@ -146,7 +146,7 @@ public class BrowserResource {
         final long languageId = browserQueryForm.getLanguageId() > 0?
                 browserQueryForm.getLanguageId(): WebAPILocator.getLanguageWebAPI().getLanguage(request).getId();
 
-        Logger.debug(this, "Getting folder contents, browser query form: " + browserQueryForm);
+        Logger.debug(this, () -> "Getting folder contents, browser query form: " + browserQueryForm);
 
         return Response.ok(new ResponseEntityView<>(this.browserAPI.getFolderContent(
                 BrowserQuery.builder()

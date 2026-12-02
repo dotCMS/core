@@ -1,3 +1,5 @@
+import { FormGroup } from '@angular/forms';
+
 import {
     DotCMSContentlet,
     DotCMSContentType,
@@ -211,6 +213,41 @@ export const isFilteredType = (field: DotCMSContentTypeField): boolean => {
  */
 export const isSingleColumnLayout = (layout: Tab['layout']): boolean =>
     layout.length > 0 && layout.every((row) => row.columns.length === 1);
+
+/**
+ * Counts the errors the author can see on each tab.
+ *
+ * Every validation rule a field breaks counts once, so a field that is both too short and not a
+ * number adds 2. A control that is invalid without errors of its own (a group whose children
+ * fail) adds 1. Fields hidden by a custom field script (`hiddenFields`) and fields without a
+ * control (filtered types) are skipped, and a disabled control is never invalid. Used after a
+ * failed save to put a count badge on the tabs and to pick the one to open.
+ *
+ * @param tabs The form tabs, in display order.
+ * @param form The edit content form.
+ * @param hiddenFields Field variables hidden by a custom field script.
+ * @returns The error count of every tab that has errors, keyed by tab index in ascending order.
+ */
+export const getTabErrorCounts = (
+    tabs: Tab[],
+    form: FormGroup,
+    hiddenFields: Record<string, boolean>
+): Map<number, number> =>
+    tabs.reduce((counts, tab, index) => {
+        const count = tab.layout
+            .flatMap((row) => row.columns)
+            .flatMap((column) => column.fields)
+            .reduce((sum, { variable }) => {
+                const control = form.get(variable);
+                if (hiddenFields[variable] || !control?.invalid) {
+                    return sum;
+                }
+
+                return sum + Math.max(Object.keys(control.errors ?? {}).length, 1);
+            }, 0);
+
+        return count ? counts.set(index, count) : counts;
+    }, new Map<number, number>());
 
 /**
  * Transforms the form data by filtering out specific field types and organizing the content into tabs.
@@ -597,3 +634,15 @@ export const processFieldValue = (
     // For all other fields, return as-is
     return fieldValue as string | number | null | undefined;
 };
+
+/**
+ * Whether the sidebar is open for the current item: the override set for that item when there is
+ * one, otherwise the user's saved preference (#38655).
+ *
+ * @param override The per-item override, or `null` when there is none.
+ * @param saved The saved preference (`uiState.isSidebarOpen`).
+ * @returns True when the sidebar is open.
+ */
+export function resolveSidebarOpen(override: boolean | null, saved: boolean): boolean {
+    return override ?? saved;
+}

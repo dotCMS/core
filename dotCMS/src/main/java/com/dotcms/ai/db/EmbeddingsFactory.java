@@ -102,7 +102,7 @@ public class EmbeddingsFactory {
 
     private boolean doesExtensionExist() {
         try(final Connection conn = DbConnectionFactory.getDataSource().getConnection()){
-            Logger.info(EmbeddingsFactory.class, "Checking if Vector Extension Exists");
+            Logger.debug(EmbeddingsFactory.class, "Checking if Vector Extension Exists");
             return !new DotConnect().setSQL(EmbeddingsSQL.CHECK_IF_VECTOR_EXISTS).loadObjectResults(conn).isEmpty();
         } catch (Exception  e) {
             throw new DotRuntimeException(e);
@@ -218,7 +218,7 @@ public class EmbeddingsFactory {
      * @param embeddings the embeddings to save
      */
     public void saveEmbeddings(final EmbeddingsDTO embeddings) {
-        Logger.info(EmbeddingsFactory.class, String.format("Saving embeddings for content with Inode '%s': %s",
+        Logger.debug(EmbeddingsFactory.class, () -> String.format("Saving embeddings for content with Inode '%s': %s",
                 embeddings.inode, embeddings.title));
 
         final PGvector vector = new PGvector(ArrayUtils.toPrimitive(embeddings.embeddings));
@@ -388,7 +388,7 @@ public class EmbeddingsFactory {
     public int deleteEmbeddings(final EmbeddingsDTO dto) {
         final StringBuilder sql = new StringBuilder("delete from dot_embeddings where true ");
         final List<Object> params = appendParams(sql, dto);
-        Logger.info(EmbeddingsFactory.class, "deleting embeddings:" + dto);
+        Logger.debug(EmbeddingsFactory.class, () -> "deleting embeddings:" + dto);
 
         try (final Connection conn = getPGVectorConnection();
              final PreparedStatement statement = conn.prepareStatement(sql.toString())) {

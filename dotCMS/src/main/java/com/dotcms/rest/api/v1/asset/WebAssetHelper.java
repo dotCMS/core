@@ -179,7 +179,7 @@ public class WebAssetHelper {
         }
 
         if (null != assetName) {
-            Logger.debug(this, String.format("Asset name: [%s]" , assetName));
+            Logger.debug(this, () -> String.format("Asset name: [%s]" , assetName));
             //We're requesting an asset specifically, therefore, we need to find it and  build the response
             builder.withFileName(assetName);
 
@@ -198,7 +198,7 @@ public class WebAssetHelper {
                     .versions(toAssets(assets))
                     .build();
         } else {
-            Logger.debug(this, String.format("Retrieving a folder by name: [%s] " , folder.getName()));
+            Logger.debug(this, () -> String.format("Retrieving a folder by name: [%s] " , folder.getName()));
             final List<Treeable> folderContent = browserAPI.getFolderContentList(builder.build(), false);
             //We're requesting a folder and all of its contents
             final List<Folder> subFolders = folderContent.stream().filter(Folder.class::isInstance)

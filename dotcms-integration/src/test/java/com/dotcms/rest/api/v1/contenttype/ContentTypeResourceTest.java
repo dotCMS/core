@@ -66,7 +66,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
+import com.dotcms.contenttype.business.ContentTypeAPI;
+import com.dotcms.contenttype.model.type.ContentTypeBuilder;
+import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.LocalTransaction;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.ws.rs.core.Response;
@@ -1124,5 +1130,50 @@ public class ContentTypeResourceTest {
 		return APILocator.getWorkflowAPI().findSchemesForContentType(type).stream()
 				.map(WorkflowScheme::getId)
 				.collect(Collectors.toSet());
+	}
+
+	/**
+	 * PUT /api/v1/contenttype/id/{id} saves the type, then its fields, and answers with the type
+	 * that {@link ContentTypeHelper#fixLayoutIfNecessary} reads, all in one transaction
+	 * ({@code ContentTypeResource.saveContentTypeAndDependencies}). Each field save evicts the type
+	 * from the cache again. This runs the same steps, with another thread reading the type right
+	 * after the field save, as a concurrent request would. That read caches the version committed
+	 * before the PUT, and the answer must still be the type as the PUT saved it.
+	 */
+	@Test
+	public void test_putSteps_answerWithSavedType_whenAnotherThreadCachedTheCommittedVersion() throws Exception {
+		final User user = APILocator.systemUser();
+		final ContentTypeAPI contentTypeAPI = APILocator.getContentTypeAPI(user);
+		final ContentType type = new ContentTypeDataGen().nextPersisted();
+		final ExecutorService otherThread = Executors.newSingleThreadExecutor();
+		try {
+			final ContentType answer = LocalTransaction.wrapReturn(() -> {
+				final ContentType saved = contentTypeAPI.save(ContentTypeBuilder
+						.builder(contentTypeAPI.find(type.id()))
+						.metadata(Map.of("savedByPut", "yes")).build());
+				APILocator.getContentTypeFieldAPI().save(new FieldDataGen()
+						.type(TextField.class).contentTypeId(saved.id()).next(), user);
+
+				final ContentType readByOtherThread = otherThread.submit(() -> {
+					try {
+						return APILocator.getContentTypeAPI(user).find(type.id());
+					} finally {
+						DbConnectionFactory.closeSilently();
+					}
+				}).get();
+				assertFalse("the other thread reads the committed version",
+						readByOtherThread.metadata().containsKey("savedByPut"));
+
+				return ContentTypeHelper.getInstance().fixLayoutIfNecessary(type.id(), user);
+			});
+
+			assertEquals("the PUT answers with the type as it saved it",
+					"yes", answer.metadata().get("savedByPut"));
+			assertEquals("after the commit the old version is no longer cached",
+					"yes", contentTypeAPI.find(type.id()).metadata().get("savedByPut"));
+		} finally {
+			otherThread.shutdownNow();
+			ContentTypeDataGen.remove(type);
+		}
 	}
 }

@@ -838,9 +838,9 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         // also surface on the create attempt) stays traceable instead of being silently swallowed.
         final boolean alreadyExists = Try.of(() -> providerApi.indexExists(physicalName))
                 .onFailure(e -> Logger.debug(this,
-                        "Bootstrap existence probe failed for " + physicalName
+                        e, () -> "Bootstrap existence probe failed for " + physicalName
                         + " — treating as 'does not exist' and attempting create: "
-                        + e.getMessage(), e))
+                        + e.getMessage()))
                 .getOrElse(false);
         if (alreadyExists) {
             // Orphan: exists in cluster, missing from store (see method javadoc). Decide by doc
@@ -1692,11 +1692,11 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
                         + DateUtil.humanReadableFormat(Duration.ofMillis(-elapsedMillis)).toLowerCase()
                         + " ahead of the current time; letting the reindex settle.");
             } else if (reindexTimeElapsed.isPresent()) {
-                Logger.info(this.getClass(),
-                        "Reindex has been running only " + reindexTimeElapsed.orElse("n/a")
+                Logger.debug(this.getClass(),
+                        () -> "Reindex has been running only " + reindexTimeElapsed.orElse("n/a")
                                 + ". Letting the reindex settle.");
             } else {
-                Logger.info(this.getClass(), "Reindex Time Elapsed not set.");
+                Logger.debug(this.getClass(), "Reindex Time Elapsed not set.");
             }
             ThreadUtils.sleep(3000);
             return false;
@@ -1832,7 +1832,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
             if (!luckyServer.equals(ConfigUtils.getServerId())
                     && !stepInForStalledSwitchover(luckyServer,
                             existing.reindexWorking().orElse(null))) {
-                Logger.info(this, "OS switchover: waiting for lucky server " + luckyServer);
+                Logger.debug(this, () -> "OS switchover: waiting for lucky server " + luckyServer);
                 DateUtil.sleep(5000);
                 CacheLocator.getIndiciesCache().clearCache();
                 return false;
@@ -1840,7 +1840,6 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         }
 
         // Log what is being switched so operators can correlate with ES behaviour.
-        Logger.info(this, "-------------------------------");
         reindexTimeElapsed().ifPresent(d -> Logger.info(this, "Reindex took        : " + d));
         Logger.info(this, "Switching Server Id : " + luckyServer);
         Logger.info(this, "Old OS indicies     : ["
@@ -1849,7 +1848,6 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         Logger.info(this, "New OS indicies     : ["
                 + existing.reindexWorking().map(indexAPI::removeClusterIdFromName).orElse("none") + ","
                 + existing.reindexLive().map(indexAPI::removeClusterIdFromName).orElse("none") + "]");
-        Logger.info(this, "-------------------------------");
 
         // Promote OS reindex slots → active and clear the reindex slots: there is no longer an
         // ongoing reindex. Both presence checks below already ran at the top of this method.
@@ -2078,7 +2076,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
                                 .toLowerCase());
             }
         } catch (Exception e) {
-            Logger.debug(this, "unable to parse time:" + e, e);
+            Logger.debug(this, e, () -> "unable to parse time:" + e);
         }
         return Optional.empty();
     }
@@ -2119,7 +2117,6 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
     }
 
     private void logSwitchover(final IndiciesInfo oldInfo, final String luckyServer) {
-        Logger.info(this, "-------------------------------");
         final String myServerId = APILocator.getServerAPI().readServerId();
         final Optional<String> duration = reindexTimeElapsed();
         if (duration.isPresent()) {
@@ -2135,7 +2132,6 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         Logger.info(this, "New indicies        : [" + indexAPI
                 .removeClusterIdFromName(oldInfo.getReindexWorking()) + "," + indexAPI
                 .removeClusterIdFromName(oldInfo.getReindexLive()) + "]");
-        Logger.info(this, "-------------------------------");
 
     }
 
@@ -2285,7 +2281,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
                     // case where only the shadow engine held the index (issue #35640 lastOsSlot;
                     // reconciles #36430's primary-failure propagation with that cleanup path).
                     Logger.debug(this.getClass(),
-                            "Delete of " + physicalName + " hit a missing index; treating as a no-op");
+                            () -> "Delete of " + physicalName + " hit a missing index; treating as a no-op");
                     primaryResult = true;
                 } else if (ops == primary) {
                     // Genuine primary failure (engine down, auth, ...) — surface at ERROR and
@@ -2434,7 +2430,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
             return;
         }
 
-        Logger.info(this,
+        Logger.debug(this,
                 "Indexing: ContentletIdentifier:" + parentContenlet.getIdentifier() + " " +
                         "ContentletInode: " + parentContenlet.getInode() + " " +
                         "ContentletTitle: " + parentContenlet.getTitle() + " " +
@@ -2804,7 +2800,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
                     throw poolUnavailable;
                 }
                 // Momentary saturation only — skip this entry, untouched, and try the next one.
-                Logger.debug(this, "Mapping pool momentarily saturated, deferring entry "
+                Logger.debug(this, () -> "Mapping pool momentarily saturated, deferring entry "
                         + idx.getIdentToIndex());
             }
         }
@@ -2812,7 +2808,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
 
     private void appendToBulkProcessorEntry(final IndexBulkProcessor bulk,
             final ReindexEntry idx) throws DotDataException {
-        Logger.debug(this, "Indexing document " + idx.getIdentToIndex());
+        Logger.debug(this, () -> "Indexing document " + idx.getIdentToIndex());
         if (idx.isDelete()) {
             appendBulkRemoveRequestToProcessor(bulk, idx);
         } else {
@@ -2826,7 +2822,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         if (bulkRequest == null) {
             bulkRequest = createBulkRequest();
         }
-        Logger.debug(this, "Indexing document " + idx.getIdentToIndex());
+        Logger.debug(this, () -> "Indexing document " + idx.getIdentToIndex());
         if (idx.isDelete()) {
             appendBulkRemoveRequestInternal(bulkRequest, idx);
         } else {
@@ -2860,7 +2856,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         if (inodes.isEmpty()) {
             // If there is no content for this entry, delete it to avoid future attempts that will also fail
             APILocator.getReindexQueueAPI().deleteReindexEntry(idx);
-            Logger.debug(this, String.format(
+            Logger.debug(this, () -> String.format(
                     "Unable to find versions for content id: '%s'. Deleting content " +
                             "reindex entry.", idx.getIdentToIndex()));
         }
@@ -2880,7 +2876,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
         try {
             final List<String> rejections = new ArrayList<>();
             for (final Contentlet contentlet : loadVersionInodes(idx).values()) {
-                Logger.debug(this, String.format("Indexing id: '%s', priority: '%s'",
+                Logger.debug(this, () -> String.format("Indexing id: '%s', priority: '%s'",
                         contentlet.getInode(), idx.getPriority()));
                 contentlet.setIndexPolicy(IndexPolicy.DEFER);
                 addBulkRequest(req, List.of(contentlet), idx.isReindex()).forEach(
@@ -2989,7 +2985,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
     List<MappedDocument> mapEntry(final ReindexEntry idx) throws Exception {
         final List<MappedDocument> documents = new ArrayList<>();
         for (final Contentlet contentlet : loadVersionInodes(idx).values()) {
-            Logger.debug(this, String.format("Indexing id: '%s', priority: '%s'",
+            Logger.debug(this, () -> String.format("Indexing id: '%s', priority: '%s'",
                     contentlet.getInode(), idx.getPriority()));
             contentlet.setIndexPolicy(IndexPolicy.DEFER);
             mapContentletForProcessor(contentlet).ifPresent(documents::add);
@@ -3095,14 +3091,14 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
             return List.of();
         }
         Logger.debug(this.getClass(),
-                "Indexing " + contentToIndex.size() + " contents, starting with identifier [ "
+                () -> "Indexing " + contentToIndex.size() + " contents, starting with identifier [ "
                         + contentToIndex.get(0).getIdentifier() + "]");
 
         final List<ProviderTarget> targets = resolveRequestTargets(req);
         if (targets.isEmpty()) {
             // No provider can take the documents (e.g. Phase 3 before the OpenSearch index record
             // exists): map nothing and mark nothing as reindexed, as nothing is sent.
-            Logger.debug(this, "No write provider has index names; skipping "
+            Logger.debug(this, () -> "No write provider has index names; skipping "
                     + contentToIndex.size() + " contents");
             return List.of();
         }
@@ -3222,7 +3218,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
             return;
         }
         Logger.debug(this.getClass(),
-                "Indexing " + documents.size() + " contents via processor, starting with identifier ["
+                () -> "Indexing " + documents.size() + " contents via processor, starting with identifier ["
                         + documents.get(0).contentlet().getIdentifier() + "]");
 
         final List<CompositeBulkProcessor.Entry> targets = resolveProcessorTargets(proc);
@@ -3414,7 +3410,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
                         final String id = entry.getIdentToIndex()
                                 + StringPool.UNDERLINE + language.getId()
                                 + StringPool.UNDERLINE + variant.name();
-                        Logger.debug(this.getClass(), "deleting:" + id);
+                        Logger.debug(this.getClass(), () -> "deleting:" + id);
                         ops.addDeleteOp(providerReq, index, id);
                     }
                 }
@@ -3437,7 +3433,7 @@ public class ContentletIndexAPIImpl implements ContentletIndexAPI {
                         final String id = entry.getIdentToIndex()
                                 + StringPool.UNDERLINE + language.getId()
                                 + StringPool.UNDERLINE + variant.name();
-                        Logger.debug(this.getClass(), "deleting:" + id);
+                        Logger.debug(this.getClass(), () -> "deleting:" + id);
                         target.ops.addDeleteOpToProcessor(target.proc, index, id);
                     }
                 }

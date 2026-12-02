@@ -106,6 +106,13 @@ export class DotEditContentSidePanelComponent implements DotSidePanelContent, On
     readonly languageChanged = output<number>();
 
     /**
+     * The language the URL should name while the editor shows no version in it: a new, unsaved
+     * translation, or back to the shown language when its dialog was dismissed. Only the opener's
+     * URL hears it, never the surface (#38655).
+     */
+    readonly urlLanguageChanged = output<number>();
+
+    /**
      * The content was locked or unlocked. Not a save, so it never reaches `saved`; the opener
      * announces it so a listing can show the new lock (#38379).
      */
@@ -174,6 +181,10 @@ export class DotEditContentSidePanelComponent implements DotSidePanelContent, On
             host.languageChanged$
                 .pipe(takeUntilDestroyed(this.#destroyRef))
                 .subscribe((languageId) => this.languageChanged.emit(languageId));
+
+            host.urlLanguage$
+                .pipe(takeUntilDestroyed(this.#destroyRef))
+                .subscribe((languageId) => this.urlLanguageChanged.emit(languageId));
 
             host.lockChanged$
                 .pipe(takeUntilDestroyed(this.#destroyRef))

@@ -283,7 +283,7 @@ public class OSIndexAPIImpl implements IndexAPI {
                 // Deleting an already-absent index is a no-op: the desired end state (index gone)
                 // already holds. ES tolerated this; OS must too, otherwise phase-2 cleanup paths
                 // (where OS is the write primary) fail hard on a missing shadow/working index.
-                Logger.debug(this.getClass(), "Index already absent; delete is a no-op: " + indexName);
+                Logger.debug(this.getClass(), () -> "Index already absent; delete is a no-op: " + indexName);
                 return true;
             }
             Logger.error(this.getClass(), "Error deleting index: " + indexName, e);

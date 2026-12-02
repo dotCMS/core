@@ -26,15 +26,6 @@ export function withForm() {
                 patchState(store, { formValues });
             },
             /**
-             * Sets the form status.
-             *
-             * @param {('init' | 'valid' | 'invalid')} state
-             * @memberof withForm
-             */
-            setFormStatus: (state: 'init' | 'valid' | 'invalid') => {
-                patchState(store, { formStatus: state });
-            },
-            /**
              * Records that a save or publish has been attempted, which is what allows required
              * errors to surface. One-way — nothing resets it while the editor is open.
              *

@@ -908,7 +908,7 @@ public class LoginServiceAPIFactory implements Serializable {
     private void sendMessage(SystemMessageBuilder message, User user) {
         try {
             SystemMessageEventUtil.getInstance().pushMessage(message.create(), list(user.getUserId()));
-            Logger.info("", message.create().getMessage().toString());
+            Logger.debug("", () -> message.create().getMessage().toString());
         } catch (Exception e) {
             Logger.error(this, "Error sending message: " + e.getMessage(), e);
         }

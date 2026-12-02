@@ -717,8 +717,8 @@ public class OSSiteSearchAPI implements SiteSearchAPI {
         // would otherwise abort the Site Search build mid-switch (issue #36360, I-7).
         final String osIndexName = osTagged(indexName);
         if (!indexApi.indexExists(osIndexName)) {
-            Logger.info(this.getClass(),
-                    "Site-search index '" + indexName + "' is absent on this engine; nothing to delete.");
+            Logger.debug(this.getClass(),
+                    () -> "Site-search index '" + indexName + "' is absent on this engine; nothing to delete.");
             return;
         }
         indexApi.deleteMultiple(new String[]{osIndexName});
