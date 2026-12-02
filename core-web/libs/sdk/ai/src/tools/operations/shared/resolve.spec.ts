@@ -163,7 +163,7 @@ describe('resolveSite', () => {
             const { runtime, calls } = fakeRuntime({
                 cachedSites: [],
                 onRequest: (opts) =>
-                    opts.path === '/api/v1/site' && opts.query?.archive === false
+                    opts.path === '/api/v1/site' && opts.query?.['archive'] === false
                         ? { entity: [unpublished] }
                         : { entity: [] }
             });
