@@ -2,6 +2,7 @@ package com.dotcms.rest.api.v1.drive.export;
 
 import static org.junit.Assert.assertEquals;
 
+import com.dotcms.content.export.ContentletCsvWriter;
 import com.dotmarketing.util.Config;
 import org.junit.After;
 import org.junit.Test;
@@ -20,11 +21,24 @@ public class ContentDriveExportHelperTest {
     }
 
     /**
+     * Method to test: {@link ContentDriveExportHelper#MAX_ROWS_DEFAULT}
+     * Given Scenario: The default row limit of the Drive export
+     * ExpectedResult: Drive's default row limit is the export limit Content Search uses, 100,000,
+     * so both exports stop at the same number (feature parity)
+     */
+    @Test
+    public void test_maxRows_defaultIsTheSharedExportLimit() {
+        // One limit for Drive and Content Search, mirroring the index's max_result_window
+        assertEquals(100_000, ContentletCsvWriter.MAX_EXPORT_ROWS);
+        assertEquals(ContentletCsvWriter.MAX_EXPORT_ROWS, ContentDriveExportHelper.MAX_ROWS_DEFAULT);
+    }
+
+    /**
      * Method to test: {@link ContentDriveExportHelper#maxRows()}
      * Given Scenario: The row limit is not set, set to a positive number, to zero and to a
      *                 negative number
-     * ExpectedResult: The configured number when it is positive; the 100,000 default otherwise, so
-     * a misconfigured value never makes every export "over the limit" (FR-010)
+     * ExpectedResult: The configured number when it is positive; the default otherwise, so a
+     * misconfigured value never makes every export "over the limit" (FR-010)
      */
     @Test
     public void test_maxRows_fallsBackToTheDefaultWhenNotPositive() {

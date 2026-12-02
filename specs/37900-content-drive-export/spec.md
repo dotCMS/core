@@ -397,7 +397,10 @@ file.
   rejecting a very large export (for example a content type with millions of contentlets) costs no
   more than resolving 100,001 rows. The limit is the default of the `CONTENT_DRIVE_EXPORT_MAX_ROWS`
   property, so an installation can lower it when an export near the limit does not fit its proxy
-  timeout (see Assumptions); a value of zero or less falls back to 100,000.
+  timeout (see Assumptions); a value of zero or less falls back to 100,000. The default is the one
+  export limit Drive and Content Search share (`ContentletCsvWriter.MAX_EXPORT_ROWS`), which
+  mirrors the content index's `index.max_result_window`; whether that default is right for one
+  synchronous request is raised with product (PR review, 2026-12-02).
 - **FR-011**: Any export of 1 to 100,000 rows MUST include every row, including exports of more than
   10,000 rows.
 

@@ -50,8 +50,11 @@ public class ContentDriveExportHelper {
 
     /** The configuration key of the most rows one export may hold. */
     public static final String MAX_ROWS_KEY = "CONTENT_DRIVE_EXPORT_MAX_ROWS";
-    /** The most rows one export may hold when {@link #MAX_ROWS_KEY} is not set. */
-    public static final int MAX_ROWS_DEFAULT = 100_000;
+    /**
+     * The most rows one export may hold when {@link #MAX_ROWS_KEY} is not set: the export limit
+     * Content Search uses, {@link ContentletCsvWriter#MAX_EXPORT_ROWS}, for feature parity.
+     */
+    public static final int MAX_ROWS_DEFAULT = ContentletCsvWriter.MAX_EXPORT_ROWS;
     /**
      * The configuration key of the most folders and contentlets one selection may hold, together.
      * Selection mode only; the UI reads the same key.

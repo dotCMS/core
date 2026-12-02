@@ -2987,7 +2987,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 			}
 
 			ContentletAjax contentletAjax = new ContentletAjax();
-			List<Map<String, String>> contentlets = contentletAjax.searchContentletsByUser(structureInode, listFieldsValues, listCategoriesValues, Boolean.parseBoolean(showDeleted), Boolean.parseBoolean(filterSystemHost), Boolean.parseBoolean(filterUnpublish), Boolean.parseBoolean(filterLocked), 0, currentSortBy, 100000, user, null, modDateFrom, modDateTo);
+			List<Map<String, String>> contentlets = contentletAjax.searchContentletsByUser(structureInode, listFieldsValues, listCategoriesValues, Boolean.parseBoolean(showDeleted), Boolean.parseBoolean(filterSystemHost), Boolean.parseBoolean(filterUnpublish), Boolean.parseBoolean(filterLocked), 0, currentSortBy, ContentletCsvWriter.MAX_EXPORT_ROWS, user, null, modDateFrom, modDateTo);
 			return contentlets;
 		} catch (Exception e) {
 			Logger.debug(this, "Error: searchContentlets (EditContentletAction ): "+e);

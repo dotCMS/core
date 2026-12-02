@@ -68,6 +68,14 @@ import javax.servlet.http.HttpServletRequest;
  */
 public class ContentletCsvWriter {
 
+    /**
+     * The most rows a content export holds, shared by the Content Search export and the Drive
+     * export so both stop at the same number. It mirrors the content index's
+     * {@code index.max_result_window} ({@code es-content-settings.json} and
+     * {@code os-content-settings.json}), the most results one search can reach.
+     */
+    public static final int MAX_EXPORT_ROWS = 100_000;
+
     /** How often, in rows, progress is logged. */
     private static final int LOGGING_POINT = 2000;
     private static final boolean DONT_RESPECT_FRONTEND_ROLES = false;
