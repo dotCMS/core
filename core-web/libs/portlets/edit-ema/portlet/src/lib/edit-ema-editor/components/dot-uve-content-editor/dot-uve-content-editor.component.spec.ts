@@ -1311,6 +1311,39 @@ describe('DotUveContentEditorComponent', () => {
             expect(confirmationService.confirm).toHaveBeenCalledTimes(1);
         });
 
+        // Closing the translation editor without a save leaves the page untranslated, so the next
+        // load of it offers the translation again; the reload while the editor is open does not.
+        describe('after the user accepts and closes the editor without saving', () => {
+            /** Reloads the same page in the same language, as `CLIENT_READY` or the user does. */
+            const reloadPageInSpanish = () => {
+                store.uveStatus.set(UVE_STATUS.LOADING);
+                spectator.detectChanges();
+                store.pageTranslateProps.set({
+                    page: { ...PAGE },
+                    currentLanguage: { ...SPANISH }
+                });
+                store.uveStatus.set(UVE_STATUS.LOADED);
+                spectator.detectChanges();
+            };
+
+            it.each([
+                ['legacy', { editor: 'legacy', contentType: null }],
+                ['new', { editor: 'new', contentType: null }]
+            ])('should ask again on the next load, in the %s editor', (_name, choice) => {
+                resolveEditor.mockReturnValue(of(choice));
+                loadPageInSpanish();
+                translationPrompt().accept?.();
+                reloadPageInSpanish();
+
+                expect(confirmationService.confirm).toHaveBeenCalledTimes(1);
+
+                editPanel().ref.close();
+                reloadPageInSpanish();
+
+                expect(confirmationService.confirm).toHaveBeenCalledTimes(2);
+            });
+        });
+
         it('should ask again when the page comes back to that language after showing in one it has', () => {
             loadPageInSpanish();
 
