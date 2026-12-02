@@ -1,6 +1,6 @@
 @if (store.showSkeleton()) {
     <div class="flex min-h-0 flex-1" data-testid="network-loading" aria-busy="true">
-        <div class="flex w-74 shrink-0 flex-col gap-2.5 border-r border-surface p-3">
+        <div class="flex w-89 shrink-0 flex-col gap-2.5 border-r border-surface p-3">
             <p-skeleton width="5rem" height="1.25rem" styleClass="mx-1 my-2" />
             @for (card of skeletonCards; track card) {
                 <p-skeleton height="5.5rem" />
@@ -44,7 +44,7 @@
 
         <div class="flex min-h-0 flex-1">
             <dot-network-node-list
-                class="w-74 shrink-0 border-r border-surface"
+                class="w-89 shrink-0 border-r border-surface"
                 [nodes]="store.sortedNodes()"
                 [selectedServerId]="store.selectedServerId()"
                 [currentServerId]="store.currentServerId()"
