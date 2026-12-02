@@ -720,7 +720,7 @@ public class RoleFactoryImpl extends RoleFactory {
 		if(roleIds != null && roleIds.contains(role.getId())){
 			return true;
 		}else{
-			Logger.debug(this,"User ("+user.getUserId()+") does not have the role ("+role.getId()+")");
+			Logger.debug(this,() -> "User ("+user.getUserId()+") does not have the role ("+role.getId()+")");
 			Logger.debug(this, "User ("+user.getUserId()+") has roles: "+ roleIds ==null?"null":roleIds.toString());
 			return false;
 		}
@@ -875,7 +875,10 @@ public class RoleFactoryImpl extends RoleFactory {
 			}
 		}
 
-		Map<String,Role> roleMap = UtilMethods.convertListToHashMap(roles, "getId", String.class);
+		final Map<String, Role> roleMap = new HashMap<>();
+		for (final Role role : roles) {
+			roleMap.put(role.getId(), role);
+		}
 
 		final List<String> ids = roles.stream().filter(Objects::nonNull).map(Role::getId)
 				.collect(Collectors.toList());

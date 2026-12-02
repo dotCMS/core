@@ -116,7 +116,7 @@ public class EnvironmentAjaxAction extends AjaxAction {
         	Environment existingEnv = APILocator.getEnvironmentAPI().findEnvironmentByName(name);
 
         	if(existingEnv!=null) {
-        		Logger.info(getClass(), "Can't save Environment. An Environment with the given name already exists. ");
+        		Logger.debug(getClass(), "Can't save Environment. An Environment with the given name already exists. ");
         		User user = getUser();
     			response.getWriter().println("FAILURE: " + LanguageUtil.get(user, "publisher_Environment_name_exists"));
     			return;
@@ -186,7 +186,7 @@ public class EnvironmentAjaxAction extends AjaxAction {
             //Verify the environment exist
             Environment existingEnv = APILocator.getEnvironmentAPI().findEnvironmentByName( name );
             if ( existingEnv != null && !existingEnv.getId().equals( identifier ) ) {
-                Logger.info( getClass(), "Can't save Environment. An Environment with the given name already exists. " );
+                Logger.debug( getClass(), "Can't save Environment. An Environment with the given name already exists. " );
                 User user = getUser();
                 response.getWriter().println( "FAILURE: " + LanguageUtil.get( user, "publisher_Environment_name_exists" ) );
                 return;

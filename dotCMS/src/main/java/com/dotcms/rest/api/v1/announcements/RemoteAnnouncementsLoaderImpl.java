@@ -70,7 +70,7 @@ public class RemoteAnnouncementsLoaderImpl implements AnnouncementsLoader{
     JsonNode loadRemoteAnnouncements() {
         final String url = buildURL();
         //Let's log the url to retrieve the announcements for debugging purposes on postman
-        Logger.info(AnnouncementsHelperImpl.class, String.format("loading announcements from [%s]", url));
+        Logger.debug(AnnouncementsHelperImpl.class, () -> String.format("loading announcements from [%s]", url));
         try {
             final Client client = restClient();
             final WebTarget webTarget = client.target(url);
@@ -82,12 +82,12 @@ public class RemoteAnnouncementsLoaderImpl implements AnnouncementsLoader{
                 final JsonParser parser = factory.createParser(jsonString);
                 return mapper.readTree(parser);
             } else {
-                Logger.debug(AnnouncementsHelperImpl.class, String.format(" failed to get announcements from [%s] with status: [%d] and  entity: [%s] ", url, response.getStatus(), response.getEntity()));
+                Logger.debug(AnnouncementsHelperImpl.class, () -> String.format(" failed to get announcements from [%s] with status: [%d] and  entity: [%s] ", url, response.getStatus(), response.getEntity()));
                 throw new DotRuntimeException(String.format(" failed to get announcements from [%s] with status: [%d]", url, response.getStatus()));
             }
 
         } catch (Exception e) {
-            Logger.debug(AnnouncementsHelperImpl.class, String.format(" failed to get announcements from [%s] with message: [%s]", url, e.getMessage()));
+            Logger.debug(AnnouncementsHelperImpl.class, () -> String.format(" failed to get announcements from [%s] with message: [%s]", url, e.getMessage()));
             throw new DotRuntimeException(e);
         }
     }

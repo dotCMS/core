@@ -95,7 +95,7 @@ public class IdentifierFactoryImpl extends IdentifierFactory {
 	private Identifier check404(Identifier value) {
 		final boolean is404 = value!=null && value.getAssetType()!=null && value.getAssetType().equals(IdentifierAPI.IDENT404);
 		if(is404){
-			Logger.debug(this, "404 Identifier found: " + value.toString());
+			Logger.debug(this, () -> "404 Identifier found: " + value.toString());
 		}
 		return is404 ? new Identifier() : value;
 	}
@@ -347,7 +347,7 @@ public class IdentifierFactoryImpl extends IdentifierFactory {
 						}
 					} catch (IOException e) {
 						Logger.debug(this,
-								"An error occurred while assigning Binary Field: " + e
+								() -> "An error occurred while assigning Binary Field: " + e
 										.getMessage());
 					}
 				}

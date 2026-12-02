@@ -742,6 +742,20 @@ describe('DotLegacyEditorSidePanelComponent', () => {
 
             expect(changed).not.toHaveBeenCalled();
         });
+
+        // The opener binds the same outputs to both editor panels, so this panel must declare the
+        // new editor's URL-only language report even though it never emits it: binding an output
+        // a component lacks throws when Content Drive opens a legacy type (#38655).
+        it('declares the URL-only language output and never emits it', () => {
+            open();
+            loadFrame();
+            const urlLanguage = vi.fn();
+            spectator.output('urlLanguageChanged').subscribe(urlLanguage);
+
+            loadFrame('?p_p_id=content&lang=3&inode=abc-es&identifier=id-1');
+
+            expect(urlLanguage).not.toHaveBeenCalled();
+        });
     });
 
     /**

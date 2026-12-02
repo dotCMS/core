@@ -150,8 +150,10 @@ import org.junit.runners.Suite;
         SecretsStoreConcurrentWriteRaceTest.class,
     com.dotcms.rest.api.v1.system.role.RoleResourceCheckRolesIntegrationTest.class,
         RoleResourceIntegrationTest.class,
+    com.dotcms.rest.api.v1.index.ESIndexResourceSiteSearchIntegrationTest.class,
     com.dotmarketing.portlets.workflows.action.EditWorkflowTaskActionTest.class,
     com.dotcms.auth.FailedLoginRecordingTest.class,
+    com.dotmarketing.common.reindex.FailedReindexRecordsTest.class,
         FileAssetContainerPermissionInheritanceTest.class,
 
         // System event delivery in a cluster (issue #36827). The migration runs first so the

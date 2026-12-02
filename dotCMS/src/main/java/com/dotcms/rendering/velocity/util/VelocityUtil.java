@@ -61,7 +61,7 @@ public class VelocityUtil {
         try {
             engine.init(SystemProperties.getProperties());
 
-            Logger.debug(VelocityUtil.class, SystemProperties.getProperties().toString());
+            Logger.debug(VelocityUtil.class, () -> SystemProperties.getProperties().toString());
         } catch (Exception e) {
             Logger.error(VelocityUtil.class, e.getMessage(), e);
             throw new DotRuntimeException(e);
@@ -537,7 +537,7 @@ public class VelocityUtil {
 				} catch (Exception e) {
 					Logger.debug(
 					        VelocityUtil.class,
-							"The page is not available in language "
+							() -> "The page is not available in language "
 									+ language.getId() + ". Just keep going.");
 
 					if(APILocator.getLanguageAPI().canDefaultPageToDefaultLanguage()) {

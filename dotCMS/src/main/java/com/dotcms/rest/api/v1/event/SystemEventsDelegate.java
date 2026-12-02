@@ -68,7 +68,7 @@ public class SystemEventsDelegate implements Delegate<AppContext> {
 
         try {
 
-            Logger.debug(this, "Getting events, last callback: " + lastCallback);
+            Logger.debug(this, () -> "Getting events, last callback: " + lastCallback);
             newEvents = (List<SystemEvent>) this.systemEventsAPI.getEventsSince(lastCallback);
         } catch (Exception e) {
 
@@ -113,7 +113,7 @@ public class SystemEventsDelegate implements Delegate<AppContext> {
 
                         filteredEventList.add(this.processEvent(sessionUser, systemEvent));
                     } else {
-                        Logger.debug(this, "The event: " + systemEvent
+                        Logger.debug(this, () -> "The event: " + systemEvent
                                 + ", has been filtered for the user: " + sessionUser);
                     }
                 } catch (DotDataException e) {

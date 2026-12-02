@@ -314,7 +314,7 @@ public class WorkflowMessageForm extends ValidatorForm {
 	 * @param webasset The webasset to set
 	 */
 	public void setWebasset(String webasset) {
-		Logger.info(this, "setting web asset");
+		Logger.debug(this, "setting web asset");
 		this.webasset = webasset;
 	}
 

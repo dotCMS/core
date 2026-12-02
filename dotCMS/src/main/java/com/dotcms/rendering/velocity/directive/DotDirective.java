@@ -86,6 +86,9 @@ abstract class DotDirective extends InputBase {
     return Optional.empty();
   }
 
+  /**
+   * Writes cached output or renders the template and runs the post-render hook before writing.
+   */
   final public boolean render(InternalContextAdapter context, Writer writer, Node node)
       throws IOException, ResourceNotFoundException, ParseErrorException, MethodInvocationException {
 
@@ -135,8 +138,9 @@ abstract class DotDirective extends InputBase {
       final boolean result = RestrictedViewToolAccess.withRenderingAuthorOfReturn(request,
               renderedPath,
               () -> this.renderTemplate(context, innerWriter, t, renderedPath));
-      this.afterRender(innerWriter.toString(), arguments, context);
-      writer.write(innerWriter.toString());
+      final String rendered = innerWriter.toString();
+      this.afterRender(rendered, arguments, context);
+      writer.write(rendered);
 
       return result;
     } catch(ParseErrorException|ResourceNotFoundException rnfe){
@@ -178,7 +182,7 @@ abstract class DotDirective extends InputBase {
 
 
     try {
-    	Logger.debug(this, "Rendering templatePath: "+templatePath);
+    	Logger.debug(this, () -> "Rendering templatePath: "+templatePath);
       preRender(context);
       context.pushCurrentTemplateName(templatePath);
 

@@ -9,10 +9,13 @@ import com.dotcms.contenttype.business.ContentTypeAPI;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
+import com.dotcms.rest.api.v1.contenttype.ContentTypeForm.ContentTypeFormDeserialize;
 import com.dotcms.rest.exception.BadRequestException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.dotcms.contenttype.model.field.CustomField;
 import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.FieldBuilder;
 import com.dotcms.contenttype.model.field.ImmutableCustomField;
 import com.dotcms.contenttype.model.field.layout.FieldLayout;
 import com.dotcms.contenttype.model.field.layout.FieldUtil;
@@ -30,6 +33,8 @@ import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.workflow.form.WorkflowSystemActionForm;
 import com.dotcms.workflow.helper.WorkflowHelper;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
@@ -62,6 +67,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -1146,6 +1153,99 @@ public class ContentTypeHelper implements Serializable {
     }
 
     /**
+     * The field to create on the content type named in the path. A body without
+     * {@code contentTypeId} gets the path's type; a body whose {@code contentTypeId} names another
+     * type (by id or variable) is refused rather than saved on that other type. The returned field
+     * always carries the type's id. Without a type in the path, the field is returned as given,
+     * so the body decides as before.
+     *
+     * @throws DotStateException (400) when the body and the path name different content types
+     */
+    public Field withContentTypeFromPath(final Field field, final String typeIdOrVarName,
+                                                final User user)
+            throws DotDataException, DotSecurityException {
+        if (!UtilMethods.isSet(typeIdOrVarName)) {
+            return field;
+        }
+        final ContentTypeAPI contentTypeAPI = APILocator.getContentTypeAPI(user);
+        final ContentType contentType = contentTypeAPI.find(typeIdOrVarName);
+        final String bodyType = field.contentTypeId();
+        if (UtilMethods.isSet(bodyType) && !bodyType.equals(contentType.id())) {
+            // The body may name the type by id or by variable, like the path does.
+            final String bodyTypeId = Try.of(() -> contentTypeAPI.find(bodyType).id())
+                    .getOrNull();
+            if (!contentType.id().equals(bodyTypeId)) {
+                throw new DotStateException(String.format(
+                        "The field's contentTypeId '%s' does not match the content type in the "
+                                + "path ('%s', id '%s'). Omit contentTypeId: the path decides "
+                                + "the type.",
+                        bodyType, typeIdOrVarName, contentType.id()));
+            }
+        }
+        return FieldBuilder.builder(field).contentTypeId(contentType.id()).build();
+    }
+
+    /**
+     * Returns {@code true} if the raw request JSON has a {@code workflow} key, the only key that
+     * sets workflow schemes. When it is absent, an update leaves the content type's schemes as
+     * they are. The {@code workflows} key that GET returns is read-only and ignored on write. For
+     * a JSON array body, the first entry is checked, the same one the update form reads.
+     *
+     * @param requestJson the raw request body
+     * @return whether the body (or its first entry) has a {@code workflow} key
+     */
+    public static boolean requestContainsWorkflow(final Object requestJson) {
+        final JsonNode root = readRequestTree(requestJson);
+        final JsonNode entry = null != root && root.isArray() ? root.path(0) : root;
+        return null != entry && entry.has(ContentTypeFormDeserialize.WORKFLOW_ATTRIBUTE_NAME);
+    }
+
+    /**
+     * Rejects a request whose {@code workflow} value has a shape the form cannot read. Accepted
+     * shapes are an array, a string (one scheme id or variable name, or several comma-separated)
+     * and {@code null}; anything else, such as a number, a boolean or an object, would otherwise
+     * be read as an empty list and silently remove every scheme. Every content type in the body
+     * is checked: a single object, or each entry of an array body.
+     *
+     * @param requestJson the raw request body, may be {@code null}
+     * @throws BadRequestException if any {@code workflow} value has another shape
+     */
+    public static void checkWorkflowShape(final Object requestJson) {
+        final JsonNode root = readRequestTree(requestJson);
+        if (null == root) {
+            return;
+        }
+        final Iterable<JsonNode> entries = root.isArray() ? root : List.of(root);
+        for (final JsonNode entry : entries) {
+            final JsonNode workflow = entry.get(ContentTypeFormDeserialize.WORKFLOW_ATTRIBUTE_NAME);
+            if (null != workflow && !workflow.isArray() && !workflow.isTextual() && !workflow.isNull()) {
+                throw new BadRequestException("`workflow` must be an array of workflow scheme ids "
+                        + "or scheme objects, a comma-separated string of scheme ids, or null");
+            }
+        }
+    }
+
+    /**
+     * Parses the raw request body into a JSON tree.
+     *
+     * @param requestJson the raw request body, may be {@code null}
+     * @return the parsed tree, or {@code null} if there is no body or it cannot be parsed
+     */
+    private static JsonNode readRequestTree(final Object requestJson) {
+        if (requestJson == null) {
+            return null;
+        }
+        try {
+            return DotObjectMapperProvider.getInstance().getDefaultObjectMapper()
+                    .readTree(requestJson.toString());
+        } catch (final Exception e) {
+            Logger.warn(ContentTypeResource.class,
+                    "Could not parse request JSON to check the workflow key: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Returns {@code true} if the raw request JSON contains the given top-level key, regardless of
      * whether its value is {@code null} or a non-null object. Used to distinguish "key absent"
      * (preserve server-side value) from "key explicitly set to null" (clear server-side value).
@@ -1163,4 +1263,35 @@ public class ContentTypeHelper implements Serializable {
             return false;
         }
     }
-} // E:O:F:ContentTypeHelper.
+
+    /**
+     * Lists the content types a user can write to, sorted by name, for a selector that must not
+     * offer types the user can only read (#37896: Content Drive's CSV import). Permissions are
+     * resolved for the whole list in one round-trip, rather than once per type.
+     *
+     * @param user    the user whose WRITE permission decides the list
+     * @param filter  text the name or variable must contain, ignoring case, or {@code null} for all
+     * @param exclude variables of content types to leave out, compared ignoring case; may be empty
+     * @return the matching content types, never {@code null}
+     * @throws DotDataException     if the content types or their permissions can't be read
+     * @throws DotSecurityException if the user can't list content types
+     */
+    public List<ContentTypeSummaryView> getWritableContentTypes(final User user, final String filter,
+            final Collection<String> exclude) throws DotDataException, DotSecurityException {
+        final String search = UtilMethods.isSet(filter) ? filter.trim().toLowerCase() : null;
+        final Set<String> excluded = exclude.stream()
+                .map(String::toLowerCase).collect(Collectors.toSet());
+        final List<ContentType> types = APILocator.getContentTypeAPI(user, false).findAll();
+        return APILocator.getPermissionAPI()
+                .filterCollection(types, PermissionAPI.PERMISSION_WRITE, user, false)
+                .stream()
+                .filter(type -> !excluded.contains(type.variable().toLowerCase()))
+                .filter(type -> search == null
+                        || type.name().toLowerCase().contains(search)
+                        || type.variable().toLowerCase().contains(search))
+                .sorted(Comparator.comparing(ContentType::name, String.CASE_INSENSITIVE_ORDER))
+                .map(type -> new ContentTypeSummaryView(type.id(), type.variable(), type.name(),
+                        type.baseType().name(), type.icon()))
+                .collect(Collectors.toList());
+    }
+}
