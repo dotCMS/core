@@ -905,6 +905,33 @@ describe('WorkflowSelectionFeature', () => {
             expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
         });
 
+        // dotreviewer, round 2: the dialog can move to another item of the same type (a
+        // self-relationship) while the reload is in flight; its result belongs to the first one.
+        it('should ignore a reload that ends after the editor moved to another item of the type', () => {
+            const actions$ = new Subject<DotCMSWorkflowAction[]>();
+            workflowActionService.getWorkFlowActions.mockReturnValue(of([WORKFLOW_DATA[0]]));
+            workflowActionService.getByInode.mockReturnValue(actions$);
+            setup({
+                ...EXISTING_OK,
+                initialContentletState: 'reset',
+                contentType: RENDERED_TYPE,
+                schemes: {},
+                currentSchemeId: null,
+                currentContentActions: {}
+            });
+
+            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.set({ contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: 'another-inode' } });
+            actions$.next([WORKFLOW_DATA[0].action]);
+            actions$.complete();
+
+            expect(store.currentSchemeId()).toBeNull();
+            expect(store.schemes()).toEqual({});
+            expect(store.currentContentActions()).toEqual({});
+            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(messageService.add).not.toHaveBeenCalled();
+        });
+
         it('should switch to assign-denied on a 403, without a toast or a reload', () => {
             dotContentTypeService.updateContentType.mockReturnValue(
                 throwError(() => new HttpErrorResponse({ status: 403 }))

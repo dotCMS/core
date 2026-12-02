@@ -725,6 +725,25 @@ describe('DotEditContentSidebarComponent', () => {
                     expect(selectSpy).toHaveBeenCalledWith(BLOGS.id);
                 });
 
+                // dotreviewer, round 2: a switch mid-save kept the new scheme after the
+                // response, while the content had moved into the fired action's scheme.
+                it.each([
+                    ['saving', { state: ComponentStatus.SAVING }],
+                    ['locking', { lockStatus: ComponentStatus.LOADING }],
+                    [
+                        'loading the actions',
+                        { actionsStatus: { status: ComponentStatus.LOADING, error: null } }
+                    ]
+                ])('should disable the select while %s, like the action buttons', (_, patch) => {
+                    onOneOfTwo();
+                    expect(selector()?.$disabled()).toBe(false);
+
+                    patchState(writable(), patch);
+                    spectator.detectChanges();
+
+                    expect(selector()?.$disabled()).toBe(true);
+                });
+
                 it('should not show the select on content already in a workflow step', () => {
                     onOneOfTwo();
                     patchState(writable(), { initialContentletState: 'existing' });

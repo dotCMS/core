@@ -65,6 +65,12 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
      */
     readonly $assignRejected = input<boolean>(false, { alias: 'assignRejected' });
 
+    /**
+     * Disables the scheme select, as the action buttons are while an action saves, the lock
+     * changes or the actions reload: a switch then would not match the content's scheme.
+     */
+    readonly $disabled = input<boolean>(false, { alias: 'disabled' });
+
     /** Whether the user can open the Workflows portlet; `null` while unknown. */
     readonly $canAccessWorkflowSchemes = input<boolean | null>(null, {
         alias: 'canAccessWorkflowSchemes'

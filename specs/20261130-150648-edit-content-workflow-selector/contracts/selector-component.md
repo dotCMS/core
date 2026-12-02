@@ -17,6 +17,7 @@ switch the current scheme (AC-010, test id `sidebar-workflow-switch`).
 | `canAccessWorkflowSchemes` | `boolean \| null` | link only when `true` |
 | `selectedSchemeId` | `string \| null` | the current scheme when switching; with a value the select shows it and the notice is left out |
 | `assignRejected` | `boolean` | the server refused the assign (403); the `assign-denied` notice is then soft red (`severity="error"`, role alert) instead of the yellow warning |
+| `disabled` | `boolean` | the scheme select is disabled; the sidebar sets it on the switch above the actions while an action saves, the lock changes or the actions reload, as the action buttons are |
 
 ## Outputs
 | Output | Payload | When |

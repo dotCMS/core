@@ -32,6 +32,7 @@ type SelectorInputs = {
     canAccessWorkflowSchemes?: boolean | null;
     selectedSchemeId?: string | null;
     assignRejected?: boolean;
+    disabled?: boolean;
 };
 
 /** Echoes the message key, followed by its arguments, so the texts can be asserted. */
@@ -320,6 +321,18 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             });
 
             expect(selectSpy).toHaveBeenCalledWith(SYSTEM.id);
+        });
+
+        it('should keep the select enabled by default', () => {
+            expect(spectator.query(Select)?.$disabled()).toBe(false);
+        });
+
+        // dotreviewer, round 2: no switching while an action is saving.
+        it('should disable the select when disabled is set', () => {
+            spectator.setInput('disabled', true);
+            spectator.detectChanges();
+
+            expect(spectator.query(Select)?.$disabled()).toBe(true);
         });
     });
 

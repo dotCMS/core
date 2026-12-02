@@ -92,6 +92,7 @@
                     optionValue="value"
                     [options]="$selectOptions()"
                     [placeholder]="'edit.content.sidebar.workflow.select.placeholder' | dm"
+                    [disabled]="$disabled()"
                     [ngModel]="$selectedSchemeId()"
                     (onChange)="schemeSelected.emit($event.value)"
                     data-testId="sidebar-workflow-select" />

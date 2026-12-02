@@ -148,6 +148,12 @@
                     @let workflowState = $store.workflowSelectionState();
                     @switch (workflowState) {
                         @case ('ok') {
+                            <!-- While an action saves, the lock changes or the actions reload,
+                                 neither the buttons nor the scheme switch can be used. -->
+                            @let isWorkflowBusy =
+                                $store.isSaving() ||
+                                $store.isLocking() ||
+                                $store.isLoadingActions();
                             <!-- With 2+ schemes on new or reset content, the author can switch
                                  the current one, as the old pencil allowed (#38648). -->
                             @if ($store.canSwitchWorkflow()) {
@@ -156,6 +162,7 @@
                                     state="select"
                                     [selectOptions]="$store.workflowSelectOptions()"
                                     [selectedSchemeId]="$store.currentSchemeId()"
+                                    [disabled]="isWorkflowBusy"
                                     (schemeSelected)="$store.setSelectedWorkflow($event)"
                                     data-testId="sidebar-workflow-switch" />
                             }
@@ -165,11 +172,7 @@
                                 [actions]="$store.getActions()"
                                 [stacked]="true"
                                 [loading]="$store.isSaving()"
-                                [disabled]="
-                                    $store.isSaving() ||
-                                    $store.isLocking() ||
-                                    $store.isLoadingActions()
-                                "
+                                [disabled]="isWorkflowBusy"
                                 (actionFired)="workflowActionFired.emit($event)" />
                         }
                         @case ('loading') {
