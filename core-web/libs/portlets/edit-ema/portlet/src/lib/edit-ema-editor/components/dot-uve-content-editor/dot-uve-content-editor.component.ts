@@ -654,8 +654,9 @@ export class DotUveContentEditorComponent {
 
     /**
      * Asks, in the shell's confirm dialog, whether to create the page's version in a language it
-     * has none in. Accepting opens it in the editor the page's type uses; declining takes the user
-     * out of the editor.
+     * has none in. Accepting opens it in the editor the page's type uses. Declining keeps the user
+     * in the editor, on the same page in a language it has a version in, and takes them out of
+     * the editor only when the page has no such language.
      *
      * @param language the language the page has no version in
      * @param page the page to translate
@@ -676,12 +677,35 @@ export class DotUveContentEditorComponent {
                 this.#handleTranslatePageRequest({ page, newLanguage: language.id });
             },
             reject: () => {
-                // The user declined creating the translation, so there is no page to show
-                // in this language. Take them out of the dead-end instead of reloading the
-                // same untranslated URL (which would re-open this dialog — see #36661).
+                // Reloading the same untranslated language would only ask again (#36661), so
+                // reload the page in a language it has a version in, which does not ask again.
+                const translatedLanguage = this.#translatedLanguageFor(page);
+
+                if (translatedLanguage) {
+                    this.uveStore.pageLoad({ language_id: translatedLanguage.id.toString() });
+
+                    return;
+                }
+
+                // No language to show the page in: take the user out of the dead end.
                 this.#redirectAfterTranslationRejected();
             }
         });
+    }
+
+    /**
+     * Picks the language to show a page in after the user declined creating its version in the
+     * language it loaded in. A page that loaded through language fallback rendered its version in
+     * another language, `page.languageId`, so that one comes first; otherwise the first language
+     * the page has a version in.
+     *
+     * @param page the page the user declined to translate
+     * @returns a language the page has a version in, or `undefined` when it has none
+     */
+    #translatedLanguageFor(page: DotCMSPage): DotLanguage | undefined {
+        const translated = this.uveStore.pageLanguages().filter((language) => language.translated);
+
+        return translated.find((language) => language.id === page.languageId) ?? translated[0];
     }
 
     /**
@@ -820,7 +844,7 @@ export class DotUveContentEditorComponent {
 
     /**
      * Navigate the user away from an untranslated page after they decline creating a
-     * translation for it.
+     * translation for it, when the page has no version in any language to show instead.
      *
      * Redirects to the last different dotCMS URL the user was on before entering this
      * UVE session; if there is no usable previous URL, falls back to the Pages portlet.
