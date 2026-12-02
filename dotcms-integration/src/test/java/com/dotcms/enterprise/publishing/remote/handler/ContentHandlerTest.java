@@ -12,6 +12,7 @@ import static org.junit.Assert.assertFalse;
 import com.dotcms.LicenseTestUtil;
 import com.dotcms.contenttype.model.field.BinaryField;
 import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.FieldBuilder;
 import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.contenttype.model.field.TextField;
 import com.dotcms.contenttype.model.type.ContentType;
@@ -26,6 +27,7 @@ import com.dotcms.publisher.pusher.wrapper.PushContentWrapper;
 import com.dotcms.publishing.DotPublishingException;
 import com.dotcms.publishing.PublisherConfig;
 import com.dotcms.storage.FileMetadataAPI;
+import com.dotcms.storage.model.BasicMetadataFields;
 import com.dotcms.storage.model.Metadata;
 import com.dotcms.test.util.FileTestUtil;
 import com.dotcms.util.IntegrationTestInitService;
@@ -45,6 +47,7 @@ import com.thoughtworks.xstream.XStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -54,7 +57,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.apache.commons.io.FileUtils;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -535,6 +540,55 @@ public class ContentHandlerTest {
             assertTrue("The generated metadata must be kept, found " + stored, stored.getSize() > 0);
             assertEquals("The custom attribute must be kept, found " + stored, "0.25,0.75",
                     stored.getCustomMeta().get("focalpoint"));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#persistMetadata(Contentlet, Map)}
+     * Given scenario: A saved item's binary field was indexed when its metadata was generated, so
+     * full metadata is stored for it, with a custom attribute. The field is then made not indexed,
+     * so generation now treats it as a basic-metadata field, and the bundle's metadata map has no
+     * entry for it.
+     * Expected Result: Everything stored for the field before the call is still stored after it:
+     * the keys only full metadata has and the custom attribute.
+     */
+    @Test
+    public void TEST_FIELD_MISSING_FROM_BUNDLE_METADATA_KEEPS_STORED_FULL_METADATA_OF_UNINDEXED_FIELD()
+            throws Exception {
+        final ContentType contentType = binaryContentType();
+        try {
+            final FileMetadataAPI metadataAPI = APILocator.getFileMetadataAPI();
+            final Contentlet item = persistedSource(contentType, "receiver binary");
+            metadataAPI.generateContentletMetadata(item);
+            metadataAPI.putCustomMetadataAttributes(item,
+                    Map.of(BINARY_VAR, Map.of("focalpoint", "0.25,0.75")));
+            final Map<String, Serializable> before = metadataAPI.getFullMetadataNoCache(item,
+                    BINARY_VAR).getMap();
+            final Set<String> fullOnlyKeys = before.keySet().stream()
+                    .filter(key -> !BasicMetadataFields.keyMap().containsKey(key)
+                            && !key.startsWith(Metadata.CUSTOM_PROP_PREFIX))
+                    .collect(Collectors.toSet());
+            assertFalse("The stored metadata must be full before the call, found " + before,
+                    fullOnlyKeys.isEmpty());
+
+            final Field binaryField = contentType.fieldMap().get(BINARY_VAR);
+            APILocator.getContentTypeFieldAPI().save(
+                    FieldBuilder.builder(binaryField).indexed(false).searchable(false)
+                            .listed(false).build(), APILocator.systemUser());
+            final Contentlet reloaded = APILocator.getContentletAPI().find(item.getInode(),
+                    APILocator.systemUser(), false);
+            assertFalse("The binary field must no longer be indexed",
+                    reloaded.getContentType().fieldMap().get(BINARY_VAR).indexed());
+
+            handlerFor(new File("ct-bundle-" + UUIDGenerator.shorty())).persistMetadata(reloaded, Map.of());
+
+            final Metadata stored = metadataAPI.getFullMetadataNoCache(reloaded, BINARY_VAR);
+            assertNotNull("The item's stored metadata must be kept", stored);
+            assertTrue("The keys only full metadata has must be kept, found " + stored,
+                    stored.getMap().keySet().containsAll(fullOnlyKeys));
+            assertEquals("Everything stored before the call must be kept", before, stored.getMap());
         } finally {
             ContentTypeDataGen.remove(contentType);
         }

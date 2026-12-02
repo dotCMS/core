@@ -38,6 +38,7 @@ import com.dotcms.publishing.PublisherConfig;
 import com.dotcms.rendering.velocity.services.PageLoader;
 import com.google.common.base.Strings;
 import com.dotcms.storage.FileMetadataAPI;
+import com.dotcms.storage.model.BasicMetadataFields;
 import com.dotcms.storage.model.ContentletMetadata;
 import com.dotcms.storage.model.Metadata;
 import com.dotcms.util.CollectionsUtils;
@@ -1835,10 +1836,11 @@ public class ContentHandler implements IHandler {
 	 * Replaces the saved version's binary metadata with the metadata the bundle carries.
 	 * {@code setMetadata} first removes everything stored for the version, so a binary field the
 	 * bundle has no metadata for, which the sender only leaves out when it has no file for that
-	 * field, would lose the metadata check-in stored for it, custom attributes included. Those
-	 * fields get their metadata generated from the binary instead, merged with the custom
-	 * attributes check-in stored. It is generated before the replacement because the file system
-	 * storage does not overwrite a metadata file that already exists.
+	 * field, would lose the metadata stored for it, custom attributes included. Those fields keep
+	 * what is stored when it holds metadata generated from the binary, full metadata included.
+	 * When it holds only custom attributes, as right after check-in, their metadata is generated
+	 * from the binary and merged with those attributes. Generation happens before the replacement
+	 * because the file system storage does not overwrite a metadata file that already exists.
 	 *
 	 * @param contentlet       the {@link Contentlet} version just checked in
 	 * @param binariesMetadata the bundle's metadata by binary field; nothing changes when it is null
@@ -1857,14 +1859,23 @@ public class ContentHandler implements IHandler {
                         && null != contentlet.get(fieldVar))
                 .collect(Collectors.toSet());
         final Map<String, Metadata> metadata = new HashMap<>(binariesMetadata);
-        if (!fieldsWithoutBundleMetadata.isEmpty()) {
+        final Set<String> fieldsToGenerate = new HashSet<>();
+        for (final String fieldVar : fieldsWithoutBundleMetadata) {
+            final Metadata stored = fileMetadataAPI.getFullMetadataNoCache(contentlet, fieldVar);
+            if (hasGeneratedMetadata(stored)) {
+                metadata.put(fieldVar, stored);
+            } else {
+                fieldsToGenerate.add(fieldVar);
+            }
+        }
+        if (!fieldsToGenerate.isEmpty()) {
             final ContentletMetadata current;
             try {
                 current = fileMetadataAPI.generateContentletMetadata(contentlet);
             } catch (final IOException e) {
                 throw new DotDataException(e);
             }
-            for (final String fieldVar : fieldsWithoutBundleMetadata) {
+            for (final String fieldVar : fieldsToGenerate) {
                 final Metadata generated = null != current.getFullMetadataMap().get(fieldVar)
                         ? current.getFullMetadataMap().get(fieldVar)
                         : current.getBasicMetadataMap().get(fieldVar);
@@ -1874,6 +1885,20 @@ public class ContentHandler implements IHandler {
             }
         }
         fileMetadataAPI.setMetadata(contentlet, metadata);
+    }
+
+    /**
+     * Whether stored metadata holds anything generated from the binary, as opposed to nothing
+     * at all or only the custom attributes (and the editable-as-text flag that comes with them)
+     * that check-in copies to a new version.
+     *
+     * @param stored the metadata read from storage, or null if none is stored
+     * @return true if it has at least one key that is neither a custom attribute nor that flag
+     */
+    private static boolean hasGeneratedMetadata(final Metadata stored) {
+        return null != stored && stored.getMap().keySet().stream()
+                .anyMatch(key -> !key.startsWith(Metadata.CUSTOM_PROP_PREFIX)
+                        && !BasicMetadataFields.EDITABLE_AS_TEXT.key().equals(key));
     }
 
 	private boolean getUniquePerSiteConfig(final Field field) {
