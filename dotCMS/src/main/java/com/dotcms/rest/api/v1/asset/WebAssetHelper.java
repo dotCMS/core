@@ -22,8 +22,10 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
 import com.dotcms.util.PathContainmentUtil;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Treeable;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotcms.rest.exception.ConflictException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
@@ -37,6 +39,7 @@ import com.dotmarketing.portlets.folders.business.FolderAPI;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.portlets.languagesmanager.business.LanguageAPI;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
+import com.dotmarketing.portlets.workflows.business.WorkflowSQL;
 import com.dotmarketing.portlets.workflows.model.WorkflowStep;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UUIDUtil;
@@ -512,16 +515,17 @@ public class WebAssetHelper {
 
                 checkFolderPublishPermissions(user, folder);
                 final String archivedCheck = handleArchivedVersions(user, asset, lang.get());
-                String stepsBeforeSave = "not read";
+                List<WorkflowStep> cachedStepsBeforeSave = null;
                 try {
                     //now checkout and create a new version of the asset in the given language
                     final Contentlet checkout = contentletAPI.checkout(asset.inode(), user, false);
                     updateFileAsset(tempFile.file, assetName, host, folder, lang.get(), checkout);
-                    // the cached steps the save's available-action check is about to read
-                    stepsBeforeSave = workflowStepNames(checkout);
+                    // the cached steps the save's available-action check is about to read; a
+                    // cache peek only, which never queries the database or fills the cache
+                    cachedStepsBeforeSave = CacheLocator.getWorkFlowCache().getSteps(checkout);
                     savedAsset = checkinOrPublish(checkout, user, live);
                 } catch (final DotDataException | DotSecurityException | RuntimeException e) {
-                    logUpdateFailure(asset, lang.get(), archivedCheck, stepsBeforeSave, user, e);
+                    logUpdateFailure(asset, lang.get(), archivedCheck, cachedStepsBeforeSave, e);
                     throw e;
                 }
 
@@ -609,46 +613,52 @@ public class WebAssetHelper {
 
     /**
      * Logs why saving a new version of an existing asset failed: what the archived check saw before
-     * the save, and the workflow state the save ran against. The workflow step comes from two
-     * places that can disagree: the task row, which the action validation reads, and the cached
-     * steps, which decide whether an action is offered. The cached steps are reported as read just
-     * before the save, because the failed save can replace them. The other reads run before
-     * rollback, inside the transaction of the failed save; after an SQL error that transaction is
-     * aborted and they report the exception instead.
+     * the save, and the workflow step the save ran against. The step comes from two places that can
+     * disagree: the database, which the action validation reads through the task, and the workflow
+     * steps cache, which decides whether an action is offered. The message gives the cached steps
+     * just before the save and after the failure, and the step in the database after the failure.
+     * <p>
+     * Every read here is free of side effects: the cache is only peeked at, never filled, and the
+     * database step is read with a plain query. On a successful save nothing is read except the one
+     * cache peek before it. The database read runs before rollback, inside the transaction of the
+     * failed save; after an SQL error that transaction is aborted and the message reports the
+     * exception instead.
      * <p>
      * A failure caused by the state of the content (a {@link DotRuntimeException} that is not a
      * validation error, such as a workflow action not offered in the current step or a checkin of
      * archived content) is logged as a warning, since that is the case this message diagnoses.
      * Other failures, such as permission or validation errors, are expected and logged at debug
-     * level only, and the extra reads are skipped unless debug logging is on.
+     * level only, and the database read is skipped unless debug logging is on.
      *
-     * @param asset           the existing asset being updated
-     * @param language        the language of the new version
-     * @param archivedCheck   what {@link #handleArchivedVersions(User, AssetView, Language)} saw
-     * @param stepsBeforeSave what {@link #workflowStepNames(Contentlet)} returned just before the save
-     * @param user            the user performing the save
-     * @param failure         the exception the save threw
+     * @param asset                 the existing asset being updated
+     * @param language              the language of the new version
+     * @param archivedCheck         what {@link #handleArchivedVersions(User, AssetView, Language)} saw
+     * @param cachedStepsBeforeSave the steps cached for the content just before the save, or null
+     *                              when none were cached or the save was not reached
+     * @param failure               the exception the save threw
      */
     private void logUpdateFailure(final AssetView asset, final Language language,
-            final String archivedCheck, final String stepsBeforeSave, final User user,
+            final String archivedCheck, final List<WorkflowStep> cachedStepsBeforeSave,
             final Exception failure) {
 
         final Supplier<String> message = () -> {
-            final var workflowAPI = APILocator.getWorkflowAPI();
-            final Contentlet current = Try.of(() -> contentletAPI.findContentletByIdentifier(
-                    asset.identifier(), false, language.getId(), user, false)).getOrNull();
-            final String taskStep = Try.of(() -> workflowAPI.findTaskByContentlet(current))
-                    .map(task -> null == task ? "no task"
-                            : Try.of(() -> workflowAPI.findStep(task.getStatus()).getName())
-                                    .getOrElse(task.getStatus()))
+            final Contentlet key = new Contentlet();
+            key.setIdentifier(asset.identifier());
+            key.setLanguageId(language.getId());
+            final String databaseSteps = Try.of(() -> new DotConnect()
+                            .setSQL(WorkflowSQL.SELECT_STEP_BY_CONTENTLET)
+                            .addParam(asset.identifier()).addParam(language.getId())
+                            .loadObjectResults().stream().map(row -> row.get("name"))
+                            .collect(Collectors.toList()).toString())
                     .getOrElseGet(Throwable::toString);
             return String.format(
                     "Saving a new version of the existing asset [%s] in language [%d] failed with [%s]. "
-                            + "Archived check before the save, per version: %s. Workflow steps the "
-                            + "available-action check saw before the save: %s; before rollback: %s. "
-                            + "Workflow step in the task before rollback: [%s]",
-                    asset.identifier(), language.getId(), failure, archivedCheck, stepsBeforeSave,
-                    workflowStepNames(current), taskStep);
+                            + "Archived check before the save, per version: %s. Workflow steps cached "
+                            + "before the save: %s; cached after the failure: %s. Workflow step in the "
+                            + "database before rollback: %s",
+                    asset.identifier(), language.getId(), failure, archivedCheck,
+                    stepNames(cachedStepsBeforeSave),
+                    stepNames(CacheLocator.getWorkFlowCache().getSteps(key)), databaseSteps);
         };
         if (failure instanceof DotRuntimeException
                 && !(failure instanceof DotContentletValidationException)) {
@@ -659,16 +669,14 @@ public class WebAssetHelper {
     }
 
     /**
-     * Returns the names of the workflow steps the given content is in, as the available-action
-     * check of a save reads them (from the workflow cache when present).
+     * Returns the names of the given workflow steps, for a log message.
      *
-     * @param contentlet the content, identified by its identifier and language
-     * @return the step names, or the exception if they cannot be read
+     * @param steps the steps, or null when nothing was cached
+     * @return the step names, or {@code not cached} for null
      */
-    private String workflowStepNames(final Contentlet contentlet) {
-        return Try.of(() -> APILocator.getWorkflowAPI().findStepsByContentlet(contentlet).stream()
-                        .map(WorkflowStep::getName).collect(Collectors.toList()).toString())
-                .getOrElseGet(Throwable::toString);
+    private static String stepNames(final List<WorkflowStep> steps) {
+        return null == steps ? "not cached"
+                : steps.stream().map(WorkflowStep::getName).collect(Collectors.toList()).toString();
     }
 
     /**
