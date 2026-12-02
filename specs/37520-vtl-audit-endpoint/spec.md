@@ -22,10 +22,10 @@ code that calls the two deprecated search methods, `$estool.esSearch(...)` and
 `$estool.esRaw(...)`. Today that is entirely manual and it is the hardest part of the migration to
 do alone, for two reasons:
 
-- The code is spread across four stores, and only one of them is a set of files a person could
-  search: templates and containers kept in the database, template and container files kept as
-  file assets, Velocity inside content type field definitions, and Velocity inside the parameters
-  of workflow action steps.
+- The code is spread across several stores, and only the file assets are something a person
+  could search: templates and containers kept in the database, Velocity files kept as file assets
+  or as DotAssets, Velocity inside content type field definitions, and Velocity inside the
+  parameters of workflow action steps (FR-001 lists them all).
 - The failure arrives late and the obvious fix fails silently. The deprecated calls keep querying
   Elasticsearch, which dual-write keeps current, so these templates keep working through Phase 2.
   Once the migration completes (Phase 3) they fail the page render — or, if support enabled
@@ -44,7 +44,7 @@ can undo what it did.
 
 A migration operator (a CMS administrator who also holds the migration support role) asks for an
 audit before moving reads to OpenSearch. They get one report listing every occurrence of the
-deprecated calls and their dependent usages, across all four stores, each with enough information
+deprecated calls and their dependent usages, across every store, each with enough information
 to find it in the admin UI without database access.
 
 **Why this priority**: Knowing what breaks is the value on its own — it turns a page failure that
@@ -165,7 +165,7 @@ apply.
    reverted, **Then** both hold exactly their pre-apply code, taken from the run record.
 4. **Given** an object edited by someone after the apply, **When** the run is reverted, **Then**
    that object is not overwritten and is reported as "modified after apply — revert manually"
-   (see clarification in FR-021).
+   (FR-021).
 5. **Given** a run already reverted, **When** revert is requested again, **Then** nothing changes
    and the response says the run is already reverted.
 
@@ -250,8 +250,9 @@ admin without the role, and an admin with the role.
 
 - **FR-001**: The audit MUST read Velocity from every store that holds it: (a) templates in the database —
   body, header, footer and head code; (b) containers in the database — code, pre-loop, post-loop,
-  and the per-content-type code of each container; (c) every `.vtl` file asset in any folder of
-  any site — not only file templates (`/application/templates/`), file containers
+  and the per-content-type code of each container; (c) every `.vtl` and `.vm` file asset in any
+  folder of any site, plus any other file asset that some include from any store resolves to
+  (for example an `.html` partial pulled in with `#parse`) — not only file templates (`/application/templates/`), file containers
   (`/application/containers/`), theme shells and scripting endpoints (`/application/apivtl/`), but
   also shared includes such as `/application/vtl/` and any other location; a file container alone
   keeps its code in several files (container code, pre-loop, post-loop, default and one per
@@ -265,19 +266,20 @@ admin without the role, and an admin with the role.
 - **FR-002**: The audit MUST NOT treat the template's visual layout definition or a container's
   content query as code.
 - **FR-003**: Includes (`#parse`, `#dotParse`) are followed for attribution, not for discovery:
-  since every `.vtl` file is audited on its own (FR-001c and FR-001f), a finding inside an included
+  since every `.vtl` and `.vm` file and every include target is audited on its own (FR-001c and
+  FR-001f), a finding inside an included
   file MUST list every object that includes it — template, container, widget, custom field or
   workflow step, from any store — whether the include names a folder path or a `/dA/` DotAsset
   reference. An include whose path is computed at render time MUST be reported as "include not
   resolvable".
-- **FR-003a**: For templates, containers and file assets the audit MUST inspect both the draft
+- **FR-003a**: For templates, containers, file assets and DotAssets the audit MUST inspect both the draft
   (working) and the published (live) version. An object whose draft is converted but whose
   published version still uses the deprecated calls MUST be reported as "converted, publish
   pending" — never as clean.
 - **FR-004**: Each finding MUST carry: the store, the object type, the object id, a human-readable
   name or CMS path (site + path for files — never a disk path), the part of the object (column,
   field or parameter), the line number, the rule, and whether it is auto-rewritable or manual.
-  For templates, containers and file assets it MUST also carry whether the object is locked, by
+  For templates, containers, file assets and DotAssets it MUST also carry whether the object is locked, by
   whom and since when (content type fields and workflow steps have no lock).
 - **FR-004a**: The audit and the dry run MUST allow filtering the report to locked objects only, so
   the operator knows before applying which objects will be skipped and who holds them.
@@ -292,15 +294,21 @@ admin without the role, and an admin with the role.
   which Velocity can write the old member (property and getter forms, e.g. `$r.took` and
   `$r.getTook()`) and its replacement, or (b) "no equivalent", with the reason shown to the
   operator. No old member may be left unclassified. A replacement counts as an equivalent only if
-  it returns the same value, of the same type, with the same evaluation behavior; a replacement
-  that is merely close (same idea, different result in some case) is "no equivalent". Known
+  it returns the same value, renders the same text, behaves the same for every member and
+  operation the template applies to it (comparison, arithmetic, further calls), and has the same
+  evaluation behavior — for example a `long` and an `int` holding the same count are equivalent
+  in Velocity; a replacement that is merely close (same idea, different result in some case) is "no equivalent". Known
   equivalents include `$estool.esRaw(` → `$estool.raw(`, `$estool.esSearch(` →
-  `$estool.search(`, `took` → `tookInMillis`, `hits.getAt(n)` → `hits.hits.get(n)`, `count` →
+  `$estool.search(`, `took` → `took` unchanged (see below), `hits.getAt(n)` → `hits.hits.get(n)`, `count` →
   `hits.hits.size()` (the number of index hits — not `size()`, which counts only the items that
   could be loaded), and `$item.map.field` → `$item.contentObject.map.field` /
   `$item.getStringProperty('f')` → `$item.contentObject.getStringProperty('f')` (the same stored
   value as before — not `$item.field`, which may evaluate Velocity inside the value and returns
-  objects for categories, files and other field types). Rewriting is always subject to FR-008.
+  objects for categories, files and other field types). `took` keeps its name: #38766 adds to the
+  neutral response a `took` that prints exactly like the old duration (`12ms`, `1.5s`) and exposes
+  `millis`, so `$r.took` and `$r.took.millis` render the same after the rewrite. `tookInMillis` is
+  NOT an equivalent of `took`: it is a bare number and prints `12` where the old one printed `12ms`.
+  Rewriting is always subject to FR-008.
 - **FR-007**: An `esSearch` or `esRaw` call MUST only be rewritten when **every** member read from
   its result, its hits and its items has a neutral equivalent in the table. Any use of a member
   with no equivalent makes the whole finding manual and names that member. In addition, the
@@ -321,19 +329,25 @@ admin without the role, and an admin with the role.
 
 - **FR-010**: A dry run MUST return, per object, the exact before/after text of every change it
   would make, and MUST write nothing and record no run.
-- **FR-011**: Apply MUST write templates, containers and file assets only as a new draft (working)
+- **FR-011**: Apply MUST write templates, containers, file assets and DotAssets only as a new draft (working)
   version and MUST NOT publish anything.
 - **FR-012**: Apply MUST write only through the product's normal save paths so caches and
   generated Velocity files are invalidated exactly as for a manual edit; it MUST NOT write files
-  directly to disk, and it MUST NOT save on behalf of another user.
-- **FR-012a**: Saving makes the operator the last editor of each rewritten object, and for some
-  files the last editor decides how they run: a scripting endpoint only executes if its last editor
-  may run scripts, and the secrets a script can read depend on that editor. The migration takes
-  priority — the object is rewritten anyway — and the run report MUST list separately every object
-  whose execution eligibility or secret access changed, with the previous and new last editor and
-  what was lost or gained. Revert also saves as the operator, so it does not restore the original
-  editor; those objects MUST remain in the report after a revert, and the fix is for a user with the
-  right role to save them again.
+  directly to disk.
+- **FR-012a**: Apply and revert MUST save each object with its previous last editor as the author
+  of the new version, never as the operator. The last editor decides what the object's code may
+  do: templates and containers are rendered with their last editor's rights to restricted view
+  tools (such as `$sql`, `$filetool`, `$dotsecrets`), and a scripting endpoint only executes, and
+  only reads the secrets, its last editor is entitled to. Saving as the operator, a CMS
+  Administrator, would grant code the operator never reviewed rights it did not have; keeping the
+  last editor changes nothing but the rewritten lines. Because the CMS history attributes the
+  version to the previous editor, every such save MUST leave evidence of who really made it: the
+  run manifest records the operator per object, and the security log gets one entry per object
+  saved this way, naming the operator, the user recorded as author, the object, the version
+  written and the run id. This is in addition to the per-operation entry of FR-026. If the
+  previous last editor no longer exists, is inactive, or can no longer save the object, apply
+  MUST NOT fall back to saving as the operator: it skips the object and reports it with the
+  reason.
 - **FR-013**: Content type fields and workflow action steps have no draft/published split — saving
   them changes the live site immediately. Apply MUST NOT write them unless the request names them
   explicitly in a target list; without that list they are report-only.
@@ -356,17 +370,22 @@ admin without the role, and an admin with the role.
   the rules applied; the draft and the published version that were current before the apply
   (recording explicitly when there was no published version); the version the apply wrote; and a
   fingerprint of the content it wrote. The fingerprint is needed because a draft can be edited in
-  place without changing its version identity (a same-user draft save keeps the inode). For
-  content type fields and workflow action steps it MUST also store the full previous code, since
-  it is the only copy that will exist.
+  place without changing its version identity (a same-user draft save keeps the inode). It MUST
+  also record the operator and the user the version was saved as (FR-012a). For every object it
+  MUST store the full previous code — of the pre-apply draft and, when different, of the pre-apply
+  published version. For content type fields and workflow action steps that copy is the only one
+  that will exist; for versioned objects it is needed because the pre-apply versions stop being
+  draft or published once the run is applied and published, and can then be deleted (the weekly
+  old-version cleanup removes content versions that are neither working nor live, and versions can
+  also be deleted by hand), which would leave nothing to revert to.
 - **FR-017**: Run records MUST be persisted durably: they survive restarts and are visible from
   every node of a cluster.
 - **FR-017a**: Run records MUST live in storage dedicated to this tool and readable only through
   it. They MUST NOT be stored in the generic system key-value table, because (a) every key there
-  becomes a configuration property of the installation, (b) any CMS administrator can read, edit
-  and delete its entries through the system-table endpoint and the maintenance JVM-info view,
-  bypassing the migration-role gate and allowing the only backup of unversioned code to be lost,
-  and (c) the whole table is loaded into memory on first access, which happens at boot because the
+  becomes a configuration property of the installation, (b) its entries are edited and deleted
+  through the generic system-table endpoint and the maintenance JVM-info view, so an
+  administrator working on unrelated settings could delete the only backup of unversioned code by
+  accident, and (c) the whole table is loaded into memory on first access, which happens at boot because the
   configuration reads it.
 - **FR-018**: Each run MUST record its state (applied, partially applied, published, reverted),
   its date and the user who ran it.
@@ -385,8 +404,10 @@ admin without the role, and an admin with the role.
 
 - **FR-021**: Reverting a run MUST restore each object to its pre-apply state: the draft for
   unpublished runs, and both draft and published version for published runs — restoring the
-  published version recorded before the apply, or unpublishing if there was none; content type
-  fields and workflow steps from the manifest copy. "The state the run left" is judged by version
+  published version recorded before the apply, or unpublishing if there was none. When a recorded
+  pre-apply version still exists it is restored; when it no longer exists, revert restores the
+  previous code from the manifest copy as a new version, saved as in FR-012a. Content type fields
+  and workflow steps are always restored from the manifest copy. "The state the run left" is judged by version
   identity and content fingerprint together. An object whose current state is not the one the run
   left MUST NOT be overwritten and MUST be reported as "modified after apply — revert manually".
   There is deliberately no option to force the revert over later edits: revert undoes what the
@@ -429,15 +450,15 @@ admin without the role, and an admin with the role.
 - **Equivalence entry**: one public member of an old result type — the forms Velocity can write it
   in, and either its neutral replacement or "no equivalent" with the reason a person is needed.
 - **Run**: one apply — run id, date, user, state, and its manifest.
-- **Manifest entry**: one object touched by a run — identity, rules applied, version before,
-  version written, whether a lock was removed and from whom, and for unversioned stores the full
-  previous code.
+- **Manifest entry**: one object touched by a run — identity, rules applied, draft and published
+  version before, version written and its fingerprint, operator and the user it was saved as,
+  whether a lock was removed and from whom, and the full previous code.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: On the reference fixture (one case per rule in each of the four stores), the audit
+- **SC-001**: On the reference fixture (one case per rule in each store of FR-001), the audit
   reports 100% of the planted occurrences with the correct rule and location, and zero findings on
   the already-migrated fixture.
 - **SC-002**: After a dry run and after an audit, zero objects in any store differ from before.
@@ -467,8 +488,15 @@ admin without the role, and an admin with the role.
   — a rollback-unsafe category (`docs/core/ROLLBACK_UNSAFE_CATEGORIES.md`). The practical impact is
   bounded: rolling back to a version without it leaves storage nobody reads, and run records
   created after the upgrade cannot be used to revert from the older version. The generic system
-  key-value table was considered to avoid the schema change and rejected (FR-017a). The two deprecated methods are scheduled for removal; this tool is the
-  customer's path off them.
+  key-value table was considered to avoid the schema change and rejected (FR-017a). The two
+  deprecated methods are scheduled for removal; this tool is the customer's path off them.
+- **Customer-facing guidance**: the deprecation Javadoc of `esSearch` in `ESContentTool` and the
+  migration guide tell customers to replace `$item.map.fieldName` with `$item.fieldName`, which
+  this tool classifies as not equivalent (FR-006). Both MUST be updated to recommend
+  `$item.contentObject.map.fieldName`, so customers migrating by hand write what the tool writes.
+- **Delivery order**: the read-only audit (Stories 1 and 6) ships first; it needs neither the run
+  storage nor the schema change. The rewrite modes (apply, publish, revert, runs) ship after
+  #38766, so that the equivalence table is complete when they first write anything.
 - **Known related decisions**: Same access gate as the migration readiness report
   (`/api/v1/index/migration/readiness`). Rules come from the customer-facing migration guide's
   template section and the deprecation inventory; they must be shared with the plugin audit
@@ -485,10 +513,13 @@ admin without the role, and an admin with the role.
   workflow step); cross-object data flow is never inferred.
 - The audit runs synchronously; installations large enough to need background execution are out of
   scope for this feature and would be handled in a follow-up.
-- Velocity outside the four stores (for example inside plugins or in content field values of
-  regular contentlets) is out of scope.
+- Velocity outside the stores of FR-001 (for example inside plugins or in content field values
+  of regular contentlets) is out of scope. So is Velocity sent in a request rather than stored,
+  such as the body of `POST /api/vtl/dynamic`: no server-side audit can see it, so "zero findings"
+  does not mean such callers are safe.
 - Known gap: several members of the old result types have no counterpart on the neutral types yet
   (for example max score, shard and timeout information, document version, hit explanation, and
   highlights on content hits), although OpenSearch returns that data. Closing them is tracked
-  separately in #38766 and does not block this feature; each member added there only changes its
-  row in the equivalence table (FR-009).
+  separately in #38766 and does not block the audit; each member added there only changes its
+  row in the equivalence table (FR-009). The rewrite modes depend on #38766 for `took` (FR-006)
+  and ship after it, so that no use of `took` is left manual.
