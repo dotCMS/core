@@ -20,7 +20,7 @@ This feature adds a standalone **Network (Beta)** portlet — a node list on the
 
 Three boundaries are worth stating up front.
 
-**This is a screen, not a backend change.** The portlet displays what the cluster status service reports. It does not decide whether a node is Up, Lagging or Down, and does not change how nodes are discovered or contacted. Everything it needs from the backend is listed under [Dependencies](#dependencies); some of it is not built yet.
+**This is a screen, not a backend change.** The portlet displays what the cluster status service reports. It does not decide whether a node is Up, Lagging or Down, and does not change how nodes are discovered or contacted. Everything it needs from the backend is listed under [Dependencies](#dependencies), and all of it is on `main`.
 
 **This is a Beta beside the old tab, not a replacement of it.** The Configuration portlet's Network tab stays exactly as it is, so an admin who hits a problem in the Beta still has the old view. Promoting the Beta to the primary Network portlet, adding it to default layouts and retiring the tab are separate work ([#37805](https://github.com/dotCMS/core/issues/37805)).
 
@@ -97,9 +97,8 @@ An administrator opens the Network portlet to find out whether every node in the
 3. **Given** the backend reports node B as Lagging and node C as Down, **When** the list loads, **Then** B and C are listed with those statuses, each distinguishable from Up and from each other by its label as well as its colour.
 4. **Given** a node stopped answering but is still within the heartbeat window, **When** the list loads, **Then** it is listed with the status the backend reports, not left out.
 5. **Given** a node checked in 4 seconds ago, **When** the list loads, **Then** its entry reads "Contacted 4 seconds ago"; **Given** 6 minutes ago, **Then** "Contacted 6 minutes ago".
-6. **Given** a node has never checked in, **When** the list loads, **Then** its entry says no heartbeat was recorded instead of showing a time.
-7. **Given** a single-node install, **When** the list loads, **Then** one entry is listed, marked "This node" and selected.
-8. **Given** more nodes than fit on screen, **When** the admin scrolls the list, **Then** the list scrolls on its own while the detail pane stays in place.
+6. **Given** a single-node install, **When** the list loads, **Then** one entry is listed, marked "This node" and selected.
+7. **Given** more nodes than fit on screen, **When** the admin scrolls the list, **Then** the list scrolls on its own while the detail pane stays in place.
 
 ---
 
@@ -193,7 +192,6 @@ If the Beta misbehaves, an administrator can go back to the Configuration portle
 ### Edge Cases
 
 - **A node that did not answer** is listed with its identity and reported status; its sections show placeholders, never an error (User Story 3).
-- **A node that never checked in** has no last-contact time; the entry says so (FR-010).
 - **Values that do not apply** to the node's cache transport — no port, no transport address — show "N/A", not `-1`, `0` or blank (FR-024).
 - **A value missing from a node that did answer** shows the "no value" placeholder, not "N/A"; "N/A" is reserved for values that cannot exist for that transport (FR-024, FR-052).
 - **The node serving the request is not in the list** (it should always be; the backend builds it): the first listed node is selected instead (FR-013).
@@ -209,7 +207,7 @@ If the Beta misbehaves, an administrator can go back to the Configuration portle
 
 ### Availability and access
 
-- **FR-001**: The system MUST offer a portlet named "Network (Beta)" that an administrator can add to a navigation section through the usual Add Portlet flow. It MUST be served at `/#/c/network-beta`.
+- **FR-001**: The system MUST offer a portlet named "Network (Beta)" that an administrator can add to a navigation section through the usual Add Portlet flow. It MUST be served at `/#/network-beta`.
 - **FR-002**: The portlet MUST NOT be added to any default layout and MUST NOT be added to existing layouts on upgrade; admins opt in.
 - **FR-003**: Cluster data MUST be available only to backend users who have the Network (Beta) portlet or the Configuration portlet in a layout, and to CMS Administrators. Anyone else MUST be refused. The primary Network portlet joins this list when the Beta is promoted (#37805).
 - **FR-004**: The Configuration portlet's Network tab, and the cluster status service it uses, MUST keep working unchanged.
@@ -221,7 +219,7 @@ If the Beta misbehaves, an administrator can go back to the Configuration portle
 - **FR-007**: *(Removed 2026-10-08: the node count is in neither the design nor the epic.)*
 - **FR-008**: The list MUST contain every node the backend reports, including nodes that did not answer the status request. It MUST NOT add, hide or merge nodes.
 - **FR-009**: Each entry MUST show the node's short server ID and its host name (the server's friendly name).
-- **FR-010**: Each entry MUST show the time since the node's last heartbeat as "Contacted … ago", in whole seconds under a minute, whole minutes under an hour, whole hours under a day, and whole days beyond that, using singular wording for 1. A node with no recorded heartbeat MUST say so instead.
+- **FR-010**: Each entry MUST show the time since the node's last heartbeat as "Contacted … ago", in whole seconds under a minute, whole minutes under an hour, whole hours under a day, and whole days beyond that, using singular wording for 1. The backend always reports a last-contact time: every listed node has a heartbeat within the heartbeat window.
 - **FR-011**: Each entry MUST show the node's status — Up, Lagging or Down — exactly as the backend reports it. The portlet MUST NOT derive the status from heartbeat age or any other value.
 - **FR-012**: The entry for the node that served the request MUST carry a "This node" marker. No other entry may carry it.
 - **FR-013**: The node that served the request MUST be listed first and selected when data first loads. The remaining nodes MUST keep the order the backend sent. If that node is not in the list, the first listed node MUST be selected.
@@ -339,19 +337,19 @@ If the Beta misbehaves, an administrator can go back to the Configuration portle
 
 ## Dependencies
 
-The data this portlet needs is not fully served by the backend today. The spike (#37802 §2.8) proposed a typed cluster status service (`GET /api/v1/cluster/nodes`) that returns every node in one consistent shape with its status computed on the server. Until it exists, the portlet can be built and reviewed against that proposed shape with stand-in data, but it cannot reach parity on a live cluster.
+All met. The backend this portlet needs is on `main`: the typed cluster status service `GET /api/v1/cluster/nodes` (`ClusterNodesResource`, `ClusterNodeMapper` and the typed section views under `com.dotcms.rest.api.v1.cluster`), specified in #38032 and delivered in #38091. The portlet reads it directly; there is no stand-in data.
 
-| Needed by this feature | Requirement | Covered by |
+| Needed by this feature | Requirement | Delivered |
 |---|---|---|
-| `GET /api/v1/cluster/nodes`: one node shape, `responded`, server-computed Up / Lagging / Down, typed sections, `@Schema` | FR-008, FR-011, FR-035, FR-052 | Backend spec #38032 (fixes #37875) |
-| Network (Beta) users allowed to load cluster data | FR-003 | #38032 |
-| Search health that works when OpenSearch serves reads, and the engine name | FR-025, SC-011 | #38032 (covers #37876) |
-| Concurrent refreshes not wiping each other's results | FR-039 | #38032 (request id, from #37877) |
-| Whether the heartbeat feature is switched off | FR-047 | #38032: `cluster.heartbeatEnabled` in `GET /api/v1/appconfiguration` |
-| The node's cluster name even when it did not answer | FR-016 | #38032 (per-node `clusterName` from the server record) |
-| The real cache transport address (`null` for transports without one) | FR-024 | #38032 |
+| `GET /api/v1/cluster/nodes`: one node shape, `responded`, server-computed Up / Lagging / Down, typed sections, `@Schema` | FR-008, FR-011, FR-035, FR-052 | #38091 (closes #37875) |
+| Network (Beta) users allowed to load cluster data | FR-003 | #38091: `configuration` or `network-beta`, or a CMS Administrator |
+| Search health that works when OpenSearch serves reads, and the engine name | FR-025, SC-011 | #38091 (closes #37876) |
+| Concurrent refreshes not wiping each other's results | FR-039 | #38091: request id (part of #37877) |
+| Whether the heartbeat feature is switched off | FR-047 | #38091: `cluster.heartbeatEnabled` in `GET /api/v1/appconfiguration` |
+| The node's cluster name even when it did not answer | FR-016 | #38091: per-node `clusterName` from the server record |
+| The real cache transport address (`null` for transports without one) | FR-024 | #38091 |
 
-Not covered, and not needed for this feature: the serving node building its own report in-process (rest of #37877). Without it, a slow search check can still make the serving node show as not answering; the portlet shows whatever the backend reports.
+Not delivered, and not needed for this feature: the serving node building its own report in-process (still open in #37877). Without it, a slow search check can still make the serving node show as not answering; the portlet shows whatever the backend reports.
 
 ## Assumptions
 
