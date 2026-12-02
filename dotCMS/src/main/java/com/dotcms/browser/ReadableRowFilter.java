@@ -1,15 +1,11 @@
 package com.dotcms.browser;
 
-import com.dotmarketing.beans.PermissionableProxy;
 import com.dotmarketing.business.APILocator;
-import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
-import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.liferay.portal.model.User;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -17,39 +13,39 @@ import java.util.stream.Collectors;
 /**
  * Keeps the export rows a user can read.
  * <p>
- * Rows are checked in chunks with one batch permission query each. The batch query can wrongly
- * deny a row whose inherited permissions were never computed, or that the user reads only as its
- * owner, so every row it rejects is checked again one at a time before it is dropped.
+ * Readability is decided by the Drive listing's own permission step
+ * ({@link BrowserAPIImpl#loadReadableContentlets}): the rows' contentlets are loaded in parallel
+ * and filtered with {@code PermissionAPI.filterCollection}. That covers individual and inherited
+ * permissions, inheritance that was never computed, and the CMS Owner, so an export keeps exactly
+ * what the listing shows for the same user.
  */
 public class ReadableRowFilter {
 
-    /** Rows per batch permission query. */
+    /** Rows per call to the listing's permission step. */
     static final int CHUNK_SIZE = 500;
 
-    private final PermissionAPI permissionAPI;
-    private final ContentletAPI contentletAPI;
+    private final BrowserAPIImpl listing;
 
     /**
-     * Creates a filter that uses the standard dotCMS APIs.
+     * Creates a filter that uses the Drive listing's permission step.
      */
     public ReadableRowFilter() {
-        this(APILocator.getPermissionAPI(), APILocator.getContentletAPI());
+        this(new BrowserAPIImpl());
     }
 
     /**
-     * Creates a filter with the given APIs. Tests use it to observe the permission calls.
+     * Creates a filter over the given listing. The export passes the listing it runs in; tests
+     * pass a spy to observe the permission step.
      *
-     * @param permissionAPI checks READ, in batch and per item
-     * @param contentletAPI loads the rows the batch check rejected, for the per-item check
+     * @param listing the listing whose permission step decides readability
      */
-    ReadableRowFilter(final PermissionAPI permissionAPI, final ContentletAPI contentletAPI) {
-        this.permissionAPI = permissionAPI;
-        this.contentletAPI = contentletAPI;
+    ReadableRowFilter(final BrowserAPIImpl listing) {
+        this.listing = listing;
     }
 
     /**
      * Returns the rows {@code user} can read, in their input order. A CMS Administrator and the
-     * system user read everything, so no permission query is made for them.
+     * system user read everything, so no permission check is made for them.
      *
      * @param rows the candidate rows
      * @param user the {@link User} the export runs as
@@ -64,9 +60,9 @@ public class ReadableRowFilter {
         final List<ExportRow> readable = new ArrayList<>(rows.size());
         for (int start = 0; start < rows.size(); start += CHUNK_SIZE) {
             final List<ExportRow> chunk = rows.subList(start, Math.min(start + CHUNK_SIZE, rows.size()));
-            final Set<String> allowed = readableIdentifiers(chunk, user);
+            final Set<String> allowed = readableInodes(chunk, user);
             for (final ExportRow row : chunk) {
-                if (allowed.contains(row.identifier())) {
+                if (allowed.contains(row.inode())) {
                     readable.add(row);
                 }
             }
@@ -85,62 +81,23 @@ public class ReadableRowFilter {
     }
 
     /**
-     * Checks one chunk: one batch query, then a per-item check of what it rejected.
+     * Checks one chunk with the listing's permission step. An export is a back-end request, so
+     * front-end roles do not apply.
      *
      * @param chunk the rows to check
      * @param user  the {@link User} the export runs as
-     * @return the identifiers of the readable rows of the chunk
+     * @return the inodes of the readable rows of the chunk
      * @throws DotDataException if the permissions cannot be read
      */
-    private Set<String> readableIdentifiers(final List<ExportRow> chunk, final User user)
+    private Set<String> readableInodes(final List<ExportRow> chunk, final User user)
             throws DotDataException {
-        // Permissions are kept per identifier, so the languages of one contentlet share one check
-        final List<PermissionableProxy> proxies = chunk.stream().map(ExportRow::identifier)
-                .distinct().map(ReadableRowFilter::proxy).collect(Collectors.toList());
-        final Set<String> allowed = new HashSet<>();
+        final List<String> inodes = chunk.stream().map(ExportRow::inode)
+                .collect(Collectors.toList());
         try {
-            permissionAPI.filterCollection(proxies, PermissionAPI.PERMISSION_READ, user, false)
-                    .forEach(proxy -> allowed.add(proxy.getIdentifier()));
+            return listing.loadReadableContentlets(inodes, user, false).stream()
+                    .map(Contentlet::getInode).collect(Collectors.toSet());
         } catch (final DotSecurityException e) {
             throw new DotDataException(e.getMessage(), e);
         }
-
-        final List<String> rejectedInodes = new ArrayList<>();
-        final Set<String> rejectedIdentifiers = new HashSet<>();
-        for (final ExportRow row : chunk) {
-            if (!allowed.contains(row.identifier()) && rejectedIdentifiers.add(row.identifier())) {
-                rejectedInodes.add(row.inode());
-            }
-        }
-        if (rejectedInodes.isEmpty()) {
-            return allowed;
-        }
-        final List<Contentlet> rejected;
-        try {
-            rejected = contentletAPI.findContentlets(rejectedInodes);
-        } catch (final DotSecurityException e) {
-            throw new DotDataException(e.getMessage(), e);
-        }
-        for (final Contentlet contentlet : rejected) {
-            if (permissionAPI.doesUserHavePermission(contentlet, PermissionAPI.PERMISSION_READ,
-                    user, false)) {
-                allowed.add(contentlet.getIdentifier());
-            }
-        }
-        return allowed;
-    }
-
-    /**
-     * A stand-in for a contentlet in the batch query, which reads only its permission id and type.
-     *
-     * @param identifier the contentlet identifier
-     * @return the proxy
-     */
-    private static PermissionableProxy proxy(final String identifier) {
-        final PermissionableProxy proxy = new PermissionableProxy();
-        proxy.setIdentifier(identifier);
-        proxy.setInode(identifier);
-        proxy.setType(Contentlet.class.getCanonicalName());
-        return proxy;
     }
 }

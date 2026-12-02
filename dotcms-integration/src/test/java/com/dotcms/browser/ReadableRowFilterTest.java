@@ -5,8 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -178,7 +177,8 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
      * Method to test: {@link ReadableRowFilter#filter(List, User)}
      * Given Scenario: A row readable only through inheritance from its folder, whose
      *                 {@code permission_reference} rows were deleted
-     * ExpectedResult: The row is kept, by the per-item re-check
+     * ExpectedResult: The row is kept: the listing's permission step resolves inheritance that
+     * was never computed
      */
     @Test
     public void test_filter_keepsInheritedRowWithoutPermissionReferences() throws Exception {
@@ -218,23 +218,42 @@ public class ReadableRowFilterTest extends IntegrationTestBase {
      * Method to test: {@link ReadableRowFilter#filter(List, User)}
      * Given Scenario: A CMS Administrator and every row, including the one the limited user cannot
      *                 read
-     * ExpectedResult: Every row is kept, and no batch permission query is made
+     * ExpectedResult: Every row is kept, and no permission check is made
      */
     @Test
-    public void test_filter_adminKeepsEveryRowWithoutAPermissionQuery() throws Exception {
+    public void test_filter_adminKeepsEveryRowWithoutAPermissionCheck() throws Exception {
         final User admin = new UserDataGen()
                 .roles(APILocator.getRoleAPI().loadCMSAdminRole()).nextPersisted();
-        final PermissionAPI spiedPermissions = spy(APILocator.getPermissionAPI());
-        final ReadableRowFilter filter =
-                new ReadableRowFilter(spiedPermissions, APILocator.getContentletAPI());
+        final BrowserAPIImpl listing = spy(new BrowserAPIImpl());
+        final ReadableRowFilter filter = new ReadableRowFilter(listing);
 
         final List<ExportRow> rows = List.of(row(individuallyReadable), row(inheritedOnly),
                 row(ownedByUser), row(unreadable));
         final List<ExportRow> kept = filter.filter(rows, admin);
 
         assertEquals(identifiers(rows), identifiers(kept));
-        verify(spiedPermissions, never()).filterCollection(anyCollection(), anyInt(),
-                any(User.class), anyBoolean());
+        verify(listing, never()).loadReadableContentlets(anyList(), any(User.class),
+                anyBoolean());
+    }
+
+    /**
+     * Method to test: {@link ReadableRowFilter#filter(List, User)}
+     * Given Scenario: A limited user and readable and unreadable rows
+     * ExpectedResult: Readability is decided by the Drive listing's own permission step, so an
+     * export keeps exactly what the listing would show
+     */
+    @Test
+    public void test_filter_usesTheListingPermissionStep() throws Exception {
+        final BrowserAPIImpl listing = spy(new BrowserAPIImpl());
+        final ReadableRowFilter filter = new ReadableRowFilter(listing);
+
+        final List<ExportRow> kept = filter.filter(List.of(row(individuallyReadable),
+                row(unreadable)), limitedUser);
+
+        assertEquals(List.of(individuallyReadable.getIdentifier()), identifiers(kept));
+        verify(listing).loadReadableContentlets(
+                List.of(individuallyReadable.getInode(), unreadable.getInode()), limitedUser,
+                false);
     }
 
     /**

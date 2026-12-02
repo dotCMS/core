@@ -648,13 +648,30 @@ public class BrowserAPIImpl implements BrowserAPI {
     private List<Contentlet> getContentFilteredByRole(final BrowserQuery browserQuery,
             final List<String> collectedInodes) throws DotDataException, DotSecurityException {
 
-        final List<Contentlet> contentlets = findContentletsInParallel(collectedInodes);
-        final List<Contentlet> filtered = permissionAPI.filterCollection(
-                contentlets, PERMISSION_READ, browserQuery.respectFrontEndRoles, browserQuery.user);
+        final List<Contentlet> filtered = loadReadableContentlets(collectedInodes,
+                browserQuery.user, browserQuery.respectFrontEndRoles);
 
         Logger.debug(this, () -> String.format("Content fetched %d → %d passed permission filter.",
                 collectedInodes.size(), filtered.size()));
         return filtered;
+    }
+
+    /**
+     * The listing's permission step: loads the contentlets in parallel and keeps the ones the user
+     * can {@code READ}, with {@link PermissionAPI#filterCollection}. The Content Drive export uses
+     * it too, through {@link ReadableRowFilter}, so an export keeps exactly what the listing shows.
+     *
+     * @param inodes               the contentlet versions to check, in the order to keep
+     * @param user                 the {@link User} reading them
+     * @param respectFrontEndRoles whether front-end roles apply
+     * @return the readable contentlets, in input order; missing inodes are skipped
+     * @throws DotDataException     if a permission lookup fails at the data layer
+     * @throws DotSecurityException if a security boundary is violated during filtering
+     */
+    List<Contentlet> loadReadableContentlets(final List<String> inodes, final User user,
+            final boolean respectFrontEndRoles) throws DotDataException, DotSecurityException {
+        return permissionAPI.filterCollection(findContentletsInParallel(inodes), PERMISSION_READ,
+                respectFrontEndRoles, user);
     }
 
     /**
@@ -2647,7 +2664,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         final boolean narrowThroughIndex = isUseElasticSearchForFiltering(browserQuery);
         final int chunkSize = Math.max(1,
                 Config.getIntProperty(BROWSER_CONTENT_CHUNK_SIZE_KEY, BROWSER_CONTENT_CHUNK_SIZE_DEFAULT));
-        final ReadableRowFilter readableRowFilter = new ReadableRowFilter();
+        final ReadableRowFilter readableRowFilter = new ReadableRowFilter(this);
 
         final Map<String, ExportRow> rows = new LinkedHashMap<>();
         ExportRow last = null;

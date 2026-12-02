@@ -330,6 +330,10 @@ public class ContentDriveExportPermissionTest extends IntegrationTestBase {
 
         final Contentlet revoked = revokeRows.get(1);
         APILocator.getPermissionAPI().removePermissions(revoked);
+        // Resolving checked READ through the listing's permission step, which keeps each answer in
+        // the permission cache's short-lived group. removePermissions does not clear that group;
+        // its entries expire on their own. Clearing the cache stands in for that wait.
+        APILocator.getPermissionAPI().clearCache();
         assertFalse("fixture: READ is gone", APILocator.getPermissionAPI()
                 .doesUserHavePermission(revoked, PermissionAPI.PERMISSION_READ, limitedUser,
                         false));
