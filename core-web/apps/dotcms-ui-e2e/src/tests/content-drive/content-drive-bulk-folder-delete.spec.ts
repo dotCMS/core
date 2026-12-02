@@ -40,18 +40,42 @@ const ACTIVE_DELETES_URL = '/api/v1/jobs/folderBulkDelete/active';
 const DRIVE_SEARCH_URL = '/api/v1/drive/search';
 
 /**
- * How many empty subfolders the reload test seeds inside the folder it deletes.
+ * How many empty subfolders the reload test seeds inside each folder it may delete.
  *
  * A delete of one bare folder is over within about a hundred milliseconds of being queued, because
  * the queue wakes a worker as soon as a job is created rather than at the end of its idle backoff.
- * The reloaded page's read of the queue then often found nothing running and marked nothing. A
- * delete takes roughly twenty milliseconds per folder it removes, so this ballast keeps the run
- * going for about 0.8 seconds, far longer than the read's round trip. Kept that short on purpose: a
- * longer run widens the window in which a concurrent reset of the whole permission reference table,
- * such as an admin cache flush, can deadlock the delete and fail it. It is nested under the deleted
- * folder, so the listing under test still shows one row and the submission still names one path.
+ * A delete takes roughly twenty milliseconds per folder it removes, so this ballast keeps the run
+ * going for about 0.8 seconds, far longer than the active listing's round trip. The test checks
+ * that the run was listed rather than assuming it; the ballast only makes that the usual case.
+ * Kept that short on purpose: a longer run widens the window in which a concurrent reset of the
+ * whole permission reference table, such as an admin cache flush, can deadlock the delete and fail
+ * it. It is nested under the deleted folder, so the submission still names one path.
  */
 const BALLAST_FOLDERS = 40;
+
+/**
+ * The folders the reload test may delete, in the order it tries them. A second one is used only
+ * when the first delete had already finished by the time the active listing answered.
+ */
+const RELOAD_CANDIDATES = ['run1', 'run2'];
+
+/** The states in which the page treats a run's folders as busy. */
+const RUNNING_STATES = ['PENDING', 'RUNNING'];
+
+/** One entry of the queue's active listing, as much of it as the reload test reads. */
+interface ActiveRun {
+    state?: string;
+    parameters?: { paths?: { path?: string }[] };
+}
+
+/** Whether an active listing has a run still working on the folder at `path` (`/container/f/`). */
+function listsRunningDelete(body: { entity?: { jobs?: ActiveRun[] } }, path: string): boolean {
+    return (body.entity?.jobs ?? []).some(
+        (job) =>
+            RUNNING_STATES.includes(job.state ?? '') &&
+            (job.parameters?.paths ?? []).some((entry) => entry.path?.endsWith(path))
+    );
+}
 
 /** The title of every listing row marked as busy. */
 const BUSY_ROW_TITLE =
@@ -137,27 +161,54 @@ test.describe('Content Drive bulk folder delete', () => {
     }) => {
         const name = `cd-del-reload-${testSuffix}`;
 
-        const ballast = Array.from({ length: BALLAST_FOLDERS }, (_, index) => `big/b${index}`);
+        const seeded = RELOAD_CANDIDATES.flatMap((folder) => [
+            folder,
+            ...Array.from({ length: BALLAST_FOLDERS }, (_, index) => `${folder}/b${index}`)
+        ]);
 
         return inSeededContainer(
-            { adminPage, apiHelpers, name, children: ['big', ...ballast] },
+            { adminPage, apiHelpers, name, children: seeded },
             async (_drive, preview) => {
                 const site = await apiHelpers.getDefaultSite();
 
-                // Re-established from the queue's active listing, not remembered by the page. The
-                // run must still be going when the reloaded page reads that listing. So the read
-                // is held until the folder is listed, the delete queued, and only then does the read
-                // reach the server; and the ballast inside `big` makes the run outlast the read's
-                // round trip, which a delete of one bare folder did not.
+                // Re-established from the queue's active listing, not remembered by the page. So the
+                // page's read of that listing is held until the folders are listed and a delete is
+                // queued, then answered with the server's real response. That response is checked
+                // to name the run: if the delete had already finished, the page would correctly
+                // mark nothing and the test would prove nothing, so the next candidate is deleted
+                // instead, and the attempts are reported. The page is checked against whichever
+                // run the listing named, and fails as before if it does not mark it.
                 const listed = adminPage.waitForResponse(
                     (response) => response.url().includes(DRIVE_SEARCH_URL) && response.ok()
                 );
+                let attempts = 0;
+                let resolveListedFolder: (folder: string | undefined) => void = () => undefined;
+                const listedFolder = new Promise<string | undefined>((resolve) => {
+                    resolveListedFolder = resolve;
+                });
                 await adminPage.route(
                     (url) => url.pathname === ACTIVE_DELETES_URL,
                     async (route) => {
-                        await listed;
-                        await apiHelpers.submitFolderDelete(site.hostname, [`/${name}/big`]);
-                        await route.continue();
+                        let found: string | undefined;
+                        try {
+                            await listed;
+                            for (const folder of RELOAD_CANDIDATES) {
+                                attempts++;
+                                await apiHelpers.submitFolderDelete(site.hostname, [
+                                    `/${name}/${folder}`
+                                ]);
+                                const response = await route.fetch();
+                                const body = await response.json();
+                                const running = listsRunningDelete(body, `/${name}/${folder}/`);
+                                if (running || attempts === RELOAD_CANDIDATES.length) {
+                                    found = running ? folder : undefined;
+                                    await route.fulfill({ response, json: body });
+                                    break;
+                                }
+                            }
+                        } finally {
+                            resolveListedFolder(found);
+                        }
                     },
                     { times: 1 }
                 );
@@ -167,11 +218,23 @@ test.describe('Content Drive bulk folder delete', () => {
                 const busyRows = await recordFromNextLoad(adminPage, BUSY_ROW_TITLE);
 
                 await adminPage.reload();
+                const folder = await listedFolder;
+                test.info().annotations.push({
+                    type: 'delete attempts',
+                    description: `${attempts} of ${RELOAD_CANDIDATES.length}`
+                });
+                if (folder === undefined) {
+                    throw new Error(
+                        `Precondition not met: each of ${attempts} deletes had finished before the ` +
+                            'active listing answered, so the page had no running delete to restore'
+                    );
+                }
+
                 // The run trail says, on a failure, whether the read found the run and when its
                 // completion arrived.
-                await withRunTrail(adminPage, () => expectSeen(busyRows, 'big'));
+                await withRunTrail(adminPage, () => expectSeen(busyRows, folder));
 
-                await preview.expectGone('big');
+                await preview.expectGone(folder);
             }
         );
     });
