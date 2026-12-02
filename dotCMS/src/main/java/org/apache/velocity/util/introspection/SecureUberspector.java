@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 
 import org.apache.velocity.runtime.RuntimeConstants;
 import org.apache.velocity.runtime.RuntimeServices;
@@ -45,6 +46,7 @@ import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
 import com.dotcms.rendering.velocity.viewtools.content.LazyLoaderContentMap;
+import com.dotmarketing.portlets.workflows.model.WorkflowProcessor;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 
@@ -120,7 +122,10 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * {@link TemplateEditableObject} names or {@link FeatureFlagName#FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS} is on.
      * On the same terms, a read method on these objects, or on the content map wrappers templates receive (see
      * {@link #copiesReads(Class)}), that returns a date, map, collection or array, such as a content object's
-     * {@code getMap()}, returns a copy of it; see {@link #readOnlyValue(Object, Object)}.
+     * {@code getMap()}, returns a copy of it; see {@link #readOnlyValue(Object, Object)}. A workflow script's
+     * {@code $workflow.setContentlet} is ignored on the same terms unless its argument is the object
+     * {@link TemplateEditableObject} names, because the actionlets that run after the script edit and save whatever
+     * content the {@link WorkflowProcessor} holds.
      *
      * @param obj object the method is called on
      * @param methodName name of the method
@@ -138,7 +143,11 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         }
         if (SecureIntrospectorImpl.isModelMutator(obj.getClass(), methodName))
         {
-            return new ReadOnlyModelMethod(method, i);
+            return new ReadOnlyModelMethod(method, i, (target, params) -> target);
+        }
+        if (obj instanceof WorkflowProcessor && "setContentlet".equals(methodName))
+        {
+            return new ReadOnlyModelMethod(method, i, (target, params) -> params.length > 0 ? params[0] : null);
         }
         if (copiesReads(obj.getClass()))
         {
@@ -275,20 +284,32 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         }
     }
 
-    /** A changing method on a model object, which runs only when {@link #mayChange(Object)} allows it. */
+    /**
+     * A method that changes a model object, or hands one to a {@link WorkflowProcessor}, which runs only when
+     * {@link #mayChange(Object)} allows it for that model object.
+     */
     private static final class ReadOnlyModelMethod implements VelMethod
     {
         private final VelMethod method;
         private final Info info;
+        private final BiFunction<Object, Object[], Object> changed;
 
-        ReadOnlyModelMethod(final VelMethod method, final Info info)
+        /**
+         * @param method  the method resolved for the call
+         * @param info    where in the template the call is
+         * @param changed picks, from the object called and the arguments, the model object the call changes
+         */
+        ReadOnlyModelMethod(final VelMethod method, final Info info,
+                final BiFunction<Object, Object[], Object> changed)
         {
             this.method = method;
             this.info = info;
+            this.changed = changed;
         }
 
         /**
-         * Calls the method if the object may be changed; otherwise logs the call and returns {@code null}.
+         * Calls the method if the model object it changes may be changed; otherwise logs the call and returns
+         * {@code null}.
          *
          * @param o the object
          * @param params the arguments
@@ -298,7 +319,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         @Override
         public Object invoke(final Object o, final Object[] params) throws Exception
         {
-            if (mayChange(o))
+            if (mayChange(changed.apply(o, params)))
             {
                 return method.invoke(o, params);
             }

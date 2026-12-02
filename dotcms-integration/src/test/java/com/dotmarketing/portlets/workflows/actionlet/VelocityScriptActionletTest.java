@@ -326,6 +326,40 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * A script that hands the workflow another content item does not make that item editable for the actionlets that
+     * run after it: the call is ignored, so the next script changes the content the action was fired on, and the
+     * other item's stored object keeps its title.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Swapped_Content_Stays_ReadOnly_For_Next_Actionlet() throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($other = $contents.getContentByInode(\"" + otherInode + "\"))\n"
+                + "$workflow.setContentlet($other)\n",
+                VelocityScriptActionlet.class, "$content.setProperty(\"title\", \"changed by the action\")\n");
+
+        Assert.assertEquals(outcome[3].getIdentifier(), outcome[0].getIdentifier());
+        Assert.assertEquals("changed by the action", outcome[0].getStringProperty("title"));
+        Assert.assertEquals("Other title", outcome[1].getStringProperty("title"));
+    }
+
+    /**
+     * A script that hands the workflow another content item does not redirect the built-in actionlets that run after
+     * it: the save that follows saves the content the action was fired on, and the other item gets no new version.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Swapped_Content_Not_Saved_By_Next_Actionlet() throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($other = $contents.getContentByInode(\"" + otherInode + "\"))\n"
+                + "$workflow.setContentlet($other)\n",
+                SaveContentActionlet.class, null);
+
+        Assert.assertEquals(outcome[3].getIdentifier(), outcome[0].getIdentifier());
+        Assert.assertEquals(outcome[1].getInode(), outcome[2].getInode());
+    }
+
+    /**
      * Saves a content item titled "Other title", fires a Velocity Script action whose script is built from that
      * item's inode on a second, new content item, and reports what the action left behind. The script must end by
      * putting the title of the other item it changed, {@code $other}, in {@code $dotJSON} under {@code otherTitle}.
@@ -334,6 +368,26 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
      * @return the processed content's {@code txt} value, and the other item's title as the script saw it at the end
      */
     private String[] runScriptWithOtherContent(final Function<String, String> scriptForOtherInode) throws Exception {
+
+        final Contentlet result = fireWithOtherContent(scriptForOtherInode, null, null)[0];
+        // Read inside the script: a lookup after the action may return a fresh copy of the other item
+        final DotJSON dotJSON = (DotJSON) ((Map<String, Object>) result.get("result")).get("dotJSON");
+        return new String[] {result.getStringProperty("txt"), (String) dotJSON.get("otherTitle")};
+    }
+
+    /**
+     * Saves a content item titled "Other title", then fires an action on a second content item titled "Processed
+     * title". The action runs a Velocity Script actionlet whose script is built from the other item's inode, then
+     * optionally a second actionlet.
+     *
+     * @param scriptForOtherInode builds the first script from the other item's inode
+     * @param secondActionlet     the actionlet run after the script, or {@code null} for none
+     * @param secondScript        the second actionlet's script when it is a Velocity Script actionlet, else {@code null}
+     * @return the content the action returned; the other item looked up by its inode after the action; the other
+     *         item's working version after the action; and the processed item as saved before the action
+     */
+    private Contentlet[] fireWithOtherContent(final Function<String, String> scriptForOtherInode,
+            final Class<? extends WorkFlowActionlet> secondActionlet, final String secondScript) throws Exception {
 
         final User admin = APILocator.systemUser();
         WorkflowScheme scheme = null;
@@ -353,19 +407,15 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
                     VelocityScriptActionlet.class);
             scheme = schemeResult.getScheme();
 
-            final WorkflowActionClass actionClass = schemeResult.getActionClass();
-            final List<WorkflowActionClassParameter> params = new ArrayList<>();
-            final WorkflowActionClassParameter scriptParam = new WorkflowActionClassParameter();
-            scriptParam.setActionClassId(actionClass.getId());
-            scriptParam.setKey("script");
-            scriptParam.setValue(scriptForOtherInode.apply(other.getInode()));
-            params.add(scriptParam);
-            final WorkflowActionClassParameter resultKeyParam = new WorkflowActionClassParameter();
-            resultKeyParam.setActionClassId(actionClass.getId());
-            resultKeyParam.setKey("resultKey");
-            resultKeyParam.setValue("result");
-            params.add(resultKeyParam);
-            workflowAPI.saveWorkflowActionClassParameters(params, admin);
+            addParameterValuesToActionlet(schemeResult.getActionClass(),
+                    List.of(scriptForOtherInode.apply(other.getInode()), "result"));
+            if (null != secondActionlet) {
+                addActionletToAction(schemeResult.getAction().getId(), secondActionlet, 1);
+                if (null != secondScript) {
+                    addParameterValuesToActionlet(getActionletsFromAction(schemeResult.getAction()).get(1),
+                            List.of(secondScript, "result"));
+                }
+            }
             workflowAPI.saveSchemesForStruct(new StructureTransformer(type).asStructure(), List.of(scheme));
 
             final Contentlet draft = new Contentlet();
@@ -379,9 +429,10 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
                             .workflowActionId(schemeResult.getAction().getId())
                             .build());
 
-            // Read inside the script: a lookup after the action may return a fresh copy of the other item
-            final DotJSON dotJSON = (DotJSON) ((Map<String, Object>) result.get("result")).get("dotJSON");
-            return new String[] {result.getStringProperty("txt"), (String) dotJSON.get("otherTitle")};
+            return new Contentlet[] {result, contentletAPI.find(other.getInode(), admin, false),
+                    contentletAPI.findContentletByIdentifier(other.getIdentifier(), false, other.getLanguageId(),
+                            admin, false),
+                    checkedIn};
 
         } finally {
             for (final Contentlet content : new Contentlet[] {checkedIn, other}) {
