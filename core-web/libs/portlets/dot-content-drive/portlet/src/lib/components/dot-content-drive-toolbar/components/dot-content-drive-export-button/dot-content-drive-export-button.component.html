@@ -3,7 +3,7 @@
          tooltip bound there would never say why it is disabled. -->
     <span [pTooltip]="$tooltip()" data-testid="content-drive-export-tooltip" class="inline-flex">
         <p-button
-            [label]="'content-drive.export.button' | dm"
+            [label]="$label()"
             [text]="true"
             [disabled]="$disabled()"
             data-testid="content-drive-export-button"

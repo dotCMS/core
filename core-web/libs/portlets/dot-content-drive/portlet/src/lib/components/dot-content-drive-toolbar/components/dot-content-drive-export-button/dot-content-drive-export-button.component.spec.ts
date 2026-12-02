@@ -113,6 +113,13 @@ const MAX_ITEMS_TOOLTIP_MESSAGE = 'You can export at most {0} items at once';
 /** The limit tooltip the user sees with the default limit. */
 const MAX_ITEMS_TOOLTIP = `You can export at most ${MAX_SELECTION_ITEMS} items at once`;
 
+/** What the selection-mode tooltip says while the selection is within the limit. */
+const SELECTED_TOOLTIP =
+    'Export the selected items and everything inside the selected folders: one CSV, or a zip with one CSV per content type.';
+
+/** Copy for the filter-mode tooltip: the content type's name goes in `{0}`. */
+const RESULTS_TOOLTIP_MESSAGE = 'Export every {0} item that matches the current filters as CSV.';
+
 /** A selected contentlet, carrying the two values selection mode sends for it. */
 const selectedContentlet = (identifier: string, languageId: number): DotContentDriveItem =>
     createFakeContentlet({ identifier, inode: `inode-${identifier}-${languageId}`, languageId });
@@ -203,6 +210,7 @@ describe('DotContentDriveExportButtonComponent', () => {
                     of(
                         createFakeContentType({
                             variable,
+                            name: variable,
                             baseType:
                                 variable === FORM_VARIABLE
                                     ? DotCMSBaseTypesContentTypes.FORM
@@ -219,6 +227,10 @@ describe('DotContentDriveExportButtonComponent', () => {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
                     'content-drive.export.button': 'Export',
+                    'content-drive.export.button.results': 'Export results',
+                    'content-drive.export.button.selected': 'Export selected',
+                    'content-drive.export.tooltip.results': RESULTS_TOOLTIP_MESSAGE,
+                    'content-drive.export.tooltip.selected': SELECTED_TOOLTIP,
                     'content-drive.toast.export-success': 'Export ready',
                     'content-drive.toast.export-success-detail':
                         '{0} items exported in {1} file(s)',
@@ -278,7 +290,18 @@ describe('DotContentDriveExportButtonComponent', () => {
 
             expect(contentTypeService.getContentType).toHaveBeenCalledWith('Blog');
             expect(exportButtonHost()).toBeTruthy();
-            expect(exportButtonHost()?.textContent).toContain('Export');
+        });
+
+        // Filter mode and selection mode read differently, so the user knows which one a click
+        // starts: the filtered list, or the items they picked.
+        it('should read "Export results" and say which type and filters it exports', async () => {
+            await render();
+
+            expect(exportButtonHost()?.textContent).toContain('Export results');
+            expect(
+                spectator.query('[data-testid="content-drive-export-tooltip"]', { read: Tooltip })
+                    ?.content
+            ).toBe('Export every Blog item that matches the current filters as CSV.');
         });
     });
 
@@ -660,7 +683,8 @@ describe('DotContentDriveExportButtonComponent', () => {
                 await render();
 
                 expect(exportButtonHost()).toBeTruthy();
-                expect(exportButtonHost()?.textContent).toContain('Export');
+                expect(exportButtonHost()?.textContent).toContain('Export selected');
+                expect(exportTooltip()?.content).toBe(SELECTED_TOOLTIP);
             });
 
             it('should show when something is selected and several content types are filtered', async () => {
@@ -689,7 +713,7 @@ describe('DotContentDriveExportButtonComponent', () => {
 
                 expect(exportButton()).toBeTruthy();
                 expect(exportButton()?.disabled).toBe(false);
-                expect(exportTooltip()?.content ?? '').toBe('');
+                expect(exportTooltip()?.content).toBe(SELECTED_TOOLTIP);
             });
 
             it(`should be disabled with more than ${MAX_SELECTION_ITEMS} items selected`, async () => {
@@ -719,13 +743,13 @@ describe('DotContentDriveExportButtonComponent', () => {
             describe('with 5 configured', () => {
                 beforeEach(() => exportState.$maxSelectedItems.set(5));
 
-                it('should be enabled with 5 items selected and say nothing', async () => {
+                it('should be enabled with 5 items selected and describe the export', async () => {
                     selectedItemsSignal.set(selectedContentlets(5));
                     await render();
 
                     expect(exportButton()).toBeTruthy();
                     expect(exportButton()?.disabled).toBe(false);
-                    expect(exportTooltip()?.content ?? '').toBe('');
+                    expect(exportTooltip()?.content).toBe(SELECTED_TOOLTIP);
                 });
 
                 it('should be disabled with 6 items selected and say the configured limit', async () => {
@@ -743,7 +767,7 @@ describe('DotContentDriveExportButtonComponent', () => {
                 await render();
 
                 expect(exportButton()?.disabled).toBe(false);
-                expect(exportTooltip()?.content ?? '').toBe('');
+                expect(exportTooltip()?.content).toBe(SELECTED_TOOLTIP);
 
                 selectedItemsSignal.set(selectedContentlets(MAX_SELECTION_ITEMS + 1));
                 spectator.detectChanges();
@@ -881,7 +905,7 @@ describe('DotContentDriveExportButtonComponent', () => {
 
                 expect(exportButton()).toBeTruthy();
                 expect(exportButton()?.disabled).toBe(false);
-                expect(exportTooltip()?.content ?? '').toBe('');
+                expect(exportTooltip()?.content).toBe(SELECTED_TOOLTIP);
             });
 
             it(`should count folders and contentlets together: one past ${MAX_SELECTION_ITEMS} is disabled with the limit tooltip`, async () => {

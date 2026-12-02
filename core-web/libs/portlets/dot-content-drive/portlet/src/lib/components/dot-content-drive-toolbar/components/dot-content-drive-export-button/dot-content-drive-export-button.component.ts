@@ -14,7 +14,6 @@ import {
     DotMessageService
 } from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes } from '@dotcms/dotcms-models';
-import { DotMessagePipe } from '@dotcms/ui';
 import { getDownloadLink } from '@dotcms/utils';
 
 import {
@@ -40,7 +39,7 @@ import { isFolder } from '../../../../utils/functions';
  */
 @Component({
     selector: 'dot-content-drive-export-button',
-    imports: [ButtonModule, TooltipModule, DotMessagePipe],
+    imports: [ButtonModule, TooltipModule],
     templateUrl: './dot-content-drive-export-button.component.html'
 })
 export class DotContentDriveExportButtonComponent {
@@ -150,19 +149,37 @@ export class DotContentDriveExportButtonComponent {
     });
 
     /**
-     * The message that says why the button is disabled, with the configured limit, or an empty
-     * string when there is nothing to say. Only the selection limit is explained: the other
-     * disabled states are either brief (an export running) or visible in the listing itself
-     * (nothing to export).
+     * The button's label, which tells the two exports apart: "Export results" for the filtered
+     * list (filter mode), "Export selected" for the picked items (selection mode).
      */
-    protected readonly $tooltip = computed<string>(() =>
-        this.$selectionMode() && this.#selectionTooLarge()
-            ? this.#dotMessageService.get(
-                  'content-drive.export.tooltip.max-items',
-                  String(this.#maxSelectedItems())
-              )
-            : ''
+    protected readonly $label = computed<string>(() =>
+        this.#dotMessageService.get(
+            this.$selectionMode()
+                ? 'content-drive.export.button.selected'
+                : 'content-drive.export.button.results'
+        )
     );
+
+    /**
+     * What a click exports, or, when the selection is over the limit, why the button is disabled
+     * and what the configured limit is. Filter mode names the content type the file holds.
+     */
+    protected readonly $tooltip = computed<string>(() => {
+        if (this.$selectionMode()) {
+            return this.#selectionTooLarge()
+                ? this.#dotMessageService.get(
+                      'content-drive.export.tooltip.max-items',
+                      String(this.#maxSelectedItems())
+                  )
+                : this.#dotMessageService.get('content-drive.export.tooltip.selected');
+        }
+
+        const contentType = this.#contentType.hasValue() ? this.#contentType.value() : undefined;
+
+        return contentType
+            ? this.#dotMessageService.get('content-drive.export.tooltip.results', contentType.name)
+            : '';
+    });
 
     /**
      * Exports what the button stands for and downloads the file under the name the server gave it,
