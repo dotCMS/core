@@ -2,6 +2,7 @@ package com.dotcms.rendering.velocity;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -50,8 +51,13 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.servlet.ServletRequest;
 import javax.servlet.ServletRequestWrapper;
@@ -408,6 +414,69 @@ public class SecureIntrospectorRenderTest {
         assertEquals(List.of("original"), keyValue.get("list"));
         assertEquals(List.of("original"), content.getDisabledWysiwyg());
         assertEquals(2_000_000L, identifier.getCreateDate().getTime());
+    }
+
+    /**
+     * What a template reads from a model object's typed array, sorted map, sorted set or linked list is a copy that
+     * keeps the original's class, so the class's own methods ({@code firstKey}, {@code first}, {@code peek}) and the
+     * sorted order still render. An array whose elements are copied to a class its type cannot hold, such as a
+     * {@link ConcurrentHashMap}, is read as an array of objects instead of failing the read.
+     */
+    @Test
+    public void template_reads_typed_arrays_and_sorted_values_a_model_object_holds() throws Exception {
+        final TreeMap<String, String> sorted = new TreeMap<>(Map.of("b", "2", "a", "1"));
+        final ConcurrentHashMap<String, String> concurrent = new ConcurrentHashMap<>(Map.of("k", "original"));
+        final Contentlet content = new Contentlet();
+        content.getMap().put("sorted", sorted);
+        content.getMap().put("sortedSet", new TreeSet<>(List.of("y", "x")));
+        content.getMap().put("queue", new LinkedList<>(List.of("p", "q")));
+        content.getMap().put("sortedArray", new TreeMap[] {sorted});
+        content.getMap().put("concurrentArray", new ConcurrentHashMap[] {concurrent});
+        content.getMap().put("nested", new String[][] {{"s"}});
+
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("c", content);
+        final String rendered = VelocityUtil.eval("[$c.get('sorted').firstKey()][$c.get('sortedSet').first()]"
+                + "[$c.get('queue').peek()][$c.get('sortedArray').get(0).firstKey()][$c.get('sortedArray').get(0)]"
+                + "[$c.get('concurrentArray').get(0).k][$c.get('nested').get(0).get(0)]"
+                + "#set($sortedCopy = $c.get('sortedArray'))#set($concurrentCopy = $c.get('concurrentArray'))", ctx);
+
+        assertEquals("[a][x][p][a][{a=1, b=2}][original][s]", rendered.trim());
+        final Object sortedCopy = ctx.get("sortedCopy");
+        assertTrue("copy: " + sortedCopy, sortedCopy instanceof TreeMap[]);
+        assertNotSame(sorted, ((TreeMap<?, ?>[]) sortedCopy)[0]);
+        final Object concurrentCopy = ctx.get("concurrentCopy");
+        assertEquals(Object[].class, concurrentCopy.getClass());
+        assertEquals(Map.of("k", "original"), ((Object[]) concurrentCopy)[0]);
+        assertNotSame(concurrent, ((Object[]) concurrentCopy)[0]);
+    }
+
+    /**
+     * Template code cannot change an array a model object holds, including an array of numbers, nor a sorted map or
+     * set reached through one.
+     */
+    @Test
+    public void template_cannot_change_arrays_a_model_object_holds() throws Exception {
+        final int[] numbers = {1, 2};
+        final String[] names = {"original"};
+        final TreeMap<String, String> sorted = new TreeMap<>(Map.of("a", "1"));
+        final TreeSet<String> sortedSet = new TreeSet<>(List.of("x"));
+        final Contentlet content = new Contentlet();
+        content.getMap().put("numbers", numbers);
+        content.getMap().put("names", names);
+        content.getMap().put("sortedArray", new TreeMap[] {sorted});
+        content.getMap().put("sortedSet", sortedSet);
+
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("c", content);
+        VelocityUtil.eval("#if($c.get('numbers').set(0, 9))#end#if($c.get('names').set(0, 'changed'))#end"
+                + "#if($c.get('sortedArray').get(0).put('a', 'changed'))#end"
+                + "#if($c.get('sortedSet').add('changed'))#end", ctx);
+
+        assertEquals(1, numbers[0]);
+        assertEquals("original", names[0]);
+        assertEquals(Map.of("a", "1"), sorted);
+        assertEquals(Set.of("x"), sortedSet);
     }
 
     /**

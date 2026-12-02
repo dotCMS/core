@@ -19,7 +19,9 @@ package org.apache.velocity.util.introspection;
  * under the License.    
  */
 
+import java.lang.reflect.Array;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -28,8 +30,11 @@ import java.util.List;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedList;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.velocity.runtime.RuntimeConstants;
@@ -394,19 +399,21 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * Tells whether {@link #readOnlyValue(Object, Object)} copies a value of this type.
      *
      * @param value a value read from a model object
-     * @return {@code true} for a date, map, collection or array of objects
+     * @return {@code true} for a date, map, collection or array, including an array of a primitive type
      */
     private static boolean isCopied(final Object value)
     {
         return value instanceof Date || value instanceof Map || value instanceof Collection
-                || value instanceof Object[];
+                || (value != null && value.getClass().isArray());
     }
 
     /**
      * Copies a value and the values nested in it. A container met twice is copied once, so shared and circular
-     * references stay shared in the copy rather than being followed without end. A {@link HashMap} or
-     * {@link ArrayList}, subclasses included, is copied as the same class; other maps and collections become a
-     * {@link LinkedHashMap}, {@link LinkedHashSet} or {@link ArrayList}.
+     * references stay shared in the copy rather than being followed without end. The copy keeps the original's class
+     * where {@link #cloneOf(Object)} can clone it, so a template can still call that class's own methods, such as a
+     * sorted map's {@code firstKey}; other maps and collections become a {@link LinkedHashMap},
+     * {@link LinkedHashSet} or {@link ArrayList} holding the elements in the original's order. An array keeps its
+     * type unless a copied element is of a class the type cannot hold, in which case it becomes an array of objects.
      *
      * @param value  the value to copy
      * @param copies the containers already copied, by identity
@@ -428,33 +435,27 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         {
             return copied;
         }
-        if (value instanceof HashMap)
+        final Object clone = cloneOf(value);
+        if (value instanceof Map)
         {
-            // A clone keeps the map's class, so a subclass that renders its own text, such as the map a key/value
-            // field returns, renders the same
-            final Map<Object, Object> copy = (Map<Object, Object>) ((HashMap<?, ?>) value).clone();
+            final Map<Object, Object> copy = clone != null ? (Map<Object, Object>) clone
+                    : new LinkedHashMap<>((Map<?, ?>) value);
             copies.put(value, copy);
             copy.replaceAll((key, nested) -> copyOf(nested, copies));
             return copy;
         }
-        if (value instanceof Map)
+        if (value instanceof List)
         {
-            final Map<Object, Object> copy = new LinkedHashMap<>();
-            copies.put(value, copy);
-            ((Map<?, ?>) value).forEach((key, nested) -> copy.put(key, copyOf(nested, copies)));
-            return copy;
-        }
-        if (value instanceof ArrayList)
-        {
-            // Kept as the same class for the same reason, for example a tag field's list
-            final List<Object> copy = (List<Object>) ((ArrayList<?>) value).clone();
+            final List<Object> copy = clone != null ? (List<Object>) clone : new ArrayList<>((List<?>) value);
             copies.put(value, copy);
             copy.replaceAll(nested -> copyOf(nested, copies));
             return copy;
         }
         if (value instanceof Collection)
         {
-            final Collection<Object> copy = value instanceof Set ? new LinkedHashSet<>() : new ArrayList<>();
+            final Collection<Object> copy = clone != null ? (Collection<Object>) clone
+                    : value instanceof Set ? new LinkedHashSet<>() : new ArrayList<>();
+            copy.clear();
             copies.put(value, copy);
             for (final Object nested : (Collection<?>) value)
             {
@@ -462,13 +463,59 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
             }
             return copy;
         }
-        final Object[] copy = ((Object[]) value).clone();
-        copies.put(value, copy);
-        for (int n = 0; n < copy.length; n++)
+        final Class<?> type = value.getClass().getComponentType();
+        final int length = Array.getLength(value);
+        if (type.isPrimitive())
         {
-            copy[n] = copyOf(copy[n], copies);
+            final Object copy = Array.newInstance(type, length);
+            System.arraycopy(value, 0, copy, 0, length);
+            return copy;
         }
-        return copy;
+        // Copied into an array of objects first, because a copied element may be of a class the array's type cannot
+        // hold (a ConcurrentHashMap is copied as a LinkedHashMap)
+        final Object[] copy = new Object[length];
+        copies.put(value, copy);
+        boolean fitsType = true;
+        for (int n = 0; n < length; n++)
+        {
+            copy[n] = copyOf(((Object[]) value)[n], copies);
+            fitsType &= copy[n] == null || type.isInstance(copy[n]);
+        }
+        return fitsType ? Arrays.copyOf(copy, length, (Class<? extends Object[]>) value.getClass()) : copy;
+    }
+
+    /**
+     * Clones a map or collection of a JDK class that has a public {@code clone}, which keeps its class, and for a
+     * sorted map or set its comparator. The clone is shallow: {@link #copyOf(Object, Map)} then copies what it holds.
+     *
+     * @param value a map or collection
+     * @return the clone, or {@code null} if the value is of another class
+     */
+    private static Object cloneOf(final Object value)
+    {
+        if (value instanceof HashMap)
+        {
+            // Includes subclasses that render their own text, such as the map a key/value field returns
+            return ((HashMap<?, ?>) value).clone();
+        }
+        if (value instanceof TreeMap)
+        {
+            return ((TreeMap<?, ?>) value).clone();
+        }
+        if (value instanceof ArrayList)
+        {
+            // Includes subclasses, for example a tag field's list
+            return ((ArrayList<?>) value).clone();
+        }
+        if (value instanceof LinkedList)
+        {
+            return ((LinkedList<?>) value).clone();
+        }
+        if (value instanceof TreeSet)
+        {
+            return ((TreeSet<?>) value).clone();
+        }
+        return null;
     }
 
     /** A read method on a model object, whose result goes through {@link #readOnlyValue(Object, Object)}. */
