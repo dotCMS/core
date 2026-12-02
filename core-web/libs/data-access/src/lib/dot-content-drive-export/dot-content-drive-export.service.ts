@@ -1,12 +1,16 @@
 import { from, Observable, throwError } from 'rxjs';
 
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { catchError, map, switchMap } from 'rxjs/operators';
 
 import { DotContentDriveExportRequest, DotContentDriveExportResult } from '@dotcms/dotcms-models';
-import { readErrorMessage, toExportResult } from '@dotcms/utils';
+import {
+    getFileNameFromContentDisposition,
+    readBlobErrorMessage,
+    readNumericHeader
+} from '@dotcms/utils';
 
 import { DotMessageService } from '../dot-messages/dot-messages.service';
 
@@ -49,15 +53,39 @@ export class DotContentDriveExportService {
         return this.#http
             .post(EXPORT_URL, body, { observe: 'response', responseType: 'blob' })
             .pipe(
-                map((response) => toExportResult(response)),
+                map((response) => this.#toResult(response)),
                 catchError((error: unknown) =>
                     from(
-                        readErrorMessage(
+                        readBlobErrorMessage(
                             error,
                             this.#dotMessageService.get(GENERIC_EXPORT_ERROR_KEY)
                         )
                     ).pipe(switchMap((message) => throwError(() => new Error(message))))
                 )
             );
+    }
+
+    /**
+     * Turns the HTTP response into an export result: `empty` for a 204 or a missing body, otherwise
+     * the file with the name `Content-Disposition` gives and the counts of the `X-Export-*`
+     * headers.
+     *
+     * @param response The export response, read as a blob.
+     * @returns The export result.
+     */
+    #toResult(response: HttpResponse<Blob>): DotContentDriveExportResult {
+        if (response.status === 204 || !response.body) {
+            return { kind: 'empty' };
+        }
+
+        const headers = response.headers;
+
+        return {
+            kind: 'file',
+            blob: response.body,
+            fileName: getFileNameFromContentDisposition(headers.get('Content-Disposition')),
+            contentlets: readNumericHeader(headers, 'X-Export-Contentlets'),
+            files: readNumericHeader(headers, 'X-Export-Files')
+        };
     }
 }

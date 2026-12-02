@@ -7,4 +7,4 @@ export * from './lib/shared/const';
 export * from './lib/shared/lodash/functions';
 export * from './lib/shared/FieldUtil';
 export * from './lib/shared/contentlet.utils';
-export * from './lib/shared/dot-content-drive-export.utils';
+export * from './lib/shared/http-response.utils';
