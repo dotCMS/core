@@ -941,7 +941,7 @@ public class ContentResource {
                         .pull(processQuery(scopedQuery), offset, limit, orderBy, user, tmDate);
             }
         } catch (final DotSecurityException e) {
-            Logger.debug(this, "Permission error: " + e.getMessage(), e);
+            Logger.debug(this, e, () -> "Permission error: " + e.getMessage());
             return ExceptionMapperUtil.createResponse(new DotStateException("No Permissions"), Response.Status.FORBIDDEN);
         } catch (final Exception e) {
             if (idPassed) {

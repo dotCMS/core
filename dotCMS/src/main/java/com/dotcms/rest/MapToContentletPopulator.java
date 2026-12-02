@@ -849,7 +849,7 @@ public class MapToContentletPopulator  {
                 if (category != null && InodeUtils.isSet(category.getCategoryId())) {
                     categories.add(category);
                     Logger.debug(MapToContentletPopulator.class,
-                            String.format(" value [%s] resolved as a valid Category-Inode.",
+                            () -> String.format(" value [%s] resolved as a valid Category-Inode.",
                                     categoryValue));
                     continue;
                 }
@@ -861,7 +861,7 @@ public class MapToContentletPopulator  {
                 if (category != null && InodeUtils.isSet(category.getCategoryId())) {
                     categories.add(category);
                     Logger.debug(MapToContentletPopulator.class,
-                            String.format(" value [%s] resolved as a valid Category-Key.",
+                            () -> String.format(" value [%s] resolved as a valid Category-Key.",
                                     categoryValue));
                     continue;
                 }
@@ -873,7 +873,7 @@ public class MapToContentletPopulator  {
                 if (category != null && InodeUtils.isSet(category.getCategoryId())) {
                     categories.add(category);
                     Logger.debug(MapToContentletPopulator.class,
-                            String.format(" value [%s] resolved as a valid Category-Variable.",
+                            () -> String.format(" value [%s] resolved as a valid Category-Variable.",
                                     categoryValue));
                     continue;
                 }
@@ -1264,7 +1264,7 @@ public class MapToContentletPopulator  {
             } catch (Exception e) {
 
                 Logger.debug(this.getClass(),
-                        "can't get existing content for ident " + map.get(IDENTIFIER)
+                        () -> "can't get existing content for ident " + map.get(IDENTIFIER)
                                 + " lang " + contentlet.getLanguageId()
                                 + " - creating new one");
             }

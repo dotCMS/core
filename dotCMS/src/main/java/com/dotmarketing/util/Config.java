@@ -117,7 +117,7 @@ public class Config {
             if (!isWatching.get()) {
                 try {
 
-                    Logger.debug(APILocator.class, "Start watching: " + fileToRead);
+                    Logger.debug(APILocator.class, () -> "Start watching: " + fileToRead);
                     fileWatcherAPI.watchFile(fileToRead, () -> _loadProperties());
                     isWatching.set(true);
                 } catch (IOException e) {
@@ -150,7 +150,7 @@ public class Config {
         initWatcherAPI();
         if (null != fileWatcherAPI) {
 
-            Logger.debug(APILocator.class, "Stop watching: " + fileToRead);
+            Logger.debug(APILocator.class, () -> "Stop watching: " + fileToRead);
             fileWatcherAPI.stopWatchingFile(fileToRead);
         }
     }
