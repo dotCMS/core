@@ -9,14 +9,14 @@ import {
     TestRequest
 } from '@angular/common/http/testing';
 
-import { DotContentDriveSearchRequest } from '@dotcms/dotcms-models';
-import { MockDotMessageService } from '@dotcms/utils-testing';
-
 import {
     DotContentDriveExportRequest,
     DotContentDriveExportResult,
-    DotContentDriveExportService
-} from './dot-content-drive-export.service';
+    DotContentDriveSearchRequest
+} from '@dotcms/dotcms-models';
+import { MockDotMessageService } from '@dotcms/utils-testing';
+
+import { DotContentDriveExportService } from './dot-content-drive-export.service';
 
 import { DotMessageService } from '../dot-messages/dot-messages.service';
 

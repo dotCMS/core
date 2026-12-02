@@ -18,7 +18,6 @@ import { Tooltip } from 'primeng/tooltip';
 import {
     DotCategoriesService,
     DotContentTypeService,
-    DotContentDriveExportResult,
     DotContentDriveExportService,
     DotContentletService,
     DotHttpErrorManagerService,
@@ -29,6 +28,7 @@ import {
 } from '@dotcms/data-access';
 import {
     DotCMSContentTypeField,
+    DotContentDriveExportResult,
     DotContentDriveItem,
     FEATURE_FLAG_NOT_FOUND
 } from '@dotcms/dotcms-models';

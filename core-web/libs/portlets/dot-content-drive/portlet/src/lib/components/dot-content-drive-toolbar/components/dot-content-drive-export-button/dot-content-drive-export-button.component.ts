@@ -8,12 +8,11 @@ import { TooltipModule } from 'primeng/tooltip';
 import { finalize } from 'rxjs/operators';
 
 import {
-    DotContentDriveExportRequest,
     DotContentDriveExportService,
     DotContentTypeService,
     DotMessageService
 } from '@dotcms/data-access';
-import { DotCMSBaseTypesContentTypes } from '@dotcms/dotcms-models';
+import { DotCMSBaseTypesContentTypes, DotContentDriveExportRequest } from '@dotcms/dotcms-models';
 import { getDownloadLink } from '@dotcms/utils';
 
 import {
