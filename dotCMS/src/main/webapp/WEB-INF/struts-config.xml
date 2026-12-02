@@ -303,7 +303,6 @@
          <forward name="portlet.ext.dashboard.view_host_report" path="portlet.ext.dashboard.view_host_report" />
          <forward name="portlet.ext.dashboard.view_workstream" path="portlet.ext.dashboard.view_workstream" />
          <forward name="portlet.ext.browser.view_browser" path="portlet.ext.browser.view_browser" />
-         <forward name="portlet.ext.htmlpages.view_htmlpages" path="portlet.ext.htmlpages.view_htmlpages" />
          <forward name="portlet.ext.files.view_files" path="portlet.ext.files.view_files" />
       </action>
 
