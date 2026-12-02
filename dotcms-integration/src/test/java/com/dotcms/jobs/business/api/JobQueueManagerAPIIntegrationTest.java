@@ -687,19 +687,24 @@ public class JobQueueManagerAPIIntegrationTest extends com.dotcms.Junit5WeldBase
                         .contains("abandoned due to no updates"),
                 "Error message should indicate abandonment");
 
-        // Verify the job was put back in queue for retry and completed successfully
+        // Verify the job is abandoned permanently. The job row changes state before its
+        // history row is written, so wait for both.
+        final List<List<Map<String, Object>>> historyHolder = new ArrayList<>();
         Awaitility.await().atMost(15, TimeUnit.SECONDS)
                 .pollInterval(100, TimeUnit.MILLISECONDS)
                 .untilAsserted(() -> {
                     Job job = jobQueueManagerAPI.getJob(jobId);
                     assertEquals(JobState.ABANDONED_PERMANENTLY, job.state(),
                             "Job should be in ABANDONED_PERMANENTLY state");
-                });
 
-        // Verify job history contains the state transitions
-        dc.setSQL("SELECT state FROM job_history WHERE job_id = ? ORDER BY created_at")
-                .addParam(jobId);
-        List<Map<String, Object>> history = dc.loadObjectResults();
+                    // Verify job history contains the state transitions
+                    dc.setSQL("SELECT state FROM job_history WHERE job_id = ? ORDER BY created_at")
+                            .addParam(jobId);
+                    final List<Map<String, Object>> rows = dc.loadObjectResults();
+                    assertEquals(3, rows.size(), "Job history should have three rows, found: " + rows);
+                    historyHolder.add(rows);
+                });
+        final List<Map<String, Object>> history = historyHolder.get(0);
 
         assertFalse(history.isEmpty(), "Job should have history records");
         assertEquals(JobState.RUNNING.name(), history.get(0).get("state"),
