@@ -106,6 +106,7 @@ import { DotFolderListViewContextMenuComponent } from '../components/dot-folder-
 import {
     ACTION_CENTER_DIALOG_CONTENT_STYLE,
     ACTION_CENTER_DIALOG_CLASS,
+    CONTENT_TYPE_SELECTOR_DIALOG_CLASS,
     IMPORT_DIALOG_CLASS,
     CONTENT_DRIVE_EDIT_CODE_PARAM,
     CONTENT_DRIVE_URL_PARAM,
@@ -598,10 +599,9 @@ export class DotContentDriveShellComponent implements OnDestroy {
      */
     readonly $dialogContentClass = computed(() => {
         switch (this.$activeDialog()?.type) {
+            // These size themselves through `$dialogRootClass` / `$dialogContentStyle` and pad
+            // their own scrolling body and pinned footer.
             case DIALOG_TYPE.CONTENT_TYPE_SELECTOR:
-                return 'w-152 max-w-[92vw] px-0! pt-0 pb-4';
-            // Action Center sizes itself through `$dialogStyle` / `$dialogContentStyle` instead,
-            // and Import pads its own scrolling body and pinned footer.
             case DIALOG_TYPE.ACTION_CENTER:
             case DIALOG_TYPE.IMPORT:
                 return '';
@@ -619,6 +619,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
                 return ACTION_CENTER_DIALOG_CLASS;
             case DIALOG_TYPE.IMPORT:
                 return IMPORT_DIALOG_CLASS;
+            case DIALOG_TYPE.CONTENT_TYPE_SELECTOR:
+                return CONTENT_TYPE_SELECTOR_DIALOG_CLASS;
             default:
                 return '';
         }
@@ -630,8 +632,11 @@ export class DotContentDriveShellComponent implements OnDestroy {
     readonly $dialogContentStyle = computed(() => {
         const type = this.$activeDialog()?.type;
 
-        // Import shares the layout: one scrolling body with its buttons pinned below.
-        return type === DIALOG_TYPE.ACTION_CENTER || type === DIALOG_TYPE.IMPORT
+        // Import and the content type selector share the layout: one scrolling body with its
+        // buttons pinned below.
+        return type === DIALOG_TYPE.ACTION_CENTER ||
+            type === DIALOG_TYPE.IMPORT ||
+            type === DIALOG_TYPE.CONTENT_TYPE_SELECTOR
             ? ACTION_CENTER_DIALOG_CONTENT_STYLE
             : undefined;
     });
