@@ -144,7 +144,6 @@ describe('DotNetworkStore', () => {
         store.load();
 
         expect(store.showEmpty()).toBe(true);
-        expect(store.showUnlicensed()).toBe(false);
     });
 
     describe('heartbeat notice (FR-047), read from the app configuration', () => {
@@ -199,34 +198,29 @@ describe('DotNetworkStore', () => {
         });
     });
 
-    describe('license refusal (FR-045)', () => {
+    describe('no license state (FR-045 and FR-046 removed)', () => {
+        // The endpoint never refuses by license (#38032); a 403 is an ordinary refusal.
         const licenseError = new HttpErrorResponse({
             status: 403,
             headers: new HttpHeaders({ 'error-key': 'dotcms.api.error.license.required' })
         });
 
-        it('should show the unlicensed state on a license 403, without the shared error handler', () => {
+        it('should have no unlicensed state', () => {
+            expect('showUnlicensed' in store).toBe(false);
+            expect('licensed' in store).toBe(false);
+        });
+
+        it('should pass any 403 to the shared error handler, like any other error (FR-044)', () => {
             vi.mocked(clusterService.getNodes).mockReturnValue(throwError(() => licenseError));
 
             store.load();
 
-            expect(store.showUnlicensed()).toBe(true);
-            expect(store.showError()).toBe(false);
-            expect(store.nodes()).toEqual([]);
-            expect(spectator.inject(DotHttpErrorManagerService).handle).not.toHaveBeenCalled();
-        });
-
-        it('should treat a 403 without the license error key as an error, not as unlicensed', () => {
-            const forbidden = new HttpErrorResponse({ status: 403 });
-            vi.mocked(clusterService.getNodes).mockReturnValue(throwError(() => forbidden));
-
-            store.load();
-
-            expect(store.showUnlicensed()).toBe(false);
-            expect(store.status()).toBe('ERROR');
             expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledWith(
-                forbidden
+                licenseError
             );
+            expect(store.status()).toBe('ERROR');
+            // Previous nodes stay on screen, as for any failed refresh.
+            expect(store.nodes()).toHaveLength(3);
         });
     });
 });

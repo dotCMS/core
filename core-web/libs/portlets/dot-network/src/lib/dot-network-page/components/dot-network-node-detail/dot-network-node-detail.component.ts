@@ -97,11 +97,8 @@ export class DotNetworkNodeDetailComponent {
 
         return [
             { labelKey: 'network.tile.server-id', value: node.displayServerId, mono: true },
-            {
-                labelKey: 'network.tile.cluster',
-                value: node.cache?.clusterName ?? null,
-                mono: false
-            },
+            // From the node's own record, so a node that did not answer still shows it.
+            { labelKey: 'network.tile.cluster', value: node.clusterName, mono: false },
             { labelKey: 'network.tile.ip-address', value: node.ipAddress, mono: true },
             { labelKey: 'network.tile.version', value: node.version, mono: false }
         ];

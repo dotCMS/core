@@ -16,6 +16,7 @@ const ENTITY: DotClusterNodes = {
             serverId: '1c2d3e4f-0000-4000-8000-000000000002',
             displayServerId: '1c2d3e4f',
             name: 'dotcms-node-2',
+            clusterName: 'dotcms-cluster',
             ipAddress: '172.17.0.6',
             version: '26.10.01',
             lastContactSeconds: 302,

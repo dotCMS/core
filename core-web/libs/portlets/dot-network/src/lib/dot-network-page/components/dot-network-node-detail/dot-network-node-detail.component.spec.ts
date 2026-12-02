@@ -101,6 +101,28 @@ describe('DotNetworkNodeDetailComponent', () => {
         ).toEqual(['10b10fa5', 'dotcms-demo', '10.2.66.19', '26.09.18-01']);
     });
 
+    describe('Cluster tile (FR-016)', () => {
+        const clusterTile = () => spectator.queryAll(byTestId('network-tile-value'))[1];
+
+        it("should show the node's own cluster name, not the cache section's", () => {
+            spectator.setInput('node', createNode({ clusterName: 'node-record-cluster' }));
+
+            expect(clusterTile()).toHaveText('node-record-cluster');
+        });
+
+        it('should show the cluster name for a node that did not answer', () => {
+            spectator.setInput('node', createDownNode({ clusterName: 'node-record-cluster' }));
+
+            expect(clusterTile()).toHaveText('node-record-cluster');
+        });
+
+        it('should show a placeholder when the node record has no cluster name', () => {
+            spectator.setInput('node', createNode({ clusterName: null }));
+
+            expect(clusterTile()).toHaveText('—');
+        });
+    });
+
     describe('Cache Transport', () => {
         it('should show every row, with received and sent bytes and N/A for no port', () => {
             expect(sectionValues(spectator, 'network-section-cache')).toEqual([

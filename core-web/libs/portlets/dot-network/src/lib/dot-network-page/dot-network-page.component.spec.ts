@@ -4,10 +4,9 @@ import {
     mockProvider,
     Spectator
 } from '@openng/spectator/vitest';
-import { BehaviorSubject } from 'rxjs';
 import { vi } from 'vitest';
 
-import { DotLicenseService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotNetworkPageComponent } from './dot-network-page.component';
@@ -19,16 +18,7 @@ const MESSAGES = {
     'network.retry': 'Try again',
     'network.empty.title': 'No nodes found',
     'network.error.title': 'Cluster status could not be loaded',
-    'network.heartbeat.disabled': 'The server heartbeat feature is disabled.',
-    'com.dotcms.repackage.javax.portlet.title.EXT_CLUSTERING_TOOL': 'Clustering',
-    'only-available-in': 'is only available in'
-};
-
-/** What the Clustering upsell is fed (FR-046, research.md R-2). */
-const CLUSTERING_UPSELL = {
-    icon: 'server',
-    titleKey: 'com.dotcms.repackage.javax.portlet.title.EXT_CLUSTERING_TOOL',
-    url: '/c/network-beta'
+    'network.heartbeat.disabled': 'The server heartbeat feature is disabled.'
 };
 
 const NODE = createNode({ serverId: 'current' });
@@ -36,7 +26,6 @@ const NODE = createNode({ serverId: 'current' });
 const storeMock = () =>
     mockProvider(DotNetworkStore, {
         showSkeleton: vi.fn().mockReturnValue(false),
-        showUnlicensed: vi.fn().mockReturnValue(false),
         showError: vi.fn().mockReturnValue(false),
         showEmpty: vi.fn().mockReturnValue(false),
         showHeartbeatNotice: vi.fn().mockReturnValue(false),
@@ -49,28 +38,17 @@ const storeMock = () =>
         selectNode: vi.fn()
     });
 
-const FLAGS = [
-    'showSkeleton',
-    'showUnlicensed',
-    'showError',
-    'showEmpty',
-    'showHeartbeatNotice'
-] as const;
+const FLAGS = ['showSkeleton', 'showError', 'showEmpty', 'showHeartbeatNotice'] as const;
 type StoreFlag = (typeof FLAGS)[number];
 
 describe('DotNetworkPageComponent', () => {
     let spectator: Spectator<DotNetworkPageComponent>;
-    const licenseService = {
-        unlicenseData: new BehaviorSubject({ icon: '', titleKey: '', url: '' })
-    };
 
     const createComponent = createComponentFactory({
         component: DotNetworkPageComponent,
         componentProviders: [storeMock()],
-        providers: [
-            { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
-            { provide: DotLicenseService, useValue: licenseService }
-        ],
+        // No DotLicenseService: the page has no license upsell to feed (FR-046 removed).
+        providers: [{ provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) }],
         detectChanges: false
     });
 
@@ -121,22 +99,12 @@ describe('DotNetworkPageComponent', () => {
         expect(spectator.query(byTestId('network-node-list'))).toBeNull();
     });
 
-    describe('unlicensed install (FR-046)', () => {
-        beforeEach(() => {
-            licenseService.unlicenseData.next({ icon: '', titleKey: '', url: '' });
-        });
+    it('should never render the Clustering upsell (FR-046 removed)', () => {
+        setup('showEmpty');
 
-        it('should show the Clustering upsell instead of the empty-state message', () => {
-            const next = vi.spyOn(licenseService.unlicenseData, 'next');
-            setup('showUnlicensed');
-
-            expect(next).toHaveBeenCalledWith(CLUSTERING_UPSELL);
-            const unlicensed = spectator.query(byTestId('network-unlicensed'));
-            expect(unlicensed?.querySelector('dot-not-license')).toExist();
-            expect(unlicensed?.querySelector('[data-testid="title"]')).toHaveText('Clustering');
-            expect(spectator.query('dot-empty-container')).toBeNull();
-            next.mockRestore();
-        });
+        expect(spectator.query('dot-not-license')).toBeNull();
+        expect(spectator.query(byTestId('network-unlicensed'))).toBeNull();
+        expect(spectator.query(byTestId('network-empty'))).toExist();
     });
 
     describe('heartbeat feature off (FR-047)', () => {

@@ -17,10 +17,6 @@
             <p-skeleton height="16rem" />
         </div>
     </div>
-} @else if (store.showUnlicensed()) {
-    <div class="flex flex-1 items-center justify-center" data-testid="network-unlicensed">
-        <dot-not-license />
-    </div>
 } @else if (store.showError()) {
     <dot-empty-container
         class="flex-1"

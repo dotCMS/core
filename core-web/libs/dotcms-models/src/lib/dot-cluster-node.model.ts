@@ -1,12 +1,9 @@
 /**
  * Cluster node models for the Network portlet.
  *
- * These mirror the response of the typed `GET /api/v1/cluster/nodes` endpoint proposed by the
- * Network spike (#37802, §2.8). That endpoint does not exist yet: until it does,
- * `DotClusterService` serves this shape from mock data. Every node — whether it answered the
- * status request or not — has the same shape; a node that did not answer has
- * `responded: false` and `cache`, `search` and `assets` set to `null`. Unlicensed installs get a license 403
- * instead of a response.
+ * These mirror the response of `GET /api/v1/cluster/nodes` (#38032). Every node — whether it
+ * answered the status request or not — has the same shape; a node that did not answer has
+ * `responded: false` and `cache`, `search` and `assets` set to `null`.
  */
 
 /** Overall state of a node, computed by the backend. Shown as the badge on its card. */
@@ -59,6 +56,8 @@ export interface DotClusterNode {
     readonly displayServerId: string;
     /** Server friendly name. `null` when the server's record has none. */
     readonly name: string | null;
+    /** Cluster the server belongs to, from its own record. Set even when the node did not answer. */
+    readonly clusterName: string | null;
     readonly ipAddress: string | null;
     /** dotCMS release version running on the node. */
     readonly version: string | null;

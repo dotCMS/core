@@ -6,6 +6,7 @@ export function createNode(overrides: Partial<DotClusterNode> = {}): DotClusterN
         serverId: '10b10fa5-full-id',
         displayServerId: '10b10fa5',
         name: 'dotcms-demo-56cc78659b-kgzws',
+        clusterName: 'dotcms-demo',
         ipAddress: '10.2.66.19',
         version: '26.09.18-01',
         lastContactSeconds: 4,
