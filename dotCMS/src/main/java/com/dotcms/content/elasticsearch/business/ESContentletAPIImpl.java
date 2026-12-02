@@ -6205,7 +6205,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 permissionAPI.resetPermissionReferences(contentlet);
             }
             if (isFavoritePage(contentlet)) {
-                keepFavoriteOwnerOnly(contentlet, isNewContent);
+                keepFavoriteOwnerOnly(contentlet);
             }
 
             // Publish once if needed and reindex once if needed. The publish
@@ -11561,16 +11561,16 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * type. The row is written directly in the saving transaction, as the repair writes favorite
      * rows, rather than through {@link PermissionAPI#save}, which first reads the favorite's
      * inherited permissions and can queue a permission reference to the System Host. A favorite
-     * that already has rows of its own keeps them. An existing favorite always has its permission
-     * reference reset, since {@link #populateHost(Contentlet)} put it at the System Host root and a
-     * reference to where it was before would keep it inheriting from there.
+     * that already has rows of its own keeps them. Every save resets the favorite's permission
+     * reference, since {@link #populateHost(Contentlet)} put it at the System Host root and a
+     * reference to where it was before would keep it inheriting from there. That includes saves
+     * the checkin counts as new content, such as a new language version, whose identifier, and so
+     * whose reference, may already exist; for a brand new favorite the reset matches no row.
      *
-     * @param favorite     the favorite page just saved, with its identifier set
-     * @param isNewContent whether the save created the favorite, so it has no reference to reset
+     * @param favorite the favorite page just saved, with its identifier set
      * @throws DotDataException if the permissions cannot be read or the row cannot be written
      */
-    private void keepFavoriteOwnerOnly(final Contentlet favorite, final boolean isNewContent)
-            throws DotDataException {
+    private void keepFavoriteOwnerOnly(final Contentlet favorite) throws DotDataException {
 
         final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
         final List<Permission> inheritable = permissionAPI.getInheritablePermissions(favorite.getContentType(), true);
@@ -11581,9 +11581,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 && passedRoles.stream().allMatch(cmsOwner.getId()::equals);
         if (typePassesOwnerOnly || new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
                 .addParam(favorite.getPermissionId()).getInt("total") > 0) {
-            if (!isNewContent) {
-                permissionAPI.resetPermissionReferences(favorite);
-            }
+            permissionAPI.resetPermissionReferences(favorite);
             return;
         }
         new DotConnect().executeUpdate("insert into permission (id, permission_type, inode_id, roleid, permission)"

@@ -1525,6 +1525,79 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: saving a new language version of a favorite page through
+     * {@link com.dotcms.content.elasticsearch.business.ESContentletAPIImpl#checkin}.
+     * Given Scenario: The type passes CMS Owner to its contentlets. A favorite with no rows of its
+     * own is on a site and references the site, which passes READ on its content to a role. A
+     * translation of the favorite is saved in a second language, which the save treats as new
+     * content because no working version exists in that language.
+     * ExpectedResult: The save drops the identifier's reference to the site, so neither version
+     * inherits from the site and the role cannot read them.
+     */
+    @Test
+    public void test_translating_a_favorite_on_a_site_drops_its_reference_to_the_site() throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+        // the delayed cleanup deletes references of favorites to anything but the type
+        waitForPendingCleanupToFinish();
+
+        final Host site = new SiteDataGen().nextPersisted();
+        final Role reader = new RoleDataGen().nextPersisted();
+        final Language secondLanguage = new LanguageDataGen().nextPersisted();
+        Contentlet favorite = null;
+        try {
+
+            permissionAPI.assignPermissions(List.of(new Permission(Contentlet.class.getCanonicalName(),
+                    site.getPermissionId(), reader.getId(), PermissionAPI.PERMISSION_READ, true)),
+                    site, APILocator.systemUser(), false);
+            favorite = moveToSite(new ContentletDataGen(contentType).setPolicy(IndexPolicy.WAIT_FOR)
+                    .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                    .nextPersisted(), site);
+            // written directly so the reference exists when the translation is saved
+            new DotConnect().executeUpdate("insert into permission_reference (id, asset_id, reference_id, permission_type)"
+                            + " values (nextval('permission_reference_seq'), ?, ?, ?)",
+                    favorite.getPermissionId(), site.getPermissionId(), Contentlet.class.getCanonicalName());
+            CacheLocator.getPermissionCache().clearCache();
+            Assert.assertTrue("Before the translation the favorite inherits from its site: "
+                            + describePermissions(favorite, "favorite"),
+                    permissionAPI.doesRoleHavePermission(favorite, PermissionAPI.PERMISSION_READ, reader));
+
+            final Contentlet translation = APILocator.getContentletAPI()
+                    .checkout(favorite.getInode(), APILocator.systemUser(), false);
+            translation.setLanguageId(secondLanguage.getId());
+            translation.setProperty("title", "translated");
+            final Contentlet saved = APILocator.getContentletAPI()
+                    .checkin(translation, APILocator.systemUser(), false);
+
+            Assert.assertEquals("The translation must be saved in the second language",
+                    secondLanguage.getId(), saved.getLanguageId());
+            Assert.assertEquals("The translation must not reference the site: "
+                            + describePermissions(saved, "translation"), 0,
+                    new DotConnect().setSQL("select count(*) as total from permission_reference"
+                                    + " where asset_id = ? and reference_id = ?")
+                            .addParam(saved.getPermissionId()).addParam(site.getPermissionId())
+                            .getInt("total"));
+            Assert.assertFalse("The site's role must not read the translation: "
+                            + describePermissions(saved, "translation"),
+                    permissionAPI.doesRoleHavePermission(saved, PermissionAPI.PERMISSION_READ, reader));
+            Assert.assertFalse("The site's role must not read the first version: "
+                            + describePermissions(favorite, "favorite"),
+                    permissionAPI.doesRoleHavePermission(favorite, PermissionAPI.PERMISSION_READ, reader));
+        } finally {
+
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            APILocator.getHostAPI().archive(site, APILocator.systemUser(), false);
+            APILocator.getHostAPI().delete(site, APILocator.systemUser(), false);
+            RoleDataGen.remove(reader, true);
+            Try.run(() -> LanguageDataGen.remove(secondLanguage));
+        }
+    }
+
+    /**
      * Method to test: moving a favorite page through the contentlet API.
      * Given Scenario: The first repair has already run, a site gives CMS Anonymous READ on its
      * content, and a favorite saved on the System Host is moved to that site.
