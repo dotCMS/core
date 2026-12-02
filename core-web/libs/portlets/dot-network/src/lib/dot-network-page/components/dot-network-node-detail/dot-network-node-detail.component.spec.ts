@@ -1,6 +1,7 @@
 import { byTestId, createComponentFactory, Spectator } from '@openng/spectator/vitest';
 
 import { DotMessageService } from '@dotcms/data-access';
+import { DotClusterSearchInfo } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotNetworkNodeDetailComponent } from './dot-network-node-detail.component';
@@ -156,7 +157,12 @@ describe('DotNetworkNodeDetailComponent', () => {
 
             spectator.setInput(
                 'node',
-                createNode({ search: { ...createNode().search, engine: 'OPENSEARCH' } })
+                createNode({
+                    search: {
+                        ...(createNode().search as DotClusterSearchInfo),
+                        engine: 'OPENSEARCH'
+                    }
+                })
             );
 
             expect(section().querySelector('[data-testid="network-section-subtitle"]')).toHaveText(
