@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -24,6 +26,7 @@ import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotcms.rest.api.v1.drive.BrowseScope;
+import com.dotcms.rest.api.v1.drive.ContentDriveHelper;
 import com.dotcms.rest.api.v1.drive.ContentDriveResource;
 import com.dotcms.rest.api.v1.drive.DriveRequestForm;
 import com.dotcms.util.IntegrationTestInitService;
@@ -34,6 +37,7 @@ import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.VersionableAPI;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.portlets.contentlet.business.HostAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.util.Config;
@@ -533,5 +537,26 @@ public class ContentDriveExportPermissionTest extends IntegrationTestBase {
 
         assertThrows(DotDataException.class, () -> resolver.resolve(
                 selection(List.of(), List.of(ref(a1.getIdentifier()))), site, limitedUser, 100));
+    }
+
+    /**
+     * Method to test: {@link ContentDriveExportHelper#export}
+     * Given Scenario: Finding the site a selection was made in fails with a data error, as when
+     *                 the database is unavailable
+     * ExpectedResult: The failure propagates, so the export is a server error instead of a
+     * "Site not found." that hides it
+     */
+    @Test
+    public void test_siteLookupFailure_propagates() throws Exception {
+        final HostAPI failing = mock(HostAPI.class);
+        when(failing.find(anyString(), any(User.class), anyBoolean()))
+                .thenThrow(new DotDataException("database unavailable"));
+        final ContentDriveExportHelper helper = new ContentDriveExportHelper(
+                ContentDriveHelper.newInstance(), APILocator.getBrowserAPI(),
+                new ExportFileBuilder(), failing);
+
+        assertThrows(DotDataException.class, () -> helper.export(
+                selection(List.of(), List.of(ref(a1.getIdentifier()))), limitedUser,
+                requestAs(limitedUser)));
     }
 }

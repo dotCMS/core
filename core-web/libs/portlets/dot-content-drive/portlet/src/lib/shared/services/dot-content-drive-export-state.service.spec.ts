@@ -54,6 +54,7 @@ describe('DotContentDriveExportStateService', () => {
     // button that started it and no timer is left with a component that is gone
     describe('releasing a downloaded file', () => {
         it('should release the file once the browser has had time to take it, not before', () => {
+            spectator = createService();
             const original = URL.revokeObjectURL;
             const revokeObjectURL = vi.fn();
             URL.revokeObjectURL = revokeObjectURL;

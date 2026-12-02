@@ -11,7 +11,6 @@ import com.dotcms.contenttype.business.ContentTypeAPI;
 import com.dotcms.exception.ExceptionUtil;
 import com.dotmarketing.portlets.contentlet.business.HostAPI;
 import com.dotmarketing.util.UtilMethods;
-import io.vavr.control.Try;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -69,14 +68,15 @@ public class ContentDriveExportHelper {
     private final ContentDriveHelper driveHelper;
     private final BrowserAPI browserAPI;
     private final ExportFileBuilder fileBuilder;
-    private final HostAPI hostAPI = APILocator.getHostAPI();
+    private final HostAPI hostAPI;
     private final SelectionResolver selectionResolver = new SelectionResolver();
 
     /**
      * Creates a helper that uses the standard dotCMS APIs.
      */
     public ContentDriveExportHelper() {
-        this(ContentDriveHelper.newInstance(), APILocator.getBrowserAPI(), new ExportFileBuilder());
+        this(ContentDriveHelper.newInstance(), APILocator.getBrowserAPI(), new ExportFileBuilder(),
+                APILocator.getHostAPI());
     }
 
     /**
@@ -88,7 +88,8 @@ public class ContentDriveExportHelper {
     @VisibleForTesting
     public ContentDriveExportHelper(final ContentletCsvWriter writer) {
         this(ContentDriveHelper.newInstance(), APILocator.getBrowserAPI(),
-                new ExportFileBuilder(writer, ExportFileBuilder.defaultDirectory()));
+                new ExportFileBuilder(writer, ExportFileBuilder.defaultDirectory()),
+                APILocator.getHostAPI());
     }
 
     /**
@@ -97,12 +98,14 @@ public class ContentDriveExportHelper {
      * @param driveHelper builds the listing query from the request
      * @param browserAPI  resolves the rows of a query
      * @param fileBuilder writes the file
+     * @param hostAPI     finds the site a selection was made in
      */
     ContentDriveExportHelper(final ContentDriveHelper driveHelper, final BrowserAPI browserAPI,
-            final ExportFileBuilder fileBuilder) {
+            final ExportFileBuilder fileBuilder, final HostAPI hostAPI) {
         this.driveHelper = driveHelper;
         this.browserAPI = browserAPI;
         this.fileBuilder = fileBuilder;
+        this.hostAPI = hostAPI;
     }
 
     /**
@@ -210,9 +213,16 @@ public class ContentDriveExportHelper {
      * @param user   the {@link User} the export runs as
      * @return the site
      * @throws NotFoundException when the site does not exist or cannot be read
+     * @throws DotDataException  if the site cannot be looked up, so a database failure is a server
+     *                           error rather than a "Site not found."
      */
-    private Host browsedSite(final String siteId, final User user) {
-        final Host site = Try.of(() -> hostAPI.find(siteId, user, false)).getOrNull();
+    private Host browsedSite(final String siteId, final User user) throws DotDataException {
+        Host site;
+        try {
+            site = hostAPI.find(siteId, user, false);
+        } catch (final DotSecurityException e) {
+            site = null;
+        }
         if (site == null || !UtilMethods.isSet(site.getIdentifier())) {
             throw new NotFoundException(SITE_NOT_FOUND_MESSAGE);
         }
