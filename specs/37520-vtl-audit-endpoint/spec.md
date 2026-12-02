@@ -86,7 +86,9 @@ the installation changed.
 
 The operator first asks for a dry run and reads the exact changes the tool would make. They then
 run the rewrite for real. Every versioned object gets a new draft (working) version containing the
-rewritten code; nothing is published, so visitors keep seeing the current site. The operator
+rewritten code; nothing is published, so visitors keep seeing the current site — except for
+file assets and DotAssets that were never published, which the site already serves from their
+draft and which the dry run and the manifest flag as "goes live on apply". The operator
 receives a run id and a manifest of everything that was changed.
 
 **Why this priority**: The rewrite removes most of the manual work, and doing it as drafts is what
@@ -331,6 +333,12 @@ admin without the role, and an admin with the role.
   would make, and MUST write nothing and record no run.
 - **FR-011**: Apply MUST write templates, containers, file assets and DotAssets only as a new draft (working)
   version and MUST NOT publish anything.
+- **FR-011a**: A file asset or DotAsset with no published version is rendered from its draft even
+  on the live site (an include falls back to the working version when there is no live one), so
+  rewriting its draft changes what visitors get immediately. Such objects are rewritten by default
+  like any other, since the rewrite only applies equivalents, but the dry run and the manifest
+  MUST flag each of them as "goes live on apply", and the run report MUST list them separately.
+  Their revert is likewise immediate.
 - **FR-012**: Apply MUST write only through the product's normal save paths so caches and
   generated Velocity files are invalidated exactly as for a manual edit; it MUST NOT write files
   directly to disk.
