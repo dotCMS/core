@@ -490,6 +490,32 @@ public class BrowserAPIExportTest extends IntegrationTestBase {
 
     /**
      * Method to test: {@link BrowserAPI#getContentForExport(BrowserQuery, int)}
+     * Given Scenario: (g2) Rows in two languages read one row per chunk, so a chunk ends between
+     *                 the two languages of one identifier
+     * ExpectedResult: The same rows, in the same order, as one large chunk reads: the keyset moves
+     * on to the next language of an identifier before the next identifier
+     */
+    @Test
+    public void test_chunksEndingBetweenTwoLanguages_loseAndRepeatNoRow() throws Exception {
+        final ExportCandidates whole =
+                export(new BrowserAPIImpl(), siteRequest(mixedType).build(), NO_LIMIT);
+        assertTrue("fixture: both languages of one identifier are exported",
+                inodes(whole).containsAll(Set.of(live.getInode(),
+                        liveSecondLanguage.getInode())));
+
+        final Map<String, Object> settings = new LinkedHashMap<>();
+        settings.put(BrowserAPIImpl.BROWSER_CONTENT_CHUNK_SIZE_KEY, 1);
+        withSettings(settings, () -> {
+            final ExportCandidates oneByOne =
+                    export(new BrowserAPIImpl(), siteRequest(mixedType).build(), NO_LIMIT);
+
+            assertFalse(oneByOne.overLimit());
+            assertEquals(whole.rows(), oneByOne.rows());
+        });
+    }
+
+    /**
+     * Method to test: {@link BrowserAPI#getContentForExport(BrowserQuery, int)}
      * Given Scenario: (h) The whole site, every base type, with a Form entry on it, and the whole of
      *                 System Host, where every site lives
      * ExpectedResult: No Form entry and no Host row is ever returned (FR-007)

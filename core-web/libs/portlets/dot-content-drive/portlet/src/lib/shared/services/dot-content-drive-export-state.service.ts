@@ -13,8 +13,8 @@ import { MAX_SELECTED_ITEMS_KEY, MAX_SELECTION_ITEMS } from '../constants';
  * What every Content Drive Export button shares (#37900): whether an export is running (FR-036)
  * and the selection limit (FR-004a).
  *
- * The toolbar renders two Export buttons, one with nothing selected and one after the workflow
- * actions, and changing the selection swaps one for the other while an export may still be
+ * The toolbar renders two Export buttons, one first in the Upload / Add New block when nothing is
+ * selected and one first in the selection block, before the workflow actions, and changing the selection swaps one for the other while an export may still be
  * running. Each button reads the running flag here rather than keeping its own, so the one that
  * appears cannot start a second export until the first one ends. The selection limit is read
  * once, here, for the same reason: a button created when a selection starts takes the value that

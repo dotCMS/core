@@ -185,8 +185,8 @@ public class ContentDriveResource {
                 description = "Nothing readable matched the request; no file"),
         @ApiResponse(responseCode = "400",
                 description = "Invalid request: nothing to export, not exactly one readable content "
-                        + "type, a Form or Host type, too many selected items, an invalid entry, "
-                        + "or more rows than the limit",
+                        + "type, a Form or Host type, a selection with no site, too many selected "
+                        + "items, an invalid entry, or more rows than the limit",
                 content = @Content(mediaType = "application/json",
                         schema = @Schema(type = "object",
                                 description = "Error body: errors[0].message holds the reason"))),

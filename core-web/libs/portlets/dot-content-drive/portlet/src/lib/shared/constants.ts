@@ -330,6 +330,12 @@ export const WARNING_MESSAGE_LIFE = 7000;
 export const ERROR_MESSAGE_LIFE = 4500;
 
 /**
+ * How long an exported file stays in memory after its download starts (#37900). Releasing it at
+ * once can abort a large download in some browsers; after this the browser has it.
+ */
+export const EXPORT_DOWNLOAD_URL_LIFETIME = 10_000;
+
+/**
  * The most items a selection-mode export sends at once. Matches the server's limit on selection
  * entries, which rejects more with a 400.
  */

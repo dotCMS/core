@@ -18,6 +18,7 @@ import { getDownloadLink } from '@dotcms/utils';
 
 import {
     ERROR_MESSAGE_LIFE,
+    EXPORT_DOWNLOAD_URL_LIFETIME,
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
 } from '../../../../shared/constants';
@@ -216,10 +217,10 @@ export class DotContentDriveExportButtonComponent {
 
                     const link = getDownloadLink(result.blob, result.fileName);
                     link.click();
-                    // The download has started; release the file, which otherwise stays in
-                    // memory until the page is closed. Revoking on the next tick lets every
-                    // browser pick the file up first.
-                    setTimeout(() => URL.revokeObjectURL(link.href));
+                    // Release the file, which otherwise stays in memory until the page is closed,
+                    // once the browser has had time to take it: revoking at once can abort a large
+                    // download in some browsers
+                    setTimeout(() => URL.revokeObjectURL(link.href), EXPORT_DOWNLOAD_URL_LIFETIME);
 
                     this.#messageService.add({
                         severity: 'success',

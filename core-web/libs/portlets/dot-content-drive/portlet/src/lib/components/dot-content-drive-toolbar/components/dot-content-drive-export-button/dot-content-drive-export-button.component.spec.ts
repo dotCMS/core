@@ -43,6 +43,7 @@ import { DotContentDriveExportButtonComponent } from './dot-content-drive-export
 import {
     DEFAULT_PAGE,
     ERROR_MESSAGE_LIFE,
+    EXPORT_DOWNLOAD_URL_LIFETIME,
     MAX_SELECTION_ITEMS,
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
@@ -414,7 +415,7 @@ describe('DotContentDriveExportButtonComponent', () => {
             expect(anchorClick).toHaveBeenCalledTimes(1);
         });
 
-        it('should release the downloaded file from memory once the download started', async () => {
+        it('should release the downloaded file from memory a while after the download starts', async () => {
             // The test DOM has no revokeObjectURL, so one is put in place for this test only
             const original = URL.revokeObjectURL;
             const revokeObjectURL = vi.fn();
@@ -422,11 +423,18 @@ describe('DotContentDriveExportButtonComponent', () => {
 
             try {
                 await render();
+                vi.useFakeTimers();
 
                 spectator.click(exportButton() as HTMLElement);
 
-                await vi.waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith(DOWNLOAD_HREF));
+                // Not right away: some browsers abort a large download whose URL is revoked at once
+                vi.advanceTimersByTime(EXPORT_DOWNLOAD_URL_LIFETIME - 1);
+                expect(revokeObjectURL).not.toHaveBeenCalled();
+
+                vi.advanceTimersByTime(1);
+                expect(revokeObjectURL).toHaveBeenCalledWith(DOWNLOAD_HREF);
             } finally {
+                vi.useRealTimers();
                 URL.revokeObjectURL = original;
             }
         });

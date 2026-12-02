@@ -375,7 +375,8 @@ file.
   contentlets that view lists. The export MUST obtain that set through an operation that guarantees
   it is complete. It MUST NOT depend on how the listing pages its results for the screen (page
   sizes, cursors, scan budgets), so that a change to the listing's paging cannot silently drop
-  rows from an export.
+  rows from an export. Each row is the working version, as in Content Search, so a listing that
+  shows only live content can export content that was never published (FR-017a).
 - **FR-006**: In selection mode, a selected folder MUST export the contentlets directly in it and in
   every subfolder at any depth, in every language version and including archived contentlets, each
   version as its own row. Folders MUST never be rows.
@@ -394,7 +395,9 @@ file.
   response whose message says the export has more than 100,000 rows and that 100,000 is the limit.
   The message MUST NOT need the exact total: counting MAY stop at the first row past the limit, so
   rejecting a very large export (for example a content type with millions of contentlets) costs no
-  more than resolving 100,001 rows.
+  more than resolving 100,001 rows. The limit is the default of the `CONTENT_DRIVE_EXPORT_MAX_ROWS`
+  property, so an installation can lower it when an export near the limit does not fit its proxy
+  timeout (see Assumptions); a value of zero or less falls back to 100,000.
 - **FR-011**: Any export of 1 to 100,000 rows MUST include every row, including exports of more than
   10,000 rows.
 
@@ -495,9 +498,11 @@ file.
 - **FR-027**: When there is nothing the user can read to export, the system MUST return "no
   content" (204) and no file.
 - **FR-028**: An empty selection with no listing query, a malformed folder path, a filter-mode query
-  not naming exactly one readable content type, a selection over the configured selection limit, and an export
-  over 100,000 rows MUST return "bad request" (400) with a message the UI can show. A folder that
-  does not resolve is "not found" (404), as an unreadable one is (FR-014).
+  not naming exactly one readable content type, a selection over the configured selection limit, a
+  selection that names no site, and an export over 100,000 rows MUST return "bad request" (400)
+  with a message the UI can show. A folder that does not resolve is "not found" (404), as an
+  unreadable one is (FR-014), and a site that does not exist is "not found" as an unreadable one
+  is (FR-002a).
 - **FR-029**: When the export fails, the system MUST return a server error (500) with a JSON error
   body carrying a message the UI can show.
 - **FR-030**: The endpoint MUST be documented in the generated API documentation.
@@ -524,7 +529,10 @@ file.
   user that at most that many items can be exported at once.
 - **FR-036**: While an export runs, the Export button MUST be disabled, and Drive MUST report the
   export in its status toast ("Preparing the export…"), as it reports uploads and other runs. The
-  button shows no spinner of its own (changed in the PR review, 2026-12-01).
+  button shows no spinner of its own (changed in the PR review, 2026-12-01). The file comes back in
+  the export's own response, so while an export runs Drive MUST ask before the page is reloaded or
+  closed, and MUST refuse in-app navigation with a warning, as it does while an upload's files are
+  still being sent.
 - **FR-037**: On success, the browser MUST download the file under the server's file name, and a
   toast MUST report the number of items and CSV files exported.
 - **FR-038**: On a "no content" response the toast MUST say there is nothing to export. On a
