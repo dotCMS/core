@@ -344,6 +344,23 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * Assigning another content item to the workflow's {@code contentlet} property is ignored like the method call:
+     * the next script changes the content the action was fired on, and the other item's stored object keeps its title.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Assigned_Content_Stays_ReadOnly_For_Next_Actionlet() throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($other = $contents.getContentByInode(\"" + otherInode + "\"))\n"
+                + "#set($workflow.contentlet = $other)\n",
+                VelocityScriptActionlet.class, "$content.setProperty(\"title\", \"changed by the action\")\n");
+
+        Assert.assertEquals(outcome[3].getIdentifier(), outcome[0].getIdentifier());
+        Assert.assertEquals("changed by the action", outcome[0].getStringProperty("title"));
+        Assert.assertEquals("Other title", outcome[1].getStringProperty("title"));
+    }
+
+    /**
      * A script that hands the workflow another content item does not redirect the built-in actionlets that run after
      * it: the save that follows saves the content the action was fired on, and the other item gets no new version.
      */

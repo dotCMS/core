@@ -145,7 +145,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         {
             return new ReadOnlyModelMethod(method, i, (target, params) -> target);
         }
-        if (obj instanceof WorkflowProcessor && "setContentlet".equals(methodName))
+        if (isWorkflowContentSetter(obj, methodName))
         {
             return new ReadOnlyModelMethod(method, i, (target, params) -> params.length > 0 ? params[0] : null);
         }
@@ -177,8 +177,23 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
+     * Tells whether a call replaces the content a {@link WorkflowProcessor} holds. {@code setContentlet} is the only
+     * way to do that from a template: the processor has no other setter or overload for its content, its content
+     * field is not public, and the context maps it hands out do not hold the content.
+     *
+     * @param obj        the object the call is made on
+     * @param methodName the method the call resolves to
+     * @return {@code true} for {@code setContentlet} on a workflow processor
+     */
+    private static boolean isWorkflowContentSetter(final Object obj, final String methodName)
+    {
+        return obj instanceof WorkflowProcessor && "setContentlet".equals(methodName);
+    }
+
+    /**
      * Resolves a property assignment ({@code #set($obj.prop = value)}). On the model types it is ignored on the same
-     * terms as a changing method call; see {@link #getMethod(Object, String, Object[], Info)}.
+     * terms as a changing method call, and so is {@code #set($workflow.contentlet = value)}; see
+     * {@link #getMethod(Object, String, Object[], Info)}.
      *
      * @param obj object the property is assigned on
      * @param identifier property name
@@ -190,9 +205,17 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     public VelPropertySet getPropertySet(Object obj, String identifier, Object arg, Info i) throws Exception
     {
         final VelPropertySet setter = super.getPropertySet(obj, identifier, arg, i);
-        if (setter != null && SecureIntrospectorImpl.isModelMutator(obj.getClass(), setter.getMethodName()))
+        if (setter == null)
         {
-            return new ReadOnlyModelSetter(setter, i);
+            return null;
+        }
+        if (SecureIntrospectorImpl.isModelMutator(obj.getClass(), setter.getMethodName()))
+        {
+            return new ReadOnlyModelSetter(setter, i, (target, value) -> target);
+        }
+        if (isWorkflowContentSetter(obj, setter.getMethodName()))
+        {
+            return new ReadOnlyModelSetter(setter, i, (target, value) -> value);
         }
         return setter;
     }
@@ -349,20 +372,32 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         }
     }
 
-    /** A property assignment on a model object, which runs only when {@link #mayChange(Object)} allows it. */
+    /**
+     * A property assignment that changes a model object, or hands one to a {@link WorkflowProcessor}, which runs only
+     * when {@link #mayChange(Object)} allows it for that model object.
+     */
     private static final class ReadOnlyModelSetter implements VelPropertySet
     {
         private final VelPropertySet setter;
         private final Info info;
+        private final BiFunction<Object, Object, Object> changed;
 
-        ReadOnlyModelSetter(final VelPropertySet setter, final Info info)
+        /**
+         * @param setter  the setter resolved for the assignment
+         * @param info    where in the template the assignment is
+         * @param changed picks, from the object assigned on and the value, the model object the assignment changes
+         */
+        ReadOnlyModelSetter(final VelPropertySet setter, final Info info,
+                final BiFunction<Object, Object, Object> changed)
         {
             this.setter = setter;
             this.info = info;
+            this.changed = changed;
         }
 
         /**
-         * Assigns the property if the object may be changed; otherwise logs the assignment and returns {@code null}.
+         * Assigns the property if the model object it changes may be changed; otherwise logs the assignment and
+         * returns {@code null}.
          *
          * @param o the object
          * @param arg the value
@@ -372,7 +407,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         @Override
         public Object invoke(final Object o, final Object arg) throws Exception
         {
-            if (mayChange(o))
+            if (mayChange(changed.apply(o, arg)))
             {
                 return setter.invoke(o, arg);
             }
