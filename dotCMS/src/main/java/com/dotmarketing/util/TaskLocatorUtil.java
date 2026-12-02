@@ -27,6 +27,7 @@ import com.dotmarketing.startup.runalways.Task00006CreateSystemLayout;
 import com.dotmarketing.startup.runalways.Task00007RemoveSitesearchQuartzJob;
 import com.dotmarketing.startup.runalways.Task00040CheckAnonymousUser;
 import com.dotmarketing.startup.runalways.Task00050LoadAppsSecrets;
+import com.dotmarketing.startup.runalways.Task00060AddDotCDNPortletToMenu;
 import com.dotmarketing.startup.runonce.Task00760AddContentletStructureInodeIndex;
 import com.dotmarketing.startup.runonce.Task00765AddUserForeignKeys;
 import com.dotmarketing.startup.runonce.Task00766AddFieldVariableTable;
@@ -656,6 +657,7 @@ public class TaskLocatorUtil {
 		ret.add(Task00002LoadClusterLicenses.class);
 		ret.add(Task00040CheckAnonymousUser.class);
 		ret.add(Task00050LoadAppsSecrets.class);
+		ret.add(Task00060AddDotCDNPortletToMenu.class);
 		// run-always reconcile, not version-gated: the bundled starter can record a db_version
 		// past this task's number while its layouts predate the dotAuth portlet (fresh-install gap)
 		ret.add(Task260420AddDotAuthPortletToMenu.class);

@@ -77,6 +77,7 @@ public enum PortletID {
     USAGE,
     VELOCITY_PLAYGROUND("velocity_playground"),
     DOT_AUTH("dotAuth"),
+    DOT_CDN("dotCDN"),
     /** The Tools portlet, which owns the navigation sections and the tools inside them. */
     TOOLS,
     /**
