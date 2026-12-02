@@ -449,7 +449,7 @@ public class ContentHandlerTest {
      * Given scenario: A saved item's binary has a custom metadata attribute, and the bundle's
      * metadata map has no entry for that field, as when the bundle carries no file for it.
      * Expected Result: The stored metadata keeps the custom attribute. It is read from storage,
-     * bypassing the metadata cache, right after the call, so a later regeneration that merges
+     * not from the metadata cache, right after the call, so a later regeneration that merges
      * with a cached copy cannot put it back.
      */
     @Test
