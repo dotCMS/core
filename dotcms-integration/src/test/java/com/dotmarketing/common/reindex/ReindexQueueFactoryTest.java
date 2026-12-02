@@ -14,6 +14,7 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.reindex.ReindexQueueFactory.Priority;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -42,8 +43,8 @@ import org.junit.Test;
  * Every call except {@link ReindexQueueFactory#addAllToReindexQueue()} is scoped to content the
  * class created (its own content type, folders and site), so the cleanup deletes the journal rows
  * by those identifiers alone. {@code addAllToReindexQueue} queues every contentlet in the
- * instance and cannot be scoped; its test deletes only the REINDEX-priority rows added by that
- * call, found by journal id.</p>
+ * instance and cannot be scoped; its test runs the call in a transaction it rolls back, so the
+ * rows it queues are never committed and no other connection sees them.</p>
  */
 public class ReindexQueueFactoryTest {
 
@@ -66,9 +67,6 @@ public class ReindexQueueFactoryTest {
 
     /** Highest journal id before the call under test; the call adds rows above it. */
     private long assertionWatermark;
-
-    /** Highest journal id after the call under test; the call's rows are at or below it. */
-    private long callEndWatermark;
 
     /**
      * Starts the application and creates the content type every test adds content to.
@@ -106,7 +104,6 @@ public class ReindexQueueFactoryTest {
         Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", true);
         ReindexThread.pause();
         assertionWatermark = 0;
-        callEndWatermark = 0;
     }
 
     /**
@@ -245,8 +242,11 @@ public class ReindexQueueFactoryTest {
      * Method to test: {@link ReindexQueueFactory#addAllToReindexQueue()}
      * Given Scenario: a contentlet exists.
      * Expected Result: the contentlet is queued once at REINDEX priority. The call queues every
-     * contentlet in the instance, which the test cannot scope, so it deletes the REINDEX-priority
-     * rows the call added, found by journal id, and no others.
+     * contentlet in the instance, which the test cannot scope, so the call and the assertion run
+     * in one transaction that is rolled back: the rows are never committed, so no other
+     * connection reads or claims them and nothing anyone else queued is removed. The factory
+     * writes through the thread's connection, and with manual unpause allowed it registers no
+     * commit listener.
      *
      * @throws DotDataException if the journal cannot be read or written
      * @throws DotSecurityException never, as the call under test checks no permissions
@@ -255,21 +255,20 @@ public class ReindexQueueFactoryTest {
     public void testAddAllToReindexQueue() throws DotDataException, DotSecurityException {
         final Contentlet contentlet = newContentlet(null);
 
+        HibernateUtil.startTransaction();
         try {
             queue(factory::addAllToReindexQueue);
 
             assertQueuedOnce(contentlet, Priority.REINDEX);
         } finally {
-            new DotConnect().setSQL("delete from dist_reindex_journal"
-                            + " where id > ? and id <= ? and priority = ?")
-                    .addParam(assertionWatermark).addParam(callEndWatermark)
-                    .addParam(Priority.REINDEX.dbValue()).loadResult();
+            // Also closes the connection, so the cleanup that follows runs on a fresh one.
+            HibernateUtil.rollbackTransaction();
         }
     }
 
     /**
-     * Runs the call under test, recording the journal's highest id before and after it, so the
-     * assertions see only the rows the call adds and the cleanup can find them.
+     * Runs the call under test, recording the journal's highest id before it, so the assertions
+     * see only the rows the call adds.
      *
      * @param call the factory call under test
      * @throws DotDataException if the journal cannot be read or the call fails
@@ -278,7 +277,6 @@ public class ReindexQueueFactoryTest {
     private void queue(final VoidDelegate call) throws DotDataException, DotSecurityException {
         assertionWatermark = maxJournalId();
         call.execute();
-        callEndWatermark = maxJournalId();
     }
 
     /**
