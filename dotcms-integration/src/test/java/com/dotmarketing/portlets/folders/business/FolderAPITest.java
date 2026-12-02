@@ -82,6 +82,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static com.dotcms.rendering.velocity.directive.ParseContainer.getDotParserContainerUUID;
 import static org.junit.Assert.assertEquals;
@@ -678,7 +679,10 @@ public class FolderAPITest extends IntegrationTestBase {//24 contentlets
 
 		List<IHTMLPage> pages = htmlPageAssetAPI
 				.getLiveHTMLPages(newftest1,user, false);
-		Assert.assertTrue(pages.size() == 1 && pages.get(0).getTitle().equals(page0Str));
+		Assert.assertTrue(String.format("Expected one live page titled [%s] in the moved folder [%s], found %d: %s",
+				page0Str, newftest1.getPath(), pages.size(),
+				pages.stream().map(IHTMLPage::getTitle).collect(Collectors.toList())),
+				pages.size() == 1 && pages.get(0).getTitle().equals(page0Str));
 
 		final Folder  newftest2 = folderAPI
 				.findFolderByPath(newftest1.getPath()+ftest2.getName(), host, user, false);
@@ -699,7 +703,10 @@ public class FolderAPITest extends IntegrationTestBase {//24 contentlets
 		Assert.assertNotNull(newftest3);
 
 		pages = htmlPageAssetAPI.getLiveHTMLPages(newftest3,user, false);
-		Assert.assertTrue(pages.size() == 1 && pages.get(0).getTitle().equals(page2Str));
+		Assert.assertTrue(String.format("Expected one live page titled [%s] in the moved folder [%s], found %d: %s",
+				page2Str, newftest3.getPath(), pages.size(),
+				pages.stream().map(IHTMLPage::getTitle).collect(Collectors.toList())),
+				pages.size() == 1 && pages.get(0).getTitle().equals(page2Str));
 
 		final List<MultiTree> mt= APILocator.getMultiTreeAPI().getMultiTrees(pages.get(0).getIdentifier());
 		Assert.assertTrue(mt.size() ==1 && mt.get(0).getParent2().equals(container.getIdentifier()) && mt.get(0).getChild().equals(contentAsset2.getIdentifier()) );
