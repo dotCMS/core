@@ -4,6 +4,7 @@ import com.dotcms.cdn.api.DotCDNAPI;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.workflows.actionlet.WorkFlowActionlet;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
@@ -51,8 +52,13 @@ public class DotCDNInvalidateActionlet extends WorkFlowActionlet {
 
     /**
      * Purges the contentlet's CDN URLs, plus any extra URLs set on the action, when dotCDN is
-     * configured for the contentlet's site. The purge runs on a background thread, so a failure is
-     * logged and never fails the workflow action.
+     * configured for the contentlet's site.
+     *
+     * <p>The action runs inside the workflow's transaction, and a purge sent before the commit
+     * would let the CDN fetch the old content again and cache it. The purge is therefore
+     * registered as a commit listener: it is sent only once the transaction commits, and never if
+     * it rolls back. At commit it is handed to a background thread, so the remote call does not
+     * hold up the thread that committed, and a failure is logged and never fails the action.
      *
      * @param processor the {@link WorkflowProcessor} holding the contentlet the action runs on
      * @param params the action's parameters: whether to purge the contentlet, and extra URLs
@@ -90,21 +96,21 @@ public class DotCDNInvalidateActionlet extends WorkFlowActionlet {
 
         Logger.debug(this, () -> "dotCDN purge for contentlet " + contentlet.getIdentifier()
                 + ", purge the contentlet itself: " + isPurgeContentlet);
-        if (isPurgeContentlet) {
-            DotConcurrentFactory.getInstance().getSubmitter().submit(() -> {
-                Try.of(() -> cdnApi.invalidateContentlet(contentlet, urlsToPurge))
-                        .onFailure(e -> Logger.warn(DotCDNInvalidateActionlet.class,
-                                "CDN purge failed for contentlet: "
-                                        + contentlet.getIdentifier() + " - " + e.getMessage()));
-            });
-        } else {
-            DotConcurrentFactory.getInstance().getSubmitter().submit(() -> {
-                Try.of(() -> cdnApi.invalidateRelatedPages(contentlet, urlsToPurge))
-                        .onFailure(e -> Logger.warn(DotCDNInvalidateActionlet.class,
-                                "CDN purge (related pages) failed for contentlet: "
-                                        + contentlet.getIdentifier() + " - " + e.getMessage()));
-            });
-        }
+        final String what = isPurgeContentlet ? "contentlet" : "related pages of contentlet";
+        final Runnable purge = () -> Try.of(() -> isPurgeContentlet
+                        ? cdnApi.invalidateContentlet(contentlet, urlsToPurge)
+                        : cdnApi.invalidateRelatedPages(contentlet, urlsToPurge))
+                .onSuccess(purged -> {
+                    if (!purged) {
+                        Logger.warn(DotCDNInvalidateActionlet.class, "CDN purge of " + what + " "
+                                + contentlet.getIdentifier() + " was incomplete, see the log above");
+                    }
+                })
+                .onFailure(e -> Logger.warn(DotCDNInvalidateActionlet.class,
+                        "CDN purge failed for " + what + " " + contentlet.getIdentifier()
+                                + " - " + e.getMessage()));
+        HibernateUtil.addCommitListenerNoThrow(
+                () -> DotConcurrentFactory.getInstance().getSubmitter().submit(purge));
     }
 
     private List<String> parseUrlsParam(final String urlsParam) {
