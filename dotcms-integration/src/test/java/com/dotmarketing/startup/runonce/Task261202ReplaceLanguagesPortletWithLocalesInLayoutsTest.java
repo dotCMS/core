@@ -15,6 +15,7 @@ import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.UUIDUtil;
 import com.liferay.portal.model.Portlet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.After;
@@ -26,8 +27,11 @@ import org.junit.Test;
 /**
  * Integration test for {@link Task261202ReplaceLanguagesPortletWithLocalesInLayouts}: a layout
  * listing the retired Languages portlet gets Locales in its place, a layout that already lists
- * Locales just loses the Languages row, a layout that gets Locales also gets Language Variables,
- * and a second run is harmless.
+ * Locales just loses the Languages row, a layout that gets Locales also gets Language Variables
+ * once, and a second run is harmless.
+ *
+ * <p>The task acts on every layout in the database, so any Languages row another test or the
+ * starter left behind is set aside before each test and put back afterwards.</p>
  *
  * @author hassandotcms
  */
@@ -35,6 +39,9 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest {
 
     private static final String LAYOUT_ID = "task261202-layout";
     private static final String OTHER_LAYOUT_ID = "task261202-layout-with-locales";
+
+    /** Languages rows outside this test's layouts, set aside while each test runs. */
+    private final List<Map<String, Object>> setAsideLanguagesRows = new ArrayList<>();
 
     /** Whether this test created the Language Variables tool, so it removes it afterwards. */
     private static boolean createdLanguageVariablesPortlet;
@@ -68,6 +75,15 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest {
 
     @Before
     public void createLayouts() throws DotDataException {
+        setAsideLanguagesRows.addAll(new DotConnect()
+                .setSQL("select id, layout_id, portlet_order from cms_layouts_portlets where portlet_id = ?")
+                .addParam(LANGUAGES_PORTLET_ID)
+                .loadObjectResults());
+        new DotConnect()
+                .setSQL("delete from cms_layouts_portlets where portlet_id = ?")
+                .addParam(LANGUAGES_PORTLET_ID)
+                .loadResult();
+
         for (final String layoutId : List.of(LAYOUT_ID, OTHER_LAYOUT_ID)) {
             new DotConnect()
                     .setSQL("insert into cms_layout (id, layout_name, description, tab_order) values (?, ?, ?, ?)")
@@ -91,6 +107,16 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest {
                     .addParam(layoutId)
                     .loadResult();
         }
+        for (final Map<String, Object> row : setAsideLanguagesRows) {
+            new DotConnect()
+                    .setSQL("insert into cms_layouts_portlets (id, layout_id, portlet_id, portlet_order) values (?, ?, ?, ?)")
+                    .addParam(row.get("id"))
+                    .addParam(row.get("layout_id"))
+                    .addParam(LANGUAGES_PORTLET_ID)
+                    .addParam(Integer.parseInt(String.valueOf(row.get("portlet_order"))))
+                    .loadResult();
+        }
+        setAsideLanguagesRows.clear();
     }
 
     /**
@@ -141,6 +167,25 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest {
         assertEquals(1, count(OTHER_LAYOUT_ID, LOCALES_PORTLET_ID));
         assertEquals(0, count(OTHER_LAYOUT_ID, LANGUAGE_VARIABLES_PORTLET_ID));
         assertFalse(task.forceRun());
+    }
+
+    /**
+     * Method to test: {@link Task261202ReplaceLanguagesPortletWithLocalesInLayouts#executeUpgrade()}
+     * Given Scenario: a layout lists Languages and already lists Language Variables
+     * ExpectedResult: Languages becomes Locales and Language Variables is not added a second time,
+     * so the upgrade does not break the one-row-per-portlet rule of the layout
+     */
+    @Test
+    public void executeUpgradeKeepsAnExistingLanguageVariablesRow() throws Exception {
+        insert(LAYOUT_ID, LANGUAGES_PORTLET_ID, 1);
+        insert(LAYOUT_ID, LANGUAGE_VARIABLES_PORTLET_ID, 2);
+
+        new Task261202ReplaceLanguagesPortletWithLocalesInLayouts().executeUpgrade();
+
+        assertEquals(0, count(LAYOUT_ID, LANGUAGES_PORTLET_ID));
+        assertEquals(1, order(LAYOUT_ID, LOCALES_PORTLET_ID));
+        assertEquals(1, count(LAYOUT_ID, LANGUAGE_VARIABLES_PORTLET_ID));
+        assertEquals(2, order(LAYOUT_ID, LANGUAGE_VARIABLES_PORTLET_ID));
     }
 
     private static void insert(final String layoutId, final String portletId, final int order)
