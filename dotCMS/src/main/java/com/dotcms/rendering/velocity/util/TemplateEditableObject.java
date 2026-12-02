@@ -55,6 +55,18 @@ public final class TemplateEditableObject implements AutoCloseable {
     }
 
     /**
+     * Tells whether the innermost open scope on this thread was opened with no object. Code that evaluates Velocity
+     * written by someone other than the workflow script, such as a field's value, opens such a scope, so this is
+     * {@code true} while that Velocity runs, even inside a workflow action.
+     *
+     * @return {@code true} if the innermost scope allows nothing; {@code false} if it names an object or none is open
+     */
+    public static boolean isNothingEditable() {
+        final Deque<Object> scopes = SCOPES.get();
+        return scopes != null && scopes.peek() == NONE;
+    }
+
+    /**
      * Closes this scope, which makes the scope opened before it the innermost again.
      */
     @Override

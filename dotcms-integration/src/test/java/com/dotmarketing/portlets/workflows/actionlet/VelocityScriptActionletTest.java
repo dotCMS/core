@@ -15,6 +15,7 @@ import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.rendering.velocity.services.VelocityResourceKey;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
 import com.dotcms.rendering.velocity.viewtools.secrets.DotVelocitySecretAppConfigThreadLocal;
@@ -41,6 +42,7 @@ import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UUIDGenerator;
 import com.liferay.util.FileUtil;
 import com.liferay.portal.model.User;
+import io.vavr.control.Try;
 import org.apache.velocity.context.Context;
 import org.junit.AfterClass;
 import org.junit.Assert;
@@ -53,6 +55,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 
 public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
@@ -479,6 +482,105 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
 
         Assert.assertEquals("field-ran", readFromResult(outcome[0]));
         Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * A field holding Velocity is rendered by merging the field's own resource with {@code $velutil.mergeTemplate},
+     * which is how a content item's generated template reads it. That Velocity cannot change the content the action
+     * is processing.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Merged_Field_Resource_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "$dotJSON.put(\"read\", $velutil.mergeTemplate(\"" + previewFieldPath(otherInode, "txt") + "\"))\n",
+                null, null, FIELD_VELOCITY, null);
+
+        Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * Rendering another content item with {@code #contentDetail} runs that item's generated template, which merges
+     * each field holding Velocity with {@code $velutil.mergeTemplate}. The field's Velocity cannot change the content
+     * the action is processing.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Content_Detail_Field_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($_show_working_ = true)\n"
+                + "#contentDetail(\"" + identifierOf(otherInode) + "\")\n"
+                + "$dotJSON.put(\"read\", \"$txt\")\n",
+                null, null, FIELD_VELOCITY, null);
+
+        Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * Velocity stored in a text field that tries to change the workflow processor's state: stop the actionlets that
+     * follow, and leave a value in the processor's context map for them. It prints {@code field-ran}.
+     */
+    private static final String WORKFLOW_FIELD_VELOCITY =
+            "field-ran$!workflow.abortProcessor()$!workflow.contextMap.put(\"fromField\", \"set\")";
+
+    /**
+     * Velocity stored in a field and evaluated during a workflow action cannot change the processor's state: the
+     * actionlet after the script still runs, and it does not see a context map value the field tried to leave.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Field_Velocity_Cannot_Change_Processor_State() throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($self = $dotcontent.find($content.inode))\n"
+                + "$dotJSON.put(\"read\", \"$self.txt\")\n",
+                VelocityScriptActionlet.class,
+                "$content.setProperty(\"title\", \"second ran [$!workflow.contextMap.fromField]\")\n",
+                null, WORKFLOW_FIELD_VELOCITY);
+
+        Assert.assertEquals("second ran []", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * The script itself still changes the processor's state: a value it leaves in the context map reaches the
+     * actionlet after it.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Script_Still_Changes_Processor_State() throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#if($workflow.contextMap.put(\"fromScript\", \"set\"))#end\n",
+                VelocityScriptActionlet.class,
+                "$content.setProperty(\"title\", \"second ran [$!workflow.contextMap.fromScript]\")\n");
+
+        Assert.assertEquals("second ran [set]", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * Returns the resource path of a content item's field in preview mode, the path the item's generated template
+     * hands to {@code $velutil.mergeTemplate}.
+     *
+     * @param inode         the content item's inode
+     * @param fieldVariable the field's variable name
+     * @return the field's resource path
+     */
+    private static String previewFieldPath(final String inode, final String fieldVariable) {
+        final Contentlet content = Try.of(() -> contentletAPI.find(inode, APILocator.systemUser(), false)).get();
+        return new VelocityResourceKey(content.getContentType().fieldMap().get(fieldVariable), Optional.of(content),
+                PageMode.PREVIEW_MODE).path;
+    }
+
+    /**
+     * Returns the identifier of a content item.
+     *
+     * @param inode the content item's inode
+     * @return its identifier
+     */
+    private static String identifierOf(final String inode) {
+        return Try.of(() -> contentletAPI.find(inode, APILocator.systemUser(), false)).get().getIdentifier();
     }
 
     /**

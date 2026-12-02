@@ -416,14 +416,17 @@ public class VelocityUtil {
 	}
 
 	/**
-	 * Merge a velocity resource
+	 * Merges a Velocity resource, such as a field's value or a content item's generated template, with the context.
+	 * The resource's code cannot change any content, site, container or template object, nor a workflow's state, even
+	 * inside a workflow action's editing scope (see {@link TemplateEditableObject}): it was written by whoever saved
+	 * that resource, not by the workflow.
 	 *
-	 * @param templatePath
-	 * @param ctx
-	 * @return
-	 * @throws ResourceNotFoundException
-	 * @throws ParseErrorException
-	 * @throws Exception
+	 * @param templatePath the resource's path
+	 * @param ctx the context to merge with
+	 * @return the merged text
+	 * @throws ResourceNotFoundException if there is no resource at the path
+	 * @throws ParseErrorException if the resource is not valid Velocity
+	 * @throws Exception if the merge fails
 	 *
 	 * @deprecated Use the mockable version instead {@link VelocityUtil#merge(String, Context)}
 	 */
@@ -434,7 +437,9 @@ public class VelocityUtil {
 		StringWriter sw = new StringWriter();
 		template = ve.getTemplate(templatePath);
 
-		template.merge(ctx, sw);
+		try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+			template.merge(ctx, sw);
+		}
 
 		return sw.toString();
 	}

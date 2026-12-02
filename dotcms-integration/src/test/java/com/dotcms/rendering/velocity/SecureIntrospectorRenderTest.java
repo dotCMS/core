@@ -22,12 +22,15 @@ import com.dotcms.ai.util.VelocityContextFactory;
 import com.dotcms.contenttype.model.field.DateTimeField;
 import com.dotcms.contenttype.model.field.KeyValueField;
 import com.dotcms.datagen.FileAssetDataGen;
+import com.dotcms.rendering.velocity.services.VelocityResourceKey;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.content.BinaryMap;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
 import com.dotcms.rendering.velocity.viewtools.content.LazyLoaderContentMap;
 import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.PageMode;
+import com.dotmarketing.util.UUIDGenerator;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
@@ -45,6 +48,7 @@ import com.liferay.portal.util.WebKeys;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -55,6 +59,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -66,6 +71,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletRequestWrapper;
 import javax.servlet.http.HttpSession;
 import javax.servlet.http.Part;
+import org.apache.commons.io.FileUtils;
 import org.apache.velocity.context.Context;
 import org.apache.velocity.tools.generic.MathTool;
 import org.apache.velocity.tools.generic.SortTool;
@@ -733,6 +739,58 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
+     * A field's resource merged with {@code VelocityUtil.mergeTemplate}, as the content renderers do, cannot change
+     * the content a workflow action's editing scope names: the field's Velocity was written by whoever edited the
+     * field's content item.
+     */
+    @Test
+    public void merged_field_resource_cannot_change_content_inside_an_editable_scope() throws Exception {
+        final Contentlet holder = newContent("field-ran$!content.setProperty('title', 'changed by a field')");
+        final Contentlet content = newContent();
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("content", content);
+        final String path = new VelocityResourceKey(holder.getContentType().fieldMap().get("title"),
+                Optional.of(holder), PageMode.PREVIEW_MODE).path;
+
+        final String rendered;
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(content)) {
+            rendered = VelocityUtil.mergeTemplate(path, ctx);
+        }
+
+        assertEquals("field-ran", rendered.trim());
+        assertEquals("Original title", content.getStringProperty("title"));
+    }
+
+    /**
+     * A template that asks a content object for the binary under a name whose value is not a file leaves that value in
+     * place, even when the assets folder holds a file under that name for the content. The stored file is still
+     * returned, as checkin relies on it.
+     */
+    @Test
+    public void reading_a_binary_keeps_a_value_that_is_not_a_file() throws Exception {
+        final String inode = UUIDGenerator.generateUuid();
+        final Contentlet content = new Contentlet();
+        content.setInode(inode);
+        content.setModUser("someone");
+        final File contentFolder = Paths.get(APILocator.getFileAssetAPI().getRealAssetsRootPath(),
+                inode.substring(0, 1), inode.substring(1, 2), inode).toFile();
+        final File binaryFolder = new File(contentFolder, "modUser");
+        try {
+            assertTrue(binaryFolder.mkdirs());
+            Files.writeString(new File(binaryFolder, "stored.txt").toPath(), "stored");
+            final Context ctx = VelocityUtil.getBasicContext();
+            ctx.put("c", content);
+
+            final String rendered = VelocityUtil.eval("[$!c.getBinary('modUser')]", ctx);
+
+            assertTrue("the stored file is returned; rendered: " + rendered, rendered.trim().endsWith("stored.txt]"));
+            assertEquals("someone", content.getMap().get("modUser"));
+        } finally {
+            FileUtils.deleteDirectory(contentFolder);
+        }
+    }
+
+    /**
      * Template code cannot change a file's stored metadata through the binary wrapper a content map hands out for a
      * binary field.
      */
@@ -766,9 +824,19 @@ public class SecureIntrospectorRenderTest {
      * holds in its cache.
      */
     private static Contentlet newContent() {
+        return newContent("Original title");
+    }
+
+    /**
+     * Same as {@link #newContent()} with the given title.
+     *
+     * @param titleValue the content's title
+     * @return the saved content
+     */
+    private static Contentlet newContent(final String titleValue) {
         final Field title = new FieldDataGen().name("title").velocityVarName("title").next();
         final ContentType type = new ContentTypeDataGen().field(title).nextPersisted();
-        return new ContentletDataGen(type).setProperty("title", "Original title").nextPersisted();
+        return new ContentletDataGen(type).setProperty("title", titleValue).nextPersisted();
     }
 
     /** Looks a content item up the way the content view tools do. */

@@ -1,5 +1,6 @@
 package com.dotcms.rendering.velocity.viewtools;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UtilMethods;
@@ -38,6 +39,17 @@ public class VelocityWebUtil implements ViewTool {
 
     }
 
+    /**
+     * Merges a Velocity resource, such as a field's value that a content item's generated template reads, and returns
+     * the text. The resource's code cannot change any content, site, container or template object, nor a workflow's
+     * state, even inside a workflow action's editing scope (see {@link TemplateEditableObject}).
+     *
+     * @param templatePath the resource's path
+     * @return the merged text; outside edit mode, what was merged before a parse error
+     * @throws ResourceNotFoundException if there is no resource at the path
+     * @throws ParseErrorException in edit mode, if the resource is not valid Velocity
+     * @throws Exception if the merge fails
+     */
     public String mergeTemplate(String templatePath) throws ResourceNotFoundException, ParseErrorException, Exception {
 
         VelocityEngine ve = VelocityUtil.getEngine();
@@ -50,7 +62,9 @@ public class VelocityWebUtil implements ViewTool {
             Thread.currentThread().setName(threadName + " >" + templatePath);
             template = ve.getTemplate(templatePath);
 
-            template.merge(ctx, sw);
+            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                template.merge(ctx, sw);
+            }
             return sw.toString();
         } catch (ParseErrorException e) {
             if (null != ctx) {
@@ -76,6 +90,16 @@ public class VelocityWebUtil implements ViewTool {
     }
 
 
+    /**
+     * Merges a Velocity resource straight into the response. As with {@link #mergeTemplate(String)}, the resource's
+     * code cannot change any content, site, container or template object, nor a workflow's state.
+     *
+     * @param templatePath the resource's path
+     * @param response the response to write the merged text to
+     * @throws ResourceNotFoundException if there is no resource at the path
+     * @throws ParseErrorException if the resource is not valid Velocity
+     * @throws Exception if the merge fails
+     */
     public void mergeTemplate(String templatePath, HttpServletResponse response)
             throws ResourceNotFoundException, ParseErrorException, Exception {
         VelocityEngine ve = VelocityUtil.getEngine();
@@ -86,7 +110,9 @@ public class VelocityWebUtil implements ViewTool {
 
 
             template = ve.getTemplate(templatePath);
-            template.merge(ctx, response.getWriter());
+            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                template.merge(ctx, response.getWriter());
+            }
         } finally {
             Thread.currentThread().setName(threadName);
         }

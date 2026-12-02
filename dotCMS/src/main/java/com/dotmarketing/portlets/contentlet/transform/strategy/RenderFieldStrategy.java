@@ -177,7 +177,8 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
             context.put("dotJSON", new DotJSON());
 
             final VelocityResourceKey key = new VelocityResourceKey(contentlet, pageMode, lang.getId());
-            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            try {
+                // Merged with nothing editable (see VelocityUtil.mergeTemplate)
                 VelocityUtil.mergeTemplate(key.path, context);
             } catch (Exception e) {
                 Logger.warn(ContainerRenderedBuilder.class, e.getMessage());

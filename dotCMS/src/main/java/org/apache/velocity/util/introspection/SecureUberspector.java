@@ -125,7 +125,9 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * {@code getMap()}, returns a copy of it; see {@link #readOnlyValue(Object, Object)}. A workflow script's
      * {@code $workflow.setContentlet} is ignored on the same terms unless its argument is the object
      * {@link TemplateEditableObject} names, because the actionlets that run after the script edit and save whatever
-     * content the {@link WorkflowProcessor} holds.
+     * content the {@link WorkflowProcessor} holds. The processor's other state changes ({@code abortProcessor} and
+     * its setters) are ignored while Velocity that the workflow script did not write runs, such as a field's value;
+     * see {@link #mayChange(Object)}. At those times the maps and lists the processor hands out are copies.
      *
      * @param obj object the method is called on
      * @param methodName name of the method
@@ -148,6 +150,10 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         if (isWorkflowContentSetter(obj, methodName))
         {
             return new ReadOnlyModelMethod(method, i, (target, params) -> params.length > 0 ? params[0] : null);
+        }
+        if (isWorkflowStateChange(obj, methodName))
+        {
+            return new ReadOnlyModelMethod(method, i, (target, params) -> target);
         }
         if (copiesReads(obj.getClass()))
         {
@@ -191,9 +197,24 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
+     * Tells whether a call changes a {@link WorkflowProcessor}'s state, which the actionlets that run after the current
+     * one act on: {@code abortProcessor}, which stops them, and the setters, such as {@code setContentletDependencies},
+     * {@code setNextAssign}, {@code setNextStep} or {@code setWorkflowMessage}. {@code setContentlet} has its own
+     * check; see {@link #isWorkflowContentSetter(Object, String)}.
+     *
+     * @param obj        the object the call is made on
+     * @param methodName the method the call resolves to
+     * @return {@code true} for {@code abortProcessor} or a setter on a workflow processor
+     */
+    private static boolean isWorkflowStateChange(final Object obj, final String methodName)
+    {
+        return obj instanceof WorkflowProcessor && ("abortProcessor".equals(methodName) || methodName.startsWith("set"));
+    }
+
+    /**
      * Resolves a property assignment ({@code #set($obj.prop = value)}). On the model types it is ignored on the same
-     * terms as a changing method call, and so is {@code #set($workflow.contentlet = value)}; see
-     * {@link #getMethod(Object, String, Object[], Info)}.
+     * terms as a changing method call, and so are {@code #set($workflow.contentlet = value)} and the assignment of the
+     * workflow processor's other properties; see {@link #getMethod(Object, String, Object[], Info)}.
      *
      * @param obj object the property is assigned on
      * @param identifier property name
@@ -217,6 +238,10 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         {
             return new ReadOnlyModelSetter(setter, i, (target, value) -> value);
         }
+        if (isWorkflowStateChange(obj, setter.getMethodName()))
+        {
+            return new ReadOnlyModelSetter(setter, i, (target, value) -> target);
+        }
         return setter;
     }
 
@@ -229,14 +254,15 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
 
     /**
      * Tells whether what a template reads from an object of this class goes through
-     * {@link #readOnlyValue(Object, Object)}: the model types and the {@link #CONTENT_WRAPPERS}.
+     * {@link #readOnlyValue(Object, Object)}: the model types, the {@link #CONTENT_WRAPPERS} and the
+     * {@link WorkflowProcessor}, whose context maps the actionlets that run after the current one read.
      *
      * @param clazz the class of the object a template reads from
      * @return {@code true} if values read from it are copied when they could be changed in place
      */
     private static boolean copiesReads(final Class<?> clazz)
     {
-        return SecureIntrospectorImpl.isModelType(clazz)
+        return SecureIntrospectorImpl.isModelType(clazz) || WorkflowProcessor.class.isAssignableFrom(clazz)
                 || CONTENT_WRAPPERS.stream().anyMatch(wrapper -> wrapper.isAssignableFrom(clazz));
     }
 
@@ -246,13 +272,20 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     /**
      * Tells whether template code may change this object now: the flag is on, or the object is the one the current
      * {@link TemplateEditableObject} scope names. For a content map wrapper, the object checked is the content it
-     * wraps, so a workflow action's Velocity still changes its content through {@code $dotContentMap}.
+     * wraps, so a workflow action's Velocity still changes its content through {@code $dotContentMap}. A
+     * {@link WorkflowProcessor} may be changed unless the innermost scope allows nothing, which is the case while
+     * Velocity the workflow script did not write runs (see {@link TemplateEditableObject#isNothingEditable()}); the
+     * script itself, and any code that has the processor outside such a scope, still changes it.
      *
      * @param target the object about to be changed or read from
      * @return {@code true} if the change may go ahead
      */
     private static boolean mayChange(final Object target)
     {
+        if (target instanceof WorkflowProcessor)
+        {
+            return !TemplateEditableObject.isNothingEditable() || allowsModelMutators();
+        }
         return TemplateEditableObject.isEditable(contentOf(target)) || allowsModelMutators();
     }
 
@@ -308,8 +341,8 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
-     * A method that changes a model object, or hands one to a {@link WorkflowProcessor}, which runs only when
-     * {@link #mayChange(Object)} allows it for that model object.
+     * A method that changes a model object or a {@link WorkflowProcessor}, or hands a model object to a processor,
+     * which runs only when {@link #mayChange(Object)} allows it for the object changed or handed over.
      */
     private static final class ReadOnlyModelMethod implements VelMethod
     {
@@ -373,8 +406,8 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
-     * A property assignment that changes a model object, or hands one to a {@link WorkflowProcessor}, which runs only
-     * when {@link #mayChange(Object)} allows it for that model object.
+     * A property assignment that changes a model object or a {@link WorkflowProcessor}, or hands a model object to a
+     * processor, which runs only when {@link #mayChange(Object)} allows it for the object changed or handed over.
      */
     private static final class ReadOnlyModelSetter implements VelPropertySet
     {
