@@ -1959,9 +1959,10 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 			try {
 				// The Drive export's folder under the asset temp path, so the same hourly sweep
 				// removes a file left behind by a crash
-				final Path exportDirectory = ExportFileBuilder.defaultDirectory();
-				Files.createDirectories(exportDirectory);
-				csvFile = Files.createTempFile(exportDirectory, "content-search-export-", ".csv");
+				// Held through the export builder, so a Drive export's sweep keeps it while it is
+				// being sent
+				csvFile = ExportFileBuilder.newHeldTempFile(ExportFileBuilder.defaultDirectory(),
+						"content-search-export-", ".csv");
 				try (final Writer out = Files.newBufferedWriter(csvFile, StandardCharsets.UTF_8)) {
 					// The Content Drive export writes the same file through the same writer
 					totalSize = csvWriter.write(contentType, contentletInodes, user,
@@ -1988,7 +1989,9 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 				// No success message after a failure (FR-020a)
 				return;
 			} finally {
-				deleteQuietly(csvFile);
+				if (null != csvFile) {
+					ExportFileBuilder.deleteQuietly(csvFile);
+				}
 			}
             final DecimalFormat decimalFormat = new DecimalFormat("###,###");
             final String endMsg = String.format("A total of %s contents of type '%s' [%s] have been successfully " +
@@ -2000,24 +2003,6 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
             SystemMessageEventUtil.getInstance().pushMessage(systemMessage, ImmutableList.of(user.getUserId()));
             Logger.info(this, endMsg);
         }
-	}
-
-	/**
-	 * Deletes the temp file of a Content Search export, logging instead of throwing when it cannot
-	 * be deleted.
-	 *
-	 * @param csvFile the temp file, or {@code null} when it was never created
-	 */
-	private void deleteQuietly(final Path csvFile) {
-		if (null == csvFile) {
-			return;
-		}
-		try {
-			Files.deleteIfExists(csvFile);
-		} catch (final IOException e) {
-			Logger.warn(this, String.format("Unable to delete the export file '%s': %s", csvFile,
-					e.getMessage()));
-		}
 	}
 
 	/**

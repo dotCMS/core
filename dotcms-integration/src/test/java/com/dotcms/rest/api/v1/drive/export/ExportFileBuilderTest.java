@@ -377,6 +377,34 @@ public class ExportFileBuilderTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: {@link ExportFileBuilder#newHeldTempFile}
+     * Given Scenario: A file created through the builder's held lifecycle outside a Drive export,
+     *                 as Content Search's export does, still being sent two hours after it was
+     *                 written, and a Drive export starting in the same folder
+     * ExpectedResult: The sweep keeps it until it is deleted through {@link
+     * ExportFileBuilder#deleteQuietly}
+     */
+    @Test
+    public void test_heldTempFile_isKeptByTheSweepUntilDeleted() throws Exception {
+        final Path directory = Files.createTempDirectory("drive-export-content-search");
+        final Path held = ExportFileBuilder.newHeldTempFile(directory, "content-search-export-",
+                ".csv");
+        Files.setLastModifiedTime(held, FileTime.from(Instant.now().minus(2, ChronoUnit.HOURS)));
+
+        final ExportFile next = new ExportFileBuilder(new FakeWriter(), directory)
+                .buildCsv(blog, List.of("inode-1"), user, request);
+        try {
+            assertTrue("a held file is kept while it is being sent", Files.exists(held));
+
+            ExportFileBuilder.deleteQuietly(held);
+            assertFalse(Files.exists(held));
+        } finally {
+            Files.deleteIfExists(held);
+            Files.deleteIfExists(next.path());
+        }
+    }
+
+    /**
      * Method to test: {@link ExportFileBuilder#deleteQuietly}
      * Given Scenario: A finished export is discarded without being sent, as the resource does when
      *                 it fails after the file was built, and its file is left behind at the same

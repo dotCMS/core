@@ -230,7 +230,25 @@ public class ExportFileBuilder {
     private Path newTempFile(final String suffix) throws IOException {
         Files.createDirectories(directory);
         sweepLeftovers();
-        final Path file = Files.createTempFile(directory, "export-", suffix);
+        return newHeldTempFile(directory, "export-", suffix);
+    }
+
+    /**
+     * Creates a temp file in an export folder and registers it as held, so the leftover sweep keeps
+     * it until it is deleted through {@link #deleteQuietly}, for up to {@link #ABANDONED_AGE}.
+     * Content Search's export creates its CSV through here, in the same folder as the Drive export,
+     * so a Drive export's sweep never removes a Content Search file that is still being sent.
+     *
+     * @param directory the export folder; created when missing
+     * @param prefix    the file name prefix
+     * @param suffix    the file extension
+     * @return the new, empty file
+     * @throws IOException if the folder or the file cannot be created
+     */
+    public static Path newHeldTempFile(final Path directory, final String prefix,
+            final String suffix) throws IOException {
+        Files.createDirectories(directory);
+        final Path file = Files.createTempFile(directory, prefix, suffix);
         ACTIVE.add(file.toAbsolutePath().normalize());
         return file;
     }
