@@ -508,8 +508,12 @@ public class FolderAPITest extends IntegrationTestBase {//24 contentlets
 	}
 
 	/**
-	 * Test move folders with subfolders
-	 * @throws Exception
+	 * Method to test: {@link FolderAPI#move(Folder, Folder, User, boolean)}
+	 * Given Scenario: A folder holding links, live pages, a file and page content, with two
+	 * subfolders that hold their own links, pages and files, is moved into a new folder
+	 * ExpectedResult: The folder and both subfolders are found under the destination, each with
+	 * its links, live pages and files, and the page keeps its multi tree entry
+	 * @throws Exception if the test setup or the move fails
 	 */
 	@Test
 	public void move() throws Exception {
