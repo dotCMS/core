@@ -52,7 +52,7 @@ an item is permission: if the user cannot read it, it is not exported.
 
 An editor filters the Drive listing to one content type, optionally narrowing it with the location
 (All Site Content, the site root, a folder, System Host) and more filters (language, workflow,
-status, text, Include System Host). With nothing selected, the editor clicks **Export**. One CSV
+status, text, Include System Host). With nothing selected, the editor clicks **Export results**. One CSV
 downloads with every contentlet the listing would show, across all pages, not only the page that
 is loaded.
 
@@ -101,7 +101,7 @@ CSV.
 
 ### User Story 2 - Export selected contentlets of several content types (Priority: P2)
 
-An editor selects contentlets in Drive and clicks **Export**. A zip downloads with one CSV per
+An editor selects contentlets in Drive and clicks **Export selected**. A zip downloads with one CSV per
 content type among them; when they are all of one content type, that single CSV downloads instead. Each selected row is exported as it was selected: the contentlet in that
 language, and no other language version of it.
 
@@ -120,12 +120,12 @@ data row. The toast reports 3 items and 2 files.
 1. **Given** one or more items are selected in Drive, **When** the toolbar renders, **Then** an
    Export button is shown as the first button of the toolbar, where filter mode shows it, and the
    Action Center does not list an Export row.
-2. **Given** contentlets of two content types are selected, **When** the user clicks Export,
-   **Then** a zip downloads that holds one CSV per content type, and the toast reports the number
-   of rows and CSV files exported.
+2. **Given** contentlets of two content types are selected, **When** the user clicks **Export
+   selected**, **Then** a zip downloads that holds one CSV per content type, and the toast reports
+   the number of rows and CSV files exported.
 2a. **Given** the selected items resolve to rows of a single content type (contentlets of one type,
-   or folders whose content is all of one type), **When** the user clicks Export, **Then** that one
-   CSV downloads, named as in filter mode, not a zip holding it.
+   or folders whose content is all of one type), **When** the user clicks **Export selected**,
+   **Then** that one CSV downloads, named as in filter mode, not a zip holding it.
 3. **Given** a contentlet has versions in two languages and only its English row is selected,
    **When** it is exported, **Then** its CSV has only the English row. **Given** both language rows
    are selected, **Then** both are exported, each with its languageCode and countryCode.
@@ -136,8 +136,9 @@ data row. The toast reports 3 items and 2 files.
 6. **Given** items are selected and the listing is filtered to one content type, **When** the user
    exports, **Then** the selection is exported and the filter is ignored.
 7. **Given** more items are selected than the configured selection limit (folders and contentlets
-   together; 60 by default), **When** the toolbar renders, **Then** the Export button is disabled
-   and explains that at most that many items can be exported at once.
+   together; 60 by default), **When** the toolbar renders, **Then** the Export button is disabled;
+   it shows no tooltip (FR-035), and a request that sends the selection anyway gets the server's
+   bad-request message stating the limit (FR-004a).
 8. **Given** a request whose selection has more entries than the configured selection limit,
    **When** it reaches the server, **Then** it is refused as a bad request and no file is produced.
 
@@ -507,12 +508,20 @@ file.
   unreadable one is (FR-014), and a site that does not exist is "not found" as an unreadable one
   is (FR-002a).
 - **FR-029**: When the export fails, the system MUST return a server error (500) with a JSON error
-  body carrying a message the UI can show.
+  body carrying a message the UI can show. A failure to look something up while resolving the rows,
+  such as loading a batch of contentlets for the permission check, a selected contentlet's version
+  or content type, or the browsed site, MUST fail the export with this error. It MUST NOT drop the
+  affected rows or answer "not found": only an item that is missing or unreadable is skipped
+  (FR-002a) or answered with 404 (FR-002, FR-014).
 - **FR-030**: The endpoint MUST be documented in the generated API documentation.
 - **FR-031**: The system MUST NOT send a partial file. The whole file is built before any of it is
   sent, so a failure halfway is reported as an error status.
 - **FR-032**: The system MUST delete any temporary file it created for the export once the response
-  ends, whether the export succeeded or failed.
+  ends, whether the export succeeded or failed. As a safety net, each export first removes old
+  files from the export folder: a file no export still holds after one hour, and a held file after
+  one day (a client that left before its download started). Content Search's export writes its
+  temp CSV to the same folder in the same held way, so this cleanup never removes a file that is
+  still being sent.
 - **FR-033**: The export MUST NOT push websocket system messages ("Please wait…", "A total of N…").
   The Drive UI reports start, end and failure itself.
 
@@ -578,7 +587,9 @@ file.
   type has exactly one CSV with one header row.
 - **SC-007**: 0 exports are silently truncated. Every export over 100,000 rows is refused with a
   message saying it has more than 100,000 rows and that 100,000 is the limit.
-- **SC-008**: After any export, successful or failed, 0 temporary export files remain on the server.
+- **SC-008**: After any export whose response ends, successful or failed, 0 temporary export files
+  remain on the server; a file whose download never started is removed by a later export within a
+  day.
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
@@ -637,8 +648,10 @@ file.
   contentlet versions the user can read, each with its content type: in filter mode from the
   complete result of the listing's query (FR-005), in selection mode by resolving the folders
   (recursively) and the selected versions. Keep this step light: only identifiers, languages and
-  content types, with permissions checked in batches (`permissionAPI.filterCollection`), and no
-  loading or formatting of contentlets, and stop as soon as the count passes 100,000. That gives
+  content types, with permissions checked in batches by the Drive listing's own permission step
+  (`BrowserAPIImpl.loadReadableContentlets`, which loads the contentlets and calls
+  `permissionAPI.filterCollection`), so the export keeps exactly what the listing shows, with no
+  formatting of contentlets, and stop as soon as the count passes 100,000. That gives
   the row count, so "nothing to export" (FR-027) and "over the limit" (FR-010) are decided before
   any file is written. Then write one content type
   at a time, handing each type's versions to the reused Content Search writer, which already works
