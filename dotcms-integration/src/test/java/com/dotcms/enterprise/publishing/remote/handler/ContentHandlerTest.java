@@ -25,6 +25,8 @@ import com.dotcms.publisher.pusher.wrapper.ContentWrapper;
 import com.dotcms.publisher.pusher.wrapper.PushContentWrapper;
 import com.dotcms.publishing.DotPublishingException;
 import com.dotcms.publishing.PublisherConfig;
+import com.dotcms.storage.FileMetadataAPI;
+import com.dotcms.storage.model.Metadata;
 import com.dotcms.test.util.FileTestUtil;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.util.xstream.XStreamHandler;
@@ -381,6 +383,62 @@ public class ContentHandlerTest {
             assertEquals("receiver binary", FileUtils.readFileToString(binary, StandardCharsets.UTF_8));
         } finally {
             FileUtils.deleteQuietly(outsideFolder);
+            FileUtils.deleteQuietly(bundleFolder);
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: An item in the receiver has a binary with a custom metadata attribute. A
+     * bundle item with a new identifier but the same unique field value matches it, and the bundle
+     * carries neither a binary file nor metadata for that field.
+     * Expected Result: The receiver's new version keeps the binary, its metadata and the custom
+     * attribute, and the previous version keeps its own metadata.
+     */
+    @Test
+    public void TEST_UNIQUE_FIELD_MATCH_KEEPS_RECEIVER_BINARY_METADATA() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").unique(true).next())
+                .field(new FieldDataGen().type(BinaryField.class).velocityVarName(BINARY_VAR).next())
+                .nextPersisted();
+        final File bundleFolder = newBundleFolder();
+        try {
+            final FileMetadataAPI metadataAPI = APILocator.getFileMetadataAPI();
+            final Contentlet receiverItem = persistedSource(contentType, "receiver binary");
+            metadataAPI.putCustomMetadataAttributes(receiverItem,
+                    Map.of(BINARY_VAR, Map.of("focalpoint", "0.25,0.75")));
+            final String receiverIdentifier = receiverItem.getIdentifier();
+            final String receiverInode = receiverItem.getInode();
+            final long languageId = receiverItem.getLanguageId();
+            assertEquals("0.25,0.75", metadataAPI.getFullMetadataNoCache(receiverItem, BINARY_VAR)
+                    .getCustomMeta().get("focalpoint"));
+            writeContentXml(bundleFolder, receiverItem, UUIDGenerator.generateUuid(),
+                    UUIDGenerator.generateUuid(), null);
+            new File(bundleFolder, "assets").mkdirs();
+            // The handler replaces the new version's metadata with the bundle's only when the
+            // bundle has a metadata map, so the scenario needs one, empty for this field
+            final ContentWrapper bundled = (ContentWrapper) XStreamHandler.newXStreamInstance()
+                    .fromXML(new File(bundleFolder, "working/1/0-content.content.xml"));
+            assertNotNull("The bundle must carry a metadata map", bundled.getBinariesMetadata());
+
+            handlerFor(bundleFolder).handle(bundleFolder);
+
+            final Contentlet updated = APILocator.getContentletAPI().findContentletByIdentifier(
+                    receiverIdentifier, false, languageId, APILocator.systemUser(), false);
+            assertNotEquals("The receiver's item must have a new version", receiverInode,
+                    updated.getInode());
+            assertNotNull("The receiver's binary must be kept", updated.getBinary(BINARY_VAR));
+            final Metadata metadata = metadataAPI.getFullMetadataNoCache(updated, BINARY_VAR);
+            assertTrue("The new version must keep the binary's metadata, found " + metadata,
+                    metadata != null && metadata.getSize() > 0);
+            assertEquals("The new version must keep the custom attribute, found " + metadata,
+                    "0.25,0.75", metadata.getCustomMeta().get("focalpoint"));
+            final Contentlet previous = APILocator.getContentletAPI().find(receiverInode,
+                    APILocator.systemUser(), false);
+            assertEquals("The previous version must keep its own metadata", "0.25,0.75",
+                    metadataAPI.getFullMetadataNoCache(previous, BINARY_VAR).getCustomMeta().get("focalpoint"));
+        } finally {
             FileUtils.deleteQuietly(bundleFolder);
             ContentTypeDataGen.remove(contentType);
         }
