@@ -19,7 +19,7 @@ public class InodeUtilsTest {
     @Test
     public void hasIdFormat_acceptsGeneratedIds() {
         assertTrue(InodeUtils.hasIdFormat("35f36e04-60f1-4252-aab6-4b9e564c38bd"));
-        assertTrue(InodeUtils.hasIdFormat("0123456789abcdef0123456789abcdef"));
+        assertTrue(InodeUtils.hasIdFormat("35f36e04-60f1-4252-aab6-4b9e564c38bd".replace("-", "")));
         assertTrue(InodeUtils.hasIdFormat("12345"));
         assertTrue(InodeUtils.hasIdFormat("35F36E04-60F1-4252-AAB6-4B9E564C38BD"));
     }
