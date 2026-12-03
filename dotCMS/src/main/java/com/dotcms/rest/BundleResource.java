@@ -124,7 +124,7 @@ public class BundleResource {
 
     /**
      * Returns the assets in a bundle. The caller needs access to the Publishing Queue; a bundle
-     * that has not been sent yet can only be read by its owner or a CMS Administrator.
+     * that is not listed as a publishing job can only be read by its owner or a CMS Administrator.
      *
      * @param bundleId   the bundle id
      * @param limitParam the maximum number of assets to return for a bundle that has left the queue
@@ -491,23 +491,42 @@ public class BundleResource {
 	}
 
 	/**
-	 * Makes sure the user may read the bundle. A bundle that has been sent is listed in the
+	 * Makes sure the user may read the bundle. A bundle listed as a publishing job is shown in the
 	 * Publishing Queue to everyone with access to that tool, which the endpoints calling this
-	 * already require. A bundle not sent yet is only listed to its owner and to CMS
-	 * Administrators, so reading one takes the same.
+	 * already require. Any other bundle is only shown to its owner and to CMS Administrators, so
+	 * reading one takes the same. This includes a bundle that was pushed with no assets: the push
+	 * dates it, but it never becomes a job.
 	 *
 	 * @param bundle     the bundle being read
 	 * @param user       the user making the request
 	 * @param entryPoint the endpoint reading the bundle, named in the log when the user is refused
-	 * @throws DotDataException   if the user's roles cannot be read
-	 * @throws ForbiddenException if the bundle has not been sent and the user is neither its owner
-	 *                            nor a CMS Administrator
+	 * @throws DotDataException   if the user's roles or the bundle's job records cannot be read
+	 * @throws ForbiddenException if the bundle is not listed as a publishing job and the user is
+	 *                            neither its owner nor a CMS Administrator
 	 */
 	private void checkCanReadBundle(final Bundle bundle, final User user, final String entryPoint)
 			throws DotDataException {
-		final boolean notSentYet = null == bundle.getPublishDate() && null == bundle.getExpireDate();
-		if (notSentYet) {
+		if (!isListedAsPublishingJob(bundle.getId())) {
 			checkCanModifyBundle(bundle, user, entryPoint);
+		}
+	}
+
+	/**
+	 * Tells whether the bundle is listed as a publishing job. The jobs listing draws from the same
+	 * two records: an audit record, written once the publisher picks the bundle up, or queue rows
+	 * that carry a publish date, written when a bundle with assets is pushed.
+	 *
+	 * @param bundleId the bundle id
+	 * @return {@code true} when the bundle has an audit record or a dated queue row
+	 * @throws DotDataException if either record cannot be read
+	 */
+	private boolean isListedAsPublishingJob(final String bundleId) throws DotDataException {
+		try {
+			return null != PublishAuditAPI.getInstance().getPublishAuditStatus(bundleId, 0)
+					|| PublisherAPIImpl.getInstance().getQueueElementsByBundleId(bundleId).stream()
+							.anyMatch(element -> null != element.getPublishDate());
+		} catch (final DotPublisherException e) {
+			throw new DotDataException(e.getMessage(), e);
 		}
 	}
 
@@ -910,8 +929,8 @@ public class BundleResource {
 
     /**
      * Downloads the generated file of a bundle. The caller needs access to the Publishing Queue; a
-     * bundle that has not been sent yet can only be downloaded by its owner or a CMS
-     * Administrator.
+     * bundle that is not listed as a publishing job can only be downloaded by its owner or a CMS
+     * Administrator. The file must sit in the bundles directory once links are resolved.
      *
      * @param request  the current request
      * @param response the current response
@@ -941,13 +960,10 @@ public class BundleResource {
                 throw new DoesNotExistException("Bundle with ID: " + bundleId + " not found");
             }
             checkCanReadBundle(bundle, initData.getUser(), "Bundle download");
-            final File bundleFile = new File(
-                    ConfigUtils.getBundlePath() + File.separator + bundle.getId() + ".tar.gz");
-            if (!bundleFile.exists()) {
-                throw new DoesNotExistException(
-                        "The bundle has not been generated for the provided bundle ID: "
-                                + bundleId);
-            }
+            final File bundleFile = BundlerUtil.findBundleArchive(bundle.getId())
+                    .orElseThrow(() -> new DoesNotExistException(
+                            "The bundle has not been generated for the provided bundle ID: "
+                                    + bundleId));
             final String bundleName = bundle.getName().replaceAll("[^\\w.-]", "_");
             response.setHeader( "Content-Disposition", "attachment; filename=" +bundleName  +"-"+ bundle.getId() + ".tar.gz" );
             return Response.ok(bundleFile, "application/x-tgz").build();
@@ -1254,8 +1270,8 @@ public class BundleResource {
 
     /**
      * Downloads the manifest of a generated bundle. The caller needs access to the Publishing
-     * Queue; a bundle that has not been sent yet can only be read by its owner or a CMS
-     * Administrator.
+     * Queue; a bundle that is not listed as a publishing job can only be read by its owner or a
+     * CMS Administrator.
      *
      * @param bundleId the bundle id
      * @param request  the current request

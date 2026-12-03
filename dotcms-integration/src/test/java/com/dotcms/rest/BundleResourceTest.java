@@ -49,6 +49,7 @@ import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.portlets.categories.model.Category;
 import com.dotmarketing.portlets.links.model.Link;
+import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.business.DotCacheException;
 import com.dotmarketing.business.RoleAPI;
@@ -75,10 +76,14 @@ import javax.ws.rs.core.Response.Status;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static com.dotcms.util.CollectionsUtils.list;
 import static org.junit.Assert.*;
@@ -117,6 +122,7 @@ public class BundleResourceTest {
         }
         createdUsers.clear();
         for (final String bundleId : createdBundleIds) {
+            Try.run(() -> APILocator.getPublishAuditAPI().deletePublishAuditStatus(bundleId));
             Try.run(() -> APILocator.getBundleAPI().deleteBundleAndDependencies(bundleId, adminUser));
         }
         createdBundleIds.clear();
@@ -605,15 +611,16 @@ public class BundleResourceTest {
     }
 
     /**
-     * Given: a bundle that has been sent, owned by one user
+     * Given: a bundle that has been sent and is listed as a publishing job, owned by one user
      * When:  another back-end user with the Publishing Queue lists its assets, as the queue shows
-     *        every sent bundle to its users
+     *        every listed job to its users
      * Then:  200
      */
     @Test
     public void test_getPublishQueueElements_sentBundleOfAnotherUser_isAllowed() throws Exception {
         final String bundleId = insertPublishingBundle(newBackendUser().getUserId(), new Date());
         createdBundleIds.add(bundleId);
+        insertPublishAuditStatus(PublishAuditStatus.Status.SUCCESS, bundleId);
         final User otherUser = newPublishingQueueUser();
 
         final Response resp = bundleResource.getPublishQueueElements(
@@ -709,17 +716,17 @@ public class BundleResourceTest {
         final String bundleId = insertPublishingBundle(owner.getUserId(), new Date());
         createdBundleIds.add(bundleId);
         createFilter();
-        final AsyncResponse asyncResponse = new MockAsyncResponse(arg -> {
-            assertEquals(Status.OK.getStatusCode(), ((Response) arg).getStatus());
-            return true;
-        }, arg -> {
-            fail("Error generating bundle");
-            return true;
-        });
+        // Generation resumes the response on another thread: wait for it here, so the test
+        // fails when no response arrives and the filters are cleared only once it is done.
+        final CompletableFuture<Integer> status = new CompletableFuture<>();
+        final AsyncResponse asyncResponse = new MockAsyncResponse(
+                arg -> status.complete(((Response) arg).getStatus()),
+                arg -> status.completeExceptionally((Throwable) arg));
 
         try {
             bundleResource.generateBundle(getHttpRequest(), response, asyncResponse,
                     new GenerateBundleForm.Builder().bundleId(bundleId).build());
+            assertEquals(Status.OK.getStatusCode(), status.get(60, TimeUnit.SECONDS).intValue());
         } finally {
             PublisherAPIImpl.class.cast(APILocator.getPublisherAPI()).clearFilterDescriptorList();
         }
@@ -765,6 +772,32 @@ public class BundleResourceTest {
                 bundle.getId());
 
         assertEquals(Status.OK.getStatusCode(), resp.getStatus());
+    }
+
+    /**
+     * Given: a bundle owned by a back-end user with the Publishing Queue, whose archive in the
+     *        bundles directory is a link to a file outside that directory
+     * When:  the owner downloads it
+     * Then:  404, the same answer as for a bundle with no archive
+     */
+    @Test
+    public void test_downloadBundle_archiveLinkedOutsideBundlesDir_isNotFound() throws Exception {
+        final User owner = newPublishingQueueUser();
+        final Bundle bundle = newUnsentBundle(owner);
+        final Path outside = Files.createTempFile("outside-bundles-dir", ".tar.gz");
+        final Path archive = new File(ConfigUtils.getBundlePath(), bundle.getId() + ".tar.gz").toPath();
+        try {
+            Files.createDirectories(archive.getParent());
+            Files.createSymbolicLink(archive, outside);
+
+            final Response resp = bundleResource.downloadBundle(mockRequestFor(owner), response,
+                    bundle.getId());
+
+            assertEquals(Status.NOT_FOUND.getStatusCode(), resp.getStatus());
+        } finally {
+            Files.deleteIfExists(archive);
+            Files.deleteIfExists(outside);
+        }
     }
 
     /**
