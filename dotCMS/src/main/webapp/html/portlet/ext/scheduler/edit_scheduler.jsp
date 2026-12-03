@@ -65,6 +65,11 @@ function submitfm(form) {
 	// The end date's hidden field is filled only when the date or time changes, so a saved end
 	// date left as it was would otherwise be sent as empty and dropped
 	if (checked('haveEndDate')) {
+		// updateDate cannot read an emptied date or time box, so say so instead of failing silently
+		if (!dijit.byId('endDateDate').get('value') || !dijit.byId('endDateTime').get('value')) {
+			showDotCMSErrorMessage('<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "message.Scheduler.invalidDate")) %>');
+			return;
+		}
 		updateDate('endDate');
 	}
 	const jobName = valueOf('jobName');
