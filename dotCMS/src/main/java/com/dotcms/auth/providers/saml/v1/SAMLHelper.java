@@ -173,7 +173,7 @@ public class SAMLHelper {
 
                     // “$TIMEDATE: SAML login success for $host (frontend|backend) from $REQUEST_ADDR for user $username”
                     SecurityLogger.logInfo(SecurityLogger.class, this.getClass() + " - " + log);
-                    Logger.info(this, log);
+                    Logger.debug(this, () -> log);
                 } catch (Exception e) {
 
                     Logger.error(this, e.getMessage(), e);
@@ -457,7 +457,7 @@ public class SAMLHelper {
             }
         } else {
 
-            Logger.info(this, ()->"The build roles strategy is 'none'. No user roles were added/changed.");
+            Logger.debug(this, ()->"The build roles strategy is 'none'. No user roles were added/changed.");
         }
     }
 
@@ -513,7 +513,7 @@ public class SAMLHelper {
             }
         } else {
 
-            Logger.info(this, "The build roles strategy is 'idp'. The role.extra roles have not been added");
+            Logger.debug(this, "The build roles strategy is 'idp'. The role.extra roles have not been added");
         }
     }
 
@@ -600,7 +600,7 @@ public class SAMLHelper {
             return;
         }
 
-        Logger.info(this, "Roles have been ignore by the build roles strategy: " + buildRolesStrategy
+        Logger.debug(this, () -> "Roles have been ignore by the build roles strategy: " + buildRolesStrategy
                 + ", or roles have been not set from the IdP");
     }
 

@@ -395,6 +395,12 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
             null == user ? "anonymous" : user.getUserId(), type.id()));
   }
 
+  /**
+   * {@inheritDoc}
+   * <p>
+   * The offset and limit are applied by the query after it sorts every matching type, so a page
+   * follows the requested order across the whole list, and a page past the end is empty.
+   */
   @CloseDBIfOpened
   @Override
   public List<ContentType> find(final List<String> varNames, final String filter, final int offset, final int limit,
@@ -410,10 +416,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
     if (UtilMethods.isSet(filter)) {
       contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, filter.toLowerCase(), offset, limit, orderBy);
     } else if (offset > 0 || limit > 0) {
-      int adjustedLimit = offset + limit;
-      adjustedLimit = Math.min(adjustedLimit, lowercaseVarNames.size());
-      final List<String> varNamesSubList = lowercaseVarNames.subList(offset, adjustedLimit);
-      contentTypeList = this.contentTypeFactory.find(varNamesSubList, null, internalOffset, internalLimit, orderBy);
+      contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, null, offset, limit, orderBy);
     } else {
       contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, null, internalOffset, internalLimit, orderBy);
     }
@@ -1166,7 +1169,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
         }
       }
     } catch (NotFoundInDbException notThere) {
-      Logger.info(this, "Content type not found with given id: " + contentType.id() + ". Continuing...");
+      Logger.debug(this, "Content type not found with given id: " + contentType.id() + ". Continuing...");
     }
 
     return transactionalSave(newFields, newFieldVariables, contentType);
@@ -1246,7 +1249,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
 
             fieldAPI.delete(oldField);
           } else {
-            Logger.info(this, "Can't delete Field because is fixed: " + oldField.name() + " with ID: " + oldField.id()
+            Logger.debug(this, "Can't delete Field because is fixed: " + oldField.name() + " with ID: " + oldField.id()
                 + ", from Content Type: " + contentTypeToSave.name());
             varNamesCantDelete.put(oldField.variable(), oldField);
           }

@@ -86,6 +86,8 @@ import org.junit.runners.Suite;
         Task230630CreateRunningIdsExperimentFieldIntegrationTest.class,
         TotalSizeOfFilesPerThemeMetricTypeTest.class,
         com.dotmarketing.startup.runonce.Task261112WidenSiteSearchAuditTextColumnsTest.class,
+    com.dotmarketing.startup.runonce.Task261201RemoveRetiredAdminToolPortletsFromLayoutsTest.class,
+    com.dotmarketing.startup.runonce.Task261202ReplaceLanguagesPortletWithLocalesInLayoutsTest.class,
         TimeMachineUtilTest.class,
         Task250604UpdateFolderInodesTest.class,
         com.dotcms.rendering.js.FileJavascriptReaderTest.class,
@@ -136,6 +138,7 @@ import org.junit.runners.Suite;
     com.dotmarketing.portlets.user.ajax.UserAjaxHasUserRolesIntegrationTest.class,
     com.dotcms.rest.api.v1.user.UserResourcePasswordIntegrationTest.class,
     com.dotmarketing.image.vips.VipsTruncatedImageIntegrationTest.class,
+    com.dotmarketing.portlets.workflows.ajax.WorkflowAjaxReadAccessIntegrationTest.class,
     com.dotmarketing.portlets.workflows.action.WorkflowTaskAccessTest.class,
     com.dotcms.rendering.velocity.viewtools.XsltToolTest.class,
     com.dotmarketing.portlets.htmlpageasset.business.render.page.PageViewSerializerRelatedContentTest.class,
@@ -151,8 +154,10 @@ import org.junit.runners.Suite;
         SecretsStoreConcurrentWriteRaceTest.class,
     com.dotcms.rest.api.v1.system.role.RoleResourceCheckRolesIntegrationTest.class,
         RoleResourceIntegrationTest.class,
+    com.dotcms.rest.api.v1.index.ESIndexResourceSiteSearchIntegrationTest.class,
     com.dotmarketing.portlets.workflows.action.EditWorkflowTaskActionTest.class,
     com.dotcms.auth.FailedLoginRecordingTest.class,
+    com.dotmarketing.common.reindex.FailedReindexRecordsTest.class,
         FileAssetContainerPermissionInheritanceTest.class,
 
         // System event delivery in a cluster (issue #36827). The migration runs first so the

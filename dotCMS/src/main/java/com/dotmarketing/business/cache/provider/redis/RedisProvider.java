@@ -225,7 +225,7 @@ public class RedisProvider extends CacheProvider {
             return input.readObject();
         } catch ( InvalidClassException e ) {
             // the filter already logged the class once; the value is read as a miss
-            Logger.debug(this, "Cache value not read back: group [" + group + "] - key [" + key + "]: " + e.getMessage());
+            Logger.debug(this, () -> "Cache value not read back: group [" + group + "] - key [" + key + "]: " + e.getMessage());
         } catch ( Exception e ) {
             Logger.error(this, "Error retrieving from Redis: group [" + group + "] - key [" + key + "].", e);
         }

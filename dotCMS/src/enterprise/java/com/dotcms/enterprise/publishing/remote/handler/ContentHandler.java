@@ -17,6 +17,7 @@ import static com.liferay.util.StringPool.BLANK;
 import com.dotcms.business.WrapInTransaction;
 import com.dotcms.content.elasticsearch.util.ESUtils;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
+import com.dotcms.contenttype.model.field.BinaryField;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
@@ -37,8 +38,11 @@ import com.dotcms.publishing.PublisherConfig;
 import com.dotcms.rendering.velocity.services.PageLoader;
 import com.google.common.base.Strings;
 import com.dotcms.storage.FileMetadataAPI;
+import com.dotcms.storage.model.BasicMetadataFields;
+import com.dotcms.storage.model.ContentletMetadata;
 import com.dotcms.storage.model.Metadata;
 import com.dotcms.util.CollectionsUtils;
+import com.dotcms.util.PathContainmentUtil;
 import com.dotcms.util.xstream.XStreamHandler;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
@@ -99,14 +103,17 @@ import io.vavr.Lazy;
 import io.vavr.Tuple3;
 import io.vavr.control.Try;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -228,7 +235,7 @@ public class ContentHandler implements IHandler {
                     APILocator.getReindexQueueAPI().addIdentifierReindex(cvinfo._1, Priority.STRUCTURE.dbValue());
                 } else {
 
-                    Logger.info(this,
+                    Logger.debug(this,
                             "Skipping reindex on related child content {title:" + (contentlet != null
                                     ? contentlet.getTitle() : "ukn content")
                                     + "},{id:"
@@ -297,6 +304,7 @@ public class ContentHandler implements IHandler {
 				if (Host.SYSTEM_HOST.equalsIgnoreCase(wrapper.getContent().getIdentifier())) {
 					return;
 				}
+				requireIdFormat(wrapper.getContent());
 
 				content = new Contentlet(wrapper.getContent());
 
@@ -391,7 +399,7 @@ public class ContentHandler implements IHandler {
 						}
 
 						alreadyDeleted.add(contentId);
-						Logger.info(this, () -> "Content deleted: " + contentId
+						Logger.debug(this, () -> "Content deleted: " + contentId
 								+ " , inode: " + contentInode + " , language: " + languageId);
 					}
 				} catch (final FileAssetValidationException e1){
@@ -643,6 +651,53 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
+	 * Makes sure the inode and identifier of a content item read from a bundle are usable. The
+	 * inode names the folders the item's binaries are read from and written to, so it must have the
+	 * form of an id dotCMS generates ({@link InodeUtils#hasIdFormat(String)}). The identifier is only
+	 * used to find and create records, and check-in keeps an identifier the author chose, so any
+	 * value that is a plain name ({@link PathContainmentUtil#isPlainSegment(String)}: set, not
+	 * {@code .} or {@code ..}, and without slashes) is accepted.
+	 *
+	 * @param content The {@link Contentlet} as read from the bundle.
+	 *
+	 * @throws DotPublishingException If the inode or the identifier is not valid.
+	 */
+	private static void requireIdFormat(final Contentlet content) throws DotPublishingException {
+		if (!InodeUtils.hasIdFormat(content.getInode())
+				|| !PathContainmentUtil.isPlainSegment(content.getIdentifier())) {
+			throw new DotPublishingException("The bundle has a content item whose inode or identifier is not a valid id");
+		}
+	}
+
+	/**
+	 * Returns the file a bundle carries for a binary field of a content item, which the sender puts
+	 * in {@code assets/<i0>/<i1>/<inode>/<field>/}. Only a regular file whose real location is
+	 * inside the bundle's {@code assets} folder, which must itself be inside the bundle folder, is
+	 * returned: a link on any folder of that path that leads out of the bundle means no file.
+	 *
+	 * @param bundleFolder The folder the bundle was extracted to.
+	 * @param inode        The item's inode, already checked by {@link #requireIdFormat(Contentlet)}.
+	 * @param fieldVar     The variable name of the binary field.
+	 *
+	 * @return The file, or {@code null} if the bundle carries none for this field.
+	 */
+	private static File bundledBinary(final File bundleFolder, final String inode, final String fieldVar) {
+		final File assetsFolder = new File(bundleFolder, "assets");
+		final File binaryFolder = new File(assetsFolder, inode.charAt(0) + File.separator + inode.charAt(1)
+				+ File.separator + inode + File.separator + fieldVar);
+		final File[] files = binaryFolder.listFiles(
+				file -> Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS));
+		// The files come from an uploaded archive, so the check resolves the real location of the
+		// file (following any link in the folders above it) rather than judging the path alone. The
+		// assets folder is checked against the bundle folder too, since it may itself be a link
+		if (files == null || files.length == 0 || !PathContainmentUtil.isContainedIn(bundleFolder, assetsFolder)
+				|| !PathContainmentUtil.isContainedIn(assetsFolder, files[0])) {
+			return null;
+		}
+		return files[0];
+	}
+
+	/**
 	 * Returns the Identifier the pushed Contentlet has in the receiver. If its Identifier already
 	 * exists there, it's used as is. Otherwise, HTML Pages and File Assets are matched by Site and
 	 * URI, so that an existing asset created with a different Identifier is updated instead of
@@ -857,15 +912,14 @@ public class ContentHandler implements IHandler {
 	    //Copy asset files to bundle folder keeping original folders structure
         for (final Field ff : fields) {
             if(ff.getFieldType().equals(Field.FieldType.BINARY.toString())) {
-                final String folderTree = inode.charAt(0)+File.separator+inode.charAt(1)+File.separator+
-                        inode+File.separator+ff.getVelocityVarName();
-
-                final File binaryFolder = new File(folderOut+File.separator+"assets"+File.separator+folderTree);
-				final File[] filesInFolder = binaryFolder.listFiles();
-
-                if(binaryFolder.exists() && filesInFolder!=null && filesInFolder.length > 0) {
-					content.setBinary(ff.getVelocityVarName(), filesInFolder[0]);
-				}
+                // The value read from the content XML is never used: only a file the bundle carries
+                // can become the binary. Without one, the item keeps the binary the receiver already
+                // stores for it, if any: for an item matched by a unique field it was put back by
+                // findUniqueContentMatch, and otherwise the check-in finds it by inode.
+                final String fieldVar = ff.getVelocityVarName();
+                final File bundled = bundledBinary(folderOut, inode, fieldVar);
+                content.setBinary(fieldVar,
+                        bundled != null || !updateExisting ? bundled : content.getBinary(fieldVar));
 			} else if ( ff.getFieldType().equals(Field.FieldType.TAG.toString()) ) {
 				// We don't want to rely on this value since it is not supposed to exist. So set it empty always
 				content.setStringProperty(ff.getVelocityVarName(), "");
@@ -1321,7 +1375,8 @@ public class ContentHandler implements IHandler {
      * Based on the content coming from the sender environment, finds the correspondent content in the receiver
      * environment based on a unique field instead of using the Identifier equality approach. This will allow content
      * creators to update or delete a given piece of content based on the value of a unique field, instead of using the
-     * Identifier value.
+     * Identifier value. A matched content keeps the binaries the receiver stores for it: the binary values in the
+     * bundle's content XML are not copied.
      *
      * @param content              The {@link Contentlet} object coming from the bundle (sender environment).
      * @param fields               The list of fields in the content, based on its Content Type.
@@ -1396,7 +1451,22 @@ public class ContentHandler implements IHandler {
 							Pair.of(content.getIdentifier(), remoteLocalLanguages.getLeft()),
 							Pair.of(matchingContent.getIdentifier(), remoteLocalLanguages.getRight()));
 					final String identifier = matchingContent.getIdentifier();
+					// The binary values in the bundle's content XML are not used, so the receiver's
+					// binaries are read before the copy and put back after it. They're read now
+					// because the new inode below hides them from Contentlet#getBinary
+					final Map<String, File> receiverBinaries = new HashMap<>();
+					for (final Field field : fields) {
+						if (Field.FieldType.BINARY.toString().equals(field.getFieldType())) {
+							final String fieldVar = field.getVelocityVarName();
+							receiverBinaries.put(fieldVar, Try.of(() -> matchingContent.getBinary(fieldVar))
+									.getOrElseThrow(e -> new DotDataException(e.getMessage(), e)));
+						}
+					}
 					this.contentletAPI.copyProperties(matchingContent, content.getMap());
+					for (final Map.Entry<String, File> receiverBinary : receiverBinaries.entrySet()) {
+						Try.run(() -> matchingContent.setBinary(receiverBinary.getKey(), receiverBinary.getValue()))
+								.getOrElseThrow(e -> new DotDataException(e.getMessage(), e));
+					}
 					matchingContent.setIdentifier(identifier);
 					matchingContent.setInode(UUIDUtil.uuid());
 					matchingContent.setProperty(Contentlet.DONT_VALIDATE_ME, true);
@@ -1763,16 +1833,77 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
+	 * Replaces the saved version's binary metadata with the metadata the bundle carries.
+	 * {@code setMetadata} first removes everything stored for the version, so a binary field the
+	 * bundle has no metadata for, which the sender only leaves out when it has no file for that
+	 * field, would lose the metadata stored for it, custom attributes included. Those fields keep
+	 * what is stored when it holds metadata generated from the binary, full metadata included.
+	 * When it holds only custom attributes, as right after check-in, their metadata is generated
+	 * from the binary and merged with those attributes, and kept as stored when the binary
+	 * cannot be read, so generation skips the field. Generation happens before the replacement
+	 * because the file system storage does not overwrite a metadata file that already exists.
 	 *
-	 * @param contentlet
-	 * @param binariesMetadata
-	 * @throws DotDataException
+	 * @param contentlet       the {@link Contentlet} version just checked in
+	 * @param binariesMetadata the bundle's metadata by binary field; nothing changes when it is null
+	 * @throws DotDataException if the metadata cannot be generated, read or written
 	 */
-    private void persistMetadata(final Contentlet contentlet, final Map<String, Metadata> binariesMetadata)
+    @VisibleForTesting
+    void persistMetadata(final Contentlet contentlet, final Map<String, Metadata> binariesMetadata)
 			throws DotDataException {
-        if(null != binariesMetadata){
-           fileMetadataAPI.setMetadata(contentlet, binariesMetadata);
+        if (null == binariesMetadata) {
+            return;
         }
+        final Set<String> fieldsWithoutBundleMetadata = contentlet.getContentType()
+                .fields(BinaryField.class).stream()
+                .map(com.dotcms.contenttype.model.field.Field::variable)
+                .filter(fieldVar -> !binariesMetadata.containsKey(fieldVar)
+                        && null != contentlet.get(fieldVar))
+                .collect(Collectors.toSet());
+        final Map<String, Metadata> metadata = new HashMap<>(binariesMetadata);
+        final Map<String, Metadata> storedToGenerate = new HashMap<>();
+        for (final String fieldVar : fieldsWithoutBundleMetadata) {
+            final Metadata stored = fileMetadataAPI.getFullMetadataNoCache(contentlet, fieldVar);
+            if (hasGeneratedMetadata(stored)) {
+                metadata.put(fieldVar, stored);
+            } else {
+                // a HashMap, because there may be nothing stored for the field
+                storedToGenerate.put(fieldVar, stored);
+            }
+        }
+        if (!storedToGenerate.isEmpty()) {
+            final ContentletMetadata current;
+            try {
+                current = fileMetadataAPI.generateContentletMetadata(contentlet);
+            } catch (final IOException e) {
+                throw new DotDataException(e);
+            }
+            for (final Map.Entry<String, Metadata> entry : storedToGenerate.entrySet()) {
+                final String fieldVar = entry.getKey();
+                final Metadata generated = null != current.getFullMetadataMap().get(fieldVar)
+                        ? current.getFullMetadataMap().get(fieldVar)
+                        : current.getBasicMetadataMap().get(fieldVar);
+                // generation skips a field whose binary cannot be read: keep what is stored
+                final Metadata kept = null != generated ? generated : entry.getValue();
+                if (null != kept) {
+                    metadata.put(fieldVar, kept);
+                }
+            }
+        }
+        fileMetadataAPI.setMetadata(contentlet, metadata);
+    }
+
+    /**
+     * Whether stored metadata holds anything generated from the binary, as opposed to nothing
+     * at all or only the custom attributes (and the editable-as-text flag that comes with them)
+     * that check-in copies to a new version.
+     *
+     * @param stored the metadata read from storage, or null if none is stored
+     * @return true if it has at least one key that is neither a custom attribute nor that flag
+     */
+    private static boolean hasGeneratedMetadata(final Metadata stored) {
+        return null != stored && stored.getMap().keySet().stream()
+                .anyMatch(key -> !key.startsWith(Metadata.CUSTOM_PROP_PREFIX)
+                        && !BasicMetadataFields.EDITABLE_AS_TEXT.key().equals(key));
     }
 
 	private boolean getUniquePerSiteConfig(final Field field) {
