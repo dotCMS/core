@@ -40,11 +40,14 @@ import org.junit.Test;
  *
  * <p>The journal is shared with every other writer, so nothing here assumes it is empty: each test
  * reads only the rows for identifiers it created, and only rows added by the call under test.
- * Every call except {@link ReindexQueueFactory#addAllToReindexQueue()} is scoped to content the
- * class created (its own content type, folders and site), so the cleanup deletes the journal rows
- * by those identifiers alone. {@code addAllToReindexQueue} queues every contentlet in the
- * instance and cannot be scoped; its test runs the call in a transaction it rolls back, so the
- * rows it queues are never committed and no other connection sees them.</p>
+ * Every call except {@link ReindexQueueFactory#addAllToReindexQueue()} and
+ * {@link ReindexQueueFactory#requeueStaleReindexRecords()} is scoped to content the class created
+ * (its own content type, folders and site), so the cleanup deletes the journal rows by those
+ * identifiers alone. Those two act on the whole journal and cannot be scoped: {@code
+ * addAllToReindexQueue} queues every contentlet in the instance, and {@code
+ * requeueStaleReindexRecords} releases every stale claim. Their tests run the call in a
+ * transaction they roll back, so nothing the call changes is committed or seen by another
+ * connection.</p>
  */
 public class ReindexQueueFactoryTest {
 
@@ -121,8 +124,8 @@ public class ReindexQueueFactoryTest {
                         .addParam(identifier).loadResult();
             }
         } finally {
-            Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false);
             ReindexThread.unpause();
+            Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false);
         }
     }
 
@@ -131,7 +134,9 @@ public class ReindexQueueFactoryTest {
      * Given Scenario: three rows claimed by another server: one claimed a day ago, one claimed
      * just now, and one claimed a day ago but parked past its retry attempts.
      * Expected Result: only the old, unparked claim is released; the recent claim and the parked
-     * row keep their server.
+     * row keep their server. The call releases stale claims across the whole journal, including
+     * rows other writers own, so the call and the assertions run in one transaction that is
+     * rolled back: the factory joins it, and nothing it changes is committed.
      *
      * @throws DotDataException if the journal cannot be read or written
      */
@@ -143,11 +148,19 @@ public class ReindexQueueFactoryTest {
         final String parked = insertClaimedRow(Priority.ERROR.dbValue() + Priority.REINDEX.dbValue(),
                 dayAgo);
 
-        factory.requeueStaleReindexRecords();
+        HibernateUtil.startTransaction();
+        try {
+            factory.requeueStaleReindexRecords();
 
-        assertNull("A claim older than the requeue age must be released", serverOf(stale));
-        assertEquals("A recent claim must be kept", OTHER_SERVER, serverOf(recent));
-        assertEquals("A parked row must not be requeued", OTHER_SERVER, serverOf(parked));
+            assertNull("A claim older than the requeue age must be released", serverOf(stale));
+            assertEquals("A recent claim must be kept", OTHER_SERVER, serverOf(recent));
+            assertEquals("A parked row must not be requeued", OTHER_SERVER, serverOf(parked));
+        } finally {
+            // Also closes the connection, so the cleanup that follows runs on a fresh one.
+            HibernateUtil.rollbackTransaction();
+        }
+        assertEquals("The rollback must restore the released claim", OTHER_SERVER,
+                serverOf(stale));
     }
 
     /**
