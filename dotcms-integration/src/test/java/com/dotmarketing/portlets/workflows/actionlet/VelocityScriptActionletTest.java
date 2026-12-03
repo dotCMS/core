@@ -17,10 +17,14 @@ import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.datagen.TemplateDataGen;
+import com.dotcms.mock.request.FakeHttpRequest;
+import com.dotcms.mock.response.BaseResponse;
 import com.dotcms.rendering.velocity.services.MacroCacheRefresherJob;
 import com.dotcms.rendering.velocity.services.VelocityResourceKey;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
+import com.dotcms.rendering.velocity.viewtools.content.util.RenderableFactory;
 import com.dotcms.rendering.velocity.viewtools.secrets.DotVelocitySecretAppConfigThreadLocal;
 import com.dotcms.rendering.velocity.viewtools.secrets.DotVelocitySecretAppKeys;
 import com.dotcms.security.apps.AppSecrets;
@@ -30,6 +34,7 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
+import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.AlreadyExistException;
 import com.dotmarketing.exception.DotDataException;
@@ -52,6 +57,7 @@ import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UUIDGenerator;
+import com.dotmarketing.util.json.JSONObject;
 import com.liferay.util.FileUtil;
 import com.liferay.portal.model.User;
 import io.vavr.control.Try;
@@ -885,8 +891,8 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
-     * A macro this server knows only from the shared macro cache, such as one that field text defined on another
-     * server, is restored from the cache when a template calls it. Nothing tells where it was defined, so its body runs
+     * A macro this server knows only from the shared macro cache, stored by a server that records no decision with
+     * it, is restored from the cache when a template calls it. Nothing tells where it was defined, so its body runs
      * with nothing editable, as text run through {@code #evaluate} does; the script's own code can still change the
      * processed content.
      */
@@ -894,9 +900,10 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     public void Test_Velocity_Script_Actionlet_Cached_Macro_Cannot_Change_Processed_Content() throws Exception {
 
         final String macro = "cachedStamp" + System.nanoTime();
-        // What #macro stores when it is defined on another server
-        CacheLocator.getVeloctyResourceCache().putMacro(macro,
-                "#macro(" + macro + ")macro-ran$!content.setProperty(\"title\", \"changed by a cached macro\")#end");
+        // The entry #macro stored before the cache recorded a decision: name and text only
+        CacheLocator.getCacheAdministrator().put("MACRO_PREFIX" + macro, new String[] {macro,
+                "#macro(" + macro + ")macro-ran$!content.setProperty(\"title\", \"changed by a cached macro\")#end"},
+                "VelocityMacroCache");
         Assert.assertNull(VelocityUtil.getEngine().getRuntimeServices().getVelocimacro(macro, ""));
 
         final Contentlet[] outcome = fireWithOtherContent(otherInode ->
@@ -907,6 +914,171 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
         Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
         Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
         Assert.assertEquals("set by the script", outcome[0].getStringProperty("txt"));
+    }
+
+    /**
+     * A macro from a {@code dot_velocity_macros.vtl} library that this server knows only from the shared macro cache,
+     * because another server defined it, keeps the caller's scope as it does where it was defined: the cache entry
+     * records that the macro came from a file.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Cached_Library_Macro_Can_Change_Processed_Content() throws Exception {
+
+        final String defined = "definedLibrary" + System.nanoTime();
+        final String restored = "restoredLibrary" + System.nanoTime();
+        final Contentlet[] outcome = withVtlFile("dot_velocity_macros.vtl",
+                "#macro(" + defined + ")macro-ran$!content.setProperty(\"txt\", \"set by a cached library macro\")#end",
+                fileAsset -> {
+                    new MacroCacheRefresherJob().refreshFileAsset(
+                            APILocator.getFileAssetAPI().fromContentlet(fileAsset));
+                    copyCachedMacro(defined, restored);
+                    return fireWithOtherContent(otherInode ->
+                            "#set($read = \"#" + restored + "()\")\n$dotJSON.put(\"read\", $read)\n", null, null);
+                });
+
+        Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("set by a cached library macro", outcome[0].getStringProperty("txt"));
+    }
+
+    /**
+     * A macro that field text defined, restored on a server that knows it only from the shared macro cache, still
+     * runs with nothing editable: the cache entry records that it was defined by Velocity that could change nothing.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Cached_Field_Text_Macro_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String defined = "definedByText" + System.nanoTime();
+        final String restored = "restoredText" + System.nanoTime();
+        // What a field's value does when a template on another server renders it
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            VelocityUtil.eval("#macro(" + defined + ")macro-ran"
+                    + "$!content.setProperty(\"title\", \"changed by a cached macro\")#end", VelocityUtil.getBasicContext());
+        }
+        copyCachedMacro(defined, restored);
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($read = \"#" + restored + "()\")\n$dotJSON.put(\"read\", $read)\n", null, null);
+
+        Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * A stored template's body that defines a macro, evaluated outside any workflow while dotCMS looks for the
+     * containers the body names, registers a macro that cannot change the processed content when a workflow script
+     * calls it later: the body was written by whoever edited the template.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Macro_From_Container_Discovery_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "templateBody" + System.nanoTime();
+        FactoryLocator.getTemplateFactory().getContainerUUIDFromHTML("#macro(" + macro + ")macro-ran"
+                + "$!content.setProperty(\"title\", \"changed by a template macro\")#end");
+        Assert.assertNotNull(VelocityUtil.getEngine().getRuntimeServices().getVelocimacro(macro, ""));
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($read = \"#" + macro + "()\")\n$dotJSON.put(\"read\", $read)\n", null, null);
+
+        Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * A {@code .vtl} file first loaded while nothing is editable, for example by field text, defines macros that keep
+     * the caller's scope: a workflow script that calls one later can still change the processed content. Where a file
+     * is first read does not change who wrote it.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_File_Macro_Loaded_Read_Only_Can_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "fileMacro" + System.nanoTime();
+        final Contentlet[] outcome = withVtlFile("workflow-macros-" + System.nanoTime() + ".vtl",
+                "#macro(" + macro + ")macro-ran$!content.setProperty(\"txt\", \"set by a file macro\")#end",
+                fileAsset -> {
+                    final String path = fileAsset.getBinary(FileAssetAPI.BINARY_FIELD).getAbsolutePath();
+                    try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                        VelocityUtil.mergeTemplate(path, VelocityUtil.getBasicContext());
+                    }
+                    return fireWithOtherContent(otherInode ->
+                            "#set($read = \"#" + macro + "()\")\n$dotJSON.put(\"read\", $read)\n", null, null);
+                });
+
+        Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("set by a file macro", outcome[0].getStringProperty("txt"));
+    }
+
+    /**
+     * A story block rendered with a site's custom {@code .vtl} renderer keeps the caller's scope, as any {@code .vtl}
+     * file does: inside a workflow action's scope the renderer can change the processed content.
+     */
+    @Test
+    public void Test_Story_Block_Vtl_Renderer_Keeps_The_Callers_Scope() throws Exception {
+
+        final Contentlet processed = new Contentlet();
+        processed.setContentType(customContentType);
+        processed.setProperty("txt", "before");
+        final String[] html = new String[1];
+        withVtlFile("paragraph.vtl", "block-ran$!content.setProperty(\"txt\", \"set by a block renderer\")",
+                fileAsset -> {
+                    final Host site = APILocator.getHostAPI().find(fileAsset.getHost(), APILocator.systemUser(), false);
+                    final String basePath = "//" + site.getHostname()
+                            + APILocator.getIdentifierAPI().find(fileAsset.getIdentifier()).getParentPath();
+                    // A page's context: #dotParse reads the language from the request
+                    final Context ctx = VelocityUtil.getInstance().getContext(
+                            new FakeHttpRequest(site.getHostname(), "/").request(), new BaseResponse().response());
+                    ctx.put("content", processed);
+                    try (TemplateEditableObject ignored = TemplateEditableObject.open(processed)) {
+                        html[0] = new RenderableFactory().create(
+                                new JSONObject("{\"type\":\"paragraph\",\"content\":[]}"), "paragraph", ctx)
+                                .toHtml(basePath);
+                    }
+                    return new Contentlet[0];
+                });
+
+        Assert.assertEquals("block-ran", html[0].trim());
+        Assert.assertEquals("set by a block renderer", processed.getStringProperty("txt"));
+    }
+
+    /**
+     * A {@code dot_velocity_macros.vtl} file that is not valid Velocity does not stop the libraries read after it:
+     * refreshing it returns normally, and the next library's macro is defined.
+     */
+    @Test
+    public void Test_Invalid_Macro_Library_Does_Not_Stop_The_Next_One() throws Exception {
+
+        final String macro = "afterInvalid" + System.nanoTime();
+        final MacroCacheRefresherJob refresher = new MacroCacheRefresherJob();
+        withVtlFile("dot_velocity_macros.vtl", "#macro(broken" + System.nanoTime() + ")#if(#end",
+                invalid -> withVtlFile("dot_velocity_macros.vtl", "#macro(" + macro + ")ok#end", valid -> {
+                    refresher.refreshFileAsset(APILocator.getFileAssetAPI().fromContentlet(invalid));
+                    refresher.refreshFileAsset(APILocator.getFileAssetAPI().fromContentlet(valid));
+                    return new Contentlet[0];
+                }));
+
+        Assert.assertNotNull(VelocityUtil.getEngine().getRuntimeServices().getVelocimacro(macro, ""));
+    }
+
+    /**
+     * Puts in the shared macro cache, under a new name, the entry this server stored for a macro, as another server
+     * that defined it would have left it; this server has no macro by the new name.
+     *
+     * @param defined  the macro this server defined
+     * @param restored the name to store the copy under
+     */
+    private static void copyCachedMacro(final String defined, final String restored) {
+        final String[] entry = CacheLocator.getVeloctyResourceCache().getMacro(defined);
+        Assert.assertNotNull(entry);
+        final String[] copy = new String[entry.length];
+        for (int i = 0; i < entry.length; i++) {
+            copy[i] = entry[i].replace(defined, restored);
+        }
+        // DotResourceCache's own key and group for a macro
+        CacheLocator.getCacheAdministrator().put("MACRO_PREFIX" + restored, copy, "VelocityMacroCache");
+        Assert.assertArrayEquals(copy, CacheLocator.getVeloctyResourceCache().getMacro(restored));
+        Assert.assertNull(VelocityUtil.getEngine().getRuntimeServices().getVelocimacro(restored, ""));
     }
 
     /**

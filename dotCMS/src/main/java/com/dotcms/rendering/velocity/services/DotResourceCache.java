@@ -39,6 +39,8 @@ public class DotResourceCache implements ResourceCache, Cachable {
     private static final String MACRO_PREFIX = "MACRO_PREFIX";
     private final Set<String> ignoreGlobalVM;
     public final static String[] MACRO404 = new String[] {"MACRO404"};
+    private static final String MACRO_READ_ONLY = "readOnly";
+    private static final String MACRO_CALLER_SCOPE = "callerScope";
 
 
     public DotResourceCache() {
@@ -67,13 +69,32 @@ public class DotResourceCache implements ResourceCache, Cachable {
         
         
     }
-    public void putMacro(String name, String content) {
+    /**
+     * Stores a macro's text, as {@code #macro} defined it, so a server that has not defined it can restore it.
+     *
+     * @param name the macro's name
+     * @param content the macro's {@code #macro ... #end} text
+     * @param readOnly whether the macro's body runs with nothing editable, decided where it was defined (see
+     *                 {@link com.dotcms.rendering.velocity.util.TemplateEditableObject#definesReadOnlyMacros(String)})
+     */
+    public void putMacro(final String name, final String content, final boolean readOnly) {
         if (name == null || content == null) {
             Logger.warn(this.getClass(), "Cannot add a null macro to cache:" + name + " / " + content);
             return;
         }
-        String[] rw = {name, content};
+        final String[] rw = {name, content, readOnly ? MACRO_READ_ONLY : MACRO_CALLER_SCOPE};
         cache.put(MACRO_PREFIX + name, rw, macroCacheGroup);
+    }
+
+    /**
+     * Tells whether a cached macro must run with nothing editable. An entry with no recorded decision, as servers
+     * before this one stored them, is read-only, since nothing tells where it was defined.
+     *
+     * @param macro an entry {@link #getMacro(String)} returned
+     * @return {@code true} unless the entry records that the macro keeps the caller's scope
+     */
+    public static boolean isReadOnlyMacro(final String[] macro) {
+        return macro.length < 3 || !MACRO_CALLER_SCOPE.equals(macro[2]);
     }
 
     /*

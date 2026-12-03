@@ -22,6 +22,7 @@ package org.apache.velocity.runtime.directive;
 import java.io.IOException;
 import java.io.Writer;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotmarketing.business.CacheLocator;
 import org.apache.velocity.context.InternalContextAdapter;
 import org.apache.velocity.exception.TemplateInitException;
@@ -103,6 +104,10 @@ public class Macro extends Directive
     }
 
     /**
+     * Registers the macro and stores its text in the shared macro cache, with whether it runs with nothing editable
+     * (see {@link TemplateEditableObject#definesReadOnlyMacros(String)}), so a server that knows the macro only from
+     * the cache restores it the way it was defined.
+     *
      * @see org.apache.velocity.runtime.directive.Directive#init(org.apache.velocity.runtime.RuntimeServices, org.apache.velocity.context.InternalContextAdapter, org.apache.velocity.runtime.parser.node.Node)
      */
     public void init(RuntimeServices rs, InternalContextAdapter context,
@@ -119,7 +124,8 @@ public class Macro extends Directive
         String macroName = node.jjtGetChild(0).getFirstTokenImage();
         String macroContent = node.literal();
 
-        CacheLocator.getVeloctyResourceCache().putMacro(macroName,macroContent);
+        CacheLocator.getVeloctyResourceCache().putMacro(macroName, macroContent,
+                TemplateEditableObject.definesReadOnlyMacros(node.getTemplateName()));
     }
     
     /**

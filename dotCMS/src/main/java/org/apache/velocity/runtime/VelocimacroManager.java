@@ -466,9 +466,9 @@ public class VelocimacroManager
 
         /**
          * Builds the entry and the proxy that renders the macro. The proxy runs the body with nothing editable when
-         * the macro was defined while nothing was editable or in a resource built from a stored object, such as a
-         * container or a field (see {@link VelocimacroProxy#setNothingEditable(boolean)} and
-         * {@link TemplateEditableObject#isStoredObjectResource(String)}).
+         * the macro's source calls for it: a stored object's resource, a string run outside a workflow script's
+         * scope, or a cache entry recorded that way (see {@link VelocimacroProxy#setNothingEditable(boolean)} and
+         * {@link TemplateEditableObject#definesReadOnlyMacros(String)}).
          *
          * @param vmName the macro's name
          * @param macro the macro's body
@@ -490,10 +490,9 @@ public class VelocimacroManager
             vp.setArgArray(this.argArray);
             vp.setNodeTree(this.nodeTree);
             vp.setLocation(macro.getLine(), macro.getColumn(), macro.getTemplateName());
-            // Defined by Velocity running with nothing editable (text run through #evaluate, a field's value) or in a
-            // stored object's resource, which may be parsed before any scope is open: its body keeps running that way
-            vp.setNothingEditable(TemplateEditableObject.isNothingEditable()
-                    || TemplateEditableObject.isStoredObjectResource(sourceTemplate));
+            // Decided once, from where the macro's text came from; Macro.init records the same decision in the
+            // shared macro cache so a server that restores the macro from there keeps it
+            vp.setNothingEditable(TemplateEditableObject.definesReadOnlyMacros(sourceTemplate));
             vp.init(rsvc);
         }
         

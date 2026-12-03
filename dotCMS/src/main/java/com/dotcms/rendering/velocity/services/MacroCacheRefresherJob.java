@@ -9,6 +9,7 @@ import com.dotmarketing.portlets.fileassets.business.FileListener;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotmarketing.util.VelocityUtil;
 import com.liferay.util.SystemProperties;
 import io.vavr.control.Try;
@@ -96,10 +97,11 @@ public class MacroCacheRefresherJob implements Runnable, FileListener {
     } // refreshDotVelocityMacros.
 
     /**
-     * Loads the macros a {@code dot_velocity_macros.vtl} file defines. The file is evaluated under its own name, as
-     * a {@code .vtl} file a template parses, so its macros keep the caller's scope when they run: a workflow script
-     * that calls one can still change the content its action processes. {@code parseVelocity} is for stored code and
-     * would leave every macro read-only.
+     * Loads the macros a {@code dot_velocity_macros.vtl} file defines. The file is evaluated as a file read by path,
+     * like a {@code .vtl} file a template parses, so its macros keep the caller's scope when they run: a workflow
+     * script that calls one can still change the content its action processes. {@code parseVelocity} is for stored
+     * code and would leave every macro read-only. A file that is not valid Velocity is logged with its name and
+     * skipped, so the libraries read after it still load.
      *
      * @param fileAsset the {@link FileAsset} holding the macros
      */
@@ -108,8 +110,15 @@ public class MacroCacheRefresherJob implements Runnable, FileListener {
         try (InputStream in = fileAsset.getInputStream()) {
 
             final String velocityCode = IOUtils.toString(in, Charset.defaultCharset());
-            VelocityUtil.getEngine().evaluate(VelocityUtil.getBasicContext(), new StringWriter(),
-                    fileAsset.getFileName(), velocityCode);
+            try (TemplateEditableObject.MacroSource ignored =
+                    TemplateEditableObject.defineMacrosFrom(fileAsset.getFileName())) {
+                VelocityUtil.getEngine().evaluate(VelocityUtil.getBasicContext(), new StringWriter(),
+                        fileAsset.getFileName(), velocityCode);
+            }
+        } catch (RuntimeException e) {
+
+            Logger.error(this, "Could not load the macros in " + fileAsset.getFileName() + " ("
+                    + fileAsset.getIdentifier() + "): " + e.getMessage(), e);
         } catch (IOException e) {
 
             final String msg = "On rendering the macro file asset: " + fileAsset.getIdentifier() + ", msg: " + e.getMessage();

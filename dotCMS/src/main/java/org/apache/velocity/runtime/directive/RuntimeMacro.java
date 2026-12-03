@@ -364,9 +364,10 @@ public class RuntimeMacro extends Directive
                         Context contextForEval = new VelocityContext(context);
                         contextForEval.put(EVALING_MACRO, Boolean.TRUE);
                         // This server knows the macro only from the shared cache, for example because another
-                        // server defined it, so nothing tells who wrote it. As with text run through #evaluate,
-                        // its body runs with nothing editable: defined in this scope, the proxy keeps it.
-                        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                        // server defined it. It is defined here as the defining server decided, read-only or in the
+                        // caller's scope, whatever scope this call runs in (an entry with no decision is read-only).
+                        try (TemplateEditableObject.MacroSource ignored = TemplateEditableObject.defineMacros(
+                                DotResourceCache.isReadOnlyMacro(macroMap))) {
                             VelocityUtil.eval(macroMap[1], contextForEval);
                         }
                         return this.render(context, writer, node);

@@ -22,6 +22,9 @@ public final class TemplateEditableObject implements AutoCloseable {
 
     private static final ThreadLocal<Deque<Object>> SCOPES = new ThreadLocal<>();
 
+    /** Set while a resource's or a cached definition's macros are being defined: whether they are read-only. */
+    private static final ThreadLocal<Boolean> MACRO_SOURCE_READ_ONLY = new ThreadLocal<>();
+
     private boolean closed;
 
     private TemplateEditableObject() {
@@ -88,6 +91,84 @@ public final class TemplateEditableObject implements AutoCloseable {
     public static boolean isNothingEditable() {
         final Deque<Object> scopes = SCOPES.get();
         return scopes != null && scopes.peek() == NONE;
+    }
+
+    /**
+     * Tells whether any scope is open on this thread, editable or not. Outside every scope nothing is editable anyway,
+     * so a read-only macro has nothing to restrict there.
+     *
+     * @return {@code true} if a scope is open
+     */
+    public static boolean isScopeOpen() {
+        return SCOPES.get() != null;
+    }
+
+    /**
+     * Decides, when a macro is defined, whether its body always runs with nothing editable. The answer depends on
+     * where the macro's text came from, never on where it is later called:
+     * <ul>
+     *   <li>A resource dotCMS parses by path decides by the resource (see {@link #defineMacrosFrom(String)}): one
+     *   built from a stored object is read-only; a file, such as a {@code .vtl} or a {@code dot_velocity_macros.vtl}
+     *   library, keeps the caller's scope, whatever scope it happened to be loaded in.</li>
+     *   <li>A macro restored from the shared macro cache gets the decision recorded with it (see
+     *   {@link #defineMacros(boolean)}).</li>
+     *   <li>A string, which cannot say who wrote it, is read-only unless it runs inside a scope that names an object,
+     *   which is how a workflow action runs its own script; this covers field values, {@code #evaluate} text and stored
+     *   code that Java code evaluates outside any workflow.</li>
+     * </ul>
+     *
+     * @param sourceTemplate the name of the template or resource that defines the macro, which may be {@code null}
+     * @return {@code true} if the macro's body must run with nothing editable
+     */
+    public static boolean definesReadOnlyMacros(final String sourceTemplate) {
+        final Boolean recorded = MACRO_SOURCE_READ_ONLY.get();
+        if (recorded != null) {
+            return recorded;
+        }
+        if (isStoredObjectResource(sourceTemplate)) {
+            return true;
+        }
+        final Deque<Object> scopes = SCOPES.get();
+        return scopes == null || scopes.peek() == NONE;
+    }
+
+    /**
+     * Fixes, until the returned handle is closed, whether macros defined on this thread are read-only: used while
+     * a resource read by path is initialised and while a macro is restored from the shared cache.
+     *
+     * @param readOnly {@code true} if the macros defined meanwhile must run with nothing editable
+     * @return the handle that restores the previous decision when closed
+     */
+    public static MacroSource defineMacros(final boolean readOnly) {
+        final Boolean previous = MACRO_SOURCE_READ_ONLY.get();
+        MACRO_SOURCE_READ_ONLY.set(readOnly);
+        return () -> {
+            if (previous == null) {
+                MACRO_SOURCE_READ_ONLY.remove();
+            } else {
+                MACRO_SOURCE_READ_ONLY.set(previous);
+            }
+        };
+    }
+
+    /**
+     * Same as {@link #defineMacros(boolean)}, deciding by the resource that defines the macros: read-only for a
+     * resource built from a stored object, the caller's scope for a file read by path.
+     *
+     * @param resourcePath the path of the resource being initialised
+     * @return the handle that restores the previous decision when closed
+     */
+    public static MacroSource defineMacrosFrom(final String resourcePath) {
+        return defineMacros(isStoredObjectResource(resourcePath));
+    }
+
+    /** Ends a {@link #defineMacros(boolean)} decision; closing it throws nothing. */
+    @FunctionalInterface
+    public interface MacroSource extends AutoCloseable {
+
+        /** Restores the decision that applied before. */
+        @Override
+        void close();
     }
 
     /**
