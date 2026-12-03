@@ -8,6 +8,7 @@ import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.Config;
@@ -161,11 +162,17 @@ public class DotCDNResource {
      */
     private Host resolveHost(final HttpServletRequest request, final String hostId,
             final User user) throws DotDataException, DotSecurityException {
-        if (UtilMethods.isSet(hostId)) {
-            return APILocator.getHostAPI().find(hostId, user, false);
+        final Host host = UtilMethods.isSet(hostId)
+                ? APILocator.getHostAPI().find(hostId, user, false)
+                : Try.of(() -> Host.class.cast(request.getSession().getAttribute(WebKeys.CURRENT_HOST)))
+                        .getOrNull();
+
+        // System Host lookup bypasses HostAPI's usual permission check; session hosts need it too.
+        if (host != null && !APILocator.getPermissionAPI().doesUserHavePermission(
+                host, PermissionAPI.PERMISSION_READ, user, false)) {
+            throw new DotSecurityException("User cannot read the requested CDN site");
         }
-        return Try.of(() -> Host.class.cast(request.getSession().getAttribute(WebKeys.CURRENT_HOST)))
-                .getOrNull();
+        return host;
     }
 
     /**

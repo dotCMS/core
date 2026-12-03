@@ -5,6 +5,7 @@ import com.dotcms.security.apps.AppSecrets;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
+import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
 import io.vavr.control.Try;
 
@@ -24,6 +25,8 @@ public interface DotCDNAPI {
 
         final Optional<AppSecrets> secrets = Try.of(() -> APILocator.getAppsAPI()
                 .getSecrets(CDNConstants.DOT_CDN_APP_KEY, true, host, APILocator.systemUser()))
+                .onFailure(e -> Logger.warn(DotCDNAPI.class,
+                        "Unable to read CDN configuration for host: " + host.getIdentifier(), e))
                 .getOrElse(Optional.empty());
         return secrets.isPresent();
     }

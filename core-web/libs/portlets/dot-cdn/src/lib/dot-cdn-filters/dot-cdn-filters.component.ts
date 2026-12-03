@@ -18,11 +18,13 @@ export interface CdnFilterOption {
     value: string;
 }
 
+const DEFAULT_PRESET = 'last30d';
+
 export const CDN_TIME_PRESETS: CdnFilterOption[] = [
     { label: 'Today', value: 'today' },
     { label: '24h', value: 'last24h' },
     { label: '7d', value: 'last7d' },
-    { label: '30d', value: 'last30d' },
+    { label: '30d', value: DEFAULT_PRESET },
     { label: '90d', value: 'last90d' },
     { label: 'Custom', value: 'custom' }
 ];
@@ -74,7 +76,7 @@ export const CDN_TIME_PRESETS: CdnFilterOption[] = [
 export class DotCdnFiltersComponent {
     readonly presets = CDN_TIME_PRESETS;
     readonly $today = signal<Date>(startOfDay(new Date()));
-    readonly $selectedPreset = model<string>('last30d');
+    readonly $selectedPreset = model<string>(DEFAULT_PRESET);
     readonly $customRange = model<Date[] | null>(null);
     readonly $rangeStart = signal<Date | null>(null);
 
@@ -115,6 +117,8 @@ export class DotCdnFiltersComponent {
     clearDateRange(): void {
         this.$rangeStart.set(null);
         this.$customRange.set(null);
+        this.$selectedPreset.set(DEFAULT_PRESET);
+        this.filterChange.emit(this.resolvePreset(DEFAULT_PRESET));
     }
 
     onCalendarClosed(): void {
@@ -142,7 +146,7 @@ export class DotCdnFiltersComponent {
                     dateTo: today,
                     hourly: false
                 };
-            case 'last30d':
+            case DEFAULT_PRESET:
                 return {
                     dateFrom: format(subDays(new Date(), 30), 'yyyy-MM-dd'),
                     dateTo: today,

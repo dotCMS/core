@@ -33,3 +33,8 @@ Its queue elements carry no site or saved URL metadata, so deleted assets cannot
 be resolved for invalidation. This behavior predates the core migration. A follow-up
 must capture receiver-resolved identifiers, sites, and purge URLs before deletion,
 then invalidate after commit. Tag support alone does not fix this event-contract gap.
+
+Receiver-side identity remapping has the same event-contract limitation: unique-field
+matching can save incoming content under a different identifier and a new inode,
+while the end event retains sender metadata. The follow-up must carry authoritative
+receiver purge targets for remapped content as well as deleted content.
