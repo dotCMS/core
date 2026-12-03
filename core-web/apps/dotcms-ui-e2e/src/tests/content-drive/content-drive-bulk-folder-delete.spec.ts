@@ -177,16 +177,22 @@ test.describe('Content Drive bulk folder delete', () => {
                 // to name the run: if the delete had already finished, the page would correctly
                 // mark nothing and the test would prove nothing, so the next candidate is deleted
                 // instead, and the attempts are reported. The page is checked against whichever
-                // run the listing named, and fails as before if it does not mark it.
+                // run the listing named, and fails as before if it does not mark it. If the
+                // handler itself fails (the listing read, its parsing, or queuing a delete), the
+                // test fails with that error rather than with a claim about the deletes.
                 const listed = adminPage.waitForResponse(
                     (response) => response.url().includes(DRIVE_SEARCH_URL) && response.ok()
                 );
                 let attempts = 0;
-                let failedListingStatus: number | undefined;
                 let resolveListedFolder: (folder: string | undefined) => void = () => undefined;
-                const listedFolder = new Promise<string | undefined>((resolve) => {
+                let rejectListedFolder: (error: unknown) => void = () => undefined;
+                const listedFolder = new Promise<string | undefined>((resolve, reject) => {
                     resolveListedFolder = resolve;
+                    rejectListedFolder = reject;
                 });
+                // Only marks the rejection as handled until the test awaits it: the handler can
+                // reject while the reload is still in progress.
+                listedFolder.catch(() => undefined);
                 await adminPage.route(
                     (url) => url.pathname === ACTIVE_DELETES_URL,
                     async (route) => {
@@ -201,11 +207,11 @@ test.describe('Content Drive bulk folder delete', () => {
                                 const response = await route.fetch();
                                 if (!response.ok()) {
                                     // Not a listing, so it cannot say whether the delete is running.
-                                    // The page gets the answer as it came and no further folder is
-                                    // deleted; the failure below names the status.
-                                    failedListingStatus = response.status();
-                                    await route.fulfill({ response });
-                                    break;
+                                    // No further folder is deleted; the handler fails with the status.
+                                    throw new Error(
+                                        `Precondition not met: the active listing answered HTTP ${response.status()} ` +
+                                            `on attempt ${attempts}, so it could not say whether the delete was running`
+                                    );
                                 }
                                 const body = await response.json();
                                 const running = listsRunningDelete(body, `/${name}/${folder}/`);
@@ -215,8 +221,10 @@ test.describe('Content Drive bulk folder delete', () => {
                                     break;
                                 }
                             }
-                        } finally {
                             resolveListedFolder(found);
+                        } catch (error) {
+                            await route.abort().catch(() => undefined);
+                            rejectListedFolder(error);
                         }
                     },
                     { times: 1 }
@@ -232,12 +240,6 @@ test.describe('Content Drive bulk folder delete', () => {
                     type: 'delete attempts',
                     description: `${attempts} of ${RELOAD_CANDIDATES.length}`
                 });
-                if (failedListingStatus !== undefined) {
-                    throw new Error(
-                        `Precondition not met: the active listing answered HTTP ${failedListingStatus} ` +
-                            `on attempt ${attempts}, so it could not say whether the delete was running`
-                    );
-                }
                 if (folder === undefined) {
                     throw new Error(
                         `Precondition not met: each of ${attempts} deletes had finished before the ` +
