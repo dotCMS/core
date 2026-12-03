@@ -41,7 +41,7 @@ Infrastructure Request Flow:
                                 │                   └─────────────────────┘
                                 ▼
                     ✅ Port validation (8090 vs 8080)
-                    ✅ Proxy header support  
+                    ✅ Decided on the accepting connector
                     ✅ Filter chain bypass for performance
 ```
 
@@ -422,7 +422,6 @@ The infrastructure monitoring system cannot use the standard WebInterceptor patt
 
 #### **2. Security Requirements**
 - **Port Validation**: WebInterceptors cannot access source port information
-- **Proxy Headers**: No access to proxy forwarding headers for Docker/Kubernetes
 - **Management Isolation**: Cannot enforce port-based access control
 
 #### **3. Reliability Requirements**
@@ -537,7 +536,7 @@ log4j.logger.com.dotcms.management.servlet.AbstractManagementServlet=DEBUG
 | **Zero Magic Strings** | Centralized constants hierarchy | **100% type safety** |
 | **Port-Based Security** | Dedicated management port (8090) | **Complete isolation** |
 | **High Performance** | Filter chain bypass | **Sub-5ms responses** |
-| **Docker Support** | Proxy header validation | **Container-ready** |
+| **Docker Support** | Port mapping to the management connector | **Container-ready** |
 | **Extensible Design** | Constants + servlet pattern | **Easy service addition** |
 
 ### **Operational Benefits**
