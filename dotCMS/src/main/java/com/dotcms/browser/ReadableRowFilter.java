@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
  * Keeps the export rows a user can read.
  * <p>
  * Readability is decided by the Drive listing's own permission step
- * ({@link BrowserAPIImpl#loadReadableContentlets}): the rows' contentlets are loaded in parallel
+ * ({@link BrowserAPI#loadReadableContentlets}): the rows' contentlets are loaded in parallel
  * and filtered with {@code PermissionAPI.filterCollection}. That covers individual and inherited
  * permissions, inheritance that was never computed, and the CMS Owner, so an export keeps exactly
  * what the listing shows for the same user.
@@ -24,13 +24,13 @@ public class ReadableRowFilter {
     /** Rows per call to the listing's permission step. */
     static final int CHUNK_SIZE = 500;
 
-    private final BrowserAPIImpl listing;
+    private final BrowserAPI listing;
 
     /**
-     * Creates a filter that uses the Drive listing's permission step.
+     * Creates a filter that uses the permission step of the registered {@link BrowserAPI}.
      */
     public ReadableRowFilter() {
-        this(new BrowserAPIImpl());
+        this(APILocator.getBrowserAPI());
     }
 
     /**
@@ -39,7 +39,7 @@ public class ReadableRowFilter {
      *
      * @param listing the listing whose permission step decides readability
      */
-    ReadableRowFilter(final BrowserAPIImpl listing) {
+    ReadableRowFilter(final BrowserAPI listing) {
         this.listing = listing;
     }
 

@@ -344,4 +344,24 @@ public interface BrowserAPI {
 	List<Treeable> getFolderContentList(BrowserQuery browserQuery, boolean respectFrontEndRoles) throws DotSecurityException, DotDataException;
 
 
+
+    /**
+     * The Drive listing's permission step: loads the given contentlet versions in parallel and
+     * keeps the ones {@code user} can read, with {@code PermissionAPI.filterCollection}. The Content
+     * Drive export uses it too, so an export keeps exactly what the listing shows.
+     *
+     * @param inodes               the contentlet versions to check, in the order to keep
+     * @param user                 the {@link User} reading them
+     * @param respectFrontEndRoles whether front-end roles apply
+     * @param failOnError          {@code true} to throw when a batch fails to load or times out;
+     *                             {@code false} to skip it, as the listing does
+     * @return the readable contentlets, in input order; missing inodes are skipped
+     * @throws DotDataException     if a batch fails with {@code failOnError}, or a permission
+     *                              lookup fails at the data layer
+     * @throws DotSecurityException if a security boundary is violated during filtering
+     */
+    List<Contentlet> loadReadableContentlets(List<String> inodes, User user,
+            boolean respectFrontEndRoles, boolean failOnError)
+            throws DotDataException, DotSecurityException;
+
 }

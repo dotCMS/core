@@ -1981,8 +1981,11 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 			} catch (final Exception p) {
                 final String errorMsg = String.format("An error occurred when exporting contents of type '%s' [%s] to" +
                         " CSV file '%s': %s", contentType.name(), contentTypeInode, csvFileName, p.getMessage());
+                // The cause stays in the log: it can name a server path or a database error
+                final String userMsg = String.format("An error occurred when exporting contents of type '%s' to" +
+                        " CSV file '%s'. Please check the server logs for details.", contentType.name(), csvFileName);
                 final SystemMessageBuilder systemMessageBuilder = new SystemMessageBuilder();
-                final SystemMessage systemMessage = systemMessageBuilder.setMessage(errorMsg).setType(MessageType
+                final SystemMessage systemMessage = systemMessageBuilder.setMessage(userMsg).setType(MessageType
                         .SIMPLE_MESSAGE).setSeverity(MessageSeverity.ERROR).setLife(10000).create();
                 SystemMessageEventUtil.getInstance().pushMessage(systemMessage, ImmutableList.of(user.getUserId()));
                 Logger.error(this, errorMsg, p);

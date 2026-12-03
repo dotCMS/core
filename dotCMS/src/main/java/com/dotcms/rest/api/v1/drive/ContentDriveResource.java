@@ -17,6 +17,7 @@ import com.dotmarketing.util.Logger;
 import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
@@ -175,6 +176,20 @@ public class ContentDriveResource {
         @ApiResponse(responseCode = "200",
                 description = "The export file: one CSV in filter mode or for a one-type selection, "
                         + "otherwise a zip of CSVs",
+                headers = {
+                    @Header(name = "Content-Disposition",
+                            description = "attachment, with the file name: "
+                                    + "`<ContentType>_contents_<M_d_yyyy>.csv` for one CSV, "
+                                    + "`<SiteName>_export_<M_d_yyyy>.zip` for a zip",
+                            schema = @Schema(type = "string")),
+                    @Header(name = "X-Export-Contentlets",
+                            description = "The number of rows written, across every CSV",
+                            schema = @Schema(type = "integer")),
+                    @Header(name = "X-Export-Files",
+                            description = "The number of CSV files written: 1 for a CSV, the CSVs "
+                                    + "inside a zip",
+                            schema = @Schema(type = "integer"))
+                },
                 content = {
                     @Content(mediaType = "text/csv",
                             schema = @Schema(type = "string", format = "binary")),

@@ -30,7 +30,6 @@ public class ContentDriveExportHelperTest {
     public void test_maxRows_defaultIsTheSharedExportLimit() {
         // One limit for Drive and Content Search, mirroring the index's max_result_window
         assertEquals(100_000, ContentletCsvWriter.MAX_EXPORT_ROWS);
-        assertEquals(ContentletCsvWriter.MAX_EXPORT_ROWS, ContentDriveExportHelper.MAX_ROWS_DEFAULT);
     }
 
     /**

@@ -54,6 +54,11 @@ public class ExportFileBuilder {
      * {@link #ABANDONED_AGE}, so an export whose file waits long for a slow client is not cut off;
      * a file no export holds any more, such as one left by a crash, is a leftover after
      * {@link #LEFTOVER_AGE}.
+     * <p>
+     * The hold is per node: this set lives in this JVM, while the directory sits under the asset
+     * temp path that cluster nodes may share. Another node's sweep does not see it and keeps a held
+     * file only for {@link #LEFTOVER_AGE}. That covers a file while it is written, since its
+     * modification time keeps moving, but not a send to a slow client that outlasts the hour.
      */
     private static final Set<Path> ACTIVE = ConcurrentHashMap.newKeySet();
 

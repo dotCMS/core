@@ -10757,6 +10757,24 @@ paths:
                 format: binary
           description: "The export file: one CSV in filter mode or for a one-type\
             \ selection, otherwise a zip of CSVs"
+          headers:
+            Content-Disposition:
+              description: "attachment, with the file name: `<ContentType>_contents_<M_d_yyyy>.csv`\
+                \ for one CSV, `<SiteName>_export_<M_d_yyyy>.zip` for a zip"
+              schema:
+                type: string
+              style: simple
+            X-Export-Contentlets:
+              description: "The number of rows written, across every CSV"
+              schema:
+                type: integer
+              style: simple
+            X-Export-Files:
+              description: "The number of CSV files written: 1 for a CSV, the CSVs\
+                \ inside a zip"
+              schema:
+                type: integer
+              style: simple
         "204":
           description: Nothing readable matched the request; no file
         "400":

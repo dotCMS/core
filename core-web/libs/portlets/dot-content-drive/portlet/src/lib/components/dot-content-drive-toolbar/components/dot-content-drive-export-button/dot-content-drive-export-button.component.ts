@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 
 import { MessageService } from 'primeng/api';
@@ -38,7 +38,8 @@ import { isFolder } from '../../../../utils/functions';
 @Component({
     selector: 'dot-content-drive-export-button',
     imports: [ButtonModule],
-    templateUrl: './dot-content-drive-export-button.component.html'
+    templateUrl: './dot-content-drive-export-button.component.html',
+    changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotContentDriveExportButtonComponent {
     readonly #store = inject(DotContentDriveStore);

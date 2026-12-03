@@ -94,6 +94,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -689,7 +690,8 @@ public class BrowserAPIImpl implements BrowserAPI {
      *                              lookup fails at the data layer
      * @throws DotSecurityException if a security boundary is violated during filtering
      */
-    List<Contentlet> loadReadableContentlets(final List<String> inodes, final User user,
+    @Override
+    public List<Contentlet> loadReadableContentlets(final List<String> inodes, final User user,
             final boolean respectFrontEndRoles, final boolean failOnError)
             throws DotDataException, DotSecurityException {
         return permissionAPI.filterCollection(findContentletsInParallel(inodes, failOnError),
@@ -1821,12 +1823,13 @@ public class BrowserAPIImpl implements BrowserAPI {
 
             for (CompletableFuture<List<Contentlet>> future : futures) {
                 try {
-                    List<Contentlet> chunkContentlets = future.get();
-                    allContentlets.addAll(chunkContentlets);
-                } catch (Exception e) {
+                    allContentlets.addAll(future.get());
+                } catch (final ExecutionException | CancellationException e) {
+                    // A failed chunk does not flag the thread as interrupted; a real interrupt
+                    // reaches the InterruptedException branch below
                     Logger.warn(this, "Failed to get result from contentlet chunk future: " + e.getMessage());
-                    Thread.currentThread().interrupt();
                     if (failOnError) {
+                        cancelOutstanding(futures);
                         throw new DotDataException(e.getMessage(), e);
                     }
                 }
@@ -1840,16 +1843,19 @@ public class BrowserAPIImpl implements BrowserAPI {
         } catch (InterruptedException e) {
             Logger.error(this, "Parallel contentlet loading interrupted: " + e.getMessage(), e);
             Thread.currentThread().interrupt();
+            cancelOutstanding(futures);
             if (failOnError) {
                 throw new DotDataException(e.getMessage(), e);
             }
         } catch (ExecutionException e) {
             Logger.error(this, "Parallel contentlet loading execution error: " + e.getMessage(), e);
+            cancelOutstanding(futures);
             if (failOnError) {
                 throw new DotDataException(e.getMessage(), e);
             }
         } catch (TimeoutException e) {
             Logger.error(this, "Parallel contentlet loading timed out: " + e.getMessage(), e);
+            cancelOutstanding(futures);
             if (failOnError) {
                 throw new DotDataException(e.getMessage(), e);
             }
