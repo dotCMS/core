@@ -506,27 +506,35 @@ public class BundleResource {
 	 */
 	private void checkCanReadBundle(final Bundle bundle, final User user, final String entryPoint)
 			throws DotDataException {
-		if (!isListedAsPublishingJob(bundle.getId())) {
-			checkCanModifyBundle(bundle, user, entryPoint);
+		try {
+			this.bundleAPI.checkCanAccessBundle(bundle, user);
+		} catch (final DotSecurityException e) {
+			Logger.warn(this, String.format(
+					"%s refused for user '%s' on bundle '%s': only the bundle owner or a CMS Administrator may use it",
+					entryPoint, user.getUserId(), bundle.getId()));
+			throw new ForbiddenException(e, e.getMessage());
 		}
 	}
 
 	/**
-	 * Tells whether the bundle is listed as a publishing job. The jobs listing draws from the same
-	 * two records: an audit record, written once the publisher picks the bundle up, or queue rows
-	 * that carry a publish date, written when a bundle with assets is pushed.
+	 * Makes sure an upload may be stored under the given bundle id: a file named after a bundle
+	 * that exists here and has not been sent is only accepted from its owner or a CMS
+	 * Administrator (see {@link BundleAPI#checkCanUploadBundle(String, User)}).
 	 *
-	 * @param bundleId the bundle id
-	 * @return {@code true} when the bundle has an audit record or a dated queue row
-	 * @throws DotDataException if either record cannot be read
+	 * @param bundleId the id the upload would be stored under
+	 * @param user     the user uploading
+	 * @throws DotDataException   if the bundle, its job records or the user's roles cannot be read
+	 * @throws ForbiddenException if the id belongs to a bundle the user may not access
 	 */
-	private boolean isListedAsPublishingJob(final String bundleId) throws DotDataException {
+	private void checkCanUploadBundle(final String bundleId, final User user)
+			throws DotDataException {
 		try {
-			return null != PublishAuditAPI.getInstance().getPublishAuditStatus(bundleId, 0)
-					|| PublisherAPIImpl.getInstance().getQueueElementsByBundleId(bundleId).stream()
-							.anyMatch(element -> null != element.getPublishDate());
-		} catch (final DotPublisherException e) {
-			throw new DotDataException(e.getMessage(), e);
+			this.bundleAPI.checkCanUploadBundle(bundleId, user);
+		} catch (final DotSecurityException e) {
+			Logger.warn(this, String.format(
+					"Bundle upload refused for user '%s' on bundle '%s': only the bundle owner or a CMS Administrator may use it",
+					user.getUserId(), bundleId));
+			throw new ForbiddenException(e, e.getMessage());
 		}
 	}
 
@@ -1111,7 +1119,9 @@ public class BundleResource {
     /**
      * Receives a bundle file and processes it right away. The caller needs access to the
      * publishing queue, through either the legacy or the new portlet; if the bundle carries plugins
-     * the caller also needs access to the plugins portlet.
+     * the caller also needs access to the plugins portlet. A file named after a bundle that exists
+     * here and has not been sent is refused with 403 unless the caller owns that bundle or is a CMS
+     * Administrator, before anything is written.
      *
      * @param request   The current request.
      * @param response  The current response.
@@ -1153,12 +1163,14 @@ public class BundleResource {
 
                 final String bundleName = BundlerUtil.sanitizeBundleName(fileName);
                 final String bundlePath = ConfigUtils.getBundlePath() + File.separator;
+                final String bundleFolder = bundleName.substring(0, bundleName.indexOf(".tar.gz"));
+
+                this.checkCanUploadBundle(bundleFolder, initData.getUser());
 
                 FileUtil.writeToFile(inputStream, bundlePath + bundleName);
 
                 this.checkPluginAccess(initData.getUser(), new File(bundlePath + bundleName));
 
-                final String bundleFolder = bundleName.substring(0, bundleName.indexOf(".tar.gz"));
                 final String endpointId   = initData.getUser().getUserId();
                 response.setContentType("text/html; charset=utf-8");
                 PublishAuditStatus previousStatus = PublishAuditAPI
@@ -1173,7 +1185,7 @@ public class BundleResource {
 
                 return Response.ok(ImmutableMap.of("bundleName", bundleName, "status", finalStatus))
                         .build();
-            } catch (IOException e) {
+            } catch (IOException | DotDataException e) {
                 Logger.error(this, "Unable to import Bundle", e);
                 throw new ServerErrorException("Unable to import Bundle", Response.Status.INTERNAL_SERVER_ERROR, e);
             }
@@ -1186,7 +1198,9 @@ public class BundleResource {
     /**
      * Receives a bundle file and processes it in the background. The caller needs access to the
      * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
-     * to the plugins portlet.
+     * to the plugins portlet. A file named after a bundle that exists here and has not been sent is
+     * refused with 403 unless the caller owns that bundle or is a CMS Administrator, before
+     * anything is written.
      *
      * @param request       The current request.
      * @param response      The current response.
@@ -1225,12 +1239,20 @@ public class BundleResource {
 
                 final String bundleName = BundlerUtil.sanitizeBundleName(fileName);
                 final String bundlePath = ConfigUtils.getBundlePath() + File.separator;
+                final String bundleFolder = bundleName.substring(0, bundleName.indexOf(".tar.gz"));
+
+                try {
+                    this.checkCanUploadBundle(bundleFolder, initData.getUser());
+                } catch (final ForbiddenException e) {
+                    asyncResponse.resume(ExceptionMapperUtil.createResponse("", e.getMessage(),
+                            Response.Status.FORBIDDEN));
+                    return;
+                }
 
                 FileUtil.writeToFile(inputStream, bundlePath + bundleName);
 
                 this.checkPluginAccess(initData.getUser(), new File(bundlePath + bundleName));
 
-                final String bundleFolder = bundleName.substring(0, bundleName.indexOf(".tar.gz"));
                 final String endpointId = initData.getUser().getUserId();
                 response.setContentType("text/html; charset=utf-8");
                 final PublishAuditStatus previousStatus = PublishAuditAPI
@@ -1261,7 +1283,7 @@ public class BundleResource {
                 }
 
                 return;
-            } catch (IOException e) {
+            } catch (IOException | DotDataException e) {
                 Logger.error(this, "Unable to import Bundle", e);
                 asyncResponse.resume(ExceptionMapperUtil.createResponse(e, Response.Status.INTERNAL_SERVER_ERROR));
             }

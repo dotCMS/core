@@ -478,7 +478,11 @@ public class RemotePublishAjaxAction extends AjaxAction {
     }
 
     /**
-     * Publish a given Bundle file
+     * Receives a bundle file and publishes it. The action is off unless
+     * {@code ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT} is set; uploads go to {@code /api/bundle/sync}
+     * instead. The caller needs the publishing queue portlet, and a file named after a bundle that
+     * exists here and has not been sent is refused with 403 unless the caller owns that bundle or
+     * is a CMS Administrator, before anything is written.
      *
      * @param request  HttpRequest
      * @param response HttpResponse
@@ -489,6 +493,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
         if(!Config.getBooleanProperty("ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT", false)){
             response.getWriter().println("Endpoint disabled, POST your bundle to: /api/bundle/sync or set DOT_ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT=true to use this old endpoint.");
+            return;
         }
 
 
@@ -520,6 +525,16 @@ public class RemotePublishAjaxAction extends AjaxAction {
             String endpointId = getUser().getUserId();
             response.setContentType( "text/html; charset=utf-8" );
 
+            try {
+                APILocator.getBundleAPI().checkCanUploadBundle(bundleFolder, getUser());
+            } catch (final DotSecurityException e) {
+                Logger.warn(RemotePublishAjaxAction.class, String.format(
+                        "Bundle upload refused for user '%s' on bundle '%s': only the bundle owner or a CMS Administrator may use it",
+                        endpointId, bundleFolder));
+                response.sendError(HttpServletResponse.SC_FORBIDDEN);
+                return;
+            }
+
             // Write file on FS
             FileUtil.writeToFile( bundle, bundlePath + bundleName );
 
@@ -540,7 +555,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
             out.print( "<html><head><script>isLoaded = true;</script></head><body><textarea>{'status':'success'}</textarea></body></html>" );
 
-        } catch ( DotPublisherException e ) {
+        } catch ( DotPublisherException | DotDataException e ) {
             Logger.error(this, String.format("An error occurred when uploading bundle '%s'", bundleName), e);
             out.print( "<html><head><script>isLoaded = true;</script></head><body><textarea>{'status':'error'}</textarea></body></html>" );
         }

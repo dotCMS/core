@@ -53,6 +53,7 @@ import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.business.DotCacheException;
 import com.dotmarketing.business.RoleAPI;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.UUIDGenerator;
@@ -66,19 +67,23 @@ import org.glassfish.jersey.media.multipart.FormDataMultiPart;
 import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.ErrorCollector;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.container.AsyncResponse;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.Response.Status;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -86,6 +91,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static com.dotcms.util.CollectionsUtils.list;
+import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.nullValue;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -94,6 +101,9 @@ public class BundleResourceTest {
 
     @ClassRule
     public static final ApiTokenTestUtils TOKEN_UTILS = new ApiTokenTestUtils();
+
+    @Rule
+    public final ErrorCollector collector = new ErrorCollector();
 
     private static BundleResource bundleResource;
     private static User adminUser;
@@ -123,7 +133,10 @@ public class BundleResourceTest {
         createdUsers.clear();
         for (final String bundleId : createdBundleIds) {
             Try.run(() -> APILocator.getPublishAuditAPI().deletePublishAuditStatus(bundleId));
+            Try.run(() -> new DotConnect().setSQL("DELETE FROM publishing_queue WHERE bundle_id = ?")
+                    .addParam(bundleId).loadResult());
             Try.run(() -> APILocator.getBundleAPI().deleteBundleAndDependencies(bundleId, adminUser));
+            Try.run(() -> Files.deleteIfExists(archiveOf(bundleId).toPath()));
         }
         createdBundleIds.clear();
         for (final Layout layout : createdLayouts) {
@@ -851,6 +864,267 @@ public class BundleResourceTest {
 
         assertThrows(SecurityException.class, () -> bundleResource.uploadBundleSync(
                 mockRequestFor(user), response, multipart));
+    }
+
+    /**
+     * Given: a generated bundle that has not been sent, owned by one user
+     * When:  another back-end user who has only the new Publishing Queue portlet uploads a file
+     *        named after that bundle's id to the synchronous upload endpoint
+     * Then:  403, the owner's archive is unchanged, no audit record is created for the bundle,
+     *        and the uploader still cannot read or download it
+     */
+    @Test
+    public void test_uploadBundleSync_namedAfterUnsentBundleOfAnotherUser_isForbiddenAndChangesNothing()
+            throws Exception {
+        final Bundle bundle = newGeneratedUnsentBundle(newPublishingQueueUser());
+        final User otherUser = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final byte[] archiveBefore = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
+        foreignBundleId(otherUser);
+
+        final int status = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                mockRequestFor(otherUser), response,
+                uploadOf(bundle.getId() + ".tar.gz", foreignArchive))));
+
+        checkUploadChangedNothing(status, bundle, archiveBefore, otherUser);
+    }
+
+    /**
+     * Given: a generated bundle that has not been sent, owned by one user
+     * When:  another back-end user who has the legacy Publishing Queue portlet uploads a file
+     *        named after that bundle's id to the asynchronous upload endpoint
+     * Then:  403, the owner's archive is unchanged, no audit record is created for the bundle,
+     *        and the uploader still cannot read or download it
+     */
+    @Test
+    public void test_uploadBundleAsync_namedAfterUnsentBundleOfAnotherUser_isForbiddenAndChangesNothing()
+            throws Exception {
+        final Bundle bundle = newGeneratedUnsentBundle(newPublishingQueueUser());
+        final User otherUser = newPublishingQueueUser();
+        final byte[] archiveBefore = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
+        foreignBundleId(otherUser);
+
+        final int status = uploadAsync(otherUser,
+                uploadOf(bundle.getId() + ".tar.gz", foreignArchive));
+
+        checkUploadChangedNothing(status, bundle, archiveBefore, otherUser);
+    }
+
+    /**
+     * Given: a generated bundle that has not been sent, owned by a back-end user who has only the
+     *        new Publishing Queue portlet
+     * When:  the owner uploads its archive back through the synchronous upload endpoint
+     * Then:  200, and the bundle is received
+     */
+    @Test
+    public void test_uploadBundleSync_ownUnsentBundle_isAccepted() throws Exception {
+        final User owner = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final Bundle bundle = newGeneratedUnsentBundle(owner);
+        final byte[] archive = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
+
+        final Response resp = bundleResource.uploadBundleSync(mockRequestFor(owner), response,
+                uploadOf(bundle.getId() + ".tar.gz", archive));
+
+        assertEquals(Status.OK.getStatusCode(), resp.getStatus());
+        assertNotNull(APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()));
+    }
+
+    /**
+     * Given: a bundle archive generated elsewhere, whose id does not exist on this server
+     * When:  a back-end user who has only the new Publishing Queue portlet uploads it through the
+     *        synchronous upload endpoint
+     * Then:  200, the archive is stored under its id and the bundle is listed with an audit record
+     */
+    @Test
+    public void test_uploadBundleSync_bundleIdUnknownHere_isReceived() throws Exception {
+        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final String bundleId = foreignBundleId(user);
+
+        final Response resp = bundleResource.uploadBundleSync(mockRequestFor(user), response,
+                uploadOf(bundleId + ".tar.gz", foreignArchive));
+
+        assertEquals(Status.OK.getStatusCode(), resp.getStatus());
+        assertTrue(archiveOf(bundleId).isFile());
+        assertNotNull(APILocator.getPublishAuditAPI().getPublishAuditStatus(bundleId));
+    }
+
+    /**
+     * Given: a bundle archive generated elsewhere, whose id does not exist on this server
+     * When:  a back-end user who has the legacy Publishing Queue portlet uploads it through the
+     *        asynchronous upload endpoint
+     * Then:  200, the archive is stored under its id and the bundle is listed with an audit record
+     */
+    @Test
+    public void test_uploadBundleAsync_bundleIdUnknownHere_isReceived() throws Exception {
+        final User user = newPublishingQueueUser();
+        final String bundleId = foreignBundleId(user);
+
+        final int status = uploadAsync(user, uploadOf(bundleId + ".tar.gz", foreignArchive));
+
+        assertEquals(Status.OK.getStatusCode(), status);
+        assertTrue(archiveOf(bundleId).isFile());
+        assertNotNull(APILocator.getPublishAuditAPI().getPublishAuditStatus(bundleId));
+    }
+
+    /**
+     * Given: a bundle owned by one user that has a queue row with a publish date and no audit
+     *        record yet, as right after a push of a bundle with assets
+     * When:  another back-end user with the Publishing Queue lists its assets
+     * Then:  200, because the bundle is listed as a publishing job
+     */
+    @Test
+    public void test_getPublishQueueElements_bundleOfAnotherUserWithDatedQueueRow_isAllowed()
+            throws Exception {
+        final Bundle bundle = newUnsentBundle(newBackendUser());
+        insertQueueRow(bundle.getId(), new Date());
+
+        final Response resp = bundleResource.getPublishQueueElements(bundle.getId(), null,
+                mockRequestFor(newPublishingQueueUser()), response);
+
+        assertEquals(Status.OK.getStatusCode(), resp.getStatus());
+    }
+
+    /**
+     * Given: a bundle owned by one user that has a queue row without a publish date, as after an
+     *        asset is added to a bundle that has not been pushed
+     * When:  another back-end user with the Publishing Queue lists its assets
+     * Then:  403, because the bundle is not listed as a publishing job
+     */
+    @Test
+    public void test_getPublishQueueElements_bundleOfAnotherUserWithUndatedQueueRow_isForbidden()
+            throws Exception {
+        final Bundle bundle = newUnsentBundle(newBackendUser());
+        insertQueueRow(bundle.getId(), null);
+        final User otherUser = newPublishingQueueUser();
+
+        assertThrows(ForbiddenException.class, () -> bundleResource.getPublishQueueElements(
+                bundle.getId(), null, mockRequestFor(otherUser), response));
+    }
+
+    /**
+     * Adds one publishing queue row for the bundle, with the given publish date (or none).
+     */
+    private static void insertQueueRow(final String bundleId, final Date publishDate)
+            throws DotDataException {
+        new DotConnect().setSQL("INSERT INTO publishing_queue (operation, asset, language_id,"
+                        + " entered_date, publish_date, type, bundle_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+                .addParam(1L)
+                .addParam(UUIDGenerator.generateUuid())
+                .addParam(1L)
+                .addParam(new Date())
+                .addParam(publishDate)
+                .addParam("contentlet")
+                .addParam(bundleId)
+                .loadResult();
+    }
+
+    /** The archive bytes of the last bundle made by {@link #foreignBundleId(User)}. */
+    private byte[] foreignArchive;
+
+    /**
+     * Generates an empty bundle owned by the given user, keeps its archive bytes in
+     * {@link #foreignArchive}, and then removes the bundle and its archive, as if the archive had
+     * been generated on another server.
+     *
+     * @return the id of the removed bundle
+     */
+    private String foreignBundleId(final User owner) throws Exception {
+        final Bundle bundle = newGeneratedUnsentBundle(owner);
+        final File archive = archiveOf(bundle.getId());
+        foreignArchive = Files.readAllBytes(archive.toPath());
+        APILocator.getBundleAPI().deleteBundle(bundle.getId());
+        Files.deleteIfExists(archive.toPath());
+        return bundle.getId();
+    }
+
+    /**
+     * Checks, collecting every failure, that an upload over another user's unsent bundle was
+     * refused and left the bundle as it was.
+     */
+    private void checkUploadChangedNothing(final int uploadStatus, final Bundle bundle,
+            final byte[] archiveBefore, final User uploader) throws Exception {
+        collector.checkThat("the upload is refused", uploadStatus,
+                is(Status.FORBIDDEN.getStatusCode()));
+        collector.checkThat("the owner's archive is unchanged",
+                Arrays.equals(archiveBefore, Files.readAllBytes(archiveOf(bundle.getId()).toPath())),
+                is(true));
+        collector.checkThat("no audit record is created for the bundle",
+                APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()), nullValue());
+        collector.checkThat("the uploader still cannot download the bundle",
+                bundleResource.downloadBundle(mockRequestFor(uploader), response, bundle.getId())
+                        .getStatus(), is(Status.FORBIDDEN.getStatusCode()));
+        collector.checkThat("the uploader still cannot read the bundle",
+                statusOf(Try.of(() -> bundleResource.getPublishQueueElements(bundle.getId(), null,
+                        mockRequestFor(uploader), response))),
+                is(Status.FORBIDDEN.getStatusCode()));
+    }
+
+    /**
+     * The HTTP status of a resource call: the response's, or the one its exception maps to.
+     */
+    private static int statusOf(final Try<Response> call) {
+        if (call.isSuccess()) {
+            return call.get().getStatus();
+        }
+        if (call.getCause() instanceof javax.ws.rs.WebApplicationException) {
+            return ((javax.ws.rs.WebApplicationException) call.getCause()).getResponse().getStatus();
+        }
+        throw new AssertionError("Unexpected failure: " + call.getCause(), call.getCause());
+    }
+
+    /**
+     * Calls the asynchronous upload endpoint as the given user and waits for its response.
+     *
+     * @return the HTTP status it resumed with
+     */
+    private static int uploadAsync(final User user, final FormDataMultiPart multipart)
+            throws Exception {
+        final CompletableFuture<Object> resumed = new CompletableFuture<>();
+        final AsyncResponse asyncResponse = new MockAsyncResponse(resumed::complete,
+                resumed::complete);
+        bundleResource.uploadBundleAsync(mockRequestFor(user), response, asyncResponse, multipart);
+        final Object result = resumed.get(60, TimeUnit.SECONDS);
+        if (result instanceof Response) {
+            return ((Response) result).getStatus();
+        }
+        throw new AssertionError("Unexpected failure: " + result);
+    }
+
+    /**
+     * An upload of one file with the given name and content.
+     */
+    private static FormDataMultiPart uploadOf(final String fileName, final byte[] content) {
+        final BodyPart bodyPart = mock(BodyPart.class);
+        when(bodyPart.getEntity()).thenReturn(new ByteArrayInputStream(content));
+        final ContentDisposition meta = mock(ContentDisposition.class);
+        when(bodyPart.getContentDisposition()).thenReturn(meta);
+        when(meta.getFileName()).thenReturn(fileName);
+        final FormDataMultiPart multipart = mock(FormDataMultiPart.class);
+        when(multipart.getBodyParts()).thenReturn(list(bodyPart));
+        return multipart;
+    }
+
+    /**
+     * Creates a bundle that has not been sent, owned by the given user, and generates its archive.
+     * The test filter it needs is dropped afterwards by reloading the filters dotCMS ships, which
+     * later uploads use to receive bundles.
+     */
+    private static Bundle newGeneratedUnsentBundle(final User owner) throws DotDataException {
+        final Bundle bundle = newUnsentBundle(owner);
+        createFilter();
+        try {
+            bundle.setOperation(PushPublisherConfig.Operation.PUBLISH.ordinal());
+            APILocator.getBundleAPI().generateTarGzipBundleFile(bundle);
+        } finally {
+            PublisherAPIImpl.class.cast(APILocator.getPublisherAPI()).init();
+        }
+        return bundle;
+    }
+
+    /**
+     * The archive a bundle id is stored under in the bundles directory.
+     */
+    private static File archiveOf(final String bundleId) {
+        return new File(ConfigUtils.getBundlePath(), bundleId + ".tar.gz");
     }
 
     /**
