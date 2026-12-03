@@ -480,6 +480,24 @@ public class QuartzUtils {
 	 * @throws ClassNotFoundException when the job class is not on the classpath
 	 */
 	public static void scheduleTask(final ScheduledTask job) throws SchedulerException, ParseException, ClassNotFoundException {
+		scheduleTask(job, false);
+	}
+
+	/**
+	 * Schedules the given job as {@link #scheduleTask(ScheduledTask)} does, or, when
+	 * {@code createOnly} is set, only creates it: the job and its trigger are then stored in one
+	 * insert-only call, and a job of the same name and group, even one stored a moment earlier by
+	 * another save, is left as it was.
+	 *
+	 * @param job the job to save
+	 * @param createOnly {@code true} to refuse to save over an existing job
+	 * @throws org.quartz.ObjectAlreadyExistsException when {@code createOnly} is set and the job exists
+	 * @throws SchedulerException when the schedule never fires, or Quartz cannot store the job
+	 * @throws ParseException when the cron expression is not valid
+	 * @throws ClassNotFoundException when the job class is not on the classpath
+	 */
+	public static void scheduleTask(final ScheduledTask job, final boolean createOnly)
+			throws SchedulerException, ParseException, ClassNotFoundException {
 
 		final Scheduler scheduler = getScheduler();
 
@@ -496,7 +514,7 @@ public class QuartzUtils {
 		final Date startDate = job.getStartDate();
 		final Date endDate = job.getEndDate();
 
-		if ((jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
+		if (createOnly || (jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
 			jobDetail = new JobDetail(jobName, jobGroup, Class.forName(job.getJavaClassName()));
 			isNew = true;
 		} else {

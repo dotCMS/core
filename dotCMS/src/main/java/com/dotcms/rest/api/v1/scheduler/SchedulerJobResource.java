@@ -148,10 +148,11 @@ public class SchedulerJobResource {
         if (!UtilMethods.isSet(jobName) || characters(jobName + "_trigger") > NAME_LIMIT) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJobName");
         }
+        // An early answer only: the create-only save is what keeps a concurrent create from overwriting
         if (exists(jobName, user)) {
             throw refused(Response.Status.CONFLICT, user, "message.Scheduler.jobAlreadyExists");
         }
-        return save(jobName, form, user);
+        return save(jobName, form, user, true);
     }
 
     /**
@@ -210,7 +211,7 @@ public class SchedulerJobResource {
         if (characters(jobName + "_trigger") > NAME_LIMIT) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJobName");
         }
-        return save(jobName, form, user);
+        return save(jobName, form, user, false);
     }
 
     private User init(final HttpServletRequest request, final HttpServletResponse response) {
@@ -246,9 +247,18 @@ public class SchedulerJobResource {
      * Checks the job's settings and schedules it under the given name, recording the saving user
      * under {@link ScheduledTask#SCHEDULED_BY_USER_ID} so jobs that act on content run with that
      * user's permissions.
+     *
+     * @param jobName    the name to save the job under
+     * @param form       the job's settings
+     * @param user       the {@link User} saving the job, whom the job then runs as
+     * @param createOnly {@code true} to only create a new job: a job that already has this name,
+     *                   even one created after the caller checked, is left as it was and the save
+     *                   answers 409; {@code false} to create the job or save over an existing one
+     * @return the saved job
+     * @throws DotDataException when the caller's roles cannot be read
      */
-    private static ResponseEntitySchedulerJobView save(final String jobName, final SchedulerJobForm form,
-            final User user) throws DotDataException {
+    static ResponseEntitySchedulerJobView save(final String jobName, final SchedulerJobForm form,
+            final User user, final boolean createOnly) throws DotDataException {
 
         if (form == null || !UtilMethods.isSet(form.javaClass())) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJavaClass");
@@ -311,7 +321,7 @@ public class SchedulerJobResource {
                     form.cronExpression()).computeFirstFireTime(null) == null) {
                 throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJobSettings");
             }
-            QuartzUtils.scheduleTask(job);
+            QuartzUtils.scheduleTask(job, createOnly);
         } catch (final ParseException e) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidCronExpression");
         } catch (final ObjectAlreadyExistsException e) {

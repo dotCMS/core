@@ -285,6 +285,32 @@ public class SchedulerJobResourceTest {
     }
 
     /**
+     * Method to test: {@link SchedulerJobResource#save} in create-only mode, the step
+     * {@link SchedulerJobResource#createJob} takes after checking that the name is free
+     * Given: a job stored under the name after that check, as a second create of the same name
+     * running at the same time would store it
+     * Expected: 409, and the stored job is left as it was
+     */
+    @Test
+    public void test_save_createOnly_nameTakenAfterCheck_shouldBeRefused() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(),
+                    form(jobName, LISTED));
+
+            assertStatus(Response.Status.CONFLICT, () -> SchedulerJobResource.save(jobName,
+                    SchedulerJobForm.builder().from(form(jobName, LISTED))
+                            .cronExpression("0 0 2 1 1 ? 2099").build(),
+                    admin, true));
+            final ScheduledTask job = saved(jobName);
+            assertEquals(NEVER, ((CronScheduledTask) job).getCronExpression());
+            assertEquals(jobsPortletUser.getUserId(), job.getProperties().get(ScheduledTask.SCHEDULED_BY_USER_ID));
+        } finally {
+            remove(jobName);
+        }
+    }
+
+    /**
      * Method to test: {@link SchedulerJobResource#updateJob}
      * Given: a job name that does not exist
      * Expected: 404, and no job is created
