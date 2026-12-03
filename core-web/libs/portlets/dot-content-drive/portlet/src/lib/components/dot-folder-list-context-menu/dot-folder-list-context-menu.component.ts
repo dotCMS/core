@@ -2,10 +2,12 @@ import { lastValueFrom } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+    afterNextRender,
     ChangeDetectionStrategy,
     Component,
     effect,
     inject,
+    Injector,
     signal,
     untracked,
     viewChild
@@ -119,6 +121,8 @@ const contentAllows = (contentlet: DotCMSContentlet, bit: number): boolean => {
 })
 export class DotFolderListViewContextMenuComponent {
     contextMenu = viewChild<ContextMenu>('contextMenu');
+
+    readonly #injector = inject(Injector);
 
     #dotMessageService = inject(DotMessageService);
     #workflowsActionsService = inject(DotWorkflowsActionsService);
@@ -252,6 +256,33 @@ export class DotFolderListViewContextMenuComponent {
     }
 
     /**
+     * Opens the menu once the items just set are rendered, then places it again once its items are
+     * on screen. The menu measures its own height to decide whether it fits below the click or must
+     * open upward, but it takes that measure as its panel is created, before the items inside it are
+     * drawn. Near the bottom of the page it then sees an almost empty panel, opens downward and grows
+     * past the page, overflowing the document. Placing it again after it rendered measures the full
+     * list, so it flips upward when it does not fit.
+     *
+     * @param triggeredEvent The event the menu opens at.
+     */
+    #showWhenRendered(triggeredEvent: Event): void {
+        afterNextRender(
+            () => {
+                // A newer click, or the listing's reset, while waiting: this menu is stale
+                if (this.#currentTrigger !== triggeredEvent) {
+                    return;
+                }
+
+                this.contextMenu()?.show(triggeredEvent);
+                afterNextRender(() => this.contextMenu()?.position(), {
+                    injector: this.#injector
+                });
+            },
+            { injector: this.#injector }
+        );
+    }
+
+    /**
      * Retrieves and displays the context menu items for a given contentlet.
      * It checks if the menu has already been memoized and displays it if available.
      * Otherwise, it fetches the workflow actions and builds the menu.
@@ -275,7 +306,7 @@ export class DotFolderListViewContextMenuComponent {
 
         if (opensOneItem && memoizedMenuItems[key]) {
             this.$items.set(memoizedMenuItems[key]);
-            this.contextMenu()?.show(triggeredEvent);
+            this.#showWhenRendered(triggeredEvent);
             return;
         }
 
@@ -392,7 +423,7 @@ export class DotFolderListViewContextMenuComponent {
                 ...this.$memoizedMenuItems(),
                 [key]: folderMenuItems
             });
-            this.contextMenu()?.show(triggeredEvent);
+            this.#showWhenRendered(triggeredEvent);
             return;
         }
 
@@ -551,7 +582,7 @@ export class DotFolderListViewContextMenuComponent {
             });
         }
 
-        this.contextMenu()?.show(triggeredEvent);
+        this.#showWhenRendered(triggeredEvent);
     }
 
     /**
