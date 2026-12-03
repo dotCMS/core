@@ -1030,6 +1030,9 @@ public class PublisherAPIImpl extends PublisherAPI{
 	private static final String DELETE_DATED_ELEMENTS_FROM_QUEUE_SQL =
 			"DELETE FROM publishing_queue WHERE bundle_id = ? AND publish_date IS NOT NULL";
 
+	private static final String DELETE_ELEMENTS_DATED_UP_TO_FROM_QUEUE_SQL =
+			"DELETE FROM publishing_queue WHERE bundle_id = ? AND publish_date IS NOT NULL AND publish_date <= ?";
+
 	@WrapInTransaction
 	@Override
 	public void deleteSentElementsFromPublishQueueTable(final String bundleId, final Date sendStart)
@@ -1039,7 +1042,7 @@ public class PublisherAPIImpl extends PublisherAPI{
 			if (sendStart == null) {
 				dc.setSQL(DELETE_DATED_ELEMENTS_FROM_QUEUE_SQL).addParam(bundleId);
 			} else {
-				dc.setSQL(DELETE_DATED_ELEMENTS_FROM_QUEUE_SQL + " AND publish_date <= ?")
+				dc.setSQL(DELETE_ELEMENTS_DATED_UP_TO_FROM_QUEUE_SQL)
 						.addParam(bundleId)
 						.addParam(sendStart);
 			}
