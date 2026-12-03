@@ -318,7 +318,8 @@ public class PublisherQueueJob implements StatefulJob {
 	/**
 	 * Tells whether a bundle has been in a receiver-pending status ({@link Status#RECEIVED_BUNDLE},
 	 * {@link Status#PUBLISHING_BUNDLE} or {@link Status#WAITING_FOR_PUBLISHING}) for longer than
-	 * {@value #STALLED_TIMEOUT_MINUTES_PROPERTY} minutes, counted from the audit's last status change. These
+	 * {@value #STALLED_TIMEOUT_MINUTES_PROPERTY} minutes, counted from when it entered a pending status (or was
+	 * pushed again); moving between pending statuses does not restart the count. These
 	 * statuses do not use up the bundle's attempts, so without this check a receiver that lost the bundle
 	 * (for example, it restarted while installing) keeps it pending forever (#38109).
 	 *
@@ -339,25 +340,30 @@ public class PublisherQueueJob implements StatefulJob {
 	/**
 	 * Finalizes a bundle that {@link #isStalled} as {@link Status#FAILED_TO_PUBLISH}, removes it from the
 	 * publishing queue and clears its pushed assets so that a retry sends everything again. The reason is
-	 * written to the Push Publishing log with the bundle id and its last status.
+	 * written to the Push Publishing log with the bundle id and its last status, once the bundle is
+	 * finalized. If the pushed assets cannot be cleared, the bundle is left pending for the next pass.
 	 *
 	 * @param bundleAudit the audit status of the stalled bundle
 	 */
 	private void finalizeStalledBundle(final PublishAuditStatus bundleAudit) {
 		final String bundleId = bundleAudit.getBundleId();
-		PushPublishLogger.log(this.getClass(), String.format("Bundle '%s' finalized as FAILED_TO_PUBLISH: it " +
-				"stayed in %s for over %d minutes (%s)", bundleId, bundleAudit.getStatus(),
-				Config.getLongProperty(STALLED_TIMEOUT_MINUTES_PROPERTY, DEFAULT_STALLED_TIMEOUT_MINUTES),
-				STALLED_TIMEOUT_MINUTES_PROPERTY));
 		try {
 			for (final Environment environment : APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId)) {
 				APILocator.getPushedAssetsAPI().deletePushedAssets(bundleId, environment.getId());
 			}
 		} catch (final Exception e) {
-			Logger.error(this, "Unable to clear the pushed assets of stalled bundle '" + bundleId + "': "
-					+ ExceptionUtil.getErrorMessage(e), e);
+			// Finalizing now would leave stale pushed assets behind, and a retry would then skip assets the
+			// receiver never installed. The bundle stays pending, so the next pass tries again
+			Logger.error(this, "Unable to clear the pushed assets of stalled bundle '" + bundleId + "', it will be " +
+					"finalized on a later pass: " + ExceptionUtil.getErrorMessage(e), e);
+			return;
 		}
-		finalizeFailedBundle(bundleAudit);
+		if (finalizeFailedBundle(bundleAudit)) {
+			PushPublishLogger.log(this.getClass(), String.format("Bundle '%s' finalized as FAILED_TO_PUBLISH: it " +
+					"stayed in %s for over %d minutes (%s)", bundleId, bundleAudit.getStatus(),
+					Config.getLongProperty(STALLED_TIMEOUT_MINUTES_PROPERTY, DEFAULT_STALLED_TIMEOUT_MINUTES),
+					STALLED_TIMEOUT_MINUTES_PROPERTY));
+		}
 	}
 
 	/**
@@ -419,8 +425,10 @@ public class PublisherQueueJob implements StatefulJob {
 	 * finalize it. Any failure is logged rather than propagated, to keep the audit pass resilient.
 	 *
 	 * @param bundleAudit The audit status of the bundle to finalize.
+	 *
+	 * @return {@code true} if the bundle was finalized, {@code false} if it could not be and is still pending.
 	 */
-	private void finalizeFailedBundle(final PublishAuditStatus bundleAudit) {
+	private boolean finalizeFailedBundle(final PublishAuditStatus bundleAudit) {
 		try {
 			PushPublishLogger.log(this.getClass(), "Status Update: Failed to publish");
 			LocalTransaction.wrapReturn(() -> {
@@ -429,9 +437,11 @@ public class PublisherQueueJob implements StatefulJob {
 				pubAPI.deleteElementsFromPublishQueueTable(bundleAudit.getBundleId());
 				return null;
 			});
+			return true;
 		} catch (final Exception e) {
 			Logger.error(this, "Unable to finalize bundle '" + bundleAudit.getBundleId() +
 					"' as FAILED_TO_PUBLISH: " + ExceptionUtil.getErrorMessage(e), e);
+			return false;
 		}
 	}
 
