@@ -220,7 +220,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/PublishingBundleUploadSchema"
+        description: "A .tar.gz publishing bundle. Send it as a part named file, and\
+          \ include a filename that contains .tar.gz. The first part that has a filename\
+          \ is the one imported."
+        required: true
       responses:
         default:
           content:
@@ -381,7 +385,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/PublishingBundleUploadSchema"
+        description: "A .tar.gz publishing bundle. Send it as a part named file, and\
+          \ include a filename that contains .tar.gz. The first part that has a filename\
+          \ is the one imported."
+        required: true
       responses:
         default:
           content:
@@ -1972,7 +1980,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -1994,7 +2007,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2016,7 +2034,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2105,7 +2128,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2133,7 +2161,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2161,7 +2194,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2328,7 +2366,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/OsgiBundleUploadSchema"
+        description: "One or more plugin JAR files. Repeat the part named file once\
+          \ per JAR. Only parts named file are read, and only files whose names end\
+          \ in .jar are kept. A different part name is ignored, and the call can still\
+          \ return 200 with an empty list."
+        required: true
       responses:
         default:
           content:
@@ -4115,7 +4158,10 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/AppDescriptorUploadSchema"
+        description: One or more YAML app descriptors. Repeat the part named file
+          for each file. Only parts named file are read.
+        required: true
       responses:
         default:
           content:
@@ -4147,7 +4193,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/AppSecretsImportSchema"
+        description: "An encrypted app-secrets export and the password it was encrypted\
+          \ with. Send the password as a part named json whose value is a JSON object,\
+          \ and the export as a part named file."
+        required: true
       responses:
         default:
           content:
@@ -4392,7 +4442,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/BulkUploadMultipartSchema"
+        description: "One JSON part named form, plus one or more parts named files.\
+          \ The form names the target folder or site and the base type. The files\
+          \ are created in the order they are sent."
+        required: true
       responses:
         "202":
           content:
@@ -10495,7 +10549,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/DotAuthSecretsImportSchema"
+        description: "An encrypted export containing only OAuth, OIDC, SAML, and headless\
+          \ dotAuth secrets, plus the password it was encrypted with. Send the password\
+          \ as a part named json whose value is a JSON object. The password must be\
+          \ 14 to 32 characters. Send the export as a part named file."
+        required: true
       responses:
         "200":
           content:
@@ -14196,7 +14255,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/OsgiBundleUploadSchema"
+        description: "One or more plugin JAR files. Repeat the part named file once\
+          \ per JAR. Only parts named file are read, and only files whose names end\
+          \ in .jar are kept. A different part name is ignored, and the call can still\
+          \ return 200 with an empty list."
+        required: true
       responses:
         "200":
           content:
@@ -16731,7 +16795,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ReportIssueFormSchema"
+        description: "The issue description, optional client metadata, and an optional\
+          \ screenshot. Send description, metadata, and anonymous as text parts. Send\
+          \ at most one image, as a part named screenshot (a part named file is accepted\
+          \ as the same image). The image must be PNG, JPEG, or WebP."
+        required: true
       responses:
         "200":
           content:
@@ -19039,7 +19108,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/TagImportFileSchema"
+        description: "A CSV file of tags, sent as a part named file. Each line is\
+          \ a tag name, then a site id. An optional header line Tag Name,Host ID is\
+          \ skipped. Only that part is read."
+        required: true
       responses:
         "200":
           content:
@@ -25028,8 +25101,10 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
-        description: "CSV file with tag data in format: tag_name,host_id"
+              $ref: "#/components/schemas/TagImportFileSchema"
+        description: "A CSV file of tags, sent as a part named file. Each line is\
+          \ a tag name, then a site id. An optional header line Tag Name,Host ID is\
+          \ skipped. Only that part is read."
         required: true
       responses:
         "200":
@@ -26221,7 +26296,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26243,7 +26323,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26265,7 +26350,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26354,7 +26444,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26382,7 +26477,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26410,7 +26510,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26697,6 +26802,38 @@ components:
           type: boolean
         userId:
           type: string
+    AppDescriptorUploadSchema:
+      type: object
+      description: Upload of one or more YAML app descriptors. Repeat the part named
+        file for each descriptor.
+      properties:
+        file:
+          type: array
+          description: YAML app descriptor files.
+          items:
+            type: string
+            format: binary
+      required:
+      - file
+    AppSecretsImportSchema:
+      type: object
+      description: "Import of an encrypted app-secrets export. The password is a JSON\
+        \ part named json, and the export is a part named file."
+      properties:
+        file:
+          type: array
+          description: Encrypted app-secrets export files.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: JSON object carrying the password the export was encrypted
+            with.
+          example: "{\"password\":\"the-export-password\"}"
+      required:
+      - file
+      - json
     AssetArchiveRequestForm:
       type: object
       properties:
@@ -27216,6 +27353,26 @@ components:
         successCount:
           type: integer
           format: int64
+    BulkUploadMultipartSchema:
+      type: object
+      description: "Bulk asset upload. A JSON form part names the target, and one\
+        \ or more files parts carry the binaries."
+      properties:
+        files:
+          type: array
+          description: "Files to create as assets, in the order they should be reported."
+          items:
+            type: string
+            format: binary
+        form:
+          type: string
+          description: JSON object naming the target. baseType is DOTASSET or FILEASSET.
+            Set exactly one of folderId or siteId.
+          example: "{\"baseType\":\"FILEASSET\",\"siteId\":\"8a7d5e23-da1e-420a-b4f0-471e7da8ea2d\"\
+            ,\"totalSizeBytes\":1024}"
+      required:
+      - files
+      - form
     BulkUploadSubmitResponse:
       type: object
       properties:
@@ -29709,6 +29866,25 @@ components:
           type: object
           additionalProperties:
             type: object
+    DotAuthSecretsImportSchema:
+      type: object
+      description: "Import of an encrypted dotAuth secrets export. The password is\
+        \ a JSON part named json, and the export is a part named file."
+      properties:
+        file:
+          type: array
+          description: Encrypted dotAuth secrets export files.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: JSON object carrying the export password. The password must
+            be 14 to 32 characters.
+          example: "{\"password\":\"the-export-password\"}"
+      required:
+      - file
+      - json
     DotAuthSitesView:
       type: object
       properties:
@@ -33774,6 +33950,19 @@ components:
       properties:
         path:
           type: string
+    OsgiBundleUploadSchema:
+      type: object
+      description: "OSGi plugin upload. Repeat the part named file once per JAR. Only\
+        \ that part name is read, and only files whose names end in .jar are kept."
+      properties:
+        file:
+          type: array
+          description: Plugin JAR files. Repeat this part for each JAR.
+          items:
+            type: string
+            format: binary
+      required:
+      - file
     PageCheckPermissionForm:
       type: object
       properties:
@@ -34483,6 +34672,17 @@ components:
             - EMBEDDINGS
             - IMAGE
           uniqueItems: true
+    PublishingBundleUploadSchema:
+      type: object
+      description: Publishing bundle upload. Send one .tar.gz file as a part named
+        file.
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The .tar.gz publishing bundle. The filename must contain .tar.gz.
+      required:
+      - file
     PublishingEndPoint:
       type: object
       properties:
@@ -35127,6 +35327,30 @@ components:
               type: string
       required:
       - assetIds
+    ReportIssueFormSchema:
+      type: object
+      description: "A UI issue report. description is required. screenshot is an optional\
+        \ PNG, JPEG, or WebP image."
+      properties:
+        anonymous:
+          type: string
+          description: "When true, the report omits the signed-in user's identity.\
+            \ Ignored when the server is configured not to include that identity."
+          example: "false"
+        description:
+          type: string
+          description: What went wrong.
+        metadata:
+          type: string
+          description: "Optional JSON object of client context, sent as text."
+          example: "{\"url\":\"/dotAdmin/\"}"
+        screenshot:
+          type: string
+          format: binary
+          description: "Optional screenshot. PNG, JPEG, or WebP. A part named file\
+            \ is treated as this same image. Only one image is accepted."
+      required:
+      - description
     ResetAssetPermissionsView:
       type: object
       properties:
@@ -40339,6 +40563,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WorkflowScheme"
+    ScriptingMultipartSchema:
+      type: object
+      description: "Multipart body for a scripted endpoint. A JSON part is passed\
+        \ to the script as its body, and file parts are passed as uploads."
+      properties:
+        file:
+          type: array
+          description: Files the script receives. Repeat the part named file for each
+            file.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: "JSON object the script receives as its request body. Send\
+            \ it as a part named json, or as a part with media type application/json."
+          example: "{\"title\":\"Hello\"}"
     SearchAndReplaceForm:
       type: object
       description: Database-wide search and replace parameters
@@ -41308,6 +41549,17 @@ components:
           type: string
       required:
       - name
+    TagImportFileSchema:
+      type: object
+      description: "Tag import. One CSV file, sent as a part named file."
+      properties:
+        file:
+          type: string
+          format: binary
+          description: "CSV file: each line is a tag name, then a site id. An optional\
+            \ header line Tag Name,Host ID is skipped."
+      required:
+      - file
     TagInode:
       type: object
       properties:
