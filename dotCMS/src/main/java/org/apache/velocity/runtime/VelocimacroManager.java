@@ -30,7 +30,6 @@ import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 import org.apache.velocity.util.MapFactory;
 
-import com.dotcms.rendering.velocity.services.VelocityType;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 
 /**
@@ -467,8 +466,9 @@ public class VelocimacroManager
 
         /**
          * Builds the entry and the proxy that renders the macro. The proxy runs the body with nothing editable when
-         * the macro was defined while nothing was editable or in a field's resource (see
-         * {@link VelocimacroProxy#setNothingEditable(boolean)}).
+         * the macro was defined while nothing was editable or in a resource built from a stored object, such as a
+         * container or a field (see {@link VelocimacroProxy#setNothingEditable(boolean)} and
+         * {@link TemplateEditableObject#isStoredObjectResource(String)}).
          *
          * @param vmName the macro's name
          * @param macro the macro's body
@@ -491,10 +491,9 @@ public class VelocimacroManager
             vp.setNodeTree(this.nodeTree);
             vp.setLocation(macro.getLine(), macro.getColumn(), macro.getTemplateName());
             // Defined by Velocity running with nothing editable (text run through #evaluate, a field's value) or in a
-            // field's resource, which may be parsed before any scope is open: its body keeps running that way
+            // stored object's resource, which may be parsed before any scope is open: its body keeps running that way
             vp.setNothingEditable(TemplateEditableObject.isNothingEditable()
-                    || (sourceTemplate != null
-                            && VelocityType.resolveVelocityType(sourceTemplate) == VelocityType.FIELD));
+                    || TemplateEditableObject.isStoredObjectResource(sourceTemplate));
             vp.init(rsvc);
         }
         

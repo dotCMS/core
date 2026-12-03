@@ -427,9 +427,10 @@ public class VelocityUtil {
 
 	/**
 	 * Merges a Velocity resource, such as a field's value or a content item's generated template, with the context.
-	 * The resource's code cannot change any content, site, container or template object, nor a workflow's state, even
-	 * inside a workflow action's editing scope (see {@link TemplateEditableObject}): it was written by whoever saved
-	 * that resource, not by the workflow.
+	 * A resource built from a stored object cannot change any content, site, container or template object, nor a
+	 * workflow's state, even inside a workflow action's editing scope: it was written by whoever saved that object,
+	 * not by the workflow. A file such as a {@code .vtl} keeps the caller's scope (see
+	 * {@link TemplateEditableObject#openForResource(String)}).
 	 *
 	 * @param templatePath the resource's path
 	 * @param ctx the context to merge with
@@ -447,7 +448,7 @@ public class VelocityUtil {
 		StringWriter sw = new StringWriter();
 		template = ve.getTemplate(templatePath);
 
-		try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+		try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
 			template.merge(ctx, sw);
 		}
 

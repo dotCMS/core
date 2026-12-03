@@ -38,7 +38,6 @@ import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
-import com.dotcms.rendering.velocity.services.VelocityType;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import javax.servlet.http.HttpServletRequest;
@@ -121,8 +120,9 @@ public class Parse extends InputBase
      *  argument that is appropriate.  Any non appropriate
      *  arguments are logged, but render() continues.
      *
-     * <p>A field's resource runs with nothing editable (see {@link TemplateEditableObject}): inside a workflow
-     * action its Velocity cannot change the content being processed.</p>
+     * <p>A resource built from a container, template, page, content item, field, content type or site runs with
+     * nothing editable (see {@link TemplateEditableObject#openForResource(String)}): inside a workflow action its
+     * Velocity cannot change the content being processed. A file such as a {@code .vtl} keeps the caller's scope.</p>
      *
      * @param context
      * @param writer
@@ -272,11 +272,10 @@ public class Parse extends InputBase
         final HttpServletRequest dotRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
         final Object dotPreviousAuthor =
                 RestrictedViewToolAccess.announceRenderingAuthorOf(dotRequest, arg);
-        // A field's resource holds Velocity written by whoever edited that content, so it runs with nothing
-        // editable, as it does through $velutil.mergeTemplate: inside a workflow action it cannot change the
-        // content being processed. Other resources, such as a .vtl file the script names, keep the caller's scope.
-        final TemplateEditableObject dotFieldScope = VelocityType.resolveVelocityType(arg) == VelocityType.FIELD
-                ? TemplateEditableObject.open(null) : null;
+        // A resource built from a stored object holds Velocity written by whoever edited that object, so it runs
+        // with nothing editable: inside a workflow action it cannot change the content being processed. A file,
+        // such as a .vtl file the script names, keeps the caller's scope.
+        final TemplateEditableObject dotStoredScope = TemplateEditableObject.openForResource(arg);
         try
         {
             preRender(context);
@@ -315,9 +314,9 @@ public class Parse extends InputBase
         }
         finally
         {
-            if (dotFieldScope != null)
+            if (dotStoredScope != null)
             {
-                dotFieldScope.close();
+                dotStoredScope.close();
             }
             RestrictedViewToolAccess.restoreRenderingAuthor(dotRequest, dotPreviousAuthor);
             context.popCurrentTemplateName();

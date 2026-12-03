@@ -24,6 +24,7 @@ import com.dotcms.rendering.velocity.services.DotResourceCache;
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.VelocityUtil;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.List;
@@ -362,7 +363,12 @@ public class RuntimeMacro extends Directive
                     if(macroMap.length>0 && !macroMap[0].equals(DotResourceCache.MACRO404[0])) {
                         Context contextForEval = new VelocityContext(context);
                         contextForEval.put(EVALING_MACRO, Boolean.TRUE);
-                        VelocityUtil.eval(macroMap[1], contextForEval);
+                        // This server knows the macro only from the shared cache, for example because another
+                        // server defined it, so nothing tells who wrote it. As with text run through #evaluate,
+                        // its body runs with nothing editable: defined in this scope, the proxy keeps it.
+                        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                            VelocityUtil.eval(macroMap[1], contextForEval);
+                        }
                         return this.render(context, writer, node);
                     }
                 }

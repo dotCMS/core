@@ -41,8 +41,9 @@ public class VelocityWebUtil implements ViewTool {
 
     /**
      * Merges a Velocity resource, such as a field's value that a content item's generated template reads, and returns
-     * the text. The resource's code cannot change any content, site, container or template object, nor a workflow's
-     * state, even inside a workflow action's editing scope (see {@link TemplateEditableObject}).
+     * the text. A resource built from a stored object cannot change any content, site, container or template object,
+     * nor a workflow's state, even inside a workflow action's editing scope; a file such as a {@code .vtl} keeps the
+     * caller's scope (see {@link TemplateEditableObject#openForResource(String)}).
      *
      * @param templatePath the resource's path
      * @return the merged text; outside edit mode, what was merged before a parse error
@@ -62,7 +63,7 @@ public class VelocityWebUtil implements ViewTool {
             Thread.currentThread().setName(threadName + " >" + templatePath);
             template = ve.getTemplate(templatePath);
 
-            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
                 template.merge(ctx, sw);
             }
             return sw.toString();
@@ -91,8 +92,8 @@ public class VelocityWebUtil implements ViewTool {
 
 
     /**
-     * Merges a Velocity resource straight into the response. As with {@link #mergeTemplate(String)}, the resource's
-     * code cannot change any content, site, container or template object, nor a workflow's state.
+     * Merges a Velocity resource straight into the response. As with {@link #mergeTemplate(String)}, a resource built
+     * from a stored object cannot change any content, site, container or template object, nor a workflow's state.
      *
      * @param templatePath the resource's path
      * @param response the response to write the merged text to
@@ -110,7 +111,7 @@ public class VelocityWebUtil implements ViewTool {
 
 
             template = ve.getTemplate(templatePath);
-            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
                 template.merge(ctx, response.getWriter());
             }
         } finally {

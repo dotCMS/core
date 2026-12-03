@@ -1,5 +1,6 @@
 package com.dotcms.rendering.velocity.util;
 
+import com.dotcms.rendering.velocity.services.VelocityType;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -40,6 +41,29 @@ public final class TemplateEditableObject implements AutoCloseable {
         }
         scopes.push(editable == null ? NONE : editable);
         return new TemplateEditableObject();
+    }
+
+    /**
+     * Opens a scope that allows nothing for a resource whose Velocity was written by whoever edited a container,
+     * template, page, content item, field, content type or site (see {@link VelocityType#isBuiltFromStoredObject()}).
+     * A file read by path, such as a {@code .vtl} file a workflow script names, keeps the caller's scope, so this
+     * returns {@code null}, which try-with-resources accepts.
+     *
+     * @param resourcePath the path of the resource about to be rendered
+     * @return the scope to close when the resource has rendered, or {@code null} when none is needed
+     */
+    public static TemplateEditableObject openForResource(final String resourcePath) {
+        return isStoredObjectResource(resourcePath) ? open(null) : null;
+    }
+
+    /**
+     * Tells whether a resource's Velocity was built from an object edited in dotCMS rather than read from a file.
+     *
+     * @param resourcePath the resource's path, or a template name, which may be {@code null}
+     * @return {@code true} for a container, template, page, content item, field, content type or site resource
+     */
+    public static boolean isStoredObjectResource(final String resourcePath) {
+        return resourcePath != null && VelocityType.resolveVelocityType(resourcePath).isBuiltFromStoredObject();
     }
 
     /**

@@ -19,6 +19,7 @@ import org.apache.velocity.runtime.RuntimeSingleton;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
 import java.nio.charset.Charset;
 import java.util.Collections;
 import java.util.List;
@@ -95,15 +96,20 @@ public class MacroCacheRefresherJob implements Runnable, FileListener {
     } // refreshDotVelocityMacros.
 
     /**
-     * Refresh the macros contained in the fileAsset
-     * @param fileAsset {@link FileAsset}
+     * Loads the macros a {@code dot_velocity_macros.vtl} file defines. The file is evaluated under its own name, as
+     * a {@code .vtl} file a template parses, so its macros keep the caller's scope when they run: a workflow script
+     * that calls one can still change the content its action processes. {@code parseVelocity} is for stored code and
+     * would leave every macro read-only.
+     *
+     * @param fileAsset the {@link FileAsset} holding the macros
      */
     public void refreshFileAsset (final FileAsset fileAsset) {
 
         try (InputStream in = fileAsset.getInputStream()) {
 
             final String velocityCode = IOUtils.toString(in, Charset.defaultCharset());
-            VelocityUtil.getInstance().parseVelocity(velocityCode, com.dotmarketing.util.VelocityUtil.getBasicContext());
+            VelocityUtil.getEngine().evaluate(VelocityUtil.getBasicContext(), new StringWriter(),
+                    fileAsset.getFileName(), velocityCode);
         } catch (IOException e) {
 
             final String msg = "On rendering the macro file asset: " + fileAsset.getIdentifier() + ", msg: " + e.getMessage();
