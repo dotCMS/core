@@ -21,7 +21,6 @@
       <form-bean name="FileUploadForm" type="com.dotmarketing.portlets.fileupload.struts.FileForm"></form-bean>
       <form-bean name="WorkflowTaskForm" type="com.dotmarketing.portlets.workflows.struts.WorkflowTaskForm"></form-bean>
 	    <form-bean name="VirtualLinkForm" type="com.dotmarketing.portlets.virtuallinks.struts.VirtualLinkForm"></form-bean>
-      <form-bean name="LanguageForm" type="com.dotmarketing.portlets.languagesmanager.struts.LanguageForm"></form-bean>
       <form-bean name="EventForm" type="com.dotmarketing.portlets.events.struts.EventForm"></form-bean>
       <form-bean name="RecuranceForm" type="com.dotmarketing.portlets.events.struts.RecuranceForm"></form-bean>
       <form-bean name="CmsMaintenanceForm" type="com.dotmarketing.portlets.cmsmaintenance.struts.CmsMaintenanceForm"></form-bean>
@@ -170,19 +169,6 @@
       <!-- File Upload Management -->
 
 
-      <!-- Language Manager -->
-      <action path="/ext/languages_manager/view_languages_manager" type="com.dotmarketing.portlets.languagesmanager.action.ViewLanguageAction">
-         <forward name="portlet.ext.languagesmanager.view" path="portlet.ext.languages_manager.view" />
-         <forward name="portlet.ext.languagesmanager.view_languages" path="portlet.ext.languages_manager.view_languages" />
-      </action>
-      <action path="/ext/languages_manager/edit_language_keys" type="com.dotmarketing.portlets.languagesmanager.action.EditLanguageKeysAction" name="LanguageForm">
-         <forward name="portlet.ext.languagesmanager.edit_language_keys" path="portlet.ext.languages_manager.edit_language_keys"></forward>
-      </action>
-      <action path="/ext/languages_manager/edit_language" type="com.dotmarketing.portlets.languagesmanager.action.EditLanguageAction" name="LanguageForm" scope="request" input="portlet.ext.languagemanager.edit_language" validate="false">
-         <forward name="portlet.ext.languagesmanager.edit_language" path="portlet.ext.languages_manager.edit_language"></forward>
-      </action>
-
-      <!-- Language Manager -->
 
 
 
