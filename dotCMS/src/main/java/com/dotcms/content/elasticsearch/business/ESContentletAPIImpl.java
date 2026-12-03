@@ -87,6 +87,7 @@ import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.IdentifierAPI;
 import com.dotmarketing.business.PermissionAPI;
+import com.dotmarketing.business.PermissionBitFactoryImpl;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.RelationshipAPI;
 import com.dotmarketing.business.Role;
@@ -6211,7 +6212,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 permissionAPI.resetPermissionReferences(contentlet);
             }
             if (isFavoritePage(contentlet)) {
-                keepFavoriteOwnerOnly(contentlet);
+                keepFavoriteOwnerOnly(contentlet, null != oldHostId);
             }
 
             // Publish once if needed and reindex once if needed. The publish
@@ -7107,14 +7108,15 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * stored rather than on the copy being saved. A favorite inherits its permissions from where
      * it lives, and the copy may name another site or folder and owner; until
      * {@link #populateHost(Contentlet)} puts it back at the System Host root, a permission lookup
-     * on the copy would resolve them from the place it names. The stored favorite is the stored
-     * version in the language and variant being edited (the default language when none is set,
-     * as checkin saves it there), since each version carries its own owner;
-     * when that version does not exist yet, it is looked up in the requested variant in any
-     * language, then in the DEFAULT variant in any language and then in any variant, since a
-     * favorite may exist only in a variant other than DEFAULT. When the
-     * identifier exists but no version of it can be loaded, or the stored version is not a
-     * favorite page, the save is refused. When nothing with that identifier is
+     * on the copy would resolve them from the place it names. Each version carries its own owner,
+     * so the save is judged on the stored version it starts from, found as checkin finds it: the
+     * version in the language being saved (the default language when none is set, as checkin
+     * saves it there) and the requested variant, else in that language and the DEFAULT variant.
+     * When the language has no version in either, the save adds one, and it is allowed when the
+     * user has WRITE on any version of the favorite in the requested variant, else in the DEFAULT
+     * variant, else in any variant, since a favorite may exist only in a variant other than
+     * DEFAULT. When the identifier exists but no version of it can be loaded, or the stored
+     * version is not a favorite page, the save is refused. When nothing with that identifier is
      * stored yet, the save creates the favorite, so WRITE on its content type applies. A save
      * without a new version overwrites the version with the given inode, so it is judged on that
      * version, and refused when that inode is not a version of the same favorite in the
@@ -7160,29 +7162,45 @@ public class ESContentletAPIImpl implements ContentletAPI {
                             PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
         }
 
-        // the version being edited first: each version carries its own owner; then the requested
-        // variant in any language, since a new translation belongs to the variant it is added to
+        // the version the save starts from, found the way findWorkingContentlet finds it: the
+        // language being saved in the requested variant, else in the DEFAULT variant. Each version
+        // carries its own owner, so that version's owner decides
         Contentlet stored = contentFactory.findContentletByIdentifier(contentlet.getIdentifier(),
                 false, languageId, contentlet.getVariantId());
         if (null == stored) {
-            stored = findContentletByIdentifierAnyLanguage(contentlet.getIdentifier(),
-                    contentlet.getVariantId(), true);
-        }
-        if (null == stored) {
-            stored = findContentletByIdentifierAnyLanguage(contentlet.getIdentifier(), true);
-        }
-        if (null == stored) {
-            // the lookup above sees only the DEFAULT variant; a favorite may exist only in another
-            final Optional<ContentletVersionInfo> version = FactoryLocator.getVersionableFactory()
-                    .findAnyContentletVersionInfoAnyVariant(contentlet.getIdentifier(), true);
-            if (version.isPresent()) {
-                stored = contentFactory.find(version.get().getWorkingInode());
-            }
+            stored = contentFactory.findContentletByIdentifier(contentlet.getIdentifier(),
+                    false, languageId, VariantAPI.DEFAULT_VARIANT.name());
         }
         if (null != stored && UtilMethods.isSet(stored.getIdentifier())) {
             // WRITE on a contentlet of another type does not let a favorite replace it
             return isFavoritePage(stored) && permissionAPI.doesUserHavePermission(stored,
                     PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
+        }
+
+        // no version in this language to start from: the save adds one, which a user may do when
+        // they may edit a version of the favorite in the requested variant, else in the DEFAULT
+        // variant, else in any variant, since a favorite may exist only in a variant other than
+        // DEFAULT. Every version is checked, since the versions may have different owners
+        List<ContentletVersionInfo> versions = APILocator.getVersionableAPI()
+                .findContentletVersionInfos(contentlet.getIdentifier(), contentlet.getVariantId());
+        if (versions.isEmpty()) {
+            versions = APILocator.getVersionableAPI().findContentletVersionInfos(
+                    contentlet.getIdentifier(), VariantAPI.DEFAULT_VARIANT.name());
+        }
+        if (versions.isEmpty()) {
+            versions = APILocator.getVersionableAPI().findContentletVersionInfos(contentlet.getIdentifier());
+        }
+        for (final ContentletVersionInfo version : versions) {
+            final Contentlet versionContentlet = contentFactory.find(version.getWorkingInode());
+            // WRITE on a contentlet of another type does not let a favorite be added to it
+            if (null != versionContentlet && isFavoritePage(versionContentlet)
+                    && permissionAPI.doesUserHavePermission(versionContentlet,
+                            PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles)) {
+                return true;
+            }
+        }
+        if (!versions.isEmpty()) {
+            return false;
         }
 
         final Identifier identifier = APILocator.getIdentifierAPI().find(contentlet.getIdentifier());
@@ -11601,10 +11619,12 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
     /**
      * Keeps a favorite page that has no rows of its own from inheriting another role's access from
-     * its content type. When the type passes CMS Owner and no other role to its contentlets, the
-     * favorite inherits from it. Otherwise the type either passes nothing, and the favorite would
-     * inherit from the System Host, or passes another role too; both are states the type can be in
-     * when {@code DO_DEFAULT_PAGE_PERMISSIONS=false} turns the favorite page permission repair off.
+     * its content type. When the type passes CMS Owner and no other role to its contentlets, with
+     * at least READ and WRITE, the favorite inherits from it. Otherwise the type passes nothing, and
+     * the favorite would inherit from the System Host, or passes another role too, or passes CMS
+     * Owner without READ or WRITE, so the owner could not read or edit the favorite; these are
+     * states the type can be in when {@code DO_DEFAULT_PAGE_PERMISSIONS=false} turns the favorite
+     * page permission repair off.
      * The favorite then gets its own CMS Owner row, with the bits the repair gives CMS Owner on the
      * type. The row is written directly in the saving transaction, as the repair writes favorite
      * rows, rather than through {@link PermissionAPI#save}, which first reads the favorite's
@@ -11613,31 +11633,73 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * reference, since {@link #populateHost(Contentlet)} put it at the System Host root and a
      * reference to where it was before would keep it inheriting from there. That includes saves
      * the checkin counts as new content, such as a new language version, whose identifier, and so
-     * whose reference, may already exist; for a brand new favorite the reset matches no row.
+     * whose reference, may already exist; for a brand new favorite the reset matches no row. When
+     * the favorite existed before the save, what was worked out from its old placement is dropped
+     * again once the save commits (see {@link #dropStaleFavoritePermissions(Contentlet)}).
      *
      * @param favorite the favorite page just saved, with its identifier set
+     * @param existed  whether the favorite's identifier was stored before this save
      * @throws DotDataException if the permissions cannot be read or the row cannot be written
      */
-    private void keepFavoriteOwnerOnly(final Contentlet favorite) throws DotDataException {
+    private void keepFavoriteOwnerOnly(final Contentlet favorite, final boolean existed) throws DotDataException {
 
         final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
         final List<Permission> inheritable = permissionAPI.getInheritablePermissions(favorite.getContentType(), true);
-        final List<String> passedRoles = null == inheritable ? List.of() : inheritable.stream()
+        final List<Permission> passed = null == inheritable ? List.of() : inheritable.stream()
                 .filter(permission -> Contentlet.class.getCanonicalName().equals(permission.getType()))
-                .map(Permission::getRoleId).collect(Collectors.toList());
-        final boolean typePassesOwnerOnly = !passedRoles.isEmpty()
-                && passedRoles.stream().allMatch(cmsOwner.getId()::equals);
-        if (typePassesOwnerOnly || new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
-                .addParam(favorite.getPermissionId()).getInt("total") > 0) {
-            permissionAPI.resetPermissionReferences(favorite);
-            return;
+                .collect(Collectors.toList());
+        final int readWrite = PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_WRITE;
+        final boolean typePassesOwnerOnly = !passed.isEmpty()
+                && passed.stream().allMatch(permission -> cmsOwner.getId().equals(permission.getRoleId()))
+                && (passed.stream().mapToInt(Permission::getPermission).reduce(0, (a, b) -> a | b)
+                        & readWrite) == readWrite;
+        if (!typePassesOwnerOnly && new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
+                .addParam(favorite.getPermissionId()).getInt("total") == 0) {
+            new DotConnect().executeUpdate("insert into permission (id, permission_type, inode_id, roleid, permission)"
+                            + " values (nextval('permission_seq'), ?, ?, ?, ?)",
+                    PermissionAPI.INDIVIDUAL_PERMISSION_TYPE, favorite.getPermissionId(), cmsOwner.getId(),
+                    PermissionAPI.PERMISSION_USE | PermissionAPI.PERMISSION_EDIT
+                            | PermissionAPI.PERMISSION_PUBLISH | PermissionAPI.PERMISSION_EDIT_PERMISSIONS);
         }
-        new DotConnect().executeUpdate("insert into permission (id, permission_type, inode_id, roleid, permission)"
-                        + " values (nextval('permission_seq'), ?, ?, ?, ?)",
-                PermissionAPI.INDIVIDUAL_PERMISSION_TYPE, favorite.getPermissionId(), cmsOwner.getId(),
-                PermissionAPI.PERMISSION_USE | PermissionAPI.PERMISSION_EDIT
-                        | PermissionAPI.PERMISSION_PUBLISH | PermissionAPI.PERMISSION_EDIT_PERMISSIONS);
         permissionAPI.resetPermissionReferences(favorite);
+        if (existed) {
+            HibernateUtil.addSyncCommitListener(() -> this.dropStaleFavoritePermissions(favorite));
+        }
+    }
+
+    /**
+     * Runs once the save of an existing favorite page has committed, and drops what was worked out
+     * from where the favorite inherited its permissions before the save. Read decisions cached
+     * for its versions, such as its unchanged live version, are flushed at once. Its permission
+     * reference is then reset again on this node's permission reference writer, behind any
+     * reference write queued before the commit, such as the one a permission check during the save
+     * computed from the site the favorite was on; the read decisions cached in between are
+     * flushed after that. Failures are logged rather than thrown, since the save has already
+     * committed.
+     *
+     * @param favorite the favorite page just saved
+     */
+    private void dropStaleFavoritePermissions(final Contentlet favorite) {
+
+        CacheLocator.getPermissionCache().flushShortTermCache();
+        try {
+
+            PermissionBitFactoryImpl.submitAfterQueuedReferenceWrites(() -> {
+                try {
+
+                    permissionAPI.resetPermissionReferences(favorite);
+                } catch (final Exception e) {
+
+                    Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not reset the permission reference of"
+                            + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e);
+                }
+                CacheLocator.getPermissionCache().flushShortTermCache();
+            });
+        } catch (final Exception e) {
+
+            Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not queue the permission reference reset of"
+                    + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e);
+        }
     }
 
     /**

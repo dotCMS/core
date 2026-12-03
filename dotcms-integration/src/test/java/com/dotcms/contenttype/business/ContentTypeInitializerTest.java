@@ -398,6 +398,53 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: saving a favorite page through
+     * {@link WorkflowResource#fireActionDefaultSinglePart}, the call the Favorite Page dialog makes.
+     * Given Scenario: The initializer's repair has not run, and the favorite page content type
+     * passes CMS Owner and no other role to its contentlets, but only with READ. A back-end user
+     * saves a favorite.
+     * ExpectedResult: The favorite gets its own CMS Owner row, so its owner can edit it, rather than
+     * inheriting a CMS Owner grant without WRITE from the type.
+     */
+    @Test
+    public void test_favorite_saved_while_the_type_passes_owner_without_write_gets_its_own_owner_row()
+            throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final ContentType contentType = APILocator.getContentTypeAPI(APILocator.systemUser())
+                .find(ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME);
+        permissionAPI.removePermissions(contentType);
+        permissionAPI.assignPermissions(List.of(
+                new Permission(contentType.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
+                new Permission(Contentlet.class.getCanonicalName(), contentType.getPermissionId(),
+                        cmsOwner.getId(), PermissionAPI.PERMISSION_READ, true)),
+                contentType, APILocator.systemUser(), false);
+        CacheLocator.getPermissionCache().clearCache();
+        final User owner = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        Contentlet favorite = null;
+        try {
+
+            favorite = saveFavoriteAs(owner);
+            CacheLocator.getPermissionCache().clearCache();
+
+            Assert.assertTrue("The owner must be able to edit the favorite: "
+                            + describePermissions(favorite, "favorite"),
+                    permissionAPI.doesUserHavePermission(favorite, PermissionAPI.PERMISSION_WRITE, owner, true));
+            assertOnlyCMSOwnerRows(favorite);
+        } finally {
+
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            UserDataGen.remove(owner);
+            permissionAPI.removePermissions(contentType);
+            new ContentTypeInitializer().init();
+        }
+    }
+
+    /**
      * Gives the favorite page content type its CMS Owner rows plus a READ row for the given role
      * that its contentlets inherit, as an install can have it while the initializer's repair is
      * off, clears the permission cache and returns the type.
@@ -1525,6 +1572,164 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: saving an existing favorite page through the contentlet API, with permission
+     * references written in the background.
+     * Given Scenario: The type passes CMS Owner to its contentlets. A favorite with no rows of its
+     * own is on a site whose content one role may edit and another may read, and it has no cached
+     * permissions and no permission reference. Its owner, who has the editing role, saves an edit
+     * while the permission reference writer is busy, so the reference to the site that the save's
+     * WRITE check computes is written only after the save has committed.
+     * ExpectedResult: The favorite does not reference the site once the writer has caught up, so the
+     * reading role cannot read it.
+     */
+    @Test
+    public void test_saving_a_favorite_on_a_site_deletes_the_site_reference_its_write_check_queued()
+            throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+        waitForPendingCleanupToFinish();
+
+        final Host site = new SiteDataGen().nextPersisted();
+        final Role reader = new RoleDataGen().nextPersisted();
+        final Role editor = new RoleDataGen().nextPersisted();
+        final User owner = new UserDataGen().active(true).roles(editor).nextPersisted();
+        // the same name and settings PermissionBitFactoryImpl uses, so this is its submitter
+        final DotSubmitter referenceWriter = DotConcurrentFactory.getInstance().getSubmitter("permissionreferences",
+                new SubmitterConfigBuilder().poolSize(1).maxPoolSize(5).queueCapacity(10000).build());
+        final CountDownLatch writerBusy = new CountDownLatch(1);
+        final CountDownLatch releaseWriter = new CountDownLatch(1);
+        // the test configuration writes references inline; the default is in the background
+        final boolean referencesAsync = Config.getBooleanProperty("PERMISSION_REFERENCES_UPDATE_ASYNC", true);
+        Contentlet favorite = null;
+        try {
+
+            permissionAPI.assignPermissions(List.of(
+                    new Permission(Contentlet.class.getCanonicalName(), site.getPermissionId(), reader.getId(),
+                            PermissionAPI.PERMISSION_READ, true),
+                    new Permission(Contentlet.class.getCanonicalName(), site.getPermissionId(), editor.getId(),
+                            PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_WRITE, true)),
+                    site, APILocator.systemUser(), false);
+            favorite = moveToSite(new ContentletDataGen(contentType).setPolicy(IndexPolicy.WAIT_FOR)
+                    .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                    .setProperty(Contentlet.OWNER_KEY, owner.getUserId())
+                    .nextPersisted(), site);
+            final Contentlet edit = APILocator.getContentletAPI()
+                    .checkout(favorite.getInode(), APILocator.systemUser(), false);
+            edit.setProperty("title", "edited");
+            APILocator.getContentletAPI().unlock(favorite, APILocator.systemUser(), false);
+
+            Config.setProperty("PERMISSION_REFERENCES_UPDATE_ASYNC", true);
+            referenceWriter.submit(() -> {
+                writerBusy.countDown();
+                Try.run(() -> releaseWriter.await(5, TimeUnit.MINUTES));
+            });
+            Assert.assertTrue("The permission reference writer did not start the blocking task",
+                    writerBusy.await(1, TimeUnit.MINUTES));
+            new DotConnect().executeUpdate("delete from permission_reference where asset_id = ?",
+                    favorite.getPermissionId());
+            CacheLocator.getPermissionCache().clearCache();
+            // the save's reindex runs later from the queue, as it does outside the tests; run
+            // inline it would read the new placement at once and queue a correct reference write
+            // behind the one under test
+            edit.setIndexPolicy(IndexPolicy.DEFER);
+            Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", true);
+            ReindexThread.pause();
+            try {
+
+                favorite = APILocator.getContentletAPI().checkin(edit, owner, false);
+
+                releaseWriter.countDown();
+                referenceWriter.submit(() -> { }).get(1, TimeUnit.MINUTES);
+                Config.setProperty("PERMISSION_REFERENCES_UPDATE_ASYNC", referencesAsync);
+
+                Assert.assertEquals("The favorite must not reference its old site: "
+                                + describePermissions(favorite, "favorite"), 0,
+                        new DotConnect().setSQL("select count(*) as total from permission_reference"
+                                        + " where asset_id = ? and reference_id = ?")
+                                .addParam(favorite.getPermissionId()).addParam(site.getPermissionId())
+                                .getInt("total"));
+                CacheLocator.getPermissionCache().clearCache();
+                Assert.assertFalse("The site's reading role must not read the saved favorite: "
+                                + describePermissions(favorite, "favorite"),
+                        permissionAPI.doesRoleHavePermission(favorite, PermissionAPI.PERMISSION_READ, reader));
+            } finally {
+
+                ReindexThread.unpause();
+                Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false);
+            }
+        } finally {
+
+            releaseWriter.countDown();
+            Config.setProperty("PERMISSION_REFERENCES_UPDATE_ASYNC", referencesAsync);
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            APILocator.getHostAPI().archive(site, APILocator.systemUser(), false);
+            APILocator.getHostAPI().delete(site, APILocator.systemUser(), false);
+            UserDataGen.remove(owner);
+            RoleDataGen.remove(reader, true);
+            RoleDataGen.remove(editor, true);
+        }
+    }
+
+    /**
+     * Method to test: saving an existing favorite page through the contentlet API.
+     * Given Scenario: The type passes CMS Owner to its contentlets. A published favorite with no
+     * rows of its own is on a site whose content a role may read. A user with that role reads the
+     * live version, which caches the decision. An edit of the favorite is then saved, which puts it
+     * at the System Host root and leaves the live version as it was.
+     * ExpectedResult: The same user asking again about the live version is refused, rather than
+     * getting the decision cached while the favorite inherited from the site.
+     */
+    @Test
+    public void test_saving_a_favorite_on_a_site_drops_cached_read_decisions_of_the_site() throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+        waitForPendingCleanupToFinish();
+
+        final Host site = new SiteDataGen().nextPersisted();
+        final Role reader = new RoleDataGen().nextPersisted();
+        final User readerUser = new UserDataGen().active(true).roles(reader).nextPersisted();
+        Contentlet live = null;
+        try {
+
+            permissionAPI.assignPermissions(List.of(new Permission(Contentlet.class.getCanonicalName(),
+                    site.getPermissionId(), reader.getId(), PermissionAPI.PERMISSION_READ, true)),
+                    site, APILocator.systemUser(), false);
+            live = moveToSite(new ContentletDataGen(contentType).setPolicy(IndexPolicy.WAIT_FOR)
+                    .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                    .nextPersistedAndPublish(), site);
+            Assert.assertTrue("Before the save the reader reads the favorite through its site: "
+                            + describePermissions(live, "favorite"),
+                    permissionAPI.doesUserHavePermission(live, PermissionAPI.PERMISSION_READ, readerUser, true));
+
+            final Contentlet edit = APILocator.getContentletAPI()
+                    .checkout(live.getInode(), APILocator.systemUser(), false);
+            edit.setProperty("title", "edited");
+            final Contentlet working = APILocator.getContentletAPI().checkin(edit, APILocator.systemUser(), false);
+            Assert.assertNotEquals("The save must leave the live version as it was", live.getInode(),
+                    working.getInode());
+
+            Assert.assertFalse("The reader must not read the live version once the favorite left its site: "
+                            + describePermissions(live, "favorite"),
+                    permissionAPI.doesUserHavePermission(live, PermissionAPI.PERMISSION_READ, readerUser, true));
+        } finally {
+
+            if (null != live) {
+                ContentletDataGen.destroy(live);
+            }
+            APILocator.getHostAPI().archive(site, APILocator.systemUser(), false);
+            APILocator.getHostAPI().delete(site, APILocator.systemUser(), false);
+            UserDataGen.remove(readerUser);
+            RoleDataGen.remove(reader, true);
+        }
+    }
+
+    /**
      * Method to test: saving a new language version of a favorite page through
      * {@link com.dotcms.content.elasticsearch.business.ESContentletAPIImpl#checkin}.
      * Given Scenario: The type passes CMS Owner to its contentlets. A favorite with no rows of its
@@ -2281,6 +2486,134 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
             UserDataGen.remove(defaultOwner);
             UserDataGen.remove(variantOwner);
             Try.run(() -> LanguageDataGen.remove(secondLanguage));
+        }
+    }
+
+    /**
+     * Method to test: saving a new variant version of a favorite page through the contentlet API.
+     * Given Scenario: A favorite's default-language DEFAULT-variant version is owned by one user. A
+     * second user owns its version in a variant and a second language. The second user saves the
+     * favorite in that variant and the default language, where it has no version yet, so the save
+     * starts from the default-language DEFAULT-variant version of the first user.
+     * ExpectedResult: The save is refused, because it is authorized against the version it starts
+     * from, not against the second user's version in another language.
+     */
+    @Test
+    public void test_user_cannot_save_a_variant_of_a_version_owned_by_someone_else() throws Exception {
+
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+
+        final Language secondLanguage = new LanguageDataGen().nextPersisted();
+        final Variant variant = new VariantDataGen().nextPersisted();
+        final User defaultOwner = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        final User variantOwner = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        final Contentlet favorite = new ContentletDataGen(contentType)
+                .setPolicy(IndexPolicy.WAIT_FOR)
+                .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                .setProperty(Contentlet.OWNER_KEY, defaultOwner.getUserId())
+                .nextPersisted();
+        try {
+
+            final Contentlet variantVersion = ContentletDataGen.createNewVersion(favorite, variant,
+                    secondLanguage, Map.of(Contentlet.OWNER_KEY, variantOwner.getUserId()));
+
+            final Contentlet edit = APILocator.getContentletAPI()
+                    .checkout(variantVersion.getInode(), APILocator.systemUser(), false);
+            edit.setVariantId(variant.name());
+            edit.setLanguageId(APILocator.getLanguageAPI().getDefaultLanguage().getId());
+            edit.setProperty("title", "taken");
+            // the checkouts locked both versions for the system user; unlock them so only the
+            // permission check can refuse
+            APILocator.getContentletAPI().unlock(variantVersion, APILocator.systemUser(), false);
+            APILocator.getContentletAPI().unlock(favorite, APILocator.systemUser(), false);
+
+            try {
+
+                final Contentlet saved = APILocator.getContentletAPI().checkin(edit, variantOwner, false);
+                Assert.fail("The variant owner must not save a version started from the default owner's version: "
+                        + saved.getInode());
+            } catch (final DotSecurityException e) {
+                // expected
+            }
+        } finally {
+
+            Try.run(() -> ContentletDataGen.destroy(favorite));
+            UserDataGen.remove(defaultOwner);
+            UserDataGen.remove(variantOwner);
+            Try.run(() -> LanguageDataGen.remove(secondLanguage));
+        }
+    }
+
+    /**
+     * Method to test: saving a new language version of a favorite page through the contentlet API.
+     * Given Scenario: A favorite's first version, in the default language, is owned by another
+     * user; its second-language version is owned by the user adding a translation. Neither version
+     * is in the third language being added.
+     * ExpectedResult: The owner of the second-language version can add the third language, whatever
+     * order the versions are read in, and a user who owns no version of the favorite cannot.
+     */
+    @Test
+    public void test_owner_of_a_version_can_add_a_translation_when_another_version_is_not_theirs()
+            throws Exception {
+
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+
+        final Language secondLanguage = new LanguageDataGen().nextPersisted();
+        final Language thirdLanguage = new LanguageDataGen().nextPersisted();
+        final User firstOwner = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        final User translator = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        final User stranger = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        final Contentlet favorite = new ContentletDataGen(contentType)
+                .setPolicy(IndexPolicy.WAIT_FOR)
+                .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                .setProperty(Contentlet.OWNER_KEY, firstOwner.getUserId())
+                .nextPersisted();
+        try {
+
+            final Contentlet translatorVersion = ContentletDataGen.createNewVersion(favorite,
+                    VariantAPI.DEFAULT_VARIANT, secondLanguage,
+                    Map.of(Contentlet.OWNER_KEY, translator.getUserId()));
+            APILocator.getContentletAPI().unlock(translatorVersion, APILocator.systemUser(), false);
+            APILocator.getContentletAPI().unlock(favorite, APILocator.systemUser(), false);
+
+            final Contentlet byStranger = APILocator.getContentletAPI()
+                    .checkout(translatorVersion.getInode(), APILocator.systemUser(), false);
+            byStranger.setLanguageId(thirdLanguage.getId());
+            byStranger.setProperty(Contentlet.OWNER_KEY, stranger.getUserId());
+            APILocator.getContentletAPI().unlock(translatorVersion, APILocator.systemUser(), false);
+            try {
+
+                final Contentlet saved = APILocator.getContentletAPI().checkin(byStranger, stranger, false);
+                Assert.fail("A user who owns no version must not add a translation: " + saved.getInode());
+            } catch (final DotSecurityException e) {
+                // expected
+            }
+
+            final Contentlet translation = APILocator.getContentletAPI()
+                    .checkout(translatorVersion.getInode(), APILocator.systemUser(), false);
+            translation.setLanguageId(thirdLanguage.getId());
+            translation.setProperty("title", "translated");
+            APILocator.getContentletAPI().unlock(translatorVersion, APILocator.systemUser(), false);
+
+            final Contentlet saved = APILocator.getContentletAPI().checkin(translation, translator, false);
+
+            Assert.assertEquals("The translation must be saved in the third language",
+                    thirdLanguage.getId(), saved.getLanguageId());
+        } finally {
+
+            Try.run(() -> ContentletDataGen.destroy(favorite));
+            UserDataGen.remove(firstOwner);
+            UserDataGen.remove(translator);
+            UserDataGen.remove(stranger);
+            Try.run(() -> LanguageDataGen.remove(secondLanguage));
+            Try.run(() -> LanguageDataGen.remove(thirdLanguage));
         }
     }
 
