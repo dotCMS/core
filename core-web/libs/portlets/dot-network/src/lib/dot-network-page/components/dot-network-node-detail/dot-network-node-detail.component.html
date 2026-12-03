@@ -20,9 +20,9 @@
         </div>
         <span
             class="truncate text-gray-500"
-            [attr.title]="current.name ?? '—'"
+            [attr.title]="current.name || '—'"
             data-testid="network-detail-name">
-            {{ current.name ?? '—' }}
+            {{ current.name || '—' }}
         </span>
     </div>
 

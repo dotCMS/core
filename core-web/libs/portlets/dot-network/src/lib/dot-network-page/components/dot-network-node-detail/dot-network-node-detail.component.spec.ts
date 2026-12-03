@@ -244,6 +244,14 @@ describe('DotNetworkNodeDetailComponent', () => {
         });
     });
 
+    it('should show a placeholder for a blank name, not an empty line (FR-052)', () => {
+        spectator.setInput('node', createNode({ name: '' }));
+
+        const el = spectator.query(byTestId('network-detail-name'));
+        expect(el).toHaveText('—');
+        expect(el).toHaveAttribute('title', '—');
+    });
+
     it('should show a placeholder for a missing name, IP address or version (FR-052)', () => {
         spectator.setInput('node', createNode({ name: null, ipAddress: null, version: null }));
 

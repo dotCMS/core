@@ -111,10 +111,15 @@ describe('DotNetworkNodeListComponent', () => {
         expect(spectator.queryAll('[role="option"]')[1]).toHaveAttribute('aria-selected', 'true');
     });
 
-    it('should show a placeholder when a node has no name (FR-052)', () => {
-        spectator.setInput('nodes', [createNode({ name: null })]);
+    it.each([
+        ['null', null],
+        ['blank', '']
+    ])('should show a placeholder when a node name is %s (FR-052)', (_label, name) => {
+        spectator.setInput('nodes', [createNode({ name })]);
 
-        expect(spectator.query(byTestId('network-node-name'))).toHaveText('—');
+        const el = spectator.query(byTestId('network-node-name'));
+        expect(el).toHaveText('—');
+        expect(el).toHaveAttribute('title', '—');
     });
 
     it.each([
