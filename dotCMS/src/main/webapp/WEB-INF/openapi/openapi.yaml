@@ -15893,11 +15893,10 @@ paths:
     get:
       description: "Every portlet that can be added to a section, with the same inclusion\
         \ rules as the legacy Roles & Tools tool picker: portlets excluded from layouts\
-        \ are omitted, and the old Languages tool is omitted while FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET\
-        \ is on. Sorted by title ignoring letter case. Each row carries the id, the\
-        \ localized title and an isCustom flag that is true only for tools an admin\
-        \ created through New Tool. Requires an authenticated back-end user with access\
-        \ to the tools portlet, or the CMS Administrator role."
+        \ are omitted. Sorted by title ignoring letter case. Each row carries the\
+        \ id, the localized title and an isCustom flag that is true only for tools\
+        \ an admin created through New Tool. Requires an authenticated back-end user\
+        \ with access to the tools portlet, or the CMS Administrator role."
       operationId: getToolsCatalog
       responses:
         "200":
@@ -17511,7 +17510,8 @@ paths:
     get:
       description: "Returns a paginated list of sites that the currently logged-in\
         \ user has access to. Supports filtering by name, archived status, live status,\
-        \ and system site inclusion."
+        \ and system site inclusion. Without archive or live, the list holds live\
+        \ sites only; send archive=false to include unpublished (stopped) sites."
       operationId: getSites
       parameters:
       - description: "Filter string for site names. Use '*' suffix for wildcard matching,\
@@ -17520,12 +17520,17 @@ paths:
         name: filter
         schema:
           type: string
-      - description: Include archived sites in the results
+      - description: "Filters by archive status; it does not add archived sites to\
+          \ the list. Omitted: live sites only. false: every site that is not archived,\
+          \ live and unpublished (stopped). true: archived sites only."
         in: query
         name: archive
         schema:
           type: boolean
-      - description: Filter to show only live sites
+      - description: "Filters by live status. true: live sites only. false: live and\
+          \ unpublished (stopped) sites, not unpublished sites alone. With archive=false\
+          \ it behaves the same; with archive=true, live=false returns archived sites\
+          \ and live=true returns none."
         in: query
         name: live
         schema:
@@ -17535,7 +17540,8 @@ paths:
         name: system
         schema:
           type: boolean
-      - description: Page number for pagination (zero-based)
+      - description: Page number for pagination. Pages start at 1; 0 is treated as
+          1.
         in: query
         name: page
         schema:

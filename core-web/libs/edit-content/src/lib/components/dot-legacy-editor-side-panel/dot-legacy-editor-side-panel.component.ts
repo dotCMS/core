@@ -429,8 +429,12 @@ export class DotLegacyEditorSidePanelComponent implements DotSidePanelContent {
 
 /**
  * The create screen for a `new` request: the URL the opener resolved from the server, with the
- * folder pre-selected. The panel never asks the server itself, so a type the server refuses never
- * opens a panel.
+ * folder pre-selected and the portlet the request came from named, as the edit URL names it. The
+ * panel never asks the server itself, so a type the server refuses never opens a panel.
+ *
+ * The legacy screen checks access against `angularCurrentPortlet` and, without it, against its own
+ * `content` portlet, so a user who holds the surface's portlet (Pages) but not Content Search would
+ * get the generic portlet error page instead of the form.
  *
  * @param request What to open.
  * @param createUrl The create screen the opener resolved.
@@ -441,7 +445,11 @@ function buildCreateUrl(request: DotEditContentRequest, createUrl: string | null
         return null;
     }
 
-    return withFolder(createUrl, request.folderInode);
+    return withParam(
+        withFolder(createUrl, request.folderInode),
+        'angularCurrentPortlet',
+        request.portletId || DEFAULT_PORTLET
+    );
 }
 
 /**
@@ -491,9 +499,21 @@ function withFolder(url: string, folderInode: string | undefined): string {
         return url;
     }
 
+    return withParam(url, 'folder', folderInode);
+}
+
+/**
+ * Appends one query param to a URL that may or may not have a query string yet.
+ *
+ * @param url The URL to extend.
+ * @param name The param name.
+ * @param value The param value, encoded here.
+ * @returns The URL with the param appended.
+ */
+function withParam(url: string, name: string, value: string): string {
     const separator = url.includes('?') ? '&' : '?';
 
-    return `${url}${separator}folder=${encodeURIComponent(folderInode)}`;
+    return `${url}${separator}${name}=${encodeURIComponent(value)}`;
 }
 
 /**
