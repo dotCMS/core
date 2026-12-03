@@ -149,7 +149,10 @@ export class DotNetworkNodeDetailComponent {
         const percent =
             search.activeShardsPercent === null
                 ? null
-                : `${Math.round(search.activeShardsPercent * 10) / 10}%`;
+                : this.#messageService.get(
+                      'network.value.percent',
+                      `${Math.round(search.activeShardsPercent * 10) / 10}`
+                  );
 
         return [
             { labelKey: 'network.search.cluster-name', value: search.clusterName },

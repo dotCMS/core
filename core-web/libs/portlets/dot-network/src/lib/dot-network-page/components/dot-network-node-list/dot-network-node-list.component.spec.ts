@@ -98,13 +98,17 @@ describe('DotNetworkNodeListComponent', () => {
         expect(selected).toBe(NODES[0].serverId);
     });
 
-    it('should keep the selection when the selected option is clicked again', () => {
+    it('should keep the selection when the selected option is clicked again (FR-014)', () => {
         let emitted = false;
         spectator.output('selectNode').subscribe(() => (emitted = true));
 
         spectator.click(spectator.queryAll('[role="option"]')[1]);
+        spectator.detectChanges();
 
         expect(emitted).toBe(false);
+        // The listbox clears its own value on that click; the entry must still look and
+        // announce as selected, since the detail pane keeps showing that node.
+        expect(spectator.queryAll('[role="option"]')[1]).toHaveAttribute('aria-selected', 'true');
     });
 
     it('should show a placeholder when a node has no name (FR-052)', () => {

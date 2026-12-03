@@ -16,6 +16,7 @@ const MESSAGES = {
     'network.node.not-responding': 'This node did not answer',
     'network.value.not-applicable': 'N/A',
     'network.value.milliseconds': '{0} ms',
+    'network.value.percent': '{0} pct',
     'network.cache.subtitle': 'Cluster {0}',
     'network.assets.subtitle': 'Shared volume',
     'network.search.engine.opensearch': 'OpenSearch',
@@ -63,6 +64,13 @@ describe('DotNetworkNodeDetailComponent', () => {
             spectator.setInput('isCurrent', true);
 
             expect(spectator.query(byTestId('network-detail-current'))).toHaveText('This node');
+        });
+
+        it('should keep a truncated host name readable in full (FR-050)', () => {
+            expect(spectator.query(byTestId('network-detail-name'))).toHaveAttribute(
+                'title',
+                'dotcms-demo-56cc78659b-kgzws'
+            );
         });
 
         it('should emit refresh', () => {
@@ -168,7 +176,8 @@ describe('DotNetworkNodeDetailComponent', () => {
                 '0',
                 '0',
                 '0 ms',
-                '100%'
+                // The unit comes from a message key, not a hard-coded "%" (FR-049).
+                '100 pct'
             ]);
         });
 

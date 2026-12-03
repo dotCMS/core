@@ -1,7 +1,7 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { ListboxModule } from 'primeng/listbox';
+import { Listbox, ListboxModule } from 'primeng/listbox';
 import { TagModule } from 'primeng/tag';
 
 import { DotClusterNode } from '@dotcms/dotcms-models';
@@ -26,6 +26,9 @@ export class DotNetworkNodeListComponent {
 
     protected readonly statusTags = NODE_STATUS_TAGS;
 
+    // Not `#private`: Angular cannot query into an ES private field.
+    private readonly listbox = viewChild.required(Listbox);
+
     // The list fills the pane, so the listbox drops its own frame: the pane's border already
     // separates it from the detail, and a second rounded border inside it would read as a nested box.
     protected readonly listboxPt = {
@@ -34,12 +37,18 @@ export class DotNetworkNodeListComponent {
     };
 
     /**
-     * Clicking the selected option again makes a single-selection listbox emit `null`. A node
-     * stays selected at all times, so that click is ignored.
+     * Clicking or activating the selected option again makes a single-selection listbox clear its
+     * own value and emit `null`. A node stays selected at all times, so that is not forwarded, and
+     * the listbox gets the selection back: the one-way `ngModel` input did not change, so nothing
+     * else would restore it, and the entry would look and be announced as deselected.
      */
     protected onChange(serverId: string | null): void {
         if (serverId) {
             this.selectNode.emit(serverId);
+
+            return;
         }
+
+        this.listbox().writeValue(this.selectedServerId());
     }
 }

@@ -18,7 +18,10 @@
                     data-testid="network-detail-current" />
             }
         </div>
-        <span class="truncate text-gray-500" data-testid="network-detail-name">
+        <span
+            class="truncate text-gray-500"
+            [attr.title]="current.name ?? '—'"
+            data-testid="network-detail-name">
             {{ current.name ?? '—' }}
         </span>
     </div>

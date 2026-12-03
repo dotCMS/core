@@ -11,8 +11,8 @@ import { DotNetworkNodeListComponent } from './components/dot-network-node-list/
 import { DotNetworkStore } from './store/dot-network.store';
 
 /**
- * Network portlet: every node in the cluster on the left, the selected node's health on the
- * right. Replaces the Network tab of the Configuration portlet.
+ * Network (Beta) portlet: every node in the cluster on the left, the selected node's health on
+ * the right. A Beta beside the Configuration portlet's Network tab, which stays available.
  */
 @Component({
     selector: 'dot-network-page',
