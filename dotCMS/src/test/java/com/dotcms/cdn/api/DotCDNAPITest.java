@@ -11,8 +11,10 @@ import com.dotcms.security.apps.Secret;
 import com.dotcms.security.apps.Type;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.IdentifierAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.factories.MultiTreeAPI;
+import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.exception.DotSecurityException;
 import org.apache.http.conn.ConnectTimeoutException;
@@ -424,6 +426,10 @@ class DotCDNAPITest {
             when(multiTreeAPI.getMultiTreesByChild(anyString())).thenReturn(List.of());
             final Contentlet contentlet = org.mockito.Mockito.mock(Contentlet.class);
             when(contentlet.getIdentifier()).thenReturn("content-id");
+            final IdentifierAPI identifierAPI = org.mockito.Mockito.mock(IdentifierAPI.class);
+            final ContentletAPI contentletAPI = org.mockito.Mockito.mock(ContentletAPI.class);
+            apiLocator.when(APILocator::getIdentifierAPI).thenReturn(identifierAPI);
+            apiLocator.when(APILocator::getContentletAPI).thenReturn(contentletAPI);
 
             try (MockedConstruction<CircuitBreakerUrlBuilder> ignoredUrlBuilder =
                     mockConstruction(CircuitBreakerUrlBuilder.class,
@@ -432,6 +438,7 @@ class DotCDNAPITest {
                 when(circuitBreakerUrl.doResponse()).thenReturn(okResponse);
 
                 assertTrue(DotCDNAPI.api(host).invalidateContentlet(contentlet));
+                verify(contentletAPI).getUrlMapForContentlet(eq(contentlet), any(), eq(true));
             }
         }
     }

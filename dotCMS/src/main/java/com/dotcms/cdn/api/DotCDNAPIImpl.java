@@ -259,17 +259,12 @@ public class DotCDNAPIImpl implements DotCDNAPI {
                     + e.getMessage());
         }
 
-        contentletList.forEach(contentletItem -> {
-            Try.of(() -> urlsToPurge.addAll(createUrlsToPurgeForContentlet(contentletItem)))
-                    .onFailure(e -> Logger.warn(this.getClass().getName(),
-                            "Unable to create urls to purge based on the contentlet: "
-                                    + e.getMessage()));
-        });
+        final boolean urlsGenerated = addPurgeUrls(contentletList, urlsToPurge);
 
         // purge what is known even when a lookup failed, then report the purge as incomplete
         final boolean tagsPurged = invalidateTags(contentletList);
         final boolean urlsPurged = this.invalidate(urlsToPurge);
-        return tagsPurged && urlsPurged && lookupSucceeded;
+        return tagsPurged && urlsPurged && lookupSucceeded && urlsGenerated;
     }
 
     @Override
@@ -291,17 +286,33 @@ public class DotCDNAPIImpl implements DotCDNAPI {
             Logger.warn(this.getClass().getName(), "Unable to find the pages showing contentlet "
                     + contentlet.getIdentifier() + ": " + e.getMessage());
         }
-        relatedPages.forEach(contentletItem -> {
-            Try.of(() -> urlsToPurge.addAll(createUrlsToPurgeForContentlet(contentletItem)))
-                    .onFailure(e -> Logger.warn(this.getClass().getName(),
-                            "Unable to create urls to purge based on the contentlet: "
-                                    + e.getMessage()));
-        });
+        final boolean urlsGenerated = addPurgeUrls(relatedPages, urlsToPurge);
 
         // purge what is known even when the lookup failed, then report the purge as incomplete
         final boolean tagsPurged = invalidateTags(relatedPages);
         final boolean urlsPurged = this.invalidate(urlsToPurge);
-        return tagsPurged && urlsPurged && lookupSucceeded;
+        return tagsPurged && urlsPurged && lookupSucceeded && urlsGenerated;
+    }
+
+    private boolean addPurgeUrls(final List<Contentlet> contentlets, final List<String> urlsToPurge) {
+        boolean complete = true;
+        for (final Contentlet contentlet : contentlets) {
+            try {
+                urlsToPurge.addAll(createUrlsToPurgeForContentlet(contentlet));
+
+                // Keep known paths even if resolving the public URL map fails.
+                final String urlMap = APILocator.getContentletAPI()
+                        .getUrlMapForContentlet(contentlet, APILocator.systemUser(), true);
+                if (UtilMethods.isSet(urlMap)) {
+                    urlsToPurge.add(urlMap);
+                }
+            } catch (final Exception e) {
+                complete = false;
+                Logger.warn(this.getClass().getName(),
+                        "Unable to create purge URLs for contentlet: " + contentlet.getIdentifier(), e);
+            }
+        }
+        return complete;
     }
 
     private boolean invalidateTags(final List<Contentlet> contentlets) {
@@ -353,12 +364,12 @@ public class DotCDNAPIImpl implements DotCDNAPI {
      * @param contentlet contentlet which the actionlet is being fired
      * @return list of strings urls
      */
-    private List<String> createUrlsToPurgeForContentlet(final Contentlet contentlet) {
+    private List<String> createUrlsToPurgeForContentlet(final Contentlet contentlet)
+            throws DotDataException {
 
         final List<String> urlsForContentlet = new ArrayList<>();
 
-        final Identifier identifier = Try.of(
-                () -> APILocator.getIdentifierAPI().find(contentlet.getIdentifier())).getOrNull();
+        final Identifier identifier = APILocator.getIdentifierAPI().find(contentlet.getIdentifier());
         if (identifier == null) {
             Logger.debug(this.getClass().getName(),
                     "No identifier found for contentlet: " + contentlet.getIdentifier());
@@ -382,12 +393,6 @@ public class DotCDNAPIImpl implements DotCDNAPI {
 
         urlsForContentlet.add(buildUrl(shorty.shortify(id), "*"));
         urlsForContentlet.add(buildUrl(shorty.shortify(inode), "*"));
-
-        final String urlMap = Try.of(() -> APILocator.getContentletAPI()
-                .getUrlMapForContentlet(contentlet, APILocator.systemUser(), false)).getOrNull();
-        if (urlMap != null) {
-            urlsForContentlet.add(urlMap);
-        }
 
         urlsForContentlet.removeIf(UtilMethods::isEmpty);
 

@@ -1,5 +1,7 @@
 package com.dotcms.cdn;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -32,12 +34,13 @@ public class CDNInterceptor implements WebInterceptor {
 
     /**
      * Logs the request headers, with the value only of those known to be safe to log, when the {@code DOT_CDN_DEBUG_HEADERS}
-     * property is on and the request carries a {@code recordDotHeaders} parameter. This helps check
-     * what a CDN forwards to dotCMS. It never stops or alters the request.
+     * property is on and the query string carries a {@code recordDotHeaders} parameter, regardless
+     * of its value. This helps check what a CDN forwards to dotCMS. It never stops or alters the
+     * request.
      *
-     * <p>The property is checked first on purpose. This interceptor sees every request, and reading
-     * a parameter on a form-encoded POST makes the container consume the request body, so the
-     * parameter must not be touched unless the debug switch is on.
+     * <p>The property is checked first because this interceptor sees every request. Only the raw
+     * query string is read: servlet parameter access can consume form-encoded request bodies even
+     * when the flag is absent.
      *
      * @param request the incoming {@link HttpServletRequest}
      * @param response the {@link HttpServletResponse}, not used
@@ -47,7 +50,7 @@ public class CDNInterceptor implements WebInterceptor {
     public Result intercept(final HttpServletRequest request, final HttpServletResponse response) {
 
         final boolean recordDotHeaders = Config.getBooleanProperty("DOT_CDN_DEBUG_HEADERS", false)
-                && request.getParameter("recordDotHeaders") != null;
+                && hasRecordDotHeaders(request.getQueryString());
         if (recordDotHeaders) {
             final List<String> headers = Collections.list(request.getHeaderNames());
             for (final String header : headers) {
@@ -57,6 +60,26 @@ public class CDNInterceptor implements WebInterceptor {
         }
 
         return Result.NEXT;
+    }
+
+    private boolean hasRecordDotHeaders(final String query) {
+        if (query == null) {
+            return false;
+        }
+
+        for (final String parameter : query.split("&")) {
+            final int separator = parameter.indexOf("=");
+            final String name = separator < 0 ? parameter : parameter.substring(0, separator);
+            try {
+                if ("recordDotHeaders".equals(URLDecoder.decode(name, StandardCharsets.UTF_8))) {
+                    return true;
+                }
+            } catch (IllegalArgumentException e) {
+                // Ignore malformed query names so header debugging cannot disrupt the request.
+            }
+        }
+
+        return false;
     }
 
     /**

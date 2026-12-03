@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 class CDNInterceptorTest {
 
     private static final String DEBUG_HEADERS = "DOT_CDN_DEBUG_HEADERS";
+    private static final String DEBUG_QUERY = "recordDotHeaders=true";
 
     private final CDNInterceptor interceptor = new CDNInterceptor();
     private final HttpServletRequest request = mock(HttpServletRequest.class);
@@ -51,18 +52,19 @@ class CDNInterceptorTest {
     @Test
     void intercept_debugSwitchOnWithoutTheParameter_doesNotRecordHeaders() {
         Config.setProperty(DEBUG_HEADERS, true);
-        when(request.getParameter("recordDotHeaders")).thenReturn(null);
+        when(request.getQueryString()).thenReturn("other=value");
 
         final Result result = interceptor.intercept(request, response);
 
         assertEquals(Result.NEXT, result);
+        verify(request, never()).getParameter(anyString());
         verify(request, never()).getHeaderNames();
     }
 
     @Test
     void intercept_debugSwitchOnWithTheParameter_recordsHeadersAndRedactsSensitiveOnes() {
         Config.setProperty(DEBUG_HEADERS, true);
-        when(request.getParameter("recordDotHeaders")).thenReturn("true");
+        when(request.getQueryString()).thenReturn(DEBUG_QUERY);
         when(request.getHeaderNames())
                 .thenReturn(Collections.enumeration(java.util.List.of("Authorization", "Accept")));
         when(request.getHeader("Accept")).thenReturn("text/html");
@@ -70,6 +72,7 @@ class CDNInterceptorTest {
         final Result result = interceptor.intercept(request, response);
 
         assertEquals(Result.NEXT, result);
+        verify(request, never()).getParameter(anyString());
         verify(request).getHeader("Accept");
         verify(request, never()).getHeader("Authorization");
     }
@@ -81,7 +84,7 @@ class CDNInterceptorTest {
     @Test
     void intercept_debugSwitchOnWithTheParameter_redactsDotAuthHeader() {
         Config.setProperty(DEBUG_HEADERS, true);
-        when(request.getParameter("recordDotHeaders")).thenReturn("true");
+        when(request.getQueryString()).thenReturn(DEBUG_QUERY);
         when(request.getHeaderNames())
                 .thenReturn(Collections.enumeration(java.util.List.of("DOTAUTH", "dotauth")));
 
@@ -98,7 +101,7 @@ class CDNInterceptorTest {
     @Test
     void intercept_debugSwitchOnWithTheParameter_readsOnlyHeadersKnownToBeSafe() {
         Config.setProperty(DEBUG_HEADERS, true);
-        when(request.getParameter("recordDotHeaders")).thenReturn("true");
+        when(request.getQueryString()).thenReturn(DEBUG_QUERY);
         when(request.getHeaderNames()).thenReturn(Collections.enumeration(
                 java.util.List.of("X-Forwarded-For", "X-Api-Token", "Referer")));
         when(request.getHeader("X-Forwarded-For")).thenReturn("203.0.113.7");
