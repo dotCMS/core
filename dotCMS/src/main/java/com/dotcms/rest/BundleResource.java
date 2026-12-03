@@ -967,9 +967,10 @@ public class BundleResource {
 
 
     /**
-     * Downloads the generated file of a bundle. The caller needs access to the Publishing Queue; a
-     * bundle that is not listed as a publishing job can only be downloaded by its owner or a CMS
-     * Administrator. The file must sit in the bundles directory once links are resolved.
+     * Downloads the generated file of a bundle. The caller needs access to the Publishing Queue,
+     * through either the legacy or the new portlet; a bundle that is not listed as a publishing job
+     * can only be downloaded by its owner or a CMS Administrator. The file must sit in the bundles
+     * directory once links are resolved.
      *
      * @param request  the current request
      * @param response the current response
@@ -1147,8 +1148,8 @@ public class BundleResource {
 
     /**
      * Receives a bundle file and processes it right away. The caller needs access to the
-     * publishing queue; if the bundle carries plugins the caller also needs access to the plugins
-     * portlet.
+     * publishing queue, through either the legacy or the new portlet; if the bundle carries plugins
+     * the caller also needs access to the plugins portlet.
      *
      * @param request   The current request.
      * @param response  The current response.
@@ -1226,8 +1227,9 @@ public class BundleResource {
     } // uploadBundleSync.
 
     /**
-     * Receives a bundle file and processes it in the background. Same access rules as
-     * {@link #uploadBundleSync(HttpServletRequest, HttpServletResponse, FormDataMultiPart)}.
+     * Receives a bundle file and processes it in the background. The caller needs access to the
+     * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
+     * to the plugins portlet.
      *
      * @param request       The current request.
      * @param response      The current response.
