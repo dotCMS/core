@@ -16,6 +16,8 @@ import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.datagen.TemplateDataGen;
+import com.dotcms.rendering.velocity.services.MacroCacheRefresherJob;
 import com.dotcms.rendering.velocity.services.VelocityResourceKey;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
@@ -27,6 +29,7 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.AlreadyExistException;
 import com.dotmarketing.exception.DotDataException;
@@ -36,10 +39,12 @@ import com.dotmarketing.portlets.containers.model.Container;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
+import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
 import com.dotmarketing.portlets.folders.business.FolderAPI;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.portlets.structure.model.ContentletRelationships;
 import com.dotmarketing.portlets.structure.model.Relationship;
+import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.portlets.workflows.business.BaseWorkflowIntegrationTest;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
@@ -764,6 +769,200 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
             FolderDataGen.remove(folder);
             Files.deleteIfExists(file.toPath());
         }
+    }
+
+    /**
+     * Code that tries to change the processed content's title; it prints {@code stored-ran} so a test can tell it ran.
+     */
+    private static final String STORED_VELOCITY =
+            "stored-ran$!content.setProperty(\"title\", \"changed by stored code\")";
+
+    /**
+     * A container rendered with {@code #parseContainer} runs its code with nothing editable: the code was written by
+     * whoever edited the container, not by the workflow, so it cannot change the processed content.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_ParseContainer_Code_Cannot_Change_Processed_Content() throws Exception {
+
+        final Container container = publishedContainer(STORED_VELOCITY);
+        try {
+            final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                    "#set($read = \"#parseContainer('" + container.getIdentifier() + "')\")\n"
+                    + "$dotJSON.put(\"read\", $read)\n", null, null);
+
+            Assert.assertTrue(String.valueOf(readFromResult(outcome[0])).contains("stored-ran"));
+            Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        } finally {
+            ContainerDataGen.remove(container);
+        }
+    }
+
+    /**
+     * A container's resource rendered with {@code #parse} runs with nothing editable, as it does through
+     * {@code #parseContainer}.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Parsed_Container_Resource_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Container container = publishedContainer(STORED_VELOCITY);
+        try {
+            final String path = new VelocityResourceKey(container, Container.LEGACY_RELATION_TYPE,
+                    PageMode.PREVIEW_MODE).path;
+            final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                    "#set($read = \"#parse('" + path + "')\")\n"
+                    + "$dotJSON.put(\"read\", $read)\n", null, null);
+
+            Assert.assertTrue(String.valueOf(readFromResult(outcome[0])).contains("stored-ran"));
+            Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        } finally {
+            ContainerDataGen.remove(container);
+        }
+    }
+
+    /**
+     * A template's resource rendered with {@code #parse} runs with nothing editable: its body was written by whoever
+     * edited the template, so it cannot change the processed content.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Parsed_Template_Resource_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Template template = new TemplateDataGen().body(STORED_VELOCITY).nextPersisted();
+        try {
+            TemplateDataGen.publish(template);
+            final String path = new VelocityResourceKey(template, PageMode.PREVIEW_MODE).path;
+            final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                    "#set($read = \"#parse('" + path + "')\")\n"
+                    + "$dotJSON.put(\"read\", $read)\n", null, null);
+
+            Assert.assertTrue(String.valueOf(readFromResult(outcome[0])).contains("stored-ran"));
+            Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        } finally {
+            TemplateDataGen.remove(template);
+        }
+    }
+
+    /**
+     * A script that merges a {@code .vtl} file it names with {@code $velutil.mergeTemplate} can change the processed
+     * content, as it can when it runs the file with {@code #dotParse}.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Merged_Vtl_File_Can_Change_Processed_Content() throws Exception {
+
+        final Contentlet[] outcome = withVtlFile("workflow-merge-" + System.nanoTime() + ".vtl",
+                "file-ran$!content.setProperty(\"txt\", \"set by a merged file\")",
+                fileAsset -> {
+                    final String path = fileAsset.getBinary(FileAssetAPI.BINARY_FIELD).getAbsolutePath();
+                    return fireWithOtherContent(otherInode ->
+                            "$dotJSON.put(\"read\", $velutil.mergeTemplate(\"" + path + "\"))\n", null, null);
+                });
+
+        Assert.assertEquals("file-ran", String.valueOf(readFromResult(outcome[0])).trim());
+        Assert.assertEquals("set by a merged file", outcome[0].getStringProperty("txt"));
+    }
+
+    /**
+     * A macro from a site's {@code dot_velocity_macros.vtl} library, which dotCMS loads into every template, can
+     * change the processed content when the workflow script calls it: the library is a file written by the site's
+     * developers, like a {@code .vtl} file the script parses.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Library_Macro_Can_Change_Processed_Content() throws Exception {
+
+        final String macro = "libraryStamp" + System.nanoTime();
+        final Contentlet[] outcome = withVtlFile("dot_velocity_macros.vtl",
+                "#macro(" + macro + ")macro-ran$!content.setProperty(\"txt\", \"set by a library macro\")#end",
+                fileAsset -> {
+                    new MacroCacheRefresherJob().refreshFileAsset(
+                            APILocator.getFileAssetAPI().fromContentlet(fileAsset));
+                    return fireWithOtherContent(otherInode ->
+                            "#set($read = \"#" + macro + "()\")\n$dotJSON.put(\"read\", $read)\n", null, null);
+                });
+
+        Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("set by a library macro", outcome[0].getStringProperty("txt"));
+    }
+
+    /**
+     * A macro this server knows only from the shared macro cache, such as one that field text defined on another
+     * server, is restored from the cache when a template calls it. Nothing tells where it was defined, so its body runs
+     * with nothing editable, as text run through {@code #evaluate} does; the script's own code can still change the
+     * processed content.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Cached_Macro_Cannot_Change_Processed_Content() throws Exception {
+
+        final String macro = "cachedStamp" + System.nanoTime();
+        // What #macro stores when it is defined on another server
+        CacheLocator.getVeloctyResourceCache().putMacro(macro,
+                "#macro(" + macro + ")macro-ran$!content.setProperty(\"title\", \"changed by a cached macro\")#end");
+        Assert.assertNull(VelocityUtil.getEngine().getRuntimeServices().getVelocimacro(macro, ""));
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($read = \"#" + macro + "()\")\n"
+                + "$dotJSON.put(\"read\", $read)\n"
+                + "$content.setProperty(\"txt\", \"set by the script\")\n", null, null);
+
+        Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        Assert.assertEquals("set by the script", outcome[0].getStringProperty("txt"));
+    }
+
+    /**
+     * Saves and publishes a container that shows no content and holds only the given code.
+     *
+     * @param code the container's code
+     * @return the published container
+     * @throws Exception if the container cannot be saved or published
+     */
+    private static Container publishedContainer(final String code) throws Exception {
+        final Container container = new ContainerDataGen().maxContentlets(0).code(code).nextPersisted();
+        ContainerDataGen.publish(container);
+        return container;
+    }
+
+    /**
+     * Runs a test step that needs a published {@code .vtl} file asset on the default site.
+     *
+     * @param fileName the file's name
+     * @param code     the file's Velocity
+     * @param step     the step, given the file asset
+     * @return what the step returned
+     */
+    private static Contentlet[] withVtlFile(final String fileName, final String code,
+            final FileAssetStep step) throws Exception {
+
+        final Host site = APILocator.getHostAPI().findDefaultHost(APILocator.systemUser(), false);
+        final Folder folder = new FolderDataGen().site(site).nextPersisted();
+        final File dir = Files.createTempDirectory("workflow-script").toFile();
+        final File file = new File(dir, fileName);
+        Contentlet fileAsset = null;
+        try {
+            FileUtil.write(file, code);
+            fileAsset = ContentletDataGen.publish(new FileAssetDataGen(folder, file).host(site).nextPersisted());
+            return step.run(fileAsset);
+        } finally {
+            if (null != fileAsset) {
+                ContentletDataGen.remove(fileAsset);
+            }
+            FolderDataGen.remove(folder);
+            Files.deleteIfExists(file.toPath());
+            Files.deleteIfExists(dir.toPath());
+        }
+    }
+
+    /** A test step run with a file asset; see {@link #withVtlFile(String, String, FileAssetStep)}. */
+    @FunctionalInterface
+    private interface FileAssetStep {
+
+        /**
+         * Runs the step.
+         *
+         * @param fileAsset the published file asset
+         * @return what the step's action left behind
+         */
+        Contentlet[] run(Contentlet fileAsset) throws Exception;
     }
 
     /**
