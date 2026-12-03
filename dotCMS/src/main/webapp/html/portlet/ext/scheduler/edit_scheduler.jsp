@@ -114,11 +114,17 @@ function cancelEdit() {
 
 
 function deleteSchedule(form) {
+	// A save still in flight could recreate the job after the delete, so wait for it to finish
+	if (form.dataset.saving === 'true') {
+		return;
+	}
 	if(confirm('<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "message.Scheduler.confirm.delete")) %>')){
 		form.<portlet:namespace />cmd.value = '<%=Constants.DELETE%>';
 		form.<portlet:namespace />redirect.value = '<%= referrer %>';
 		form.referrer.value = '<%= referrer %>';
 		form.action = '<portlet:actionURL><portlet:param name="struts_action" value="/ext/scheduler/edit_scheduler" /></portlet:actionURL>';
+		// Blocks Save while the delete is on its way, for the same reason
+		form.dataset.saving = 'true';
 		submitForm(form);
 	}
 }
