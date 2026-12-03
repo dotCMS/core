@@ -429,6 +429,20 @@ public abstract class PublisherAPI {
 	public abstract void deleteElementsFromPublishQueueTable(String bundleId) throws DotPublisherException;
 
 	/**
+	 * Deletes the bundle's queue rows that a send which started at {@code sendStart} delivered: the
+	 * rows dated at or before that moment. Rows with no publish date (assets added with
+	 * {@link #saveBundleAssets} and not pushed yet) and rows dated later (a push made after that send
+	 * started) stay in the queue.
+	 *
+	 * @param bundleId  the bundle whose sent rows are deleted
+	 * @param sendStart when the confirmed send started, or {@code null} if unknown, in which case
+	 *                  every dated row is deleted
+	 * @throws DotPublisherException the rows could not be deleted
+	 */
+	public abstract void deleteSentElementsFromPublishQueueTable(String bundleId, Date sendStart)
+			throws DotPublisherException;
+
+	/**
 	 * Delete element(s) from publishing_queue table by bundleId
 	 * It also deletes the {@link PublishAuditStatus} for the given bundleId
 	 * @param bundleId Id of the bundle

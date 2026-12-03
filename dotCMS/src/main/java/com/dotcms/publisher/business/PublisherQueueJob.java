@@ -286,51 +286,21 @@ public class PublisherQueueJob implements StatefulJob {
 		for (final PublishAuditStatus bundleAudit : pendingBundleAudits) {
 			ThreadContext.put(BUNDLE_ID, BUNDLE_ID + "=" + bundleAudit.getBundleId());
 			try {
-
 				// There is no need to keep checking after MAX_NUM_TRIES.
-				if (bundleAudit.getStatusPojo().getNumTries() <= (MAX_NUM_TRIES + 1)) {
-
-					final Map<String, Map<String, EndpointDetail>> endpointTrackingMap =
-							collectEndpointInfoFromRemote(bundleAudit);
-					if (endpointTrackingMap.isEmpty() && !isReceiverSideAudit(bundleAudit.getStatusPojo())) {
-						// No endpoint could be asked, so updateBundleStatus() would read "0 publishing out
-						// of 0 endpoints" as "publishing everywhere" and park the bundle for good (#36343).
-						// A receiving server's own audit is skipped, as it never has endpoints to ask, and
-						// a push scheduled for later is kept, since it is not due to be sent yet. A due bundle
-						// that has an enabled endpoint to be sent to now is left to the send loop below, which
-						// counts its own attempt, so the audit pass does not use up its last one first.
-						if (hasFutureScheduledQueueRows(bundleAudit.getBundleId())) {
-							Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
-									+ "' has no endpoint to poll but is scheduled for later, leaving it as is");
-							continue;
-						}
-						if (isBundleInQueue(bundleAudit.getBundleId(), bundlesInQueue)
-								&& hasRunnablePublisher(bundleAudit.getBundleId())) {
-							Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
-									+ "' has no endpoint to poll but will be sent this run, leaving it as is");
-							continue;
-						}
-						PushPublishLogger.log(this.getClass(), "Status Update: no endpoint to poll for bundle '"
-								+ bundleAudit.getBundleId() + "' (its endpoints were deleted or are not receivers)");
-						// A bundle this server sends still has due queue rows. Saved with an in-flight
-						// status it would stay out of the queue query, so it is marked failed with this
-						// attempt and the next run sends the retry to a replacement endpoint, if there is one
-						if (hasQueueRows(bundleAudit.getBundleId())) {
-							bundleAudit.setStatus(Status.FAILED_TO_SEND_TO_ALL_GROUPS);
-						}
-						countFailedPoll(bundleAudit);
-						if (bundleAudit.getStatusPojo().getNumTries() >= MAX_NUM_TRIES) {
-							finalizeFailedBundle(bundleAudit);
-						}
-						continue;
+				final Map<String, Map<String, EndpointDetail>> endpointTrackingMap =
+						bundleAudit.getStatusPojo().getNumTries() <= (MAX_NUM_TRIES + 1)
+								? collectEndpointInfoFromRemote(bundleAudit) : null;
+				// The owner can push the bundle again while its receivers are asked, which starts its
+				// attempts from zero (PublisherAPI#publishBundleAssets). The audit row is locked and its
+				// attempts read again before anything is decided or saved, so this pass neither puts
+				// back the count it read nor gives up the push made meanwhile. No remote call is made
+				// while the lock is held
+				LocalTransaction.wrapReturn(() -> {
+					if (lockAndReadAttempts(bundleAudit)) {
+						applyAuditResult(bundleAudit, endpointTrackingMap, bundlesInQueue);
 					}
-					final GroupPushStats groupPushStats = getGroupStats(endpointTrackingMap);
-					updateBundleStatus(bundleAudit, endpointTrackingMap, groupPushStats, bundlesInQueue);
-				} else {
-					// Max number of tries reached: finalize as a terminal failure and remove it from
-					// the publishing queue
-					finalizeFailedBundle(bundleAudit);
-				}
+					return null;
+				});
 			} catch (final Exception e) {
 				// A completely unreachable endpoint makes the remote status poll throw (e.g. an
 				// UnknownHostException wrapped in a ProcessingException). Once the retries
@@ -339,6 +309,45 @@ public class PublisherQueueJob implements StatefulJob {
 				Logger.warn(this, String.format("Unable to verify remote status for bundle '%s' " +
 						"(the endpoint may be unreachable): %s", bundleAudit.getBundleId(),
 						ExceptionUtil.getErrorMessage(e)));
+				countFailedPollAndFinalize(bundleAudit);
+			} finally {
+				ThreadContext.remove(BUNDLE_ID);
+				ThreadContext.remove(ENDPOINT_NAME);
+			}
+		}
+	}
+
+	/**
+	 * Locks the bundle's audit row until the current transaction ends and copies its attempts into
+	 * the audit this pass read before asking the receivers, since a push made meanwhile may have
+	 * started them again from zero.
+	 *
+	 * @param bundleAudit the audit this pass read, which receives the current attempts
+	 * @return {@code true} if the row is still there; {@code false} if the bundle was deleted meanwhile
+	 * @throws DotPublisherException the row could not be read
+	 */
+	private boolean lockAndReadAttempts(final PublishAuditStatus bundleAudit) throws DotPublisherException {
+		final PublishAuditStatus current = pubAuditAPI.getPublishAuditStatusForUpdate(bundleAudit.getBundleId());
+		if (current == null || current.getStatusPojo() == null) {
+			return false;
+		}
+		bundleAudit.getStatusPojo().setNumTries(current.getStatusPojo().getNumTries());
+		return true;
+	}
+
+	/**
+	 * Counts a failed status poll for a bundle that a receiver refused and that nothing will send
+	 * again, and finalizes any bundle whose attempts are used up, with its audit row locked and its
+	 * attempts read again (see {@link #lockAndReadAttempts}). Any failure is logged.
+	 *
+	 * @param bundleAudit the audit of the bundle whose status could not be verified
+	 */
+	private void countFailedPollAndFinalize(final PublishAuditStatus bundleAudit) {
+		try {
+			LocalTransaction.wrapReturn(() -> {
+				if (!lockAndReadAttempts(bundleAudit)) {
+					return null;
+				}
 				// A queued bundle will be sent again, and each send counts an attempt. A bundle that is
 				// no longer queued because a receiver refused it (token or licence) is never sent again,
 				// so the failed poll is its only attempt left to count, or it stays pending forever. A
@@ -353,11 +362,70 @@ public class PublisherQueueJob implements StatefulJob {
 				if (bundleAudit.getStatusPojo().getNumTries() >= MAX_NUM_TRIES) {
 					finalizeFailedBundle(bundleAudit);
 				}
-			} finally {
-				ThreadContext.remove(BUNDLE_ID);
-				ThreadContext.remove(ENDPOINT_NAME);
-			}
+				return null;
+			});
+		} catch (final Exception e) {
+			Logger.error(this, "Unable to count the failed status poll of bundle '" + bundleAudit.getBundleId()
+					+ "': " + ExceptionUtil.getErrorMessage(e), e);
 		}
+	}
+
+	/**
+	 * Decides and saves the bundle's status from what its receivers answered, inside the transaction
+	 * that holds its audit row (see {@link #updateAuditStatus}).
+	 *
+	 * @param bundleAudit         the audit of the bundle, with its current attempts
+	 * @param endpointTrackingMap what its endpoints answered, or {@code null} if they were not asked
+	 *                            because its attempts were already used up
+	 * @param bundlesInQueue      the bundles that are currently due in the publishing queue
+	 * @throws Exception the status could not be decided or saved
+	 */
+	private void applyAuditResult(final PublishAuditStatus bundleAudit,
+			final Map<String, Map<String, EndpointDetail>> endpointTrackingMap,
+			final List<Map<String, Object>> bundlesInQueue) throws Exception {
+		if (endpointTrackingMap == null) {
+			// Max number of tries reached: finalize as a terminal failure and remove it from the
+			// publishing queue, unless a push made meanwhile started the attempts again. Such a bundle
+			// is asked about on the next pass
+			if (bundleAudit.getStatusPojo().getNumTries() > (MAX_NUM_TRIES + 1)) {
+				finalizeFailedBundle(bundleAudit);
+			}
+			return;
+		}
+		if (endpointTrackingMap.isEmpty() && !isReceiverSideAudit(bundleAudit.getStatusPojo())) {
+			// No endpoint could be asked, so updateBundleStatus() would read "0 publishing out
+			// of 0 endpoints" as "publishing everywhere" and park the bundle for good (#36343).
+			// A receiving server's own audit is skipped, as it never has endpoints to ask, and
+			// a push scheduled for later is kept, since it is not due to be sent yet. A due bundle
+			// that has an enabled endpoint to be sent to now is left to the send loop below, which
+			// counts its own attempt, so the audit pass does not use up its last one first.
+			if (hasFutureScheduledQueueRows(bundleAudit.getBundleId())) {
+				Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
+						+ "' has no endpoint to poll but is scheduled for later, leaving it as is");
+				return;
+			}
+			if (isBundleInQueue(bundleAudit.getBundleId(), bundlesInQueue)
+					&& hasRunnablePublisher(bundleAudit.getBundleId())) {
+				Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
+						+ "' has no endpoint to poll but will be sent this run, leaving it as is");
+				return;
+			}
+			PushPublishLogger.log(this.getClass(), "Status Update: no endpoint to poll for bundle '"
+					+ bundleAudit.getBundleId() + "' (its endpoints were deleted or are not receivers)");
+			// A bundle this server sends still has due queue rows. Saved with an in-flight
+			// status it would stay out of the queue query, so it is marked failed with this
+			// attempt and the next run sends the retry to a replacement endpoint, if there is one
+			if (hasQueueRows(bundleAudit.getBundleId())) {
+				bundleAudit.setStatus(Status.FAILED_TO_SEND_TO_ALL_GROUPS);
+			}
+			countFailedPoll(bundleAudit);
+			if (bundleAudit.getStatusPojo().getNumTries() >= MAX_NUM_TRIES) {
+				finalizeFailedBundle(bundleAudit);
+			}
+			return;
+		}
+		final GroupPushStats groupPushStats = getGroupStats(endpointTrackingMap);
+		updateBundleStatus(bundleAudit, endpointTrackingMap, groupPushStats, bundlesInQueue);
 	}
 
 	/**
@@ -512,32 +580,6 @@ public class PublisherQueueJob implements StatefulJob {
 			}
 		}
 		return false;
-	}
-
-	/**
-	 * Tells whether the bundle was pushed again after the send being confirmed started. A queue row
-	 * is only sent once its publish date has passed, so a row dated after that send's bundle start
-	 * was given a new date by a later push (see {@link PublisherAPI#publishBundleAssets}) and belongs
-	 * to that push, not to the one being confirmed. If the queue cannot be read, the bundle is
-	 * treated as pushed again, so no push is deleted on a guess.
-	 *
-	 * @param bundleId    the bundle to look for
-	 * @param bundleStart when the send being confirmed started bundling, or {@code null} if unknown
-	 * @return {@code true} if a queue row is dated after {@code bundleStart}, or the queue could not
-	 *         be read; {@code false} if {@code bundleStart} is unknown
-	 */
-	private boolean isPushedAgainSince(final String bundleId, final Date bundleStart) {
-		if (bundleStart == null) {
-			return false;
-		}
-		try {
-			return pubAPI.getQueueElementsByBundleId(bundleId).stream()
-					.anyMatch(row -> row.getPublishDate() != null && row.getPublishDate().after(bundleStart));
-		} catch (final Exception e) {
-			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
-					+ ExceptionUtil.getErrorMessage(e));
-			return true;
-		}
 	}
 
 	/**
@@ -796,8 +838,10 @@ public class PublisherQueueJob implements StatefulJob {
 	 * for a later date keeps its status and attempts, so its scheduled push is not given up before
 	 * it runs. A bundle with no queue rows that a receiver refused, or that has an endpoint with no
 	 * usable key, counts an attempt on every pass that leaves it failed, since nothing will send it
-	 * again. A successful bundle keeps queue rows dated after its send started, because the owner
-	 * pushed it again meanwhile and that push has not been sent yet.
+	 * again. A send every endpoint confirmed is recorded as a success even when the bundle's only
+	 * queue rows are scheduled for later or undated, and only the rows that send delivered leave the
+	 * queue: rows dated after it started (the owner pushed the bundle again meanwhile) and undated
+	 * rows (assets added and not pushed yet) stay.
 	 *
 	 * @param bundleAudit         The {@link PublishAuditStatus} object that contains the audit
 	 *                            status of the bundle in the local environment.
@@ -839,8 +883,12 @@ public class PublisherQueueJob implements StatefulJob {
 		// finalize it and delete the scheduled push; the send counts the attempt instead, as in the
 		// failed-poll path of updateAuditStatus (#35764). The rows' dates are read rather than the due
 		// list, which also leaves out a due bundle whose status is WAITING_FOR_PUBLISHING: that one
-		// must be aggregated, or it would never be sent again
-		if (hasOnlyFutureQueueRows(auditedBundleId)) {
+		// must be aggregated, or it would never be sent again. A send every endpoint confirmed is still
+		// recorded: success counts no attempt and finalizes nothing, and the rows a later push or
+		// the owner added (undated, see PublisherAPI#saveBundleAssets) stay in the queue
+		final boolean deliveredEverywhere = groupPushStats.getCountGroupOk() > 0
+				&& groupPushStats.getCountGroupOk() == totalEndpoints;
+		if (!deliveredEverywhere && hasOnlyFutureQueueRows(auditedBundleId)) {
 			pubAuditAPI.updatePublishAuditStatus(auditedBundleId, bundleAudit.getStatus(), localHistory);
 			return;
 		}
@@ -889,18 +937,17 @@ public class PublisherQueueJob implements StatefulJob {
 			// If bundle was installed in some endpoints only (a saved static bundle counts as delivered)
 			bundleStatus = Status.FAILED_TO_SEND_TO_SOME_GROUPS;
 			pubAuditAPI.updatePublishAuditStatus(auditedBundleId, bundleStatus, localHistory);
-		} else if (groupPushStats.getCountGroupOk() > 0 && groupPushStats.getCountGroupOk() == totalEndpoints) {
+		} else if (deliveredEverywhere) {
 			// If bundle was installed in all groups
 			PushPublishLogger.log(this.getClass(), "Status Update: Success");
             bundleStatus =
                     (groupPushStats.getCountGroupWithWarnings() > 0) ? Status.SUCCESS_WITH_WARNINGS
                             : Status.SUCCESS;
 			pubAuditAPI.updatePublishAuditStatus(auditedBundleId, bundleStatus, localHistory);
-			// The owner may have pushed the bundle again while this push was in flight. Those rows
-			// are the new push, and the success status lets the queue query send it once it is due
-			if (!isPushedAgainSince(auditedBundleId, localHistory.getBundleStart())) {
-				pubAPI.deleteElementsFromPublishQueueTable(auditedBundleId);
-			}
+			// Only the rows this push sent leave the queue. The owner may have pushed the bundle again
+			// while it was in flight (rows dated after it started), which the success status lets the
+			// queue query send once due, or added assets that are not pushed yet (undated rows)
+			pubAPI.deleteSentElementsFromPublishQueueTable(auditedBundleId, localHistory.getBundleStart());
 
 			//Update Notification Info
             if (groupPushStats.getCountGroupWithWarnings() > 0) {

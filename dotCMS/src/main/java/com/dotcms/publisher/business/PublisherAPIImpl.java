@@ -1027,6 +1027,30 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}
 	}
 
+	private static final String DELETE_DATED_ELEMENTS_FROM_QUEUE_SQL =
+			"DELETE FROM publishing_queue WHERE bundle_id = ? AND publish_date IS NOT NULL";
+
+	@WrapInTransaction
+	@Override
+	public void deleteSentElementsFromPublishQueueTable(final String bundleId, final Date sendStart)
+			throws DotPublisherException {
+		try {
+			final DotConnect dc = new DotConnect();
+			if (sendStart == null) {
+				dc.setSQL(DELETE_DATED_ELEMENTS_FROM_QUEUE_SQL).addParam(bundleId);
+			} else {
+				dc.setSQL(DELETE_DATED_ELEMENTS_FROM_QUEUE_SQL + " AND publish_date <= ?")
+						.addParam(bundleId)
+						.addParam(sendStart);
+			}
+			dc.loadResult();
+		} catch (final Exception e) {
+			Logger.error(PublisherUtil.class, e.getMessage(), e);
+			throw new DotPublisherException("Unable to delete the sent element(s) of bundle " + bundleId
+					+ " :" + e.getMessage(), e);
+		}
+	}
+
 	private static final String DELETEALLELEMENTFROMQUEUESQL="DELETE FROM publishing_queue";
 
 	@WrapInTransaction
@@ -1107,14 +1131,16 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 * Starts the bundle's attempts again from zero when its push is scheduled again. Without it, a
 	 * bundle that had used up its attempts before being pushed again would be given up by the audit
 	 * pass as soon as its rows came due, and the new push would never be sent. A bundle with no audit
-	 * row yet has nothing to reset.
+	 * row yet has nothing to reset. The row is locked from the read until the caller's transaction
+	 * ends, so a status the queue job saves meanwhile is neither overwritten by this write nor
+	 * written over it; the job reads the attempts again under the same lock before it saves.
 	 *
 	 * @param bundleId the bundle whose push was scheduled again
 	 * @throws DotPublisherException the audit row could not be read or saved
 	 */
 	private void resetAttempts(final String bundleId) throws DotPublisherException {
 		final PublishAuditAPI publishAuditAPI = APILocator.getPublishAuditAPI();
-		final PublishAuditStatus audit = publishAuditAPI.getPublishAuditStatus(bundleId);
+		final PublishAuditStatus audit = publishAuditAPI.getPublishAuditStatusForUpdate(bundleId);
 		if (audit != null && audit.getStatus() != null && audit.getStatusPojo() != null
 				&& audit.getStatusPojo().getNumTries() > 0) {
 			audit.getStatusPojo().setNumTries(0);

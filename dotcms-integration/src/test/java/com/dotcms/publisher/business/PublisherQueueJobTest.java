@@ -30,6 +30,8 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotcms.publisher.assets.bean.PushedAsset;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -46,6 +48,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.mockito.Mockito;
@@ -1967,6 +1970,275 @@ public class PublisherQueueJobTest {
     }
 
     /**
+     * Method to test: {@link PublisherAPI#publishBundleAssets(String, Date)}, which starts the bundle's
+     * attempts again from zero, run while the queue job is saving the same bundle's audit.
+     * <p>
+     * Given scenario: a failed bundle with two attempts. The job's audit pass has saved a new status
+     * and endpoint result for it (the receiver says it is installing) but has not committed yet, and
+     * holds the audit row. The owner pushes the bundle again at that moment. The push request reads
+     * the audit row before the job commits.
+     * <p>
+     * Expected result: the push waits for the job and starts the attempts again from the job's row,
+     * so the status and endpoint result the job saved are kept and the attempts are zero. Before the
+     * fix the push wrote back the row it had read, which put back the old status and endpoint result.
+     */
+    @Test
+    public void test_pushAgain_whileAuditPassSavesTheBundle_keepsTheJobsResultAndResetsAttempts() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            final Date tomorrow = new Date(System.currentTimeMillis() + 24L * 60 * 60 * 1000);
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), tomorrow, user);
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_PUBLISH));
+            final PublishAuditHistory failed = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            failed.setNumTries(2);
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS, failed);
+
+            // What the audit pass saves: the receiver is installing the bundle, attempts unchanged
+            final PublishAuditHistory jobResult = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            jobResult.addOrUpdateEndpoint(environment.getId(), endpoint.getId(),
+                    endpointDetail(Status.PUBLISHING_BUNDLE, "installing"));
+
+            final AtomicReference<Throwable> pushError = new AtomicReference<>();
+            final Thread pushAgain = new Thread(() -> {
+                try {
+                    PublisherAPI.getInstance().publishBundleAssets(bundle.getId(), tomorrow);
+                } catch (final Throwable e) {
+                    pushError.set(e);
+                } finally {
+                    DbConnectionFactory.closeSilently();
+                }
+            });
+
+            HibernateUtil.startTransaction();
+            try {
+                APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                        Status.PUBLISHING_BUNDLE, jobResult);
+                pushAgain.start();
+                awaitBlockedByThisTransaction();
+                HibernateUtil.closeAndCommitTransaction();
+            } catch (final Exception e) {
+                HibernateUtil.rollbackTransaction();
+                throw e;
+            } finally {
+                HibernateUtil.closeSessionSilently();
+            }
+            pushAgain.join(30_000);
+            assertFalse("The push request must finish", pushAgain.isAlive());
+            assertNull("The push request must not fail", pushError.get());
+
+            final PublishAuditStatus audit = APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId());
+            assertEquals("The status the job saved must be kept", Status.PUBLISHING_BUNDLE, audit.getStatus());
+            assertEquals("The endpoint result the job saved must be kept", Status.PUBLISHING_BUNDLE.getCode(),
+                    audit.getStatusPojo().getEndpointsMap().get(environment.getId()).get(endpoint.getId()).getStatus());
+            assertEquals("Pushing again must start the attempts from zero", 0, audit.getStatusPojo().getNumTries());
+        } finally {
+            cleanUpAudit(bundle);
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass, while the owner pushes the bundle
+     * again through {@link PublisherAPI#publishBundleAssets(String, Date)}.
+     * <p>
+     * Given scenario: a failed bundle has used all its attempts and its rows are scheduled for
+     * tomorrow. The audit pass reads it and asks the receiver, which still reports it failed. While
+     * the receiver is answering, the owner pushes the bundle again for now, which starts its attempts
+     * from zero and makes its rows due.
+     * <p>
+     * Expected result: the pass counts from the attempts the push started again, not from the ones it
+     * read before asking the receiver, so the bundle is not given up and the push made again keeps its
+     * queue rows. Before the fix the pass wrote back the attempts it had read, gave the bundle up and
+     * deleted the new push.
+     */
+    @Test
+    public void test_pushAgain_whileAuditPassPollsTheReceiver_isNotGivenUp() throws Exception {
+        final PublishAuditHistory remote = new PublishAuditHistory();
+        remote.addOrUpdateEndpoint("127.0.0.1", "127.0.0.1", endpointDetail(Status.FAILED_TO_PUBLISH, "failed"));
+
+        try (AuditStub receiver = new AuditStub(list(remote.getSerialized()))) {
+            final User user = TestUserUtils.getAdminUser();
+            final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                    .nextPersisted();
+            final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+            final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+            endpoint.setPort(String.valueOf(receiver.port()));
+            APILocator.getPublisherEndPointAPI().updateEndPoint(endpoint);
+            final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+            try {
+                final Date tomorrow = new Date(System.currentTimeMillis() + 24L * 60 * 60 * 1000);
+                PublisherAPI.getInstance().addContentsToPublish(
+                        list(contentlet.getIdentifier()), bundle.getId(), tomorrow, user);
+                seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_PUBLISH));
+                final PublishAuditHistory exhausted = APILocator.getPublishAuditAPI()
+                        .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+                exhausted.setNumTries(PublisherQueueJob.MAX_NUM_TRIES);
+                APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                        Status.FAILED_TO_SEND_TO_ALL_GROUPS, exhausted);
+
+                // The owner pushes the bundle again while the receiver is being asked
+                receiver.onPoll(() -> PublisherAPI.getInstance().publishBundleAssets(bundle.getId(),
+                        new Date(System.currentTimeMillis() - 1000)));
+
+                invokeUpdateAuditStatus();
+
+                receiver.assertPollHookRan();
+                final PublishAuditStatus audit = APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId());
+                assertNotEquals("A bundle pushed again must not be given up",
+                        Status.FAILED_TO_PUBLISH, audit.getStatus());
+                assertTrue("The pass must count from the attempts the push started again, not "
+                        + audit.getStatusPojo().getNumTries(),
+                        audit.getStatusPojo().getNumTries() < PublisherQueueJob.MAX_NUM_TRIES);
+                assertFalse("The push made again must keep its queue rows",
+                        PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).isEmpty());
+            } finally {
+                cleanUpAudit(bundle);
+                PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+                PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob#execute}, across runs.
+     * <p>
+     * Given scenario: a bundle is sent and is in flight. While it is, the owner adds another
+     * content to it through {@link PublisherAPI#saveBundleAssets}, as the bundle screens do, which
+     * stores the new row with no publish date. The receiver then reports the first push installed.
+     * <p>
+     * Expected result: the success is recorded, and the added content stays in the bundle until the
+     * owner pushes or removes it; it is not sent with the push that already happened.
+     */
+    @Test
+    public void test_execute_assetAddedWhileInFlight_successIsRecordedAndAddedAssetIsKept() throws Exception {
+        final PublishAuditHistory remote = new PublishAuditHistory();
+        remote.addOrUpdateEndpoint("127.0.0.1", "127.0.0.1", endpointDetail(Status.SUCCESS, "installed"));
+
+        try (AuditStub receiver = new AuditStub(list(remote.getSerialized()))) {
+            final User user = TestUserUtils.getAdminUser();
+            final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+            final Contentlet first = new ContentletDataGen(contentType).nextPersisted();
+            final Contentlet added = new ContentletDataGen(contentType).nextPersisted();
+            final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+            final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+            endpoint.setPort(String.valueOf(receiver.port()));
+            APILocator.getPublisherEndPointAPI().updateEndPoint(endpoint);
+            final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+            try {
+                PublisherAPI.getInstance().addContentsToPublish(
+                        list(first.getIdentifier()), bundle.getId(), new Date(), user);
+                runJobOnce();
+                assertEquals("The first push must be sent", 1, receiver.uploads());
+                assertEquals(Status.BUNDLE_SENT_SUCCESSFULLY, statusOf(bundle.getId()));
+
+                PublisherAPI.getInstance().saveBundleAssets(list(added.getIdentifier()), bundle.getId(), user);
+
+                runJobOnce();
+                assertEquals("The success of the first push must be recorded",
+                        Status.SUCCESS, statusOf(bundle.getId()));
+                final List<PublishQueueElement> rows =
+                        PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId());
+                assertTrue("The added content must stay in the bundle until it is pushed",
+                        rows.stream().anyMatch(row -> added.getIdentifier().equals(row.getAsset())));
+                assertFalse("The content of the confirmed push must leave the queue",
+                        rows.stream().anyMatch(row -> first.getIdentifier().equals(row.getAsset())));
+                runJobOnce();
+                assertEquals("Content added but not pushed must not be sent", 1, receiver.uploads());
+            } finally {
+                cleanUpAudit(bundle);
+                PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+                PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob#execute}, across runs.
+     * <p>
+     * Given scenario: a bundle is sent and is in flight. While it is, the owner adds another content
+     * to it (a row with no publish date, see {@link PublisherAPI#saveBundleAssets}) and removes the
+     * content that was sent, so the bundle's only queue row is undated. The receiver then reports
+     * the first push installed.
+     * <p>
+     * Expected result: the success of the push that already happened is recorded, and the added
+     * content stays in the bundle. Before the fix the pass read the undated row as a push scheduled
+     * for later and kept the in-flight status, so the result was never recorded.
+     */
+    @Test
+    public void test_execute_onlyUndatedRowsLeftWhileInFlight_successIsRecorded() throws Exception {
+        final PublishAuditHistory remote = new PublishAuditHistory();
+        remote.addOrUpdateEndpoint("127.0.0.1", "127.0.0.1", endpointDetail(Status.SUCCESS, "installed"));
+
+        try (AuditStub receiver = new AuditStub(list(remote.getSerialized()))) {
+            final User user = TestUserUtils.getAdminUser();
+            final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+            final Contentlet first = new ContentletDataGen(contentType).nextPersisted();
+            final Contentlet added = new ContentletDataGen(contentType).nextPersisted();
+            final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+            final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+            endpoint.setPort(String.valueOf(receiver.port()));
+            APILocator.getPublisherEndPointAPI().updateEndPoint(endpoint);
+            final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+            try {
+                PublisherAPI.getInstance().addContentsToPublish(
+                        list(first.getIdentifier()), bundle.getId(), new Date(), user);
+                runJobOnce();
+                assertEquals("The first push must be sent", 1, receiver.uploads());
+                assertEquals(Status.BUNDLE_SENT_SUCCESSFULLY, statusOf(bundle.getId()));
+
+                PublisherAPI.getInstance().saveBundleAssets(list(added.getIdentifier()), bundle.getId(), user);
+                PublisherAPI.getInstance().deleteElementFromPublishQueueTableAndAuditStatus(
+                        first.getIdentifier(), bundle.getId());
+
+                runJobOnce();
+                assertEquals("The success of the push that already happened must be recorded",
+                        Status.SUCCESS, statusOf(bundle.getId()));
+                assertTrue("The added content must stay in the bundle until it is pushed",
+                        PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).stream()
+                                .anyMatch(row -> added.getIdentifier().equals(row.getAsset())));
+                assertEquals("Content added but not pushed must not be sent", 1, receiver.uploads());
+            } finally {
+                cleanUpAudit(bundle);
+                PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+                PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+            }
+        }
+    }
+
+    /**
+     * Waits until another database session is blocked by a lock this thread's open transaction
+     * holds, so a test can let a concurrent request reach that point before committing.
+     *
+     * @throws Exception no session was blocked within 30 seconds, or the check could not run
+     */
+    private void awaitBlockedByThisTransaction() throws Exception {
+        final long deadline = System.currentTimeMillis() + 30_000L;
+        while (System.currentTimeMillis() < deadline) {
+            // pg_stat_activity is a snapshot taken once per transaction unless it is cleared
+            new DotConnect().setSQL("SELECT pg_stat_clear_snapshot()").loadObjectResults();
+            final List<Map<String, Object>> blocked = new DotConnect()
+                    .setSQL("SELECT count(*) AS blocked FROM pg_stat_activity"
+                            + " WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))")
+                    .loadObjectResults();
+            if (Integer.parseInt(blocked.get(0).get("blocked").toString()) > 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("No other session waited for this transaction's lock within 30 seconds");
+    }
+
+    /**
      * Method to test: {@code PublisherQueueJob#getPublishersForBundle}
      * Given scenario: an environment with an {@code awss3}, a {@code static} and an {@code http}
      * endpoint, created in that order (#34434, US4).
@@ -2082,6 +2354,12 @@ public class PublisherQueueJobTest {
         }
     }
 
+    /** An action the {@link AuditStub} runs while it is being polled. */
+    @FunctionalInterface
+    private interface PollHook {
+        void run() throws Exception;
+    }
+
     /**
      * Local HTTP server that plays the receiver's {@code /api/auditPublishing/getAll}: it answers with
      * the serialized histories it was given, or with a fixed status and plain-text body. It counts
@@ -2094,6 +2372,9 @@ public class PublisherQueueJobTest {
                 new java.util.concurrent.atomic.AtomicInteger();
         private final java.util.concurrent.atomic.AtomicInteger uploads =
                 new java.util.concurrent.atomic.AtomicInteger();
+        private volatile PollHook onPoll;
+        private volatile boolean pollHookRan;
+        private volatile Throwable pollHookError;
 
         AuditStub(final List<String> serializedHistories) throws Exception {
             this(200, "application/json", new com.fasterxml.jackson.databind.ObjectMapper()
@@ -2121,6 +2402,17 @@ public class PublisherQueueJobTest {
                     new java.net.InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/api/auditPublishing/getAll", exchange -> {
                 requests.incrementAndGet();
+                final PollHook hook = onPoll;
+                if (hook != null) {
+                    try {
+                        hook.run();
+                        pollHookRan = true;
+                    } catch (final Throwable e) {
+                        pollHookError = e;
+                    } finally {
+                        DbConnectionFactory.closeSilently();
+                    }
+                }
                 exchange.getResponseHeaders().add("Content-Type", contentType);
                 exchange.sendResponseHeaders(status, body.length);
                 try (java.io.OutputStream out = exchange.getResponseBody()) {
@@ -2147,6 +2439,22 @@ public class PublisherQueueJobTest {
         /** Number of bundles sent to the stub's {@code /api/bundlePublisher/publish}. */
         int uploads() {
             return uploads.get();
+        }
+
+        /**
+         * Runs the given action on the stub's thread each time it is polled, before it answers,
+         * so a test can change data while the audit pass is waiting for the receiver.
+         *
+         * @param hook what to run during the poll
+         */
+        void onPoll(final PollHook hook) {
+            this.onPoll = hook;
+        }
+
+        /** Fails the test if the poll hook never ran or threw. */
+        void assertPollHookRan() {
+            assertNull("The poll hook must not fail: " + pollHookError, pollHookError);
+            assertTrue("The receiver must be polled", pollHookRan);
         }
 
         @Override
