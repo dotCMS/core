@@ -33,7 +33,6 @@ public class StrutsPathAccessTest {
     private static final String USERADMIN_PATH = "/ext/useradmin/view_users";
     private static final String USERFILTER_PATH = "/ext/userfilter/edit_userfilter";
     private static final String ROLEADMIN_PATH = "/ext/roleadmin/view_roles";
-    private static final String LANGUAGES_PATH = "/ext/languages_manager/view_languages_manager";
     private static final String SITES_PATH = "/ext/hostadmin/view_hosts";
     private static final String UNRESTRICTED_PATH = "/ext/contentlet/edit_contentlet";
     private static final String LINKS_PATH = "/ext/links/edit_link";
@@ -48,8 +47,6 @@ public class StrutsPathAccessTest {
     private static User jobsPortletUser;
     private static User usersPortletUser;
     private static User rolesPortletUser;
-    private static User languagesPortletUser;
-    private static User localesPortletUser;
     private static User contentPortletUser;
     private static User usersBetaPortletUser;
     private static User usersLegacyPortletUser;
@@ -64,10 +61,6 @@ public class StrutsPathAccessTest {
         jobsPortletUser = backendUserWithPortlet("jobs-portlet", PortletID.JOBS.toString());
         usersPortletUser = backendUserWithPortlet("users-portlet", PortletID.USERS.toString());
         rolesPortletUser = backendUserWithPortlet("roles-portlet", PortletID.ROLES.toString());
-        languagesPortletUser = backendUserWithPortlet("languages-portlet",
-                PortletID.LANGUAGES.toString());
-        localesPortletUser = backendUserWithPortlet("locales-portlet",
-                PortletID.LOCALES.toString());
         contentPortletUser = backendUserWithPortlet("content-portlet", PortletID.CONTENT.toString());
         usersBetaPortletUser = backendUserWithPortlet("users-beta-portlet", USERS_BETA_PORTLET);
         usersLegacyPortletUser = backendUserWithPortlet("users-legacy-portlet",
@@ -89,8 +82,7 @@ public class StrutsPathAccessTest {
         // precondition here, where the failure names the cause instead of looking like a gate bug.
         for (final PortletID administrativePortlet : new PortletID[]{PortletID.JOBS,
                 PortletID.MAINTENANCE, PortletID.SITES, PortletID.USERS, PortletID.ROLES,
-                PortletID.USERS_LEGACY, PortletID.ROLES_LEGACY, PortletID.LANGUAGES,
-                PortletID.LOCALES}) {
+                PortletID.USERS_LEGACY, PortletID.ROLES_LEGACY}) {
             assertFalse("The Back-end User role grants '" + administrativePortlet
                             + "', so this test cannot tell a refusal from a pass. Another test "
                             + "attached a layout holding it to the shared role.",
@@ -141,7 +133,7 @@ public class StrutsPathAccessTest {
     /**
      * Method to test: {@link StrutsPathAccess#canAccess(String, User)}
      * Given: a directory owned by two portlets — roles are administered from both the Users and
-     * the Roles screens, and languages from both Languages and Locales
+     * the Roles screens
      * Expected: either portlet opens it, and a portlet outside the pair does not
      */
     @Test
@@ -149,10 +141,6 @@ public class StrutsPathAccessTest {
         assertTrue(StrutsPathAccess.canAccess(ROLEADMIN_PATH, usersPortletUser));
         assertTrue(StrutsPathAccess.canAccess(ROLEADMIN_PATH, rolesPortletUser));
         assertFalse(StrutsPathAccess.canAccess(ROLEADMIN_PATH, contentPortletUser));
-
-        assertTrue(StrutsPathAccess.canAccess(LANGUAGES_PATH, languagesPortletUser));
-        assertTrue(StrutsPathAccess.canAccess(LANGUAGES_PATH, localesPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(LANGUAGES_PATH, contentPortletUser));
     }
 
     /**
@@ -164,8 +152,7 @@ public class StrutsPathAccessTest {
     public void canAccess_oneAdministrativePortlet_doesNotOpenTheOthers() {
         assertFalse(StrutsPathAccess.canAccess(MAINTENANCE_PATH, jobsPortletUser));
         assertFalse(StrutsPathAccess.canAccess(SITES_PATH, jobsPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(LANGUAGES_PATH, usersPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(SCHEDULER_PATH, languagesPortletUser));
+        assertFalse(StrutsPathAccess.canAccess(SCHEDULER_PATH, rolesPortletUser));
     }
 
     /**
@@ -222,7 +209,6 @@ public class StrutsPathAccessTest {
         assertFalse(StrutsPathAccess.canAccess(USERADMIN_PATH, contentPortletUser));
         assertFalse(StrutsPathAccess.canAccess(USERFILTER_PATH, contentPortletUser));
         assertFalse(StrutsPathAccess.canAccess(ROLEADMIN_PATH, contentPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(LANGUAGES_PATH, contentPortletUser));
         assertFalse(StrutsPathAccess.canAccess(SITES_PATH, contentPortletUser));
     }
 
@@ -238,7 +224,6 @@ public class StrutsPathAccessTest {
         assertTrue(StrutsPathAccess.canAccess(USERADMIN_PATH, adminUser));
         assertTrue(StrutsPathAccess.canAccess(USERFILTER_PATH, adminUser));
         assertTrue(StrutsPathAccess.canAccess(ROLEADMIN_PATH, adminUser));
-        assertTrue(StrutsPathAccess.canAccess(LANGUAGES_PATH, adminUser));
         assertTrue(StrutsPathAccess.canAccess(SITES_PATH, adminUser));
     }
 

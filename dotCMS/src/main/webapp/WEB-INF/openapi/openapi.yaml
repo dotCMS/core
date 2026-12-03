@@ -2526,6 +2526,10 @@ paths:
           content:
             application/json: {}
           description: Unauthorized - backend user authentication required
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -2561,6 +2565,10 @@ paths:
           content:
             application/json: {}
           description: Unauthorized - backend user authentication required
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -2600,7 +2608,7 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - insufficient permissions
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -15937,11 +15945,10 @@ paths:
     get:
       description: "Every portlet that can be added to a section, with the same inclusion\
         \ rules as the legacy Roles & Tools tool picker: portlets excluded from layouts\
-        \ are omitted, and the old Languages tool is omitted while FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET\
-        \ is on. Sorted by title ignoring letter case. Each row carries the id, the\
-        \ localized title and an isCustom flag that is true only for tools an admin\
-        \ created through New Tool. Requires an authenticated back-end user with access\
-        \ to the tools portlet, or the CMS Administrator role."
+        \ are omitted. Sorted by title ignoring letter case. Each row carries the\
+        \ id, the localized title and an isCustom flag that is true only for tools\
+        \ an admin created through New Tool. Requires an authenticated back-end user\
+        \ with access to the tools portlet, or the CMS Administrator role."
       operationId: getToolsCatalog
       responses:
         "200":
@@ -16791,7 +16798,10 @@ paths:
       - Workflow
   /v1/roles:
     get:
-      description: Loads the root roles with optional children roles
+      description: "Loads the root roles with optional children roles, or with the\
+        \ whole hierarchy when fullHierarchy is true. Requires the Roles or Users\
+        \ portlet, or EDIT_PERMISSIONS on the asset named by permissionable. A caller\
+        \ admitted through permissionable gets 0 for every user count."
       operationId: loadRootRoles
       parameters:
       - description: Load children roles
@@ -16800,6 +16810,20 @@ paths:
         schema:
           type: boolean
           default: true
+      - description: "Load every descendant of the root roles at any depth, instead\
+          \ of their direct children only"
+        in: query
+        name: fullHierarchy
+        schema:
+          type: boolean
+          default: false
+      - description: Id of an asset whose permissions the caller is editing. A caller
+          without the Roles or Users portlet may read roles when they hold EDIT_PERMISSIONS
+          on this asset
+        in: query
+        name: permissionable
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -16814,7 +16838,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - backend user required
+          description: "Forbidden - backend user with the Roles or Users portlet,\
+            \ or EDIT_PERMISSIONS on the permissionable asset, required"
       summary: Load root roles
       tags:
       - Roles
@@ -16858,7 +16883,8 @@ paths:
   /v1/roles/_search:
     get:
       description: "Search and filter roles by name, key, or ID with pagination support.\
-        \ Includes options to filter by workflow roles."
+        \ Includes options to filter by workflow roles. Requires the Roles or Users\
+        \ portlet."
       operationId: searchRoles
       parameters:
       - description: Value to filter by role name
@@ -16911,6 +16937,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseEntitySmallRoleView"
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - backend user with the Roles or Users portlet required
       summary: Search Roles
       tags:
       - Roles
@@ -17153,7 +17183,10 @@ paths:
       tags:
       - Roles
     get:
-      description: Load role based on the role id with optional children roles
+      description: "Load role based on the role id with optional children roles. Requires\
+        \ the Roles or Users portlet, or EDIT_PERMISSIONS on the asset named by permissionable.\
+        \ A caller admitted through permissionable may not read personal roles or\
+        \ their root, and gets 0 for every user count."
       operationId: loadRoleByRoleId
       parameters:
       - description: Role ID
@@ -17168,6 +17201,13 @@ paths:
         schema:
           type: boolean
           default: true
+      - description: Id of an asset whose permissions the caller is editing. A caller
+          without the Roles or Users portlet may read roles when they hold EDIT_PERMISSIONS
+          on this asset
+        in: query
+        name: permissionable
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -17186,7 +17226,9 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - backend user required
+          description: "Forbidden - backend user with the Roles or Users portlet,\
+            \ or EDIT_PERMISSIONS on the permissionable asset, required; personal\
+            \ roles take the Roles or Users portlet"
         "404":
           content:
             application/json: {}
@@ -17555,7 +17597,8 @@ paths:
     get:
       description: "Returns a paginated list of sites that the currently logged-in\
         \ user has access to. Supports filtering by name, archived status, live status,\
-        \ and system site inclusion."
+        \ and system site inclusion. Without archive or live, the list holds live\
+        \ sites only; send archive=false to include unpublished (stopped) sites."
       operationId: getSites
       parameters:
       - description: "Filter string for site names. Use '*' suffix for wildcard matching,\
@@ -17564,12 +17607,17 @@ paths:
         name: filter
         schema:
           type: string
-      - description: Include archived sites in the results
+      - description: "Filters by archive status; it does not add archived sites to\
+          \ the list. Omitted: live sites only. false: every site that is not archived,\
+          \ live and unpublished (stopped). true: archived sites only."
         in: query
         name: archive
         schema:
           type: boolean
-      - description: Filter to show only live sites
+      - description: "Filters by live status. true: live sites only. false: live and\
+          \ unpublished (stopped) sites, not unpublished sites alone. With archive=false\
+          \ it behaves the same; with archive=true, live=false returns archived sites\
+          \ and live=true returns none."
         in: query
         name: live
         schema:
@@ -17579,7 +17627,8 @@ paths:
         name: system
         schema:
           type: boolean
-      - description: Page number for pagination (zero-based)
+      - description: Page number for pagination. Pages start at 1; 0 is treated as
+          1.
         in: query
         name: page
         schema:
@@ -40262,7 +40311,9 @@ components:
           format: int32
           description: "Number of users directly granted this role, matching the totals\
             \ of the role users listing: inherited grants and hidden users (system,\
-            \ anonymous, default, flagged for deletion) are not included"
+            \ anonymous, default, flagged for deletion) are not included. 0 when the\
+            \ caller reads roles only through an asset's permissions (the permissionable\
+            \ parameter)"
           example: 12
           minimum: 0
       required:
