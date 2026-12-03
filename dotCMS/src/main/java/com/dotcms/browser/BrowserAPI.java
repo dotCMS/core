@@ -284,6 +284,26 @@ public interface BrowserAPI {
             throws DotSecurityException, DotDataException;
 
     /**
+     * Returns every contentlet row a Content Drive export of this query writes: the working
+     * version of each contentlet in each language the listing would show, readable by the query's
+     * user, at most one row per identifier and language, ordered by identifier and then language.
+     * <p>
+     * It runs the same structural query as {@link #getPaginatedContents(BrowserQuery)}, including
+     * the index narrowing of text and field filters, but ignores cursors, paging, sorting and the
+     * listing's time and row budgets. Folders and links are never returned, and neither are Form
+     * or Host content.
+     *
+     * @param browserQuery the listing query
+     * @param maxRows      the most rows an export may hold; reading stops at the first row past it
+     * @return the rows, with {@link ExportCandidates#overLimit()} set when more than
+     *         {@code maxRows} readable rows exist
+     * @throws DotSecurityException if the user cannot read the parent
+     * @throws DotDataException     if the rows cannot be read
+     */
+    ExportCandidates getContentForExport(BrowserQuery browserQuery, int maxRows)
+            throws DotSecurityException, DotDataException;
+
+    /**
      * Tells whether the index query this request would send leaves room, within the index's
      * maximum query-string length, for a useful batch of candidate inodes. A search term or filter
      * values long enough to leave no room cannot be served, and callers should reject the request
@@ -323,5 +343,25 @@ public interface BrowserAPI {
 	 */
 	List<Treeable> getFolderContentList(BrowserQuery browserQuery, boolean respectFrontEndRoles) throws DotSecurityException, DotDataException;
 
+
+
+    /**
+     * The Drive listing's permission step: loads the given contentlet versions in parallel and
+     * keeps the ones {@code user} can read, with {@code PermissionAPI.filterCollection}. The Content
+     * Drive export uses it too, so an export keeps exactly what the listing shows.
+     *
+     * @param inodes               the contentlet versions to check, in the order to keep
+     * @param user                 the {@link User} reading them
+     * @param respectFrontEndRoles whether front-end roles apply
+     * @param failOnError          {@code true} to throw when a batch fails to load or times out;
+     *                             {@code false} to skip it, as the listing does
+     * @return the readable contentlets, in input order; missing inodes are skipped
+     * @throws DotDataException     if a batch fails with {@code failOnError}, or a permission
+     *                              lookup fails at the data layer
+     * @throws DotSecurityException if a security boundary is violated during filtering
+     */
+    List<Contentlet> loadReadableContentlets(List<String> inodes, User user,
+            boolean respectFrontEndRoles, boolean failOnError)
+            throws DotDataException, DotSecurityException;
 
 }

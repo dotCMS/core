@@ -16,6 +16,7 @@ import com.dotcms.rest.PATCH;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.MultiPartUtils;
+import com.dotcms.rest.api.ScriptingMultipartSchema;
 import com.dotcms.rest.api.v1.HTTPMethod;
 import com.dotcms.rest.api.v1.authentication.ResponseUtil;
 import com.dotcms.rest.exception.SecurityException;
@@ -59,6 +60,7 @@ import org.glassfish.jersey.server.JSONP;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -289,6 +291,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response postMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         FormDataMultiPart multipart,
                                         @PathParam("pathParam") final String pathParam,
                                         @Context UriInfo uriInfo, @PathParam("folder") final String folderName) {
@@ -297,6 +305,10 @@ public class VTLResource {
 
     }
 
+    /**
+     * Runs the folder's post template from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @POST
     @Path("/{folder}")
     @JSONP
@@ -304,6 +316,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response postMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         FormDataMultiPart multipart,
                                         @Context UriInfo uriInfo, @PathParam("folder") final String folderName) {
 
@@ -321,6 +339,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response putMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         FormDataMultiPart multipart,
                                         @PathParam("pathParam") final String pathParam,
                                         @Context UriInfo uriInfo, @PathParam("folder") final String folderName) {
@@ -329,6 +353,10 @@ public class VTLResource {
 
     }
 
+    /**
+     * Runs the folder's put template from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @PUT
     @Path("/{folder}")
     @JSONP
@@ -336,6 +364,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response putMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                       @RequestBody(
+                                               description = ScriptingMultipartSchema.DESCRIPTION,
+                                               required = true,
+                                               content = @Content(
+                                                       mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                       schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                        final FormDataMultiPart multipart,
                                        @Context final UriInfo uriInfo, @PathParam("folder") final String folderName) {
 
@@ -352,6 +386,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response patchMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         FormDataMultiPart multipart,
                                         @PathParam("pathParam") final String pathParam,
                                         @Context UriInfo uriInfo, @PathParam("folder") final String folderName) {
@@ -360,6 +400,10 @@ public class VTLResource {
 
     }
 
+    /**
+     * Runs the folder's patch template from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @PATCH
     @Path("/{folder}")
     @JSONP
@@ -367,6 +411,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response patchMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                         @RequestBody(
+                                                 description = ScriptingMultipartSchema.DESCRIPTION,
+                                                 required = true,
+                                                 content = @Content(
+                                                         mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                         schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                          final FormDataMultiPart multipart,
                                          @Context final UriInfo uriInfo, @PathParam("folder") final String folderName) {
 

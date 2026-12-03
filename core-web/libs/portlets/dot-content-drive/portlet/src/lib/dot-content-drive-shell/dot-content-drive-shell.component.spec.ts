@@ -66,6 +66,7 @@ import {
     DotFolderTreeNodeItem,
     DotContentDriveMoveItems
 } from '@dotcms/portlets/content-drive/ui';
+import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import { GlobalStore } from '@dotcms/store';
 import {
     DotFolderListViewComponent,
@@ -84,6 +85,7 @@ import { DotContentDriveGridCardComponent } from '../components/dot-content-driv
 import {
     ACTION_CENTER_DIALOG_CONTENT_STYLE,
     ACTION_CENTER_DIALOG_CLASS,
+    CONTENT_TYPE_SELECTOR_DIALOG_CLASS,
     IMPORT_DIALOG_CLASS,
     DEFAULT_PAGE,
     DEFAULT_PAGINATION,
@@ -1234,16 +1236,28 @@ describe('DotContentDriveShellComponent', () => {
             expect(spectator.query('.p-dialog-title')?.textContent?.trim()).toBe('Folder');
         });
 
-        it('should pin the Import buttons by making its content box the only scroll container', () => {
-            dialogSignal.set({ type: DIALOG_TYPE.IMPORT, header: 'Import' });
-            spectator.detectChanges();
-            spectator.detectChanges();
+        // A dialog taller than the window would otherwise scroll as a whole and push its buttons
+        // out of the box, below the page behind it.
+        it.each([
+            { type: DIALOG_TYPE.IMPORT, rootClass: IMPORT_DIALOG_CLASS, payload: undefined },
+            {
+                type: DIALOG_TYPE.CONTENT_TYPE_SELECTOR,
+                rootClass: CONTENT_TYPE_SELECTOR_DIALOG_CLASS,
+                payload: { listType: DotUVEPaletteListTypes.CONTENT }
+            }
+        ])(
+            'should pin the $type buttons by making its content box the only scroll container',
+            ({ type, rootClass, payload }) => {
+                dialogSignal.set({ type, header: 'Dialog', payload });
+                spectator.detectChanges();
+                spectator.detectChanges();
 
-            expect(spectator.component.$dialogContentStyle()).toEqual(
-                ACTION_CENTER_DIALOG_CONTENT_STYLE
-            );
-            expect(spectator.component.$dialogRootClass()).toBe(IMPORT_DIALOG_CLASS);
-        });
+                expect(spectator.component.$dialogContentStyle()).toEqual(
+                    ACTION_CENTER_DIALOG_CONTENT_STYLE
+                );
+                expect(spectator.component.$dialogRootClass()).toBe(rootClass);
+            }
+        );
 
         it('should not apply the Action Center sizing to other dialog types', () => {
             dialogSignal.set({ type: DIALOG_TYPE.FOLDER, header: 'Folder' });
