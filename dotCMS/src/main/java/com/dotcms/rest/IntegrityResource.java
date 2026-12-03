@@ -1320,7 +1320,7 @@ public class IntegrityResource {
                         }
                     }
 
-                    Logger.debug(IntegrityResource.class, "is Conflict Present? " + conflictPresent);
+                    Logger.debug(IntegrityResource.class, () -> "is Conflict Present? " + conflictPresent);
 
                     if (conflictPresent) {
                         //Setting the process status

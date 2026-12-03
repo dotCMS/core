@@ -784,7 +784,7 @@ public class TagResource {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to remove the tags of inode '%s'", user.getUserId(), inode));
         }
-        Logger.debug(TagResource.class, String.format("Tags with inode %s successfully removed.", inode));
+        Logger.debug(TagResource.class, () -> String.format("Tags with inode %s successfully removed.", inode));
         return Response.ok(new ResponseEntityView(OK)).build();
 
     }

@@ -505,7 +505,7 @@ public class ContentHelper {
             if (Arrays.binarySearch(ignoreFields, key) < 0) {
                 if (jsonFields.contains(key)) {
                     Logger.debug(ContentResource.class,
-                            key + " is a json field: " + map.get(key).toString());
+                            () -> key + " is a json field: " + map.get(key).toString());
                     jsonObject.put(key, new JSONObject(contentlet.getKeyValueProperty(key)));
                 } else if (isCategoryField(type, key) && map.get(key) instanceof Collection) {
                     final Collection<?> categoryList = (Collection<?>) map.get(key);

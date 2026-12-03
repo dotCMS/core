@@ -704,7 +704,7 @@ public class OSGIResource {
                 return Response.status(403).entity(new ResponseEntityView<>(errorMsg)).build();
             }
 
-            Logger.debug(this, "Coping the file: " + uploadedBundleFile.getName() +
+            Logger.debug(this, () -> "Coping the file: " + uploadedBundleFile.getName() +
                     " to the osgi upload folder.");
 
             try (final OutputStream out = Files.newOutputStream(osgiJar.toPath());

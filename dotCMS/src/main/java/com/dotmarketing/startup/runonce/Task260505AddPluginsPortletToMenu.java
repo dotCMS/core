@@ -15,7 +15,6 @@ import java.util.Map;
 import static com.dotmarketing.util.PortletID.DYNAMIC_PLUGINS;
 import static com.dotmarketing.util.PortletID.MAINTENANCE;
 import static com.dotmarketing.util.PortletID.PLUGINS;
-import static com.dotmarketing.util.PortletID.PLUGINS_LEGACY;
 
 /**
  * Recovery task for issue #35428. Ensures the new Angular {@code plugins} portlet is present
@@ -44,6 +43,12 @@ import static com.dotmarketing.util.PortletID.PLUGINS_LEGACY;
  * @since May 5th, 2026
  */
 public class Task260505AddPluginsPortletToMenu implements StartupTask {
+
+    /**
+     * Id of the old Dojo/JSP Plugins portlet. The portlet is no longer declared, but layouts on
+     * older databases may still list it, so it stays a valid anchor for the new portlet.
+     */
+    private static final String PLUGINS_LEGACY = "plugins-legacy";
 
     @Override
     public boolean forceRun() {
@@ -111,7 +116,7 @@ public class Task260505AddPluginsPortletToMenu implements StartupTask {
         }
 
         // 2. Layout containing 'plugins-legacy' (post-rename intermediate state).
-        layoutId = findLayoutContainingPortlet(PLUGINS_LEGACY.toString());
+        layoutId = findLayoutContainingPortlet(PLUGINS_LEGACY);
         if (UtilMethods.isSet(layoutId)) {
             return layoutId;
         }
