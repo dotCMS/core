@@ -338,7 +338,8 @@ public class FileAsset extends Contentlet implements IFileAsset {
 		try {
 			modUser = APILocator.getUserAPI().loadUserById(this.getModUser(),APILocator.getUserAPI().getSystemUser(),false);
 		} catch (final NoSuchUserException | DotDataException e) {
-			Logger.debug(this, () -> String.format("Failed to retrieve 'mod_user' for FileAsset " +
+			// Built eagerly on purpose: getFileName() can throw, and that must not depend on the log level.
+			Logger.debug(this, String.format("Failed to retrieve 'mod_user' for FileAsset " +
 					"'%s' [ %s ]: %s", getFileName(), getInode(), ExceptionUtil.getErrorMessage(e)));
 		} catch (final Exception e) {
 			Logger.error(this, String.format("An error occurred when retrieving 'mod_user' for FileAsset " +
