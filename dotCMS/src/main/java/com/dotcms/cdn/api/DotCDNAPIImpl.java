@@ -151,9 +151,13 @@ public class DotCDNAPIImpl implements DotCDNAPI {
      * @return if the response was successful the object is returned, if not FAILURE is returned.
      */
     private Map<String, Object> getData(CircuitBreakerUrlBuilder url) {
-        final String response = Try.of(() -> url.build().doString())
-                .getOrElse("{\"response\":\"FAILURE\"}");
-        final JSONObject jsonObject = new JSONObject(response);
+        final CircuitBreakerUrl.Response<String> response = Try.of(() -> url.build().doResponse())
+                .getOrNull();
+        if (response == null || !CircuitBreakerUrl.isSuccessResponse(response.getStatusCode())) {
+            return Map.of("response", "FAILURE");
+        }
+
+        final JSONObject jsonObject = new JSONObject(response.getResponse());
         return new HashMap<>(jsonObject);
     }
 

@@ -25,3 +25,11 @@ The **dotCDN Purge** workflow actionlet adds **Block on Failure**:
 Push-publish receiver invalidations also send identifier-tag purges. Configuring
 App secrets alone does not attach invalidation to every local publish; local
 publishing must execute the workflow actionlet.
+
+## Push-unpublish limitation
+
+The receiver's end event runs after explicit push-unpublish has destroyed content.
+Its queue elements carry no site or saved URL metadata, so deleted assets cannot
+be resolved for invalidation. This behavior predates the core migration. A follow-up
+must capture receiver-resolved identifiers, sites, and purge URLs before deletion,
+then invalidate after commit. Tag support alone does not fix this event-contract gap.

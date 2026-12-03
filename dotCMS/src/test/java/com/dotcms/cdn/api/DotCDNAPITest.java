@@ -17,7 +17,6 @@ import com.dotmarketing.factories.MultiTreeAPI;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.exception.DotSecurityException;
-import org.apache.http.conn.ConnectTimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -123,7 +122,9 @@ class DotCDNAPITest {
                 final String statsResponse = Files.readString(Paths.get(
                         "src/test/resources/test-stats-response.json"),
                         StandardCharsets.UTF_8);
-                when(circuitBreakerUrl.doString()).thenReturn(statsResponse);
+                final CircuitBreakerUrl.Response<String> response = okResponse();
+                when(response.getResponse()).thenReturn(statsResponse);
+                when(circuitBreakerUrl.doResponse()).thenReturn(response);
 
                 final DotCDNAPI dotCDNAPI = DotCDNAPI.api(host);
                 final DotCDNStats dotCDNStats = dotCDNAPI.getStats("2023-10-01", "2023-10-02");
@@ -133,7 +134,7 @@ class DotCDNAPITest {
     }
 
     @Test
-    void test_getStats_Should_Throw_BadRequestException_For_Invalid_Dates()
+    void test_statsRejectsHttpError()
             throws DotDataException, DotSecurityException, IOException {
 
         try (MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
@@ -147,7 +148,10 @@ class DotCDNAPITest {
                         (urlBuilder, context) ->
                             setCircuitBreakerUrlBuilderMock(urlBuilder))) {
 
-                when(circuitBreakerUrl.doString()).thenThrow(new BadRequestException("Invalid date range"));
+                final CircuitBreakerUrl.Response<String> response = okResponse();
+                when(response.getStatusCode()).thenReturn(Response.Status.FORBIDDEN.getStatusCode());
+                when(response.getResponse()).thenReturn("{\"Message\":\"Forbidden\"}");
+                when(circuitBreakerUrl.doResponse()).thenReturn(response);
                 final DotCDNAPI dotCDNAPI = DotCDNAPI.api(host);
 
                 assertThrows(BadRequestException.class, () ->
@@ -158,7 +162,7 @@ class DotCDNAPITest {
     }
 
     @Test
-    void test_getStats_Should_Throw_Bad_Request_For_Timeout()
+    void test_statsRejectsNoResponse()
             throws DotDataException, DotSecurityException, IOException {
 
         try (MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
@@ -172,7 +176,7 @@ class DotCDNAPITest {
                                  (urlBuilder, context) ->
                                          setCircuitBreakerUrlBuilderMock(urlBuilder))) {
 
-                when(circuitBreakerUrl.doString()).thenThrow(new ConnectTimeoutException("Request timed out"));
+                when(circuitBreakerUrl.doResponse()).thenReturn(null);
                 final DotCDNAPI dotCDNAPI = DotCDNAPI.api(host);
 
                 assertThrows(BadRequestException.class, () ->

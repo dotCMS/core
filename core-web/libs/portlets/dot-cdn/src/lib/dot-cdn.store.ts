@@ -240,12 +240,13 @@ export class DotCDNStore extends ComponentStore<DotCDNState> {
     });
 
     private getChartStatsData({ stats }: DotCDNStats, hourly: boolean) {
-        const bandwidthValues = Object.values(stats.bandwidthUsedChart);
+        const bandwidthKeys = Object.keys(stats.bandwidthUsedChart).sort();
+        const bandwidthValues = bandwidthKeys.map((key) => stats.bandwidthUsedChart[key]);
         const { divisor, unit } = DotCDNStore.pickBandwidthUnit(bandwidthValues);
         const labelFormatter = hourly ? DotCDNStore.formatHourLabel : DotCDNStore.formatDayLabel;
 
         const chartBandwidthData: ChartData = {
-            labels: Object.keys(stats.bandwidthUsedChart).map(labelFormatter),
+            labels: bandwidthKeys.map(labelFormatter),
             datasets: [
                 {
                     label: `Bandwidth (${unit})`,
@@ -256,29 +257,26 @@ export class DotCDNStore extends ComponentStore<DotCDNState> {
             ]
         };
 
+        const requestKeys = Object.keys(stats.requestsServedChart).sort();
         const chartRequestsData: ChartData = {
-            labels: Object.keys(stats.requestsServedChart).map(labelFormatter),
+            labels: requestKeys.map(labelFormatter),
             datasets: [
                 {
                     label: 'Requests Served',
-                    data: Object.values(stats.requestsServedChart).map((value: number): string =>
-                        value.toString()
-                    ),
+                    data: requestKeys.map((key) => stats.requestsServedChart[key].toString()),
                     borderColor: '#FFA726',
                     fill: false
                 }
             ]
         };
 
-        const cacheHitKeys = Object.keys(stats.cacheHitRateChart || {});
+        const cacheHitKeys = Object.keys(stats.cacheHitRateChart || {}).sort();
         const chartCacheHitRateData: ChartData = {
             labels: cacheHitKeys.map(labelFormatter),
             datasets: [
                 {
                     label: 'Cache Hit Rate (%)',
-                    data: Object.values(stats.cacheHitRateChart || {}).map((v: number): string =>
-                        v.toFixed(2)
-                    ),
+                    data: cacheHitKeys.map((key) => stats.cacheHitRateChart[key].toFixed(2)),
                     borderColor: '#1ea97c',
                     fill: false
                 }

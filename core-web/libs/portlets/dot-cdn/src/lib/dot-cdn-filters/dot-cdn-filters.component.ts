@@ -119,8 +119,8 @@ export class DotCdnFiltersComponent {
 
     onCalendarClosed(): void {
         const range = this.$customRange();
-        if (!range || range.length !== 2) {
-            this.$rangeStart.set(null);
+        if (!range?.[0] || !range?.[1]) {
+            this.clearDateRange();
         }
     }
 

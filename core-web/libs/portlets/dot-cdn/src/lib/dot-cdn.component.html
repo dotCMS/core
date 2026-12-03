@@ -148,8 +148,10 @@
                                                 : 'Purge URLs'
                                         "
                                         [disabled]="
+                                            VMPurgeLoaders.isPurgeUrlsLoading ||
+                                            VMPurgeLoaders.isPurgeZoneLoading ||
                                             purgeZoneForm.get('purgeUrlsTextArea').value.length ===
-                                            0
+                                                0
                                         "
                                         pButton></button>
                                 </form>
@@ -165,6 +167,10 @@
                                 </p>
                                 <button
                                     (click)="purgePullZone()"
+                                    [disabled]="
+                                        VMPurgeLoaders.isPurgeUrlsLoading ||
+                                        VMPurgeLoaders.isPurgeZoneLoading
+                                    "
                                     [label]="
                                         VMPurgeLoaders.isPurgeZoneLoading
                                             ? 'Purging...'
