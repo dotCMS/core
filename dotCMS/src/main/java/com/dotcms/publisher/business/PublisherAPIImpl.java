@@ -1137,6 +1137,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 * row yet has nothing to reset. The row is locked from the read until the caller's transaction
 	 * ends, so a status the queue job saves meanwhile is neither overwritten by this write nor
 	 * written over it; the job reads the attempts again under the same lock before it saves.
+	 * Call it before changing the bundle's queue rows: the audit pass holds the audit row while it
+	 * removes queue rows, so taking the two in the opposite order could deadlock.
 	 *
 	 * @param bundleId the bundle whose push was scheduled again
 	 * @throws DotPublisherException the audit row could not be read or saved
@@ -1156,6 +1158,9 @@ public class PublisherAPIImpl extends PublisherAPI{
 	public void publishBundleAssets(final String bundleId, final Date publishDate)
 			throws DotPublisherException {
 
+		// The audit row is locked before the queue rows, the order the queue job's audit pass uses
+		resetAttempts(bundleId);
+
 		// update the already existing assets in the queue list with the publish operation and publish date
 
 		final DotConnect dc = new DotConnect();
@@ -1170,13 +1175,15 @@ public class PublisherAPIImpl extends PublisherAPI{
 			Logger.error(getClass(), "Error updating bundles in publishing queue");
 			throw new DotPublisherException("Error updating bundles in publishing queue", e);
 		}
-		resetAttempts(bundleId);
 	}
 
 	@WrapInTransaction
 	@Override
 	public void unpublishBundleAssets(final String bundleId, final Date expireDate)
 			throws DotPublisherException {
+
+		// The audit row is locked before the queue rows, the order the queue job's audit pass uses
+		resetAttempts(bundleId);
 
 		// update the already existing assets in the queue list with the unpublish operation and expiration date
 
@@ -1192,7 +1199,6 @@ public class PublisherAPIImpl extends PublisherAPI{
 			Logger.error(getClass(), "Error updating bundles in publishing queue");
 			throw new DotPublisherException("Error updating bundles in publishing queue", e);
 		}
-		resetAttempts(bundleId);
 	}
 
 	@WrapInTransaction

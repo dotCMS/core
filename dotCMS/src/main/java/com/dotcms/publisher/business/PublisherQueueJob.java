@@ -138,6 +138,12 @@ public class PublisherQueueJob implements StatefulJob {
 			Logger.debug(PublisherQueueJob.class, "Started PublishQueue Job - Audit update");
 			updateAuditStatus(bundles);
 			Logger.debug(PublisherQueueJob.class, "Finished PublishQueue Job - Audit update");
+			// The audit pass can change what is due: a confirmed send leaves only rows scheduled for
+			// later or not pushed yet, and those must not be sent now
+			bundles = pubAPI.getQueueBundleIdsToProcess();
+			if (null == bundles) {
+				bundles = new ArrayList<>();
+			}
 			// Verify if we have endpoints where to send the bundles
 			final List<PublishingEndPoint> endpoints = endpointAPI.getEnabledReceivingEndPoints();
 			if (UtilMethods.isSet(endpoints)) {
@@ -159,10 +165,14 @@ public class PublisherQueueJob implements StatefulJob {
 					PublishAuditHistory historyPojo = null;
 					try {
 						PushPublishLogger.log(this.getClass(), "Pre-publish work started.");
+						// Taken before the rows are read and recorded as the bundle's start. A confirmed
+						// send removes only the rows dated up to it, so a push made again while the
+						// bundle is built, whose rows are not in it, stays queued
+						bundleStart = new Date();
 						final List<PublishQueueElement> tempBundleContents = pubAPI.getQueueElementsByBundleId(tempBundleId);
-						// Guard: if updateAuditStatus() finalized and dequeued this bundle earlier in
-						// this same tick, 'bundles' (captured before that deletion) still holds it.
-						// Skip it so PushPublisher cannot resurrect it back to FAILED_TO_SEND_TO_ALL_GROUPS.
+						// Guard: a bundle dequeued after 'bundles' was read (for example finalized
+						// meanwhile) has no rows left. Skip it so PushPublisher cannot resurrect it
+						// back to FAILED_TO_SEND_TO_ALL_GROUPS.
 						if (!UtilMethods.isSet(tempBundleContents)) {
 							PushPublishLogger.log(this.getClass(), "Pre-publish skipped: bundle already finalized.");
 							continue;
@@ -207,7 +217,6 @@ public class PublisherQueueJob implements StatefulJob {
 						pconf.setLuceneQueries(PublisherUtil.prepareQueries(tempBundleContents));
 						pconf.setId(tempBundleId);
 						pconf.setUser(APILocator.getUserAPI().getSystemUser());
-						bundleStart = new Date();
 						pconf.setStartDate(bundleStart);
 						pconf.runNow();
 						pconf.setPublishers(new ArrayList<>(getPublishersForBundle(tempBundleId)));
@@ -448,20 +457,24 @@ public class PublisherQueueJob implements StatefulJob {
 	}
 
 	/**
-	 * Tells whether the bundle has queue rows and none of them is due yet, that is, it was pushed
-	 * again for a later date. A row is due when its publish date is now or earlier, as in
-	 * {@link PublisherAPI#getQueueBundleIdsToProcess()}. If the queue cannot be read, the bundle is
-	 * treated as scheduled, so nothing is counted or finalized on a guess.
+	 * Tells whether the bundle was pushed again for a later date and nothing of it is due yet: it has
+	 * a queue row dated after now and none dated now or earlier. A row is due when its publish date
+	 * is now or earlier, as in {@link PublisherAPI#getQueueBundleIdsToProcess()}. Undated rows hold
+	 * content the owner added and has not pushed (see {@link PublisherAPI#saveBundleAssets}); they
+	 * are not a push, so a bundle with only those is not scheduled and its result is recorded. If
+	 * the queue cannot be read, the bundle is treated as scheduled, so nothing is counted or
+	 * finalized on a guess.
 	 *
 	 * @param bundleId the bundle to look for
-	 * @return {@code true} if the bundle has queue rows and none is due, or the queue could not be read
+	 * @return {@code true} if the bundle has a row dated later and none due, or the queue could not be read
 	 */
 	private boolean hasOnlyFutureQueueRows(final String bundleId) {
 		try {
 			final List<PublishQueueElement> rows = pubAPI.getQueueElementsByBundleId(bundleId);
 			final Date now = new Date();
-			return !rows.isEmpty() && rows.stream()
-					.noneMatch(row -> row.getPublishDate() != null && !row.getPublishDate().after(now));
+			return rows.stream().anyMatch(row -> row.getPublishDate() != null)
+					&& rows.stream().noneMatch(row -> row.getPublishDate() != null
+							&& !row.getPublishDate().after(now));
 		} catch (final Exception e) {
 			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
 					+ ExceptionUtil.getErrorMessage(e));
@@ -883,9 +896,11 @@ public class PublisherQueueJob implements StatefulJob {
 		// finalize it and delete the scheduled push; the send counts the attempt instead, as in the
 		// failed-poll path of updateAuditStatus (#35764). The rows' dates are read rather than the due
 		// list, which also leaves out a due bundle whose status is WAITING_FOR_PUBLISHING: that one
-		// must be aggregated, or it would never be sent again. A send every endpoint confirmed is still
-		// recorded: success counts no attempt and finalizes nothing, and the rows a later push or
-		// the owner added (undated, see PublisherAPI#saveBundleAssets) stay in the queue
+		// must be aggregated, or it would never be sent again. Rows the owner added and has not pushed
+		// (undated, see PublisherAPI#saveBundleAssets) are not a later push, so the result is recorded
+		// and, if the bundle is given up, those rows are kept. A send every endpoint confirmed is
+		// still recorded: success counts no attempt and finalizes nothing, and the rows a later push
+		// or the owner added stay in the queue
 		final boolean deliveredEverywhere = groupPushStats.getCountGroupOk() > 0
 				&& groupPushStats.getCountGroupOk() == totalEndpoints;
 		if (!deliveredEverywhere && hasOnlyFutureQueueRows(auditedBundleId)) {
@@ -917,7 +932,9 @@ public class PublisherQueueJob implements StatefulJob {
 			PushPublishLogger.log(this.getClass(), "Status Update: Failed to publish");
 			bundleStatus = Status.FAILED_TO_PUBLISH;
 			pubAuditAPI.updatePublishAuditStatus(auditedBundleId, bundleStatus, localHistory);
-			pubAPI.deleteElementsFromPublishQueueTable(auditedBundleId);
+			// Content the owner added and has not pushed (undated rows) was never part of the failed
+			// push, so it stays in the bundle until the owner pushes or removes it
+			pubAPI.deleteSentElementsFromPublishQueueTable(auditedBundleId, null);
 
 			//Update Notification Info
 			notificationMessage = isBundleNameGenerated ? "bundle.title.fail.notification" : "bundle.named.fail.notification";
