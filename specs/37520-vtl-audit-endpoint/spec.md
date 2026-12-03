@@ -140,6 +140,12 @@ confirm every other object is published while the edited one is reported and sta
    request is refused and nothing is published.
 4. **Given** a partially applied run, **When** the operator publishes it, **Then** only the objects
    the run actually wrote are published.
+5. **Given** a run that rewrote a container whose draft author is not the operator, **When** the
+   operator publishes the run, **Then** the published container's last editor is still that
+   author, never the operator.
+6. **Given** a run that rewrote a template using a container that was never published and is not
+   in the run, **When** the operator publishes the run, **Then** the template is not published
+   and is returned as "publish manually", naming that container.
 
 ---
 
@@ -420,6 +426,16 @@ admin without the role, and an admin with the role.
   the content fingerprint recorded by the apply, verified atomically at publish time. Objects
   edited after the apply, including edits that kept the same version identity, MUST NOT be
   published and MUST be returned as "modified after apply — publish manually".
+- **FR-019a**: Each object MUST be published as the user the run saved its draft as (FR-012a),
+  never as the operator. Publishing a container records the publisher as the last editor of its
+  draft, so publishing as the operator would grant the code an administrator's rights exactly as
+  saving as the operator would. If that user may not publish the object, it is not published and
+  is returned as "publish manually" with the reason. The security log records the operator and
+  the user used, as for apply.
+- **FR-019b**: Publishing a template also publishes those of its containers that have never been
+  published. A template MUST NOT be published by the run when that would publish containers that
+  are not part of the run; it is returned as "publish manually", naming those containers, so a
+  bulk publish never pushes code the run did not write.
 - **FR-020**: Publishing a reverted run MUST be refused without changes. Publishing a partially
   applied run is allowed and publishes only the objects the run actually wrote.
 
@@ -429,7 +445,9 @@ admin without the role, and an admin with the role.
   unpublished runs, and both draft and published version for published runs — restoring the
   published version recorded before the apply, or unpublishing if there was none. When a recorded
   pre-apply version still exists it is restored; when it no longer exists, revert restores the
-  previous code from the manifest copy as a new version, saved as in FR-012a. Content type fields
+  previous code from the manifest copy as a new version, saved as in FR-012a. Restoring the
+  published version is a publish and follows FR-019a: it is done as that version's original
+  author, never as the operator. Content type fields
   and workflow steps are always restored from the manifest copy. "The state the run left" is judged by version
   identity and content fingerprint together. An object whose current state is not the one the run
   left MUST NOT be overwritten and MUST be reported as "modified after apply — revert manually".
