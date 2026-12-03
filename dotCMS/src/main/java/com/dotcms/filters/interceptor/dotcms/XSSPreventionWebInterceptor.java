@@ -33,7 +33,6 @@ public class XSSPreventionWebInterceptor implements WebInterceptor {
           "\\A/dwr(/|$)",
           "\\A/dotajaxdirector", 
           "\\A/dotscheduledjobs", 
-          "\\A/jsontags(/|$)", 
           "\\A/edit/"
       };
 
