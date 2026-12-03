@@ -74,10 +74,18 @@ public class IndexDriftResource {
     /** The default and largest {@code limit}. */
     public static final int MAX_LIMIT = 1000;
 
+    /** Creates the resource wired to the live service and the readiness access gate. */
     public IndexDriftResource() {
         this(new WebResource(), IndexDriftServiceFactory::create, DEFAULT_ACCESS_GATE);
     }
 
+    /**
+     * Creates the resource with its collaborators, for tests.
+     *
+     * @param webResource authenticates the caller
+     * @param service     builds the service for a call; only invoked once the request is valid
+     * @param accessGate  decides who may read the report
+     */
     @VisibleForTesting
     IndexDriftResource(final WebResource webResource, final Supplier<IndexDriftService> service,
             final Predicate<User> accessGate) {

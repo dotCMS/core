@@ -105,10 +105,12 @@ public class ContentSlotIndices {
             return working.isUnset() && live.isUnset();
         }
 
+        /** The stores were read; these are the pointers. */
         static Lookup of(final SlotPointers working, final SlotPointers live) {
             return new Lookup(working, live, null);
         }
 
+        /** A store could not be read; nothing is known about the pointers. */
         static Lookup failed(final String reason) {
             return new Lookup(null, null, reason);
         }
