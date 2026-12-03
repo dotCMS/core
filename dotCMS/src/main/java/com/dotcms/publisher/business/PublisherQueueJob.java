@@ -480,6 +480,67 @@ public class PublisherQueueJob implements StatefulJob {
 	}
 
 	/**
+	 * Tells whether the job asks this endpoint for the bundle's status. Static and AWS S3 endpoints
+	 * are not asked: they have no receiver to report back.
+	 *
+	 * @param endpoint the endpoint the bundle was sent to
+	 * @return {@code true} if the audit pass polls the endpoint
+	 */
+	private static boolean isPolled(final PublishingEndPoint endpoint) {
+		return !AWSS3Publisher.PROTOCOL_AWS_S3.equalsIgnoreCase(endpoint.getProtocol())
+				&& !StaticPublisher.PROTOCOL_STATIC.equalsIgnoreCase(endpoint.getProtocol());
+	}
+
+	/**
+	 * Tells whether one of the polled endpoints the bundle tracks has no usable key, so this pass
+	 * could not ask it (see {@link #sendBundle(List, PublishingEndPoint, String, Client, PublishAuditHistory)}).
+	 * Its result stays as it is until the key is fixed.
+	 *
+	 * @param endpointTrackingMap the endpoints of the bundle, as environment id to endpoint id to detail
+	 * @return {@code true} if at least one of them is polled and has no usable key
+	 * @throws DotDataException an endpoint could not be read
+	 */
+	private boolean hasEndpointWithoutUsableKey(final Map<String, Map<String, EndpointDetail>> endpointTrackingMap)
+			throws DotDataException {
+		for (final Map<String, EndpointDetail> endpoints : endpointTrackingMap.values()) {
+			for (final String endpointId : endpoints.keySet()) {
+				final PublishingEndPoint endpoint = endpointAPI.findEndPointById(endpointId);
+				if (endpoint != null && isPolled(endpoint)
+						&& AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint).isEmpty()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Tells whether the bundle was pushed again after the send being confirmed started. A queue row
+	 * is only sent once its publish date has passed, so a row dated after that send's bundle start
+	 * was given a new date by a later push (see {@link PublisherAPI#publishBundleAssets}) and belongs
+	 * to that push, not to the one being confirmed. If the queue cannot be read, the bundle is
+	 * treated as pushed again, so no push is deleted on a guess.
+	 *
+	 * @param bundleId    the bundle to look for
+	 * @param bundleStart when the send being confirmed started bundling, or {@code null} if unknown
+	 * @return {@code true} if a queue row is dated after {@code bundleStart}, or the queue could not
+	 *         be read; {@code false} if {@code bundleStart} is unknown
+	 */
+	private boolean isPushedAgainSince(final String bundleId, final Date bundleStart) {
+		if (bundleStart == null) {
+			return false;
+		}
+		try {
+			return pubAPI.getQueueElementsByBundleId(bundleId).stream()
+					.anyMatch(row -> row.getPublishDate() != null && row.getPublishDate().after(bundleStart));
+		} catch (final Exception e) {
+			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
+					+ ExceptionUtil.getErrorMessage(e));
+			return true;
+		}
+	}
+
+	/**
 	 * Counts a failed status poll as one more attempt for the bundle and saves it, so a bundle whose
 	 * receiver can never be asked still runs out of attempts and is finalized (#35764). Any failure is
 	 * logged rather than propagated, to keep the audit pass resilient.
@@ -608,8 +669,7 @@ public class PublisherQueueJob implements StatefulJob {
 					trackedEndpoints.computeIfAbsent(groupID, key -> new HashSet<>()).add(endpointID);
 					ThreadContext.put(ENDPOINT_NAME, ENDPOINT_NAME + "=" + targetEndpoint.getServerName());
 					// Don't poll status for static publishing
-					if (!AWSS3Publisher.PROTOCOL_AWS_S3.equalsIgnoreCase(targetEndpoint.getProtocol())
-							&& !StaticPublisher.PROTOCOL_STATIC.equalsIgnoreCase(targetEndpoint.getProtocol())) {
+					if (isPolled(targetEndpoint)) {
 
 						final BundlesToSent bundleToSend = bundlesToSent.computeIfAbsent(Map.entry(groupID, targetEndpoint.getId()),
 								key -> new BundlesToSent(targetEndpoint, groupID));
@@ -734,8 +794,10 @@ public class PublisherQueueJob implements StatefulJob {
 	 * sends (it has queue rows) is marked {@link Status#FAILED_TO_SEND_TO_ALL_GROUPS} so it is sent
 	 * again, and a bundle this server received keeps its status. A bundle that only has queue rows
 	 * for a later date keeps its status and attempts, so its scheduled push is not given up before
-	 * it runs. A refused bundle with no queue rows counts an attempt on every pass that leaves it
-	 * failed, since nothing will send it again.
+	 * it runs. A bundle with no queue rows that a receiver refused, or that has an endpoint with no
+	 * usable key, counts an attempt on every pass that leaves it failed, since nothing will send it
+	 * again. A successful bundle keeps queue rows dated after its send started, because the owner
+	 * pushed it again meanwhile and that push has not been sent yet.
 	 *
 	 * @param bundleAudit         The {@link PublishAuditStatus} object that contains the audit
 	 *                            status of the bundle in the local environment.
@@ -834,7 +896,11 @@ public class PublisherQueueJob implements StatefulJob {
                     (groupPushStats.getCountGroupWithWarnings() > 0) ? Status.SUCCESS_WITH_WARNINGS
                             : Status.SUCCESS;
 			pubAuditAPI.updatePublishAuditStatus(auditedBundleId, bundleStatus, localHistory);
-			pubAPI.deleteElementsFromPublishQueueTable(auditedBundleId);
+			// The owner may have pushed the bundle again while this push was in flight. Those rows
+			// are the new push, and the success status lets the queue query send it once it is due
+			if (!isPushedAgainSince(auditedBundleId, localHistory.getBundleStart())) {
+				pubAPI.deleteElementsFromPublishQueueTable(auditedBundleId);
+			}
 
 			//Update Notification Info
             if (groupPushStats.getCountGroupWithWarnings() > 0) {
@@ -881,10 +947,13 @@ public class PublisherQueueJob implements StatefulJob {
 			Logger.debug(this, () -> String.format("-> Re-publish attempts: %d out of %d", totalAttemptsFromHistory,
 					MAX_NUM_TRIES));
 
-			// A refused bundle with no queue rows is never sent again, so this pass is its attempt even
-			// while unrelated bundles are due; otherwise a busy queue would keep it pending
+			// A bundle with no queue rows is never sent again. If a receiver refused it, or one of its
+			// endpoints cannot be asked for lack of a key, nothing will change its status either, so
+			// this pass is its attempt even while unrelated bundles are due; otherwise a busy queue
+			// would keep it pending
 			if (!UtilMethods.isSet(bundlesInQueue)
-					|| (isRefusedByAReceiver(localHistory) && !hasQueueRows(auditedBundleId))) {
+					|| ((isRefusedByAReceiver(localHistory) || hasEndpointWithoutUsableKey(endpointTrackingMap))
+						&& !hasQueueRows(auditedBundleId))) {
 				localHistory.addNumTries();
 				pubAuditAPI.updatePublishAuditStatus(auditedBundleId, bundleStatus, localHistory);
 			}
