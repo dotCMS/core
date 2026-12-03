@@ -3,6 +3,8 @@
  */
 package com.dotcms.rendering.velocity.services;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject.DefinedScope;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.google.common.collect.ImmutableSet;
 import com.dotmarketing.business.Cachable;
@@ -39,8 +41,6 @@ public class DotResourceCache implements ResourceCache, Cachable {
     private static final String MACRO_PREFIX = "MACRO_PREFIX";
     private final Set<String> ignoreGlobalVM;
     public final static String[] MACRO404 = new String[] {"MACRO404"};
-    private static final String MACRO_READ_ONLY = "readOnly";
-    private static final String MACRO_CALLER_SCOPE = "callerScope";
 
 
     public DotResourceCache() {
@@ -74,27 +74,39 @@ public class DotResourceCache implements ResourceCache, Cachable {
      *
      * @param name the macro's name
      * @param content the macro's {@code #macro ... #end} text
-     * @param readOnly whether the macro's body runs with nothing editable, decided where it was defined (see
-     *                 {@link com.dotcms.rendering.velocity.util.TemplateEditableObject#definesReadOnlyMacros(String)})
+     * @param scope how the macro runs when called, decided where it was defined (see
+     *              {@link TemplateEditableObject#scopeOfDefinition(String)})
      */
-    public void putMacro(final String name, final String content, final boolean readOnly) {
+    public void putMacro(final String name, final String content, final DefinedScope scope) {
         if (name == null || content == null) {
             Logger.warn(this.getClass(), "Cannot add a null macro to cache:" + name + " / " + content);
             return;
         }
-        final String[] rw = {name, content, readOnly ? MACRO_READ_ONLY : MACRO_CALLER_SCOPE};
+        final String[] rw = {name, content, scope.cacheValue()};
         cache.put(MACRO_PREFIX + name, rw, macroCacheGroup);
     }
 
     /**
-     * Tells whether a cached macro must run with nothing editable. An entry with no recorded decision, as servers
-     * before this one stored them, is read-only, since nothing tells where it was defined.
+     * Stores a macro's text with no record of where it was defined, so it is restored read-only.
+     *
+     * @param name the macro's name
+     * @param content the macro's {@code #macro ... #end} text
+     * @deprecated use {@link #putMacro(String, String, DefinedScope)}, which keeps how the macro runs
+     */
+    @Deprecated
+    public void putMacro(final String name, final String content) {
+        putMacro(name, content, DefinedScope.READ_ONLY);
+    }
+
+    /**
+     * Tells how a cached macro runs when called. An entry with no recorded decision, as servers before this one
+     * stored them, is read-only, since nothing tells where it was defined.
      *
      * @param macro an entry {@link #getMacro(String)} returned
-     * @return {@code true} unless the entry records that the macro keeps the caller's scope
+     * @return the decision recorded with the entry
      */
-    public static boolean isReadOnlyMacro(final String[] macro) {
-        return macro.length < 3 || !MACRO_CALLER_SCOPE.equals(macro[2]);
+    public static DefinedScope scopeOf(final String[] macro) {
+        return DefinedScope.fromCacheValue(macro.length < 3 ? null : macro[2]);
     }
 
     /*

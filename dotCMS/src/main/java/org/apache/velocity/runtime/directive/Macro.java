@@ -104,9 +104,9 @@ public class Macro extends Directive
     }
 
     /**
-     * Registers the macro and stores its text in the shared macro cache, with whether it runs with nothing editable
-     * (see {@link TemplateEditableObject#definesReadOnlyMacros(String)}), so a server that knows the macro only from
-     * the cache restores it the way it was defined.
+     * Registers the macro and stores its text in the shared macro cache, with how it runs when called (see
+     * {@link TemplateEditableObject#scopeOfDefinition(String)}), so a server that knows the macro only from the cache
+     * restores it the way it was defined.
      *
      * @see org.apache.velocity.runtime.directive.Directive#init(org.apache.velocity.runtime.RuntimeServices, org.apache.velocity.context.InternalContextAdapter, org.apache.velocity.runtime.parser.node.Node)
      */
@@ -125,7 +125,7 @@ public class Macro extends Directive
         String macroContent = node.literal();
 
         CacheLocator.getVeloctyResourceCache().putMacro(macroName, macroContent,
-                TemplateEditableObject.definesReadOnlyMacros(node.getTemplateName()));
+                TemplateEditableObject.scopeOfDefinition(node.getTemplateName()));
     }
     
     /**

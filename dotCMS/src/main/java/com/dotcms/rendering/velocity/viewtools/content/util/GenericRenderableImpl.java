@@ -31,7 +31,6 @@ import javax.servlet.http.HttpServletResponse;
 import com.dotmarketing.util.json.JSONObject;
 
 import java.io.File;
-import java.io.StringWriter;
 
 /**
  * Generic render for items based on a type.
@@ -201,7 +200,11 @@ class GenericRenderableImpl implements Renderable {
             try {
                 if (existFileResult._1()) {
 
-                    return renderCustomTemplate(baseTemplatePath + existFileResult._2(), context);
+                    final String customPath = baseTemplatePath + existFileResult._2();
+                    final String customTemplate = String.format("#dotParse(\"%s\")", customPath);
+                    Logger.debug(this, ()-> "Using the customTemplate: " + customTemplate);
+                    // A .vtl file: it keeps the caller's scope, where parseVelocity would make it read-only
+                    return VelocityUtil.getInstance().parseFileVelocity(customTemplate, customPath, context);
                 }
 
                 // No custom template for this block: render the default one, keeping the helper in
@@ -226,29 +229,6 @@ class GenericRenderableImpl implements Renderable {
             Logger.error(this, e.getMessage(), e);
             throw new DotRuntimeException(e);
         }
-    }
-
-    /**
-     * Renders a site's custom {@code .vtl} renderer for this block with {@code #dotParse}, as the file it is: it keeps
-     * the caller's scope, as any {@code .vtl} file does, so inside a workflow action it can change the content the
-     * action processes. {@code parseVelocity} is for stored code and would make it read-only. An error is logged and
-     * what rendered before it is returned, as {@code parseVelocity} did.
-     *
-     * @param templatePath the renderer's path, with its site
-     * @param context the context to render with
-     * @return the rendered block
-     */
-    private String renderCustomTemplate(final String templatePath, final Context context) {
-
-        final String customTemplate = String.format("#dotParse(\"%s\")", templatePath);
-        Logger.debug(this, ()-> "Using the customTemplate: " + customTemplate);
-        final StringWriter writer = new StringWriter();
-        try {
-            VelocityUtil.getEngine().evaluate(context, writer, templatePath, customTemplate);
-        } catch (Exception e) {
-            Logger.error(this, e.getMessage(), e);
-        }
-        return writer.toString();
     }
 
     private Tuple2<String, Host>  resolveHost(final String baseTemplatePath, final User user) throws DotSecurityException, DotDataException {

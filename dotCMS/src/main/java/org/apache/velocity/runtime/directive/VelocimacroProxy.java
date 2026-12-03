@@ -57,7 +57,7 @@ public class VelocimacroProxy extends Directive
     private boolean localContextScope = false;
     private int maxCallDepth;
     private String bodyReference;
-    private boolean nothingEditable;
+    private TemplateEditableObject.DefinedScope definedScope = TemplateEditableObject.DefinedScope.CALLER;
 
     /**
      * Return name of this Velocimacro.
@@ -121,16 +121,16 @@ public class VelocimacroProxy extends Directive
     }
 
     /**
-     * Records that this macro's body runs with nothing editable wherever it is called inside a scope, because its
-     * text came from a stored object, a field's value, text run through {@code #evaluate} or other Velocity not
-     * written by a workflow script (see {@link TemplateEditableObject#definesReadOnlyMacros(String)}). Without this, a workflow script that calls the macro, possibly after the
-     * definition replaced one of its own, would run the body with the script's right to change the processed content.
+     * Records how this macro's body runs wherever it is called: as the code that defined it would have run if reached
+     * directly (see {@link TemplateEditableObject#scopeOfDefinition(String)}). Without this, a workflow script that
+     * calls a macro defined by a stored object or a field's value, possibly replacing one of its own, would run the
+     * body with the script's right to change the processed content.
      *
-     * @param nothingEditable {@code true} if the macro's body must run with nothing editable
+     * @param definedScope how the body runs when called
      */
-    public void setNothingEditable(final boolean nothingEditable)
+    public void setDefinedScope(final TemplateEditableObject.DefinedScope definedScope)
     {
-        this.nothingEditable = nothingEditable;
+        this.definedScope = definedScope;
     }
 
     /**
@@ -230,16 +230,8 @@ public class VelocimacroProxy extends Directive
         {
             // render the velocity macro
             vmc.pushCurrentMacroName(macroName);
-            // Outside every scope nothing is editable already, and objects such as the workflow processor keep
-            // their setters there, so the read-only marker only applies inside a scope
-            if (nothingEditable && TemplateEditableObject.isScopeOpen())
-            {
-                try (TemplateEditableObject ignored = TemplateEditableObject.open(null))
-                {
-                    nodeTree.render(vmc, writer);
-                }
-            }
-            else
+            // The body runs as the code that defined the macro would have run
+            try (TemplateEditableObject ignored = definedScope.openForCall())
             {
                 nodeTree.render(vmc, writer);
             }

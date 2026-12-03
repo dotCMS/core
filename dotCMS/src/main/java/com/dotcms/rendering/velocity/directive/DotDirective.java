@@ -47,9 +47,18 @@ abstract class DotDirective extends InputBase {
 
   abstract String resolveTemplatePath(Context context, Writer writer, RenderParams params, String[] arguments);
 
+  /**
+   * Loads the template the directive resolved. Loading a stored object's resource runs with nothing editable, as
+   * rendering it does, since its loader may evaluate the object's Velocity, such as a page's template body (see
+   * {@link TemplateEditableObject#openForResource(String)}).
+   *
+   * @param context the context the directive runs in
+   * @param templatePath the template's resource path
+   * @return the loaded template
+   */
   final Template loadTemplate(InternalContextAdapter context,  String templatePath){
     
-    try {
+    try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
       RuntimeServices rsvc = VelocityUtil.getEngine().getRuntimeServices();
       return rsvc.getTemplate(templatePath, getInputEncoding(context));
     } catch (ResourceNotFoundException rnfe) {

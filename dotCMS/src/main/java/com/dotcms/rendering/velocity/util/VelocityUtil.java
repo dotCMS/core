@@ -133,6 +133,28 @@ public class VelocityUtil {
 		
 	}
 
+	/**
+	 * Evaluates Velocity that dotCMS builds to render a file read by path, such as the {@code #dotParse} of a story
+	 * block's custom {@code .vtl} renderer, under the file's name. Unlike {@link #parseVelocity(String, Context)} it
+	 * opens no scope: the file keeps the caller's scope, as a {@code .vtl} file a template parses does, and
+	 * {@code #dotParse} decides by the file it resolves to.
+	 *
+	 * @param velocityCode the Velocity that renders the file
+	 * @param templateName the file's path, under which the code is evaluated
+	 * @param ctx the context to evaluate it with
+	 * @return the rendered text; what was rendered before an error, which is logged
+	 */
+	@RequestCost(Price.VELOCITY_PARSE)
+	public String parseFileVelocity(final String velocityCode, final String templateName, final Context ctx) {
+		final StringWriter stringWriter = new StringWriter();
+		try {
+			VelocityUtil.getEngine().evaluate(ctx, stringWriter, templateName, velocityCode);
+		} catch (Exception e) {
+			Logger.error(this, e.getMessage(), e);
+		}
+		return stringWriter.toString();
+	}
+
 
 	public static String convertToVelocityVariable(final String variable, boolean firstLetterUppercase){
 
@@ -446,9 +468,9 @@ public class VelocityUtil {
 		VelocityEngine ve = VelocityUtil.getEngine();
 		Template template = null;
 		StringWriter sw = new StringWriter();
-		template = ve.getTemplate(templatePath);
-
+		// Opened before loading too: a stored object's loader may evaluate its Velocity, such as a page's template body
 		try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
+			template = ve.getTemplate(templatePath);
 			template.merge(ctx, sw);
 		}
 

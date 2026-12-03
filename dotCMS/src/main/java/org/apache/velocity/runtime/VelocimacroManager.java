@@ -465,10 +465,9 @@ public class VelocimacroManager
         private VelocimacroProxy vp;
 
         /**
-         * Builds the entry and the proxy that renders the macro. The proxy runs the body with nothing editable when
-         * the macro's source calls for it: a stored object's resource, a string run outside a workflow script's
-         * scope, or a cache entry recorded that way (see {@link VelocimacroProxy#setNothingEditable(boolean)} and
-         * {@link TemplateEditableObject#definesReadOnlyMacros(String)}).
+         * Builds the entry and the proxy that renders the macro. The proxy runs the body as the code that defined
+         * the macro would have run (see {@link VelocimacroProxy#setDefinedScope} and
+         * {@link TemplateEditableObject#scopeOfDefinition(String)}).
          *
          * @param vmName the macro's name
          * @param macro the macro's body
@@ -492,7 +491,7 @@ public class VelocimacroManager
             vp.setLocation(macro.getLine(), macro.getColumn(), macro.getTemplateName());
             // Decided once, from where the macro's text came from; Macro.init records the same decision in the
             // shared macro cache so a server that restores the macro from there keeps it
-            vp.setNothingEditable(TemplateEditableObject.definesReadOnlyMacros(sourceTemplate));
+            vp.setDefinedScope(TemplateEditableObject.scopeOfDefinition(sourceTemplate));
             vp.init(rsvc);
         }
         

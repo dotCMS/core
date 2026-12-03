@@ -228,10 +228,11 @@ public class Template extends Resource
      *  init() carry the template name down throught for VM
      *  namespace features
      *
-     * <p>Macros the resource defines are read-only or keep the caller's scope according to the resource itself, a
-     * stored object's resource or a file, not to the scope it happens to be loaded in (see
-     * {@link TemplateEditableObject#definesReadOnlyMacros(String)}). A template with no name, built from a string,
-     * is left to the string rule.</p>
+     * <p>Macros and {@code #define} blocks in the resource's own text are read-only or keep the caller's scope
+     * according to the resource itself, a stored object's resource or a file, not to the scope it happens to be
+     * loaded in (see {@link TemplateEditableObject#scopeOfDefinition(String)}). The decision covers initialisation
+     * only, so a string the resource evaluates when it renders is decided as any evaluated string is. A template with
+     * no name, built from a string, is left to the string rule.</p>
      *
      * @throws TemplateInitException When a problem occurs during the document initialization.
      */

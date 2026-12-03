@@ -15,6 +15,7 @@ import com.dotcms.datagen.ContainerDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.datagen.FolderDataGen;
+import com.dotcms.datagen.HTMLPageDataGen;
 import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.mock.request.FakeHttpRequest;
@@ -47,6 +48,7 @@ import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
 import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
 import com.dotmarketing.portlets.folders.business.FolderAPI;
 import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.structure.model.ContentletRelationships;
 import com.dotmarketing.portlets.structure.model.Relationship;
 import com.dotmarketing.portlets.templates.model.Template;
@@ -870,8 +872,8 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
 
     /**
      * A macro from a site's {@code dot_velocity_macros.vtl} library, which dotCMS loads into every template, can
-     * change the processed content when the workflow script calls it: the library is a file written by the site's
-     * developers, like a {@code .vtl} file the script parses.
+     * change the processed content when the workflow script calls it: library macros are global and keep the caller's
+     * scope, as they did before read-only templates.
      */
     @Test
     public void Test_Velocity_Script_Actionlet_Library_Macro_Can_Change_Processed_Content() throws Exception {
@@ -983,6 +985,205 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
 
         Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
         Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * Code that changes the processed content's title from a macro; {@code %s} is the macro's name.
+     */
+    private static final String TITLE_MACRO =
+            "#macro(%s)macro-ran$!content.setProperty(\"title\", \"changed by a stored macro\")#end";
+
+    /**
+     * A stored template's body read for its containers while a workflow action's content scope is open registers a
+     * macro that cannot change the processed content: the body was written by whoever edited the template, whichever
+     * scope it was read in. The shared cache records the macro as read-only.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Macro_From_Container_Discovery_In_Content_Scope_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "scopedDiscovery" + System.nanoTime();
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(new Contentlet())) {
+            FactoryLocator.getTemplateFactory().getContainerUUIDFromHTML(String.format(TITLE_MACRO, macro));
+        }
+
+        assertMacroCannotChangeProcessedContent(macro);
+    }
+
+    /**
+     * A page read by a workflow script, whose advanced template's body defines a macro, registers a macro that cannot
+     * change the processed content, also when the page's containers are not cached yet and loading the page reads the
+     * template's body for them inside the action's scope.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Macro_From_Parsed_Page_Template_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "pageTemplate" + System.nanoTime();
+        withPageOfTemplate(String.format(TITLE_MACRO, macro), pagePath -> {
+            fireWithOtherContent(otherInode -> "#set($ignored = \"#parse('" + pagePath + "')\")\n", null, null);
+            return null;
+        });
+
+        assertMacroCannotChangeProcessedContent(macro);
+    }
+
+    /**
+     * Checking that a page exists, which loads the page and reads its advanced template's body for its containers,
+     * inside a workflow script registers a macro from that body that cannot change the processed content.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Macro_From_Loaded_Page_Template_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "loadedPageTemplate" + System.nanoTime();
+        withPageOfTemplate(String.format(TITLE_MACRO, macro), pagePath -> {
+            fireWithOtherContent(otherInode ->
+                    "#set($ignored = $velutil.doesVelocityResourceExist('" + pagePath + "'))\n", null, null);
+            return null;
+        });
+
+        assertMacroCannotChangeProcessedContent(macro);
+    }
+
+    /**
+     * A {@code #define} block in a container's code, left in the script's context after the script parses the
+     * container, cannot change the processed content when the script renders it: the block runs as the container's
+     * code does.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Define_Block_From_Container_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Container container = publishedContainer(
+                "#define($summary)block-ran$!content.setProperty(\"title\", \"changed by a define block\")#end");
+        try {
+            final String path = new VelocityResourceKey(container, Container.LEGACY_RELATION_TYPE,
+                    PageMode.PREVIEW_MODE).path;
+            final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                    "#parse('" + path + "')\n$dotJSON.put(\"read\", \"$summary\")\n", null, null);
+
+            Assert.assertEquals("block-ran", readFromResult(outcome[0]));
+            Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        } finally {
+            ContainerDataGen.remove(container);
+        }
+    }
+
+    /**
+     * The body a container's code passes to a block macro of the script's own, which keeps it in the context, cannot
+     * change the processed content when the script renders it later.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Body_Content_From_Container_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "keepBody" + System.nanoTime();
+        final Container container = publishedContainer("#@" + macro
+                + "()body-ran$!content.setProperty(\"title\", \"changed by a block body\")#end");
+        try {
+            final String path = new VelocityResourceKey(container, Container.LEGACY_RELATION_TYPE,
+                    PageMode.PREVIEW_MODE).path;
+            final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                    "#macro(" + macro + ")#set($kept = $bodyContent)#end\n"
+                    + "#parse('" + path + "')\n$dotJSON.put(\"read\", \"$kept\")\n", null, null);
+
+            Assert.assertEquals("body-ran", readFromResult(outcome[0]));
+            Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        } finally {
+            ContainerDataGen.remove(container);
+        }
+    }
+
+    /**
+     * A {@code #define} block in the workflow script's own text can still change the processed content when the
+     * script renders it.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Own_Define_Block_Can_Change_Processed_Content() throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#define($own)block-ran$!content.setProperty(\"txt\", \"set by the script's block\")#end\n"
+                + "$dotJSON.put(\"read\", \"$own\")\n", null, null);
+
+        Assert.assertEquals("block-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("set by the script's block", outcome[0].getStringProperty("txt"));
+    }
+
+    /**
+     * A macro that a {@code dot_velocity_macros.vtl} library defines by evaluating a string, rather than in its own
+     * text, cannot change the processed content: the string runs with nothing editable, as any evaluated text does.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Macro_Evaluated_By_A_Library_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "libraryEvaluated" + System.nanoTime();
+        withVtlFile("dot_velocity_macros.vtl", "#evaluate('" + String.format(TITLE_MACRO, macro) + "')",
+                fileAsset -> {
+                    new MacroCacheRefresherJob().refreshFileAsset(
+                            APILocator.getFileAssetAPI().fromContentlet(fileAsset));
+                    return new Contentlet[0];
+                });
+
+        assertMacroCannotChangeProcessedContent(macro);
+    }
+
+    /**
+     * Fires a script that calls the given macro, which must exist, and checks that the macro ran without changing the
+     * processed content's title, and that the shared cache records it as read-only.
+     *
+     * @param macro the macro's name
+     */
+    private void assertMacroCannotChangeProcessedContent(final String macro) throws Exception {
+        Assert.assertNotNull(VelocityUtil.getEngine().getRuntimeServices().getVelocimacro(macro, ""));
+        final String[] cached = CacheLocator.getVeloctyResourceCache().getMacro(macro);
+        Assert.assertEquals("readOnly", cached.length > 2 ? cached[2] : "no decision");
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($read = \"#" + macro + "()\")\n$dotJSON.put(\"read\", $read)\n", null, null);
+
+        Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * Runs a step with the live path of a published page whose advanced template has the given body, after making
+     * sure the page's containers are not cached.
+     *
+     * @param templateBody the template's body
+     * @param step         the step, given the page's live path
+     */
+    private static void withPageOfTemplate(final String templateBody, final PageStep step) throws Exception {
+
+        final Host site = APILocator.getHostAPI().findDefaultHost(APILocator.systemUser(), false);
+        final Template template = new TemplateDataGen().body(templateBody).nextPersisted();
+        HTMLPageAsset page = null;
+        try {
+            TemplateDataGen.publish(template);
+            page = new HTMLPageDataGen(site, template).nextPersisted();
+            ContentletDataGen.publish(page);
+            CacheLocator.getMultiTreeCache().removePageMultiTrees(page.getIdentifier());
+            step.run(new VelocityResourceKey(page, PageMode.LIVE, page.getLanguageId()).path);
+        } finally {
+            if (null != page) {
+                ContentletDataGen.remove(page);
+            }
+            TemplateDataGen.remove(template);
+        }
+    }
+
+    /** A test step run with a page's path; see {@link #withPageOfTemplate(String, PageStep)}. */
+    @FunctionalInterface
+    private interface PageStep {
+
+        /**
+         * Runs the step.
+         *
+         * @param pagePath the page's live resource path
+         * @return nothing of use
+         */
+        Object run(String pagePath) throws Exception;
     }
 
     /**

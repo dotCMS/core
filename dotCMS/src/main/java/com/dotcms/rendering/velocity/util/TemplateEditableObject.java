@@ -22,8 +22,8 @@ public final class TemplateEditableObject implements AutoCloseable {
 
     private static final ThreadLocal<Deque<Object>> SCOPES = new ThreadLocal<>();
 
-    /** Set while a resource's or a cached definition's macros are being defined: whether they are read-only. */
-    private static final ThreadLocal<Boolean> MACRO_SOURCE_READ_ONLY = new ThreadLocal<>();
+    /** Set while a resource or a cached macro is parsed and initialised: how what it defines runs when called. */
+    private static final ThreadLocal<DefinedScope> RECORDED_SCOPE = new ThreadLocal<>();
 
     private boolean closed;
 
@@ -94,8 +94,7 @@ public final class TemplateEditableObject implements AutoCloseable {
     }
 
     /**
-     * Tells whether any scope is open on this thread, editable or not. Outside every scope nothing is editable anyway,
-     * so a read-only macro has nothing to restrict there.
+     * Tells whether any scope is open on this thread, editable or not.
      *
      * @return {@code true} if a scope is open
      */
@@ -104,65 +103,135 @@ public final class TemplateEditableObject implements AutoCloseable {
     }
 
     /**
-     * Decides, when a macro is defined, whether its body always runs with nothing editable. The answer depends on
-     * where the macro's text came from, never on where it is later called:
+     * How a macro or a deferred block ({@code #define}, the body handed to a block macro) runs when it is called,
+     * decided once where its text came from (see {@link #scopeOfDefinition(String)}): it behaves as the code that
+     * defined it would have behaved if reached directly.
+     */
+    public enum DefinedScope {
+
+        /**
+         * Defined by Velocity built from a stored object, or by Velocity that ran with nothing editable, such as a
+         * field's value or text run through {@code #evaluate}: it always runs with nothing editable.
+         */
+        READ_ONLY("readOnly"),
+
+        /**
+         * Defined by a string evaluated with no scope open, such as stored code Java evaluates outside a workflow:
+         * called with no scope open it runs as that code did; called inside a scope it runs with nothing editable.
+         */
+        NO_SCOPE("noScope"),
+
+        /**
+         * Defined by a file read by path or by the workflow script's own text: it keeps the caller's scope.
+         */
+        CALLER("callerScope");
+
+        private final String cacheValue;
+
+        DefinedScope(final String cacheValue) {
+            this.cacheValue = cacheValue;
+        }
+
+        /**
+         * Returns how the shared macro cache records this decision.
+         *
+         * @return the recorded value
+         */
+        public String cacheValue() {
+            return cacheValue;
+        }
+
+        /**
+         * Reads a decision the shared macro cache recorded. A missing or unknown value is {@link #READ_ONLY}, since
+         * nothing tells where the macro was defined.
+         *
+         * @param cacheValue the recorded value, or {@code null}
+         * @return the decision
+         */
+        public static DefinedScope fromCacheValue(final String cacheValue) {
+            for (final DefinedScope scope : values()) {
+                if (scope.cacheValue.equals(cacheValue)) {
+                    return scope;
+                }
+            }
+            return READ_ONLY;
+        }
+
+        /**
+         * Opens the scope a call to code defined this way runs in, if it needs one: nothing editable for
+         * {@link #READ_ONLY}, and for {@link #NO_SCOPE} when the caller runs inside a scope.
+         *
+         * @return the scope to close when the call returns, or {@code null}, which try-with-resources accepts
+         */
+        public TemplateEditableObject openForCall() {
+            return this == READ_ONLY || (this == NO_SCOPE && isScopeOpen()) ? open(null) : null;
+        }
+    }
+
+    /**
+     * Decides, when a macro or a deferred block is defined, how it runs when it is called. The answer depends on where
+     * its text came from, never on where it is later called:
      * <ul>
-     *   <li>A resource dotCMS parses by path decides by the resource (see {@link #defineMacrosFrom(String)}): one
-     *   built from a stored object is read-only; a file, such as a {@code .vtl} or a {@code dot_velocity_macros.vtl}
-     *   library, keeps the caller's scope, whatever scope it happened to be loaded in.</li>
+     *   <li>A resource dotCMS parses by path decides by the resource, for its own text only (see
+     *   {@link #defineMacrosFrom(String)}): one built from a stored object is {@link DefinedScope#READ_ONLY}; a file
+     *   such as a {@code .vtl} is {@link DefinedScope#CALLER}, whatever scope it happened to be loaded in.</li>
      *   <li>A macro restored from the shared macro cache gets the decision recorded with it (see
-     *   {@link #defineMacros(boolean)}).</li>
-     *   <li>A string, which cannot say who wrote it, is read-only unless it runs inside a scope that names an object,
-     *   which is how a workflow action runs its own script; this covers field values, {@code #evaluate} text and stored
-     *   code that Java code evaluates outside any workflow.</li>
+     *   {@link #defineMacros(DefinedScope)}).</li>
+     *   <li>A string, which cannot say who wrote it, decides by the scope it runs in: inside a scope that names an
+     *   object, which is how a workflow action runs its own script, {@link DefinedScope#CALLER}; inside a scope that
+     *   allows nothing, {@link DefinedScope#READ_ONLY}; with no scope open, {@link DefinedScope#NO_SCOPE}.</li>
      * </ul>
      *
-     * @param sourceTemplate the name of the template or resource that defines the macro, which may be {@code null}
-     * @return {@code true} if the macro's body must run with nothing editable
+     * @param sourceTemplate the name of the template or resource that defines it, which may be {@code null}
+     * @return how it runs when it is called
      */
-    public static boolean definesReadOnlyMacros(final String sourceTemplate) {
-        final Boolean recorded = MACRO_SOURCE_READ_ONLY.get();
+    public static DefinedScope scopeOfDefinition(final String sourceTemplate) {
+        final DefinedScope recorded = RECORDED_SCOPE.get();
         if (recorded != null) {
             return recorded;
         }
         if (isStoredObjectResource(sourceTemplate)) {
-            return true;
+            return DefinedScope.READ_ONLY;
         }
         final Deque<Object> scopes = SCOPES.get();
-        return scopes == null || scopes.peek() == NONE;
+        if (scopes == null) {
+            return DefinedScope.NO_SCOPE;
+        }
+        return scopes.peek() == NONE ? DefinedScope.READ_ONLY : DefinedScope.CALLER;
     }
 
     /**
-     * Fixes, until the returned handle is closed, whether macros defined on this thread are read-only: used while
-     * a resource read by path is initialised and while a macro is restored from the shared cache.
+     * Fixes, until the returned handle is closed, how macros and deferred blocks defined on this thread run. Used
+     * only while code is parsed and initialised, never while it renders, so a string the code evaluates when it runs
+     * is still decided by the string rule.
      *
-     * @param readOnly {@code true} if the macros defined meanwhile must run with nothing editable
+     * @param scope the decision for what is defined meanwhile
      * @return the handle that restores the previous decision when closed
      */
-    public static MacroSource defineMacros(final boolean readOnly) {
-        final Boolean previous = MACRO_SOURCE_READ_ONLY.get();
-        MACRO_SOURCE_READ_ONLY.set(readOnly);
+    public static MacroSource defineMacros(final DefinedScope scope) {
+        final DefinedScope previous = RECORDED_SCOPE.get();
+        RECORDED_SCOPE.set(scope);
         return () -> {
             if (previous == null) {
-                MACRO_SOURCE_READ_ONLY.remove();
+                RECORDED_SCOPE.remove();
             } else {
-                MACRO_SOURCE_READ_ONLY.set(previous);
+                RECORDED_SCOPE.set(previous);
             }
         };
     }
 
     /**
-     * Same as {@link #defineMacros(boolean)}, deciding by the resource that defines the macros: read-only for a
+     * Same as {@link #defineMacros(DefinedScope)}, deciding by the resource being initialised: read-only for a
      * resource built from a stored object, the caller's scope for a file read by path.
      *
      * @param resourcePath the path of the resource being initialised
      * @return the handle that restores the previous decision when closed
      */
     public static MacroSource defineMacrosFrom(final String resourcePath) {
-        return defineMacros(isStoredObjectResource(resourcePath));
+        return defineMacros(isStoredObjectResource(resourcePath) ? DefinedScope.READ_ONLY : DefinedScope.CALLER);
     }
 
-    /** Ends a {@link #defineMacros(boolean)} decision; closing it throws nothing. */
+    /** Ends a {@link #defineMacros(DefinedScope)} decision; closing it throws nothing. */
     @FunctionalInterface
     public interface MacroSource extends AutoCloseable {
 

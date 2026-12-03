@@ -61,9 +61,10 @@ public class VelocityWebUtil implements ViewTool {
         final String threadName = Thread.currentThread().getName();
         try {
             Thread.currentThread().setName(threadName + " >" + templatePath);
-            template = ve.getTemplate(templatePath);
-
+            // Opened before loading too: a stored object's loader may evaluate its Velocity, such as a page's
+            // template body
             try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
+                template = ve.getTemplate(templatePath);
                 template.merge(ctx, sw);
             }
             return sw.toString();
@@ -110,8 +111,8 @@ public class VelocityWebUtil implements ViewTool {
             Thread.currentThread().setName(threadName + " >" + templatePath);
 
 
-            template = ve.getTemplate(templatePath);
             try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
+                template = ve.getTemplate(templatePath);
                 template.merge(ctx, response.getWriter());
             }
         } finally {
@@ -121,9 +122,16 @@ public class VelocityWebUtil implements ViewTool {
 
 
 
+    /**
+     * Tells whether a Velocity resource exists, by loading it. Loading a stored object's resource runs with nothing
+     * editable, since its loader may evaluate the object's Velocity, such as a page's template body.
+     *
+     * @param templatePath the resource's path
+     * @return {@code false} if there is no resource at the path
+     */
     public boolean doesVelocityResourceExist(String templatePath) {
         VelocityEngine ve = VelocityUtil.getEngine();
-        try {
+        try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
             ve.getTemplate(templatePath);
         } catch (ResourceNotFoundException e) {
             return false;

@@ -205,7 +205,9 @@ public class Parse extends InputBase
 
         Template t = null;
 
-        try
+        // A stored object's loader may evaluate the object's Velocity, such as a page's template body, so loading
+        // runs with nothing editable, as rendering it does below
+        try (TemplateEditableObject dotLoadScope = TemplateEditableObject.openForResource(arg))
         {
             t = rsvc.getTemplate( arg, getInputEncoding(context) );
         }

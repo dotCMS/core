@@ -829,6 +829,62 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
+     * A macro defined in a container's code behaves as that code does when it is rendered directly: it runs with
+     * nothing editable wherever it is called, so even with no scope open it cannot change a user, which the template
+     * calling it could.
+     */
+    @Test
+    public void a_container_macro_cannot_change_a_user_with_no_scope_open() throws Exception {
+        final String macro = "containerUserMacro" + System.nanoTime();
+        final Container container = new ContainerDataGen().maxContentlets(0)
+                .code("#macro(" + macro + ")$u.setFirstName('changed')#end").nextPersisted();
+        try {
+            ContainerDataGen.publish(container);
+            VelocityUtil.mergeTemplate(new VelocityResourceKey(container, Container.LEGACY_RELATION_TYPE,
+                    PageMode.PREVIEW_MODE).path, VelocityUtil.getBasicContext());
+            final User user = new User();
+            user.setFirstName("original");
+            final Context ctx = VelocityUtil.getBasicContext();
+            ctx.put("u", user);
+
+            VelocityUtil.eval("#" + macro + "()", ctx);
+
+            assertEquals("original", user.getFirstName());
+        } finally {
+            ContainerDataGen.remove(container);
+        }
+    }
+
+    /**
+     * A macro defined by a string evaluated with no scope open behaves as that string's code: called with no scope
+     * open it can change a user, as the inline code can; called inside a scope that names a content item it can change
+     * nothing, neither that content item nor a user.
+     */
+    @Test
+    public void a_macro_from_a_string_with_no_scope_behaves_as_that_string() throws Exception {
+        final String macro = "unscopedMacro" + System.nanoTime();
+        VelocityUtil.eval("#macro(" + macro + ")$u.setFirstName('changed')$!content.setInode('changed')#end",
+                VelocityUtil.getBasicContext());
+        final User user = new User();
+        user.setFirstName("original");
+        final Contentlet content = new Contentlet();
+        content.setInode("original");
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("u", user);
+
+        VelocityUtil.eval("#" + macro + "()", ctx);
+        assertEquals("called with no scope open", "changed", user.getFirstName());
+
+        user.setFirstName("original");
+        ctx.put("content", content);
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(content)) {
+            VelocityUtil.eval("#" + macro + "()", ctx);
+        }
+        assertEquals("called inside a content scope", "original", user.getFirstName());
+        assertEquals("called inside a content scope", "original", content.getInode());
+    }
+
+    /**
      * An actionlet a workflow action class hands to templates cannot be run, and the parameter list it shares with
      * every other instance of its class cannot be changed, by Velocity that runs with nothing editable, such as a
      * field's value read during a workflow action. Outside such a scope the same calls still run.

@@ -27,6 +27,7 @@ import org.apache.commons.lang.text.StrBuilder;
 import org.apache.velocity.context.InternalContextAdapter;
 import org.apache.velocity.exception.TemplateInitException;
 import org.apache.velocity.exception.VelocityException;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import org.apache.velocity.runtime.Renderable;
 import org.apache.velocity.runtime.RuntimeServices;
 import org.apache.velocity.runtime.parser.node.Node;
@@ -47,6 +48,8 @@ public abstract class Block extends Directive
     protected Node block;
     protected int maxDepth;
     protected String key;
+    /** How the block runs when a reference to it renders later, decided where its text came from. */
+    private TemplateEditableObject.DefinedScope definedScope = TemplateEditableObject.DefinedScope.CALLER;
 
     /**
      * Return type of this directive.
@@ -57,7 +60,9 @@ public abstract class Block extends Directive
     }
 
     /**
-     *  simple init - get the key
+     * Keeps the block's body, and records how it runs when a reference to it renders later: a {@code #define} block
+     * or a block macro's body is deferred code, so it runs as the code that defined it would have run (see
+     * {@link TemplateEditableObject#scopeOfDefinition(String)}).
      */
     public void init(RuntimeServices rs, InternalContextAdapter context, Node node)
         throws TemplateInitException
@@ -69,6 +74,7 @@ public abstract class Block extends Directive
          * that it's the block!
          */
         block = node.jjtGetChild(node.jjtGetNumChildren() - 1);
+        definedScope = TemplateEditableObject.scopeOfDefinition(node.getTemplateName());
     }
 
     public boolean render(InternalContextAdapter context, Writer writer)
@@ -134,7 +140,7 @@ public abstract class Block extends Directive
         }
         
         /**
-         * Render the AST of this block into the writer using the context.
+         * Render the AST of this block into the writer using the context, in the scope its definition calls for.
          */
         public boolean render(InternalContextAdapter context, Writer writer)
         {
@@ -155,7 +161,10 @@ public abstract class Block extends Directive
             }
             else
             {
-                parent.render(context, writer);
+                try (TemplateEditableObject ignored = parent.definedScope.openForCall())
+                {
+                    parent.render(context, writer);
+                }
                 depth--;
                 return true;
             }
