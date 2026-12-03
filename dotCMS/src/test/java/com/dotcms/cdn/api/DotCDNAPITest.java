@@ -18,6 +18,7 @@ import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.factories.MultiTreeAPI;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
+import com.dotmarketing.util.json.JSONObject;
 import com.dotmarketing.exception.DotSecurityException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -124,13 +125,16 @@ class DotCDNAPITest {
                 final String statsResponse = Files.readString(Paths.get(
                         "src/test/resources/test-stats-response.json"),
                         StandardCharsets.UTF_8);
+                final JSONObject statsPayload = new JSONObject(statsResponse);
+                statsPayload.put("TotalBandwidthUsed", 1);
                 final CircuitBreakerUrl.Response<String> response = okResponse();
-                when(response.getResponse()).thenReturn(statsResponse);
+                when(response.getResponse()).thenReturn(statsPayload.toString());
                 when(circuitBreakerUrl.doResponse()).thenReturn(response);
 
                 final DotCDNAPI dotCDNAPI = DotCDNAPI.api(host);
                 final DotCDNStats dotCDNStats = dotCDNAPI.getStats("2023-10-01", "2023-10-02");
                 assertNotNull(dotCDNStats);
+                assertEquals("1.00 B", dotCDNStats.getBandwidthPretty());
             }
         }
     }

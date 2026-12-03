@@ -244,7 +244,7 @@ public class DotCDNStats {
                     + " MB";
         } else if (x > BYTES_PER_DECIMAL_UNIT) {
             return numberFormat.format(x / BYTES_PER_DECIMAL_UNIT) + " KB";
-        } else if (x > 1) {
+        } else if (x >= 1) {
             return numberFormat.format(x) + " B";
         } else {
             return "0 b";
