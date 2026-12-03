@@ -11,7 +11,6 @@ import com.dotcms.content.index.migration.vtl.Finding.Severity;
 import com.dotcms.content.index.migration.vtl.Finding.Status;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotmarketing.util.Logger;
-import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -20,10 +19,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.apache.velocity.runtime.RuntimeServices;
 import org.apache.velocity.runtime.parser.ParseException;
 import org.apache.velocity.runtime.parser.Token;
 import org.apache.velocity.runtime.parser.TokenMgrError;
@@ -138,7 +135,7 @@ public class VelocityCallAnalyzer {
         final Walk walk = new Walk(piece);
         final SimpleNode root;
         try {
-            root = parse(code);
+            root = VtlParser.parse(code);
         } catch (final ParseException | TokenMgrError e) {
             // a template that does not parse is an expected condition: report it, never its code
             Logger.debug(VelocityCallAnalyzer.class, () -> "VTL audit: cannot parse " + piece
@@ -149,15 +146,6 @@ public class VelocityCallAnalyzer {
         walk.walk(root, 0, 0);
         walk.comments(code);
         return walk.result();
-    }
-
-    /**
-     * Parses code without registering or clearing any macro: a unique template name and
-     * {@code dumpNamespace=false} (research R9).
-     */
-    private static SimpleNode parse(final String code) throws ParseException {
-        final RuntimeServices services = VelocityUtil.getEngine().getRuntimeServices();
-        return services.parse(new StringReader(code), "vtl-audit-" + UUID.randomUUID(), false);
     }
 
     /** One deprecated call and everything that makes it manual. */
@@ -505,7 +493,7 @@ public class VelocityCallAnalyzer {
             final int innerColOffset = column(token, lineOffset, colOffset);
             final SimpleNode content;
             try {
-                content = parse(inner);
+                content = VtlParser.parse(inner);
             } catch (final ParseException | TokenMgrError e) {
                 // the text of a string is not always code; leave it alone
                 return;

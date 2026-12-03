@@ -1,6 +1,15 @@
 package com.dotcms.content.index.migration.vtl;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.StringTokenizer;
+import org.apache.velocity.runtime.parser.ParseException;
+import org.apache.velocity.runtime.parser.TokenMgrError;
+import org.apache.velocity.runtime.parser.node.ASTDirective;
+import org.apache.velocity.runtime.parser.node.ASTStringLiteral;
+import org.apache.velocity.runtime.parser.node.Node;
+import org.apache.velocity.runtime.parser.node.SimpleNode;
 
 /**
  * Reads the {@code #parse} and {@code #dotParse} includes of a piece of Velocity code without
@@ -9,6 +18,10 @@ import java.util.List;
  * the audit service, which has database access.
  */
 public final class IncludeGraph {
+
+    private static final Set<String> INCLUDE_DIRECTIVES = Set.of("parse", "dotParse");
+    private static final String DOT_ASSET_PREFIX = "/dA";
+    private static final String SITE_PREFIX = "//";
 
     private IncludeGraph() {
     }
@@ -62,6 +75,78 @@ public final class IncludeGraph {
      * @return the includes found
      */
     public static List<Include> includesOf(final CodePiece piece) {
-        throw new UnsupportedOperationException("Not implemented yet (#37520 T018)");
+        final String code = piece.code();
+        if (code == null || (!code.contains("parse") && !code.contains("Parse"))) {
+            return List.of();
+        }
+        final SimpleNode root;
+        try {
+            root = VtlParser.parse(code);
+        } catch (final ParseException | TokenMgrError e) {
+            // the analyzer reports the piece as not parseable; there is nothing to follow here
+            return List.of();
+        }
+        final List<Include> includes = new ArrayList<>();
+        collect(root, includes);
+        return List.copyOf(includes);
+    }
+
+    /**
+     * Resolves one include argument the way {@code DotParse} reads it at render time, without
+     * looking anything up: {@code /dA/<id>[/<field>[/<name>]]}, {@code //site/path} or a path on
+     * the includer's site.
+     *
+     * @param path the literal argument, without quotes
+     * @return the target
+     */
+    static Target targetOf(final String path) {
+        if (path.startsWith(DOT_ASSET_PREFIX)) {
+            final StringTokenizer tokens = new StringTokenizer(path, "/");
+            if (tokens.countTokens() < 2) {
+                return new Unresolvable("A /dA/ include without an id.");
+            }
+            tokens.nextToken();
+            final String idOrInode = tokens.nextToken();
+            final String field = tokens.hasMoreTokens() ? tokens.nextToken() : null;
+            return new DotAssetTarget(idOrInode, field);
+        }
+        if (path.startsWith(SITE_PREFIX)) {
+            final String withoutPrefix = path.substring(SITE_PREFIX.length());
+            final int slash = withoutPrefix.indexOf('/');
+            if (slash <= 0) {
+                return new Unresolvable("A //site include without a path.");
+            }
+            return new PathTarget(withoutPrefix.substring(0, slash), withoutPrefix.substring(slash));
+        }
+        return new PathTarget(null, path);
+    }
+
+    private static void collect(final Node node, final List<Include> includes) {
+        if (node instanceof ASTDirective directive
+                && INCLUDE_DIRECTIVES.contains(directive.getDirectiveName())
+                && directive.jjtGetNumChildren() > 0) {
+            includes.add(include(directive));
+        }
+        for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+            collect(node.jjtGetChild(i), includes);
+        }
+    }
+
+    private static Include include(final ASTDirective directive) {
+        final Node argument = directive.jjtGetChild(0);
+        final int line = directive.getFirstToken().beginLine;
+        final String name = directive.getDirectiveName();
+        if (argument instanceof ASTStringLiteral literal) {
+            final String image = literal.getFirstToken().image;
+            final String path = image.length() >= 2 ? image.substring(1, image.length() - 1) : image;
+            if (image.startsWith("\"") && (path.contains("$") || path.contains("#"))) {
+                return new Include(name, path, line,
+                        new Unresolvable("The path is built at render time."));
+            }
+            return new Include(name, path, line, targetOf(path));
+        }
+        final String raw = argument instanceof SimpleNode simple && simple.literal() != null
+                ? simple.literal().trim() : "";
+        return new Include(name, raw, line, new Unresolvable("The path is computed at render time."));
     }
 }
