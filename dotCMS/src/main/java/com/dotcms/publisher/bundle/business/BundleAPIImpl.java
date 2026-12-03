@@ -241,7 +241,7 @@ public class BundleAPIImpl implements BundleAPI {
 
 		final Bundle existing = bundleFactory.getBundleById(bundleId);
 		if (null != existing) {
-			checkCanAccessBundle(existing, user);
+			checkCanModifyBundle(existing, user);
 		}
 	}
 
