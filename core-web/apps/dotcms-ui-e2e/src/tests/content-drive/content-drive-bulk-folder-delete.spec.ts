@@ -251,7 +251,12 @@ test.describe('Content Drive bulk folder delete', () => {
                 // completion arrived.
                 await withRunTrail(adminPage, () => expectSeen(busyRows, folder));
 
-                await preview.expectGone(folder);
+                // Every folder a delete was submitted for must be gone, not only the restored
+                // run's: a delete passed over because its run was no longer listed must still
+                // have removed its folder, or the test would hide a failed delete.
+                for (const submitted of RELOAD_CANDIDATES.slice(0, attempts)) {
+                    await preview.expectGone(submitted);
+                }
             }
         );
     });
