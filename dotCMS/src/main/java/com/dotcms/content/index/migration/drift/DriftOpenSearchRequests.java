@@ -18,9 +18,9 @@ import org.opensearch.client.opensearch.core.SearchRequest;
  * Builds the OpenSearch requests of a drift walk and checks their answers. Kept apart from the
  * client so the exact shape of each request can be tested without a cluster.
  *
- * <p>Every search reads no {@code _source}, does not track total hits, and carries
- * {@code cancel_after_time_interval}, so OpenSearch stops the search on its side if drift has
- * already given up on it.</p>
+ * <p>Every search reads no {@code _source} and carries {@code cancel_after_time_interval}, so
+ * OpenSearch stops the search on its side if drift has already given up on it. None tracks total hits
+ * except the orphan count, a {@code size: 0} search that needs the exact total.</p>
  */
 public final class DriftOpenSearchRequests {
 

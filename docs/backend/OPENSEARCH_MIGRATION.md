@@ -895,8 +895,8 @@ cluster: a node-local permit turns away a concurrent call on the node before it 
 and `pg_try_advisory_xact_lock(38752, 1)` inside one `READ ONLY` transaction turns away a call on any
 other node. Both answer 429. The transaction shows as `application_name = 'dotcms-index-drift'` in
 `pg_stat_activity` and the lock disappears with it. Every call is bounded by the three
-`INDEX_DRIFT_*` limits in [Configuration](#configuration); OpenSearch searches read no `_source`, do
-not track total hits and carry `cancel_after_time_interval`.
+`INDEX_DRIFT_*` limits in [Configuration](#configuration); OpenSearch searches read no `_source` and
+carry `cancel_after_time_interval`; only the orphan count (a `size: 0` search) tracks total hits.
 
 | Status | When |
 |---|---|

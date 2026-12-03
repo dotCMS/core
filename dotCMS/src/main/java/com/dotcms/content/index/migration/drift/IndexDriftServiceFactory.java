@@ -11,7 +11,9 @@ import com.dotmarketing.util.Logger;
 import io.vavr.control.Try;
 import java.time.Clock;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Semaphore;
+import java.util.function.Consumer;
 import org.opensearch.client.opensearch.OpenSearchClient;
 
 /**
@@ -48,7 +50,11 @@ public final class IndexDriftServiceFactory {
                 MigrationPhase::current,
                 slot -> activeOsIndex(slots, slot),
                 name -> indexExists(client, name),
-                IndexDriftServiceFactory::fullReindexInProgress,
+                () -> fullReindexInProgress(
+                        () -> APILocator.getContentletIndexAPI().isInFullReindex(),
+                        e -> Logger.warn(IndexDriftServiceFactory.class,
+                                "Could not check whether a full reindex is running; the drift page"
+                                        + " omits that notice: " + e.getMessage())),
                 new DriftPageStep(database, index),
                 new DriftReverseStep(database, index),
                 new JournalAnnotation(database)::annotate,
@@ -83,7 +89,16 @@ public final class IndexDriftServiceFactory {
         }
     }
 
-    private static boolean fullReindexInProgress() {
-        return Try.of(() -> APILocator.getContentletIndexAPI().isInFullReindex()).getOrElse(false);
+    /**
+     * Whether a full reindex is running. The answer only decides one notice on the page, so a failed
+     * check does not fail the call: it is reported to {@code onFailure} and read as "not running".
+     *
+     * @param check     asks the index API
+     * @param onFailure receives the failure of {@code check}
+     * @return the check's answer, or false when it failed
+     */
+    static boolean fullReindexInProgress(final Callable<Boolean> check,
+            final Consumer<Throwable> onFailure) {
+        return Try.of(check::call).onFailure(onFailure).getOrElse(false);
     }
 }
