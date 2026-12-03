@@ -590,6 +590,41 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * Velocity stored in a text field that tries to change the relationship definition the action's dependencies
+     * name, which the save that follows the action uses: it sets the cardinality and the parent content type. It
+     * prints {@code field-ran}.
+     */
+    private static final String RELATIONSHIP_FIELD_VELOCITY = "field-ran"
+            + "#set($rel = $workflow.contentletDependencies.relationships.relationshipsRecords.get(0).relationship)"
+            + "$!rel.setCardinality(2)$!rel.setParentStructureInode('changed')";
+
+    /**
+     * Velocity stored in a field and evaluated during a workflow action cannot change the relationship definition the
+     * action was fired with: the actionlet after the script still sees the original cardinality and parent content
+     * type, and so does the object itself afterwards.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Field_Velocity_Cannot_Change_Relationship() throws Exception {
+
+        final Relationship relationship = new Relationship();
+        final ContentletRelationships relationships = new ContentletRelationships(null);
+        relationships.setRelationshipsRecords(new ArrayList<>(List.of(
+                relationships.new ContentletRelationshipRecords(relationship, true))));
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($self = $dotcontent.find($content.inode))\n"
+                + "$dotJSON.put(\"read\", \"$self.txt\")\n",
+                VelocityScriptActionlet.class,
+                "#set($r = $workflow.contentletDependencies.relationships.relationshipsRecords.get(0).relationship)\n"
+                + "$content.setProperty(\"title\", \"cardinality=$r.cardinality parent=$!r.parentStructureInode\")\n",
+                null, RELATIONSHIP_FIELD_VELOCITY,
+                builder -> builder.relationships(relationships));
+
+        Assert.assertEquals("cardinality=0 parent=", outcome[0].getStringProperty("title"));
+        Assert.assertEquals(0, relationship.getCardinality());
+        Assert.assertNull(relationship.getParentStructureInode());
+    }
+
+    /**
      * The script itself still changes the processor's state: a value it leaves in the context map reaches the
      * actionlet after it.
      */

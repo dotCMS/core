@@ -39,9 +39,13 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.portlets.workflows.actionlet.WorkFlowActionlet;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionletParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowHistory;
+import com.dotmarketing.portlets.workflows.model.WorkflowProcessor;
 import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
 import com.dotmarketing.portlets.workflows.model.WorkflowStep;
 import com.dotmarketing.portlets.workflows.model.WorkflowTask;
@@ -818,6 +822,28 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
+     * An actionlet a workflow action class hands to templates cannot be run, and the parameter list it shares with
+     * every other instance of its class cannot be changed, by Velocity that runs with nothing editable, such as a
+     * field's value read during a workflow action. Outside such a scope the same calls still run.
+     */
+    @Test
+    public void actionlets_cannot_be_run_or_changed_while_nothing_is_editable() throws Exception {
+        final RecordingActionlet actionlet = new RecordingActionlet();
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("actionlet", actionlet);
+        final String run = "$actionlet.executeAction($noProcessor, {})$actionlet.executePreAction($noProcessor, {})";
+
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            VelocityUtil.eval("$actionlet.parameters.clear()" + run, ctx);
+        }
+        assertEquals("runs with nothing editable", 0, actionlet.runs.get());
+        assertEquals("the shared parameter list is read as a copy", 1, RecordingActionlet.PARAMETERS.size());
+
+        VelocityUtil.eval(run, ctx);
+        assertEquals("runs outside any scope", 2, actionlet.runs.get());
+    }
+
+    /**
      * A template that asks a content object for the binary under a name whose value is not a file leaves that value in
      * place, even when the assets folder holds a file under that name for the content. The stored file is still
      * returned, as checkin relies on it.
@@ -928,6 +954,24 @@ public class SecureIntrospectorRenderTest {
         assertEquals("write calls; rendered: " + rendered, 0, part.writes.get());
         assertEquals("delete calls; rendered: " + rendered, 0, part.deletes.get());
         assertTrue("part name must still render; rendered: " + rendered, rendered.trim().endsWith("|photo.png"));
+    }
+
+    /**
+     * An actionlet that counts how often it runs and, like several of the product's actionlets, hands every instance
+     * the same parameter list.
+     */
+    public static class RecordingActionlet extends WorkFlowActionlet {
+        static final List<WorkflowActionletParameter> PARAMETERS = new ArrayList<>(
+                List.of(new WorkflowActionletParameter("key", "Key", "", false)));
+        final AtomicInteger runs = new AtomicInteger();
+
+        @Override public List<WorkflowActionletParameter> getParameters() { return PARAMETERS; }
+        @Override public String getName() { return "Recording"; }
+        @Override public String getHowTo() { return ""; }
+        @Override public void executePreAction(final WorkflowProcessor processor,
+                final Map<String, WorkflowActionClassParameter> params) { runs.incrementAndGet(); }
+        @Override public void executeAction(final WorkflowProcessor processor,
+                final Map<String, WorkflowActionClassParameter> params) { runs.incrementAndGet(); }
     }
 
     /** An uploaded part that counts write and delete calls instead of touching the file system. */

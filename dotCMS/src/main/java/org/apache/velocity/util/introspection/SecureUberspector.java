@@ -51,6 +51,8 @@ import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
 import com.dotmarketing.portlets.structure.model.ContentletRelationships;
+import com.dotmarketing.portlets.structure.model.Relationship;
+import com.dotmarketing.portlets.workflows.actionlet.WorkFlowActionlet;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
 import com.dotmarketing.portlets.workflows.model.WorkflowHistory;
@@ -210,24 +212,28 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
 
     /**
      * The {@link WorkflowProcessor} and the classes of the objects it hands to templates that can be changed: the
-     * dependencies the action was fired with (with their relationships and permissions), which the actionlets that
-     * save the content use, and the user, roles, action, action classes, steps, scheme, task and history entries,
-     * which the later actionlets act on and which the caches share with other requests. The content the processor
-     * holds is a model type, and so are the categories the dependencies list. Strings, numbers, booleans and enums
-     * cannot be changed.
+     * dependencies the action was fired with (with their relationships, the relationship definitions those name, and
+     * the permissions), which the actionlets that save the content use; the user, roles, action, action classes,
+     * steps, scheme, task and history entries, which the later actionlets act on and which the caches share with other
+     * requests; and the actionlets the action classes hand out, which can run and whose parameter lists several
+     * actionlet classes share between all their instances. The content the processor holds is a model type, and so
+     * are the categories the dependencies list and the content types a relationship names. Strings, numbers,
+     * booleans, enums and locales cannot be changed.
      */
     private static final List<Class<?>> WORKFLOW_TYPES = List.of(WorkflowProcessor.class,
             ContentletDependencies.class, ContentletRelationships.class,
-            ContentletRelationships.ContentletRelationshipRecords.class, Permission.class, User.class, Role.class,
-            WorkflowAction.class, WorkflowActionClass.class, WorkflowStep.class, WorkflowScheme.class,
-            WorkflowTask.class, WorkflowHistory.class);
+            ContentletRelationships.ContentletRelationshipRecords.class, Relationship.class, Permission.class,
+            User.class, Role.class, WorkflowAction.class, WorkflowActionClass.class, WorkFlowActionlet.class,
+            WorkflowStep.class, WorkflowScheme.class, WorkflowTask.class, WorkflowHistory.class);
 
     /**
-     * Methods on the {@link #WORKFLOW_TYPES} that change the object although their name does not start with
+     * Methods on the {@link #WORKFLOW_TYPES} that change something although their name does not start with
      * {@code set}: {@code abortProcessor} stops the actionlets that follow, {@code reorderRecords} sorts a
-     * relationship's records in place and {@code protect} clears a user's sensitive values.
+     * relationship's records in place, {@code protect} clears a user's sensitive values, and
+     * {@code executePreAction} and {@code executeAction} run an actionlet.
      */
-    private static final Set<String> WORKFLOW_CHANGES = Set.of("abortProcessor", "reorderRecords", "protect");
+    private static final Set<String> WORKFLOW_CHANGES = Set.of("abortProcessor", "reorderRecords", "protect",
+            "executePreAction", "executeAction");
 
     /**
      * Tells whether the class is one of the {@link #WORKFLOW_TYPES} or a subclass of one.
