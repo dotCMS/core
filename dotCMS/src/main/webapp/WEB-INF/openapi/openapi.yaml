@@ -19060,8 +19060,9 @@ paths:
           multipart/form-data:
             schema:
               $ref: "#/components/schemas/TagImportFileSchema"
-        description: "A CSV file of tags, sent as a part named file. Columns are tag_name,host_id.\
-          \ Only that part is read."
+        description: "A CSV file of tags, sent as a part named file. Each line is\
+          \ a tag name, then a site id. An optional header line Tag Name,Host ID is\
+          \ skipped. Only that part is read."
         required: true
       responses:
         "200":
@@ -25035,8 +25036,9 @@ paths:
           multipart/form-data:
             schema:
               $ref: "#/components/schemas/TagImportFileSchema"
-        description: "A CSV file of tags, sent as a part named file. Columns are tag_name,host_id.\
-          \ Only that part is read."
+        description: "A CSV file of tags, sent as a part named file. Each line is\
+          \ a tag name, then a site id. An optional header line Tag Name,Host ID is\
+          \ skipped. Only that part is read."
         required: true
       responses:
         "200":
@@ -41486,7 +41488,8 @@ components:
         file:
           type: string
           format: binary
-          description: "CSV file whose columns are tag_name,host_id."
+          description: "CSV file: each line is a tag name, then a site id. An optional\
+            \ header line Tag Name,Host ID is skipped."
       required:
       - file
     TagInode:
