@@ -1228,11 +1228,11 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
     }
 
 	/**
-	 * Returns the file stored in a binary field, loading it from the assets folder when the field
-	 * holds no existing file yet. A stale file value is dropped and the file found replaces it. A
-	 * value that is not a file is never replaced or dropped: the file found is returned, and the
-	 * value stays as it is. A name containing a path separator or {@code ..} is not a field
-	 * variable, so it returns {@code null} without reading the field or the assets folder.
+	 * Returns the file stored in a binary field. When the field holds no file, a file that no
+	 * longer exists, or a value that is not a file, the first file in the field's folder under
+	 * the assets root is returned instead. The content's values are only read, never changed, so
+	 * the field keeps whatever it held. A name containing a path separator or {@code ..} is not
+	 * a field variable, so it returns {@code null} without reading the field or the assets folder.
 	 *
 	 * @param velocityVarName the binary field's variable name
 	 * @return the file, or {@code null} if the field has none
@@ -1245,14 +1245,10 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 		}
 		final Object rawValue = map.get(velocityVarName);
 		// Checkin treats a null result as a removed file, so a value that is not a file still gets
-		// the stored file back; it is only never overwritten
-		final boolean keepsOtherValue = rawValue != null && !(rawValue instanceof File);
-		File f = keepsOtherValue ? null : (File) rawValue;
+		// the stored file back
+		File f = rawValue instanceof File ? (File) rawValue : null;
 		if((f==null || !f.exists()) ){
 			f=null;
-			if (!keepsOtherValue) {
-				map.remove(velocityVarName);
-			}
             if ( map.get( INODE_KEY ) != null && InodeUtils.isSet( (String) map.get( INODE_KEY ) ) ) {
                 String inode = (String) map.get(INODE_KEY);
 	        	try{
@@ -1269,9 +1265,6 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 	                    	java.io.File[] files = binaryFileFolder.listFiles(new BinaryFileFilter());
 		                    if(null != files && files.length > 0){
 		                    	f = files[0];
-		                    	if (!keepsOtherValue) {
-		                    		map.put(velocityVarName, f);
-		                    	}
 		                    }
 		                } 
 	            }catch(Exception e){

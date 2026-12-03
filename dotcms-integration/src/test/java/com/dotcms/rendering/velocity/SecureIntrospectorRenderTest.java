@@ -873,6 +873,38 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
+     * A template that asks a content object for a binary whose value is missing, or is a file that no longer exists,
+     * gets the stored file from the assets folder and leaves the content object's values exactly as they were.
+     */
+    @Test
+    public void reading_a_binary_with_no_current_file_leaves_the_content_unchanged() throws Exception {
+        final String inode = UUIDGenerator.generateUuid();
+        final Contentlet content = new Contentlet();
+        content.setInode(inode);
+        content.setBinary("stale", new File("/no/such/folder/gone.txt"));
+        final File contentFolder = Paths.get(APILocator.getFileAssetAPI().getRealAssetsRootPath(),
+                inode.substring(0, 1), inode.substring(1, 2), inode).toFile();
+        try {
+            for (final String field : List.of("missing", "stale")) {
+                final File binaryFolder = new File(contentFolder, field);
+                assertTrue(binaryFolder.mkdirs());
+                Files.writeString(new File(binaryFolder, field + "-stored.txt").toPath(), "stored");
+            }
+            final Map<String, Object> before = new HashMap<>(content.getMap());
+            final Context ctx = VelocityUtil.getBasicContext();
+            ctx.put("c", content);
+
+            final String rendered = VelocityUtil.eval("[$!c.getBinary('missing')][$!c.getBinary('stale')]", ctx);
+
+            assertTrue("the stored files are returned; rendered: " + rendered,
+                    rendered.contains("missing-stored.txt]") && rendered.contains("stale-stored.txt]"));
+            assertEquals(before, new HashMap<>(content.getMap()));
+        } finally {
+            FileUtils.deleteDirectory(contentFolder);
+        }
+    }
+
+    /**
      * Template code cannot change a file's stored metadata through the binary wrapper a content map hands out for a
      * binary field.
      */
