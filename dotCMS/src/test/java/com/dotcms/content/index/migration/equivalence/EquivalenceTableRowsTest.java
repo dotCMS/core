@@ -1,0 +1,116 @@
+package com.dotcms.content.index.migration.equivalence;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import com.dotcms.content.elasticsearch.business.ESSearchResults;
+import com.dotcms.content.index.migration.equivalence.Outcome.Equivalent;
+import com.dotcms.content.index.migration.equivalence.Outcome.NoEquivalent;
+import java.util.EnumSet;
+import org.elasticsearch.action.search.SearchResponse;
+import org.elasticsearch.search.SearchHits;
+import org.junit.Test;
+
+/**
+ * The individual rows the spec names (#37520, FR-006 and FR-007): the known equivalents with their
+ * exact replacement, and the members that must never be rewritten.
+ */
+public class EquivalenceTableRowsTest {
+
+    private final EquivalenceTable table = EquivalenceTable.standard();
+
+    /**
+     * Method to test: {@link EquivalenceTable#find(String, String)}
+     * Given Scenario: {@code $r.hits.getAt(n)} on an {@code esRaw} response
+     * ExpectedResult: rewritten to {@code $r.hits.hits.get(n)}, valid for every use
+     */
+    @Test
+    public void testFind_WhenGetAt_ShouldMapToHitsGet() {
+        final Equivalent outcome = equivalent(SearchHits.class, "getAt");
+
+        assertEquals("hits.get", outcome.replacement());
+        assertEquals(EnumSet.allOf(ValueUse.class), outcome.allowedUses());
+    }
+
+    /**
+     * Method to test: {@link EquivalenceTable#find(String, String)}
+     * Given Scenario: {@code $results.count} returns a {@code long}; its replacement
+     * {@code hits.hits.size()} returns an {@code int}
+     * ExpectedResult: equivalent only when the value is rendered, compared or used in arithmetic;
+     * a method called on it ({@code .equals(5)} differs) or passing it on is manual
+     */
+    @Test
+    public void testFind_WhenCount_ShouldMapToHitsSizeForRenderCompareArithmeticOnly() {
+        final Equivalent outcome = equivalent(ESSearchResults.class, "getCount");
+
+        assertEquals("hits.hits.size()", outcome.replacement());
+        assertEquals(EnumSet.of(ValueUse.RENDER, ValueUse.COMPARE, ValueUse.ARITHMETIC),
+                outcome.allowedUses());
+        assertFalse(outcome.allowedUses().contains(ValueUse.MEMBER_ACCESS));
+        assertFalse(outcome.allowedUses().contains(ValueUse.ARGUMENT));
+    }
+
+    /**
+     * Method to test: {@link EquivalenceTable#find(String, String)}
+     * Given Scenario: members whose neutral counterpart is missing or has a different shape
+     * ExpectedResult: each is "no equivalent", with a reason the operator can read
+     */
+    @Test
+    public void testFind_WhenMemberHasNoNeutralCounterpart_ShouldBeNoEquivalentWithReason() {
+        assertNoEquivalent(SearchHits.class, "getMaxScore");
+        assertNoEquivalent(ESSearchResults.class, "getSuggestions");
+        assertNoEquivalent(SearchResponse.class, "getSuggest");
+        assertNoEquivalent(ESSearchResults.class, "setScrollId");
+        assertNoEquivalent(ESSearchResults.class, "addAll");
+        assertNoEquivalent(ESSearchResults.class, "toString");
+        assertNoEquivalent(SearchResponse.class, "toString");
+        assertNoEquivalent(SearchResponse.class, "isTimedOut");
+        assertNoEquivalent(SearchResponse.class, "getTotalShards");
+    }
+
+    /**
+     * Method to test: {@link EquivalenceTable#find(String, String)}
+     * Given Scenario: {@code $r.hits.totalHits} prints {@code 12 hits} on the old type; the neutral
+     * {@code TotalHits} record prints differently
+     * ExpectedResult: equivalent only for reading a member of it, never for rendering it directly
+     */
+    @Test
+    public void testFind_WhenTotalHits_ShouldNotAllowRenderingTheValueDirectly() {
+        final Equivalent outcome = equivalent(SearchHits.class, "getTotalHits");
+
+        assertFalse(outcome.allowedUses().contains(ValueUse.RENDER));
+        assertTrue(outcome.allowedUses().contains(ValueUse.MEMBER_ACCESS));
+    }
+
+    /**
+     * Method to test: {@link EquivalenceTable#find(String, String)}
+     * Given Scenario: the gap members tracked for the neutral types
+     * ExpectedResult: {@code maxScore} and the shard information point at #38766 (FR-007a)
+     */
+    @Test
+    public void testFind_WhenGapMember_ShouldBeTrackedIn38766() {
+        assertEquals("#38766", entry(SearchHits.class, "getMaxScore").trackedIn());
+        assertEquals("#38766", entry(SearchResponse.class, "getTotalShards").trackedIn());
+    }
+
+    private EquivalenceEntry entry(final Class<?> type, final String member) {
+        return table.find(type.getName(), member)
+                .orElseThrow(() -> new AssertionError("no entry for " + type.getSimpleName() + "." + member));
+    }
+
+    private Equivalent equivalent(final Class<?> type, final String member) {
+        final Outcome outcome = entry(type, member).outcome();
+        assertTrue(type.getSimpleName() + "." + member + " should be equivalent",
+                outcome instanceof Equivalent);
+        return (Equivalent) outcome;
+    }
+
+    private void assertNoEquivalent(final Class<?> type, final String member) {
+        final Outcome outcome = entry(type, member).outcome();
+        assertTrue(type.getSimpleName() + "." + member + " should have no equivalent",
+                outcome instanceof NoEquivalent);
+        assertFalse(type.getSimpleName() + "." + member + " needs a reason",
+                ((NoEquivalent) outcome).reason().isBlank());
+    }
+}
