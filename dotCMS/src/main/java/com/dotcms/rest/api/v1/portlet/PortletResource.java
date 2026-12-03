@@ -65,9 +65,8 @@ import static com.liferay.util.StringPool.BLANK;
  * It manages <b>custom content portlets</b> (tools an admin creates to list the content of
  * given base types or content types): create, update and delete under {@code /custom}, plus a
  * single read of one tool's editable configuration under {@code /custom/{portletId}}. Those
- * writes accept a back-end user who holds the {@code roles}, {@code roles-legacy} or
- * {@code tools} portlet, or a CMS Administrator; {@code roles-legacy} is the old Roles &amp; Tools
- * screen, whose Tools tab writes custom tools through them. The read and the catalog require
+ * writes accept a back-end user who holds the {@code roles} or {@code tools}
+ * portlet, or a CMS Administrator. The read and the catalog require
  * {@code tools}. The delete refuses anything that is not a custom content
  * tool, so tools shipped with the product cannot be removed through it.
  * <p>
@@ -88,11 +87,11 @@ public class PortletResource implements Serializable {
     private static final String JSON_RESPONSE_PORTLET_ATTR = "portlet";
 
     /**
-     * Portlets that may create, update and delete custom content tools: the Roles portlet, the old
-     * Roles &amp; Tools screen (whose Tools tab does these writes) and the Tools portlet.
+     * Portlets that may create, update and delete custom content tools: the Roles portlet and the
+     * Tools portlet.
      */
     private static final String[] CUSTOM_TOOL_WRITE_PORTLET_IDS = {
-            PortletID.ROLES.toString(), PortletID.ROLES_LEGACY.toString(), PortletID.TOOLS.toString()};
+            PortletID.ROLES.toString(), PortletID.TOOLS.toString()};
 
     /**
      * Default class constructor.
@@ -167,8 +166,8 @@ public class PortletResource implements Serializable {
 
     /**
      * Creates a custom dotCMS Portlet for a given Base Type or Content Type. Requires an
-     * authenticated back-end user with access to the {@code roles}, {@code roles-legacy}
-     * or {@code tools} portlet, or the CMS Administrator role.
+     * authenticated back-end user with access to the {@code roles} or {@code tools}
+     * portlet, or the CMS Administrator role.
      *
      * @param request  The current instance of the {@link HttpServletRequest}.
      * @param formData The {@link CustomPortletForm} containing the information for the new
@@ -180,7 +179,7 @@ public class PortletResource implements Serializable {
             operationId = "saveNew",
             summary = "Create a custom content tool",
             description = "Creates a custom content tool that lists the given base types and/or content types. "
-                    + "Requires an authenticated back-end user with access to the roles, roles-legacy or tools "
+                    + "Requires an authenticated back-end user with access to the roles or tools "
                     + "portlet, or the CMS Administrator role."
     )
     @ApiResponses(value = {
@@ -193,7 +192,7 @@ public class PortletResource implements Serializable {
                     content = @Content(mediaType = "application/json")),
             @ApiResponse(responseCode = "401",
                     description = "Unauthorized - no authenticated back-end user, or the caller holds none of the "
-                            + "roles, roles-legacy or tools portlets and is not a CMS Administrator",
+                            + "roles or tools portlets and is not a CMS Administrator",
                     content = @Content(mediaType = "application/json"))
     })
     @POST
@@ -319,7 +318,7 @@ public class PortletResource implements Serializable {
      * identifier of the tool. Only custom content tools can be rewritten: an id that belongs to
      * a tool shipped with the product (Language Variables included) or to no tool is answered
      * with 404 and nothing changes. Requires an authenticated back-end user with access to the
-     * {@code roles}, {@code roles-legacy} or {@code tools} portlet, or the CMS Administrator role.
+     * {@code roles} or {@code tools} portlet, or the CMS Administrator role.
      *
      * @param request  the current request
      * @param formData the full definition to store; every field is replaced
@@ -331,7 +330,7 @@ public class PortletResource implements Serializable {
             description = "Replaces the name, base types, content types and data view mode of an existing custom "
                     + "content tool. Refuses, with 404 and no change, an id that is not a custom content tool: "
                     + "tools shipped with the product cannot be rewritten this way. Requires an authenticated "
-                    + "back-end user with access to the roles, roles-legacy or tools portlet, or the CMS "
+                    + "back-end user with access to the roles or tools portlet, or the CMS "
                     + "Administrator role."
     )
     @ApiResponses(value = {
@@ -341,7 +340,7 @@ public class PortletResource implements Serializable {
                             schema = @Schema(implementation = ResponseEntityMapStringStringView.class))),
             @ApiResponse(responseCode = "401",
                     description = "Unauthorized - no authenticated back-end user, or the caller holds none of the "
-                            + "roles, roles-legacy or tools portlets and is not a CMS Administrator",
+                            + "roles or tools portlets and is not a CMS Administrator",
                     content = @Content(mediaType = "application/json")),
             @ApiResponse(responseCode = "404",
                     description = "No portlet has the given id, or it is a tool shipped with the product",
@@ -490,7 +489,7 @@ public class PortletResource implements Serializable {
      * it; open admin sessions are notified. Only custom content tools can be deleted here: an id
      * that belongs to a tool shipped with the product (Language Variables included) or to no tool
      * at all is answered with 404 and nothing changes. Requires an authenticated back-end user
-     * with access to the {@code roles}, {@code roles-legacy} or {@code tools} portlet, or the CMS
+     * with access to the {@code roles} or {@code tools} portlet, or the CMS
      * Administrator role.
      *
      * @param request   the current request
@@ -503,7 +502,7 @@ public class PortletResource implements Serializable {
             description = "Removes the custom content tool and takes it out of every navigation section that "
                     + "contained it. Refuses, with 404 and no change, any id that is not a custom content tool: "
                     + "tools shipped with the product cannot be removed this way. Requires an authenticated "
-                    + "back-end user with access to the roles, roles-legacy or tools portlet, or the CMS "
+                    + "back-end user with access to the roles or tools portlet, or the CMS "
                     + "Administrator role."
     )
     @ApiResponses(value = {
@@ -513,7 +512,7 @@ public class PortletResource implements Serializable {
                             schema = @Schema(implementation = ResponseEntityMapStringStringView.class))),
             @ApiResponse(responseCode = "401",
                     description = "Unauthorized - no authenticated back-end user, or the caller holds none of the "
-                            + "roles, roles-legacy or tools portlets and is not a CMS Administrator",
+                            + "roles or tools portlets and is not a CMS Administrator",
                     content = @Content(mediaType = "application/json")),
             @ApiResponse(responseCode = "404",
                     description = "No portlet has this id, or it is a tool shipped with the product",

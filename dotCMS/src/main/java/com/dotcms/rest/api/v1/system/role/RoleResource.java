@@ -1403,8 +1403,7 @@ public class RoleResource implements Serializable {
 
 	/**
 	 * Whether a user may see which users hold a role and which roles a user holds; the rule
-	 * lives in {@link RoleHelper#canReadRoleMembership(User)} and is shared with the legacy
-	 * DWR listing.
+	 * lives in {@link RoleHelper#canReadRoleMembership(User)}.
 	 *
 	 * @param user the user making the request
 	 * @return {@code true} when the user may read role membership

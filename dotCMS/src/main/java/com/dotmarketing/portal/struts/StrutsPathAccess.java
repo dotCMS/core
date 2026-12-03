@@ -14,7 +14,7 @@ import java.util.Set;
  * Restricts the administrative legacy Struts action directories to the portlets that own them.
  *
  * <p>{@link #RESTRICTED_DIRECTORIES} names the action directories whose screens administer the
- * instance itself — scheduled jobs, maintenance, sites, users, roles and languages — together with
+ * instance itself — scheduled jobs, maintenance, sites, user filters and languages — together with
  * the portlets that may reach them. CMS administrators may reach all of them.</p>
  *
  * <p>Anything not named here is left as it was. That is deliberate: the legacy screens link to each
@@ -28,18 +28,13 @@ public final class StrutsPathAccess {
 
     /**
      * Administrative action directories and the portlets allowed to reach them. Keys have no
-     * leading slash and carry no action name, for example {@code ext/scheduler}. The user and role
-     * directories accept both the Angular {@code users} / {@code roles} ids and the
-     * {@code users-legacy} / {@code roles-legacy} ids of the old screens that live in them.
+     * leading slash and carry no action name, for example {@code ext/scheduler}.
      */
     private static final Map<String, Set<String>> RESTRICTED_DIRECTORIES = Map.of(
             "ext/scheduler", Set.of(PortletID.JOBS.toString()),
             "ext/cmsmaintenance", Set.of(PortletID.MAINTENANCE.toString()),
             "ext/hostadmin", Set.of(PortletID.SITES.toString()),
-            "ext/useradmin", Set.of(PortletID.USERS.toString(), PortletID.USERS_LEGACY.toString()),
-            "ext/userfilter", Set.of(PortletID.USERS.toString(), PortletID.USERS_LEGACY.toString()),
-            "ext/roleadmin", Set.of(PortletID.USERS.toString(), PortletID.USERS_LEGACY.toString(),
-                    PortletID.ROLES.toString(), PortletID.ROLES_LEGACY.toString()),
+            "ext/userfilter", Set.of(PortletID.USERS.toString()),
             "ext/languages_manager", Set.of(PortletID.LANGUAGES.toString(),
                     PortletID.LOCALES.toString()));
 

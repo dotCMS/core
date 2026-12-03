@@ -4,11 +4,12 @@
     (`dot-role-permissions-iframe`).
 
     Scope note (interim, tracked in the Roles migration epic #36909):
-    the Angular Beta portlet embeds this page via `<iframe>` while the
+    the Angular Roles portlet embeds this page via `<iframe>` while the
     Angular re-implementation of the permissions matrix is scoped. The
-    file intentionally reuses the existing Dojo JS (`view_role_permissions_js_inc.jsp`)
+    file reuses the existing Dojo JS (`view_role_permissions_js_inc.jsp`)
     and markup (`rolePermissionsWrapper` div) so the eventual swap-to-Angular
-    is a drop-in — no new UI logic ships here.
+    is a drop-in — no new UI logic ships here. It loads the permissions JS
+    on its own, the same way `useradmin/view_users_permissions_wrapper.jsp` does.
 
     Query params:
       - roleId (required in practice): the role whose permissions to render.
@@ -33,11 +34,9 @@
             "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}");
 %>
 <%--
-    Do NOT include `/html/portlet/ext/roleadmin/init.jsp` — it wraps
-    `<portlet:defineObjects />`, which requires a portlet container context
-    that is absent when this JSP is hit as a plain HTTP request from an
-    iframe. Include `/html/common/init.jsp` directly instead (same pattern
-    as `/html/portlet/ext/categories/permissions.jsp` and
+    This page is hit as a plain HTTP request from an iframe, with no portlet
+    container context, so it includes `/html/common/init.jsp` directly (same
+    pattern as `/html/portlet/ext/categories/permissions.jsp` and
     `/html/portlet/ext/folders/permissions.jsp`).
 --%>
 <%@ include file="/html/common/init.jsp" %>
@@ -51,50 +50,37 @@
             : null;
 %>
 
-<%-- Dojo widgets + DWR RoleAjax bootstrap used by the permissions JS. --%>
-<%@ include file="/html/portlet/ext/roleadmin/view_roles_js_inc.jsp" %>
+<%-- RoleAjax is loaded by top_inc.jsp. --%>
 <%@ include file="/html/portlet/ext/roleadmin/view_role_permissions_js_inc.jsp" %>
 
-<%-- Hidden DOM stubs to satisfy the shared JS's unconditional
-     `dojo.addOnLoad` initializers (roles tree, users grid, portlet
-     select) — see the include file's header for the full rationale. --%>
-<%@ include file="/html/portlet/ext/roleadmin/view_role_iframe_stubs_inc.jsp" %>
+<script type="text/javascript">
+    // The permissions include does not declare its own dojo.require calls,
+    // so declare them here or the page loads blank.
+    dojo.require("dijit.Dialog");
+    dojo.require("dijit.ProgressBar");
+    dojo.require("dijit.Tooltip");
+    dojo.require("dijit.form.Button");
+    dojo.require("dijit.form.CheckBox");
+    dojo.require("dijit.layout.AccordionContainer");
+    dojo.require("dijit.layout.ContentPane");
+    dojo.require("dotcms.dijit.form.HostFolderFilteringSelect");
 
-<%-- The permissions wrapper does NOT ship a `<select id="portletList">`
-     (no wrapper does since the Tools tab moved to Angular), but the shared
-     `initializePortletInfoList` boot-time addOnLoad still tries to
-     upgrade one via `dijit.form.FilteringSelect`. Provide a hidden
-     stub here so the parser has an element to bind to.
-
-     WRAPPED in a `display:none` container: `display:none` on the
-     `<select>` itself doesn't help because dijit creates a NEW widget
-     DOM element (`#widget_portletList`) as a sibling of the original
-     — it takes its own dimensions from CSS, not from the source select
-     — and would render as a visible 241px combobox at the top of the
-     iframe. Putting it inside a hidden div hides the whole subtree.
-
-     Do NOT move this into the shared stubs file — the tools wrapper
-     needs its REAL select to be the first (and only) match for
-     `#portletList`. --%>
-<div style="display:none" aria-hidden="true">
-    <select id="portletList"></select>
-</div>
+    // view_role_permissions_js_inc.jsp expects a `norm()` helper in scope.
+    function norm(value) {
+        return dojo.isArray(value) ? value[0] : value;
+    }
+</script>
 
 <%--
-    Match the CSS load-set of the canonical `view_roles.jsp` portlet:
-    ONLY `view_roles.css`, NOT `view_role_permissions.css`. The latter
-    file carries a legacy `.dotcms .dijitAccordionTitle{height:23px}`
-    rule that clips the accordion title and hides the
-    `hostFolderAccordionPermissionsTitleWrapper` template. The modern
-    `.permission__list .dijitAccordionTitle{height:auto}` override lives
-    in `dotcms.css` (already pulled in by `top_inc.jsp`) — leaving
-    `view_role_permissions.css` OUT lets that override win.
+    `view_roles.css` styles the permissions heading and host selector. The
+    accordion title height comes from the
+    `.permission__list .dijitAccordionTitle{height:auto}` rule in `dotcms.css`
+    (pulled in by `top_inc.jsp`).
 --%>
 <style type="text/css">
     <%@ include file="/html/portlet/ext/roleadmin/view_roles.css" %>
 
-    /* Iframe presentation tweaks — apply ONLY here (they never reach
-       `view_roles.jsp`) so the current Dojo portlet is unaffected.
+    /* Iframe presentation tweaks.
        Goal: the accordion fills the full iframe viewport instead of the
        hard-coded 400px that `view_role_permissions_js_inc.jsp` sets
        inline on `#permissionsAccordionContainer`. Chain height:100%

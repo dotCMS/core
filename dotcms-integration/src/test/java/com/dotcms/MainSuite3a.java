@@ -87,6 +87,7 @@ import org.junit.runners.Suite;
         TotalSizeOfFilesPerThemeMetricTypeTest.class,
         com.dotmarketing.startup.runonce.Task261112WidenSiteSearchAuditTextColumnsTest.class,
     com.dotmarketing.startup.runonce.Task261201RemoveRetiredAdminToolPortletsFromLayoutsTest.class,
+    com.dotmarketing.startup.runonce.Task261203ReplaceLegacyUsersAndRolesPortletsInLayoutsTest.class,
         TimeMachineUtilTest.class,
         Task250604UpdateFolderInodesTest.class,
         com.dotcms.rendering.js.FileJavascriptReaderTest.class,

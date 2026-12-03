@@ -47,26 +47,13 @@ public enum PortletID {
     TIME_MACHINE,
     REPORTS,
     RULES,
-    /** The Angular Roles portlet, which took over this id from the old screen (now {@link #ROLES_LEGACY}). */
+    /** The Angular Roles portlet. */
     ROLES,
     SITES,
     SITE_BROWSER,
     SITE_SEARCH,
-    /** The Angular Users portlet, which took over this id from the old screen (now {@link #USERS_LEGACY}). */
+    /** The Angular Users portlet. */
     USERS,
-    /**
-     * The old JSP/Dojo Users screen, kept as an opt-in portlet after the Angular Users portlet
-     * took over the {@link #USERS} id. It ships in no menu layout; an administrator adds it to a
-     * section from the Tools portlet. Gates that mean "can administer users" accept it alongside
-     * {@link #USERS}, so a role holding only this portlet can still use the screen.
-     */
-    USERS_LEGACY("users-legacy"),
-    /**
-     * The old JSP/Dojo Roles &amp; Tools screen, kept as an opt-in portlet after the Angular Roles
-     * portlet took over the {@link #ROLES} id. It ships in no menu layout. The gates its Roles
-     * and Tools tabs call accept it alongside {@link #ROLES}.
-     */
-    ROLES_LEGACY("roles-legacy"),
     VANITY_URLS,
     WEB_EVENT_REGISTRATIONS,
     WEB_FORMS,

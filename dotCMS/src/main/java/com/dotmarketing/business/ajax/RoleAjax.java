@@ -1,29 +1,18 @@
 package com.dotmarketing.business.ajax;
 
-import com.dotcms.api.system.event.Payload;
-import com.dotcms.api.system.event.SystemEventType;
-import com.dotcms.api.system.event.SystemEventsAPI;
 import com.dotcms.business.CloseDBIfOpened;
-import com.dotcms.featureflag.FeatureFlagName;
-import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.repackage.org.directwebremoting.WebContext;
 import com.dotcms.repackage.org.directwebremoting.WebContextFactory;
-import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.beans.Inode;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
-import com.dotmarketing.business.DotStateException;
-import com.dotmarketing.business.Layout;
-import com.dotmarketing.business.LayoutAPI;
-import com.dotmarketing.business.NoSuchUserException;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.business.UserAPI;
-import com.dotmarketing.business.portal.PortletAPI;
 import com.dotmarketing.business.web.UserWebAPI;
 import com.dotmarketing.business.web.WebAPILocator;
 import com.dotmarketing.common.db.DotConnect;
@@ -48,28 +37,17 @@ import com.dotmarketing.portlets.templates.design.bean.TemplateLayout;
 import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.quartz.ScheduledTask;
 import com.dotmarketing.quartz.job.CascadePermissionsJob;
-import com.dotmarketing.util.ActivityLogger;
-import com.dotmarketing.util.AdminLogger;
-import com.dotmarketing.util.Config;
-import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.SecurityLogger;
 import com.dotmarketing.util.UtilMethods;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.liferay.portal.PortalException;
 import com.liferay.portal.SystemException;
-import com.liferay.portal.language.LanguageException;
-import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Portlet;
 import com.liferay.portal.model.User;
-import io.vavr.Lazy;
 
 import javax.servlet.http.HttpServletRequest;
-import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -79,9 +57,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static com.dotmarketing.business.ajax.DwrUtil.getLoggedInUser;
-import static com.dotmarketing.business.ajax.DwrUtil.validateRoleMembershipPermissions;
 import static com.dotmarketing.business.ajax.DwrUtil.validateRolesPortletPermissions;
-import static com.dotmarketing.util.PortletID.LANGUAGES;
 
 /**
  * This class exposes Role and Portlet-related information to the DWR framework. This class is used
@@ -93,27 +69,6 @@ import static com.dotmarketing.util.PortletID.LANGUAGES;
  */
 public class RoleAjax {
 
-	private final SystemEventsAPI systemEventsAPI;
-	private final PortletAPI portletAPI;
-	private final UserWebAPI userWebAPI;
-
-	private static final Lazy<Boolean> HIDE_OLD_LANGUAGES_PORTLET =
-			Lazy.of(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true));
-
-    private static final ObjectMapper mapper = DotObjectMapperProvider.getInstance()
-            .getDefaultObjectMapper();
-    	
-	public RoleAjax(){
-		this(APILocator.getSystemEventsAPI(), APILocator.getPortletAPI(), WebAPILocator.getUserWebAPI());
-	}
-
-	@VisibleForTesting
-	protected RoleAjax(final SystemEventsAPI systemEventsAPI, final PortletAPI portletAPI, final UserWebAPI userWebAPI) {
-		this.systemEventsAPI = systemEventsAPI;
-		this.portletAPI = portletAPI;
-		this.userWebAPI = userWebAPI;
-    }
-	
 	public List<Map<String, Object>> getRolesTreeFiltered(boolean onlyUserAssignableRoles, String excludeRoles) throws DotDataException{
 		return getRolesTree (onlyUserAssignableRoles, excludeRoles, false);
 	}
@@ -207,152 +162,6 @@ public class RoleAjax {
 	}
 
 	/**
-	 * Lists the users directly granted each of the given roles, keyed by role id. The caller
-	 * must be able to read role membership: an administrator, or a user with both the Roles
-	 * and the Users portlets.
-	 *
-	 * @param roleIds the roles whose users are listed
-	 * @return the users of each role, keyed by role id
-	 * @throws DotSecurityException when the caller may not read role membership
-	 */
-	public Map<String, List<Map<String, Object>>> getUsersByRole(String[] roleIds) throws NoSuchUserException, DotDataException, DotSecurityException, IllegalAccessException, InvocationTargetException, NoSuchMethodException, PortalException, SystemException {
-
-		validateRoleMembershipPermissions(getLoggedInUser());
-
-		final RoleAPI roleAPI = APILocator.getRoleAPI();
-
-		final Map<String, List<Map<String, Object>>> mapOfUserRoles = new HashMap<>();
-		final Set<User> userSet = new HashSet<>();
-		for(final String roleId : roleIds) {
-			final List<User> userList = roleAPI.findUsersForRole(roleId);
-			final List<Map<String, Object>> userMaps = new ArrayList<>();
-			if(userList != null)
-				for(final User user : userList) {
-					if (!userSet.contains(user)) {
-                        final Map<String, Object> userMap = getUserMap(user);
-                        userMaps.add(userMap);
-                        userSet.add(user);
-                    }
-				}
-			mapOfUserRoles.put(roleId, userMaps);
-		}
-		return mapOfUserRoles;
-	}
-
-    /**
-     * Returns a map with the user fields, compatible with dojo data store
-     * @param user
-     * @return
-     * @throws IllegalAccessException
-     * @throws InvocationTargetException
-     * @throws NoSuchMethodException
-     */
-    private Map<String, Object> getUserMap(final User user)
-            throws IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        final Map<String, Object> userMap = user.toMap();
-        //Additional info is sent as a json object to avoid parsing errors with dojo data store
-        final Map<String, String> additionalInfo = (Map<String, String>) userMap
-                .get("additionalInfo");
-        try {
-            userMap.put("additionalInfo",
-                    additionalInfo != null ? mapper
-                            .writeValueAsString(additionalInfo)
-                            : "{}");
-        } catch (JsonProcessingException e) {
-            Logger.warn(this,
-                    "Error generating JSON object for additional user's info. UserId: "
-                            + user.getUserId());
-            userMap.put("additionalInfo", "{}");
-        }
-        return userMap;
-    }
-
-    /**
-	 * Removes a user or set of users from a specific role. This method is
-	 * called from the <i>Roles & Tabs</i> page.
-	 * 
-	 * @param userIds
-	 *            - A String array containing the IDs of the users that will be
-	 *            removed from the selected role
-	 * @param roleId
-	 *            - The ID of the role.
-	 * @throws DotDataException
-	 *             - An error occurred while interacting with the database.
-	 * @throws NoSuchUserException
-	 *             - A specific user ID does not exist in the database.
-	 * @throws DotRuntimeException
-	 *             - An serious error has occurred.
-	 * @throws PortalException
-	 * @throws SystemException
-	 * @throws DotSecurityException
-	 *             - The current user does not have permission to perform this
-	 *             action.
-	 */
-	public void removeUsersFromRole(String[] userIds, String roleId) throws DotDataException, NoSuchUserException, DotRuntimeException, PortalException, SystemException, DotSecurityException {
-
-		validateCMSAdmin("remove roles from users");
-
-		WebContext ctx = WebContextFactory.get();
-		RoleAPI roleAPI = APILocator.getRoleAPI();
-		UserWebAPI uWebAPI = WebAPILocator.getUserWebAPI();
-		HttpServletRequest request = ctx.getHttpServletRequest();
-		UserAPI uAPI = APILocator.getUserAPI();
-		Role role = roleAPI.loadRoleById(roleId);
-		User modUser = getLoggedInUser();
-		String modUserID = modUser != null ? modUser.getUserId() : "";
-		String roleName = role != null ? role.getName() : "";
-		for (String userId : userIds) {
-			User user = uAPI.loadUserById(userId, uWebAPI.getLoggedInUser(request), !uWebAPI.isLoggedToBackend(request));
-			String date = DateUtil.getCurrentDate();
-			String userID = user != null ? user.getUserId() : "";
-			ActivityLogger.logInfo(getClass(), "Removing Role: " + roleName
-					+ " to User: " + userID, "Date: " + date + "; " + "User:"
-					+ modUserID);
-			AdminLogger.log(getClass(), "Removing Role: " + roleName
-					+ " to User: " + userID, "Date: " + date + "; " + "User:"
-					+ modUserID);
-			roleAPI.removeRoleFromUser(role, user);
-		}
-	}
-
-	public Map<String, Object> addUserToRole(String userId, String roleId) throws DotDataException, DotRuntimeException, PortalException, SystemException, DotSecurityException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-
-		validateCMSAdmin("assign roles to users");
-
-		WebContext ctx = WebContextFactory.get();
-		RoleAPI roleAPI = APILocator.getRoleAPI();
-		UserWebAPI uWebAPI = WebAPILocator.getUserWebAPI();
-		HttpServletRequest request = ctx.getHttpServletRequest();
-		UserAPI uAPI = APILocator.getUserAPI();
-
-		Role role = roleAPI.loadRoleById(roleId);
-		User user = uAPI.loadUserById(userId, uWebAPI.getLoggedInUser(request), !uWebAPI.isLoggedToBackend(request));
-
-		User modUser = getLoggedInUser();
-		String date = DateUtil.getCurrentDate();
-		ActivityLogger.logInfo(getClass(), "Adding Role: " +role.getName() + " to User: " + user.getUserId() , "Date: " + date + "; "+ "User:" + modUser.getUserId());
-		AdminLogger.log(getClass(), "Adding Role: " +role.getName() + " to User: " + user.getUserId() , "Date: " + date + "; "+ "User:" + modUser.getUserId());
-
-		String error = "";
-		try{
-			roleAPI.addRoleToUser(role, user);
-		}catch(DotStateException dse){
-			error = LanguageUtil.format(request.getLocale(), "can_not_grant_users_check_rights", new String[]{role.getName()},false);
-			ActivityLogger.logInfo(getClass(), "Error Adding Role: " +role.getName() + " to User: " + user.getUserId() , "Date: " + date + "; "+ "User:" + modUser.getUserId());
-			AdminLogger.log(getClass(), "Error Adding Role: " +role.getName() + " to User: " + user.getUserId() , "Date: " + date + "; "+ "User:" + modUser.getUserId());
-		}
-
-		ActivityLogger.logInfo(getClass(), "Role " + role.getName() + " Added to User: "  + user.getUserId(), "Date: " + date + "; "+ "User:" + user.getUserId() + "; RoleID: " + role.getId() );
-		AdminLogger.log(getClass(), "Role " + role.getName() + " Added to User: "  + user.getUserId(), "Date: " + date + "; "+ "User:" + user.getUserId() + "; RoleID: " + role.getId() );
-
-		Map<String, Object> result = new HashMap<>();
-		result.put("error", error);
-		result.put("user", getUserMap(user));
-		return result;
-	}
-
-
-	/**
 	 * Verifies that the logged-in user can access the Roles portlet and is a CMS Administrator.
 	 * Any other caller is recorded in the security log and rejected.
 	 *
@@ -370,170 +179,6 @@ public class RoleAjax {
 					+ caller.getUserId() + " from " + DwrUtil.getHttpServletRequest().getRemoteHost());
 			throw new DotSecurityException("User does not have permission to " + action);
 		}
-	}
-
-	/**
-	 * Returns every layout with the titles of its portlets, for the layouts grid of the Roles
-	 * portlet. Only users with access to the Roles portlet can list them.
-	 *
-	 * @return one map per layout, including a {@code portletTitles} entry
-	 * @throws DotSecurityException if the logged-in user has no access to the Roles portlet
-	 */
-	public List<Map<String, Object>> getAllLayouts() throws DotDataException, LanguageException, DotRuntimeException, PortalException, SystemException, DotSecurityException {
-
-		validateRolesPortletPermissions(getLoggedInUser());
-
-		List<Map<String, Object>> list = new ArrayList<>();
-
-		LayoutAPI layoutAPI = APILocator.getLayoutAPI();
-
-		List<Layout> layouts = layoutAPI.findAllLayouts();
-		for(Layout l: layouts) {
-			Map<String, Object> layoutMap = l.toMap();
-			layoutMap.put("portletTitles", getPorletTitlesFromLayout(l));
-			list.add(layoutMap);
-		}
-		return list;
-
-	}
-
-	/**
-	 * Returns the layouts assigned to a role, for the layouts grid of the Roles portlet. Only
-	 * users with access to the Roles portlet can list them.
-	 *
-	 * @param roleId the id of the role
-	 * @return one map per layout assigned to the role
-	 * @throws DotSecurityException if the logged-in user has no access to the Roles portlet
-	 */
-	public List<Map<String, Object>> loadRoleLayouts(String roleId) throws DotDataException, PortalException, SystemException, DotSecurityException {
-		validateRolesPortletPermissions(getLoggedInUser());
-		List<Map<String, Object>> list = new ArrayList<>();
-
-		LayoutAPI layoutAPI = APILocator.getLayoutAPI();
-		RoleAPI roleAPI = APILocator.getRoleAPI();
-		Role role = roleAPI.loadRoleById(roleId);
-
-		List<Layout> layouts = layoutAPI.loadLayoutsForRole(role);
-		for(Layout l : layouts) {
-			list.add(l.toMap());
-		}
-
-		return list;
-
-	}
-
-	public void saveRoleLayouts(String roleId, String[] layoutIds) throws DotDataException, PortalException, SystemException, DotSecurityException {
-
-		validateCMSAdmin("save role layouts");
-
-		LayoutAPI layoutAPI = APILocator.getLayoutAPI();
-		RoleAPI roleAPI = APILocator.getRoleAPI();
-		Role role = roleAPI.loadRoleById(roleId);
-		List<Layout> layouts = layoutAPI.loadLayoutsForRole(role);
-
-		//Looking for removed layouts
-		for(Layout l : layouts) {
-			boolean found = false;
-			for(String changedLayout: layoutIds) {
-				if(changedLayout.equals(l.getId())) {
-					found = true;
-					break;
-				}
-			}
-			if(!found) {
-				roleAPI.removeLayoutFromRole(l, role);
-			}
-		}
-
-		//Looking for added layouts
-		for(String changedLayout : layoutIds) {
-			boolean found = false;
-			for(Layout l : layouts) {
-				if(changedLayout.equals(l.getId())) {
-					found = true;
-					break;
-				}
-			}
-			Layout layout = layoutAPI.loadLayout(changedLayout);
-			if(!found) {
-				roleAPI.addLayoutToRole(layout, role);
-			}
-		}
-		
-		//Send a websocket event to notificate a layout change  
-		systemEventsAPI.pushAsync(SystemEventType.UPDATE_PORTLET_LAYOUTS, new Payload());
-				
-	}
-
-	/**
-	 * Retrieves the title and ID of all portlets that can be added to the main menu -- i.e.,
-	 * layouts --  in the dotCMS backend
-	 *
-	 * @return A list of maps, each containing the title and ID of a portlet that can be added to
-	 * the main menu.
-	 *
-	 * @throws SystemException   An error occurred when retrieving all Portlets from the database.
-	 * @throws LanguageException An error occurred when retrieving the localized title of a
-	 *                           Portlet.
-	 */
-	@SuppressWarnings("unused")
-	public List<Map<String, Object>> getAllAvailablePortletInfoList() throws SystemException,
-			LanguageException {
-		final HttpServletRequest request = DwrUtil.getHttpServletRequest();
-		final List<Map<String, Object>> listOfPortletsInfo = new ArrayList<>();
-		final Collection<Portlet> portlets = this.portletAPI.findAllPortlets();
-		for (final Portlet portlet : portlets) {
-			if (LANGUAGES.name().equalsIgnoreCase(portlet.getPortletId())
-					&& Boolean.TRUE.equals(HIDE_OLD_LANGUAGES_PORTLET.get())) {
-				continue;
-			}
-			if (this.portletAPI.canAddPortletToLayout(portlet)) {
-				final String portletTitle = LanguageUtil.get(this.userWebAPI.getLoggedInUser(request),
-								"com.dotcms.repackage.javax.portlet.title." + portlet.getPortletId());
-				listOfPortletsInfo.add(Map.of(
-						"title", portletTitle,
-						"id", portlet.getPortletId()
-				));
-			}
-		}
-		listOfPortletsInfo.sort(Comparator.comparing(o -> ((String) o.get("title")).toLowerCase()));
-		return listOfPortletsInfo;
-	}
-
-	public void updateLayout(String layoutId, String layoutName, String layoutDescription, int order, List<String> portletIds) throws DotDataException, PortalException, SystemException, DotSecurityException {
-
-		validateCMSAdmin("update layouts");
-
-		LayoutAPI layoutAPI = APILocator.getLayoutAPI();
-
-		Layout layout = layoutAPI.findLayout(layoutId);
-		layout.setName(layoutName);
-		layout.setTabOrder(order);
-		layout.setDescription(layoutDescription);
-		layoutAPI.saveLayout(layout);
-
-		layoutAPI.setPortletIdsToLayout(layout, portletIds);
-		
-		//Send a websocket event to notificate a layout change  
-		systemEventsAPI.pushAsync(SystemEventType.UPDATE_PORTLET_LAYOUTS, new Payload());
-				
-	}
-	
-	public void deleteLayout(String layoutId) throws DotDataException, PortalException, SystemException, DotSecurityException {
-
-		validateCMSAdmin("delete layouts");
-
-		// Getting Started is the product's onboarding section: users switch it on and off, so it must always exist
-		if (LayoutAPI.GETTING_STARTED_LAYOUT_ID.equals(layoutId)) {
-			throw new DotStateException("The Getting Started section cannot be deleted");
-		}
-
-		LayoutAPI layoutAPI = APILocator.getLayoutAPI();
-		Layout layout = layoutAPI.loadLayout(layoutId);
-		layoutAPI.removeLayout(layout);
-		
-		//Send a websocket event to notificate a layout change  
-		systemEventsAPI.pushAsync(SystemEventType.UPDATE_PORTLET_LAYOUTS, new Payload());
 	}
 
 	/**
@@ -799,24 +444,6 @@ public class RoleAjax {
 		}
 		return toReturn;
 
-	}
-
-	private List<String> getPorletTitlesFromLayout (Layout l) throws LanguageException, DotRuntimeException, PortalException, SystemException {
-
-		UserWebAPI uWebAPI = WebAPILocator.getUserWebAPI();
-		WebContext ctx = WebContextFactory.get();
-		HttpServletRequest request = ctx.getHttpServletRequest();
-
-		List<String> portletIds = l.getPortletIds();
-		List<String> portletTitles = new ArrayList<>();
-		if(portletIds != null) {
-			for(String id: portletIds) {
-				String portletTitle = LanguageUtil.get(uWebAPI.getLoggedInUser(request),"com.dotcms.repackage.javax.portlet.title." + id);
-				portletTitles.add(portletTitle);
-			}
-		}
-
-		return portletTitles;
 	}
 
 	@CloseDBIfOpened

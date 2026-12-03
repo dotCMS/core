@@ -649,10 +649,9 @@ public class UserResource implements Serializable {
 
 	/**
 	 * Tells whether the given User may administer Roles and Users: a CMS Administrator, or a User with access to
-	 * both a Roles screen ({@code roles} or {@code roles-legacy}) and a Users screen ({@code users} or
-	 * {@code users-legacy}). The rule itself lives in {@link com.dotmarketing.business.RoleAPI#canReadRoleMembership(User)},
-	 * which {@code GET /v1/roles/users/{userIdOrEmail}} and the legacy DWR role listings apply too, so the
-	 * screens can never disagree about who may read role membership.
+	 * both the Roles and the Users portlets. The rule itself lives in {@link com.dotmarketing.business.RoleAPI#canReadRoleMembership(User)},
+	 * which {@code GET /v1/roles/users/{userIdOrEmail}} applies too, so the endpoints can never disagree
+	 * about who may read role membership.
 	 *
 	 * @param user The calling {@link User}.
 	 *
