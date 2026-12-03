@@ -14,7 +14,6 @@ import com.dotcms.mock.request.FakeHttpRequest;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockServletPathRequest;
 import com.dotcms.mock.response.BaseResponse;
-import com.dotcms.mock.response.MockHttpCaptureResponse;
 import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.publishing.*;
 import com.dotcms.publishing.PublisherConfig.Operation;
@@ -23,9 +22,7 @@ import com.dotcms.publishing.output.FileCreationException;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.db.HibernateUtil;
-import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotHibernateException;
-import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.servlets.BinaryExporterServlet;
 import com.dotmarketing.servlets.ShortyServlet;
@@ -38,7 +35,6 @@ import com.dotmarketing.util.WebKeys;
 import java.io.*;
 import java.net.URLDecoder;
 import java.util.*;
-import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
@@ -78,6 +74,7 @@ public class ShortyBundler implements IBundler {
     public void setPublisher(IPublisher publisher) {
     }
 
+    /** Bundles short-link assets referenced by static pages, failing if generation is overloaded. */
     @Override
     public void generate(final BundleOutput output, final BundlerStatus status) throws DotBundleException {
 
@@ -125,6 +122,8 @@ public class ShortyBundler implements IBundler {
             BinFileExportStruc binFile = bins.get(url);
             try {
                 writeBinFile(output, binFile);
+            } catch (DotBundleException e) {
+                throw e;
             } catch (FileCreationException e) {
                 Logger.warn(ShortyBundler.class, () -> e.getMessage());
             } catch (Exception e) {
@@ -298,18 +297,9 @@ public class ShortyBundler implements IBundler {
     }
 
 
-    /**
-     * this method takes a URI as a String from the dotCMS and then writes the output to
-     * the file specified on the destPath
-     * @param bundleOutput
-     * @param binFile
-     * @throws IOException
-     * @throws ServletException
-     * @throws DotSecurityException 
-     * @throws DotDataException 
-     */
+    /** Resolves the short link and adds the resulting asset to the bundle. */
     private void writeBinFile(final BundleOutput bundleOutput, final BinFileExportStruc binFile)
-            throws IOException, ServletException, DotDataException, DotSecurityException{
+            throws Exception {
 
         if(binFile.getUri() ==null || binFile.getBinFile() ==null || binFile.getBinFile().exists() ){
             return;
@@ -346,21 +336,16 @@ public class ShortyBundler implements IBundler {
             dir.mkdir();
 
 
-            request = new FakeHttpRequest(binFile.host.getHostname(), path).request();
-            request = new MockServletPathRequest(request, "/contentAsset").request();
+            final HttpServletRequest binaryRequest = new MockServletPathRequest(
+                    new FakeHttpRequest(binFile.host.getHostname(), path).request(), "/contentAsset").request();
 
-            //Every Static Push call to the BinaryServlet must be executed using system user instead of anonymous:
-            //the scope around doGet below is what makes the user resolve to the system user; the attribute is kept
-            //only for code that reads it from the request directly.
-            request.setAttribute(com.liferay.portal.util.WebKeys.USER, APILocator.getUserAPI().getSystemUser());
-            try (final OutputStream outputStream = bundleOutput.addFile(binFile.binFile)) {
-
-                response = new MockHttpCaptureResponse(response, outputStream).response();
-
+            // Resolve the internal request as the system user, not an anonymous site visitor.
+            binaryRequest.setAttribute(com.liferay.portal.util.WebKeys.USER, APILocator.getUserAPI().getSystemUser());
+            ServletBundleEntry.write(bundleOutput, binFile.binFile, stagedResponse -> {
                 try (SystemUserScope ignored = SystemUserScope.open()) {
-                    this.binaryServlet.doGet(request, response);
+                    this.binaryServlet.doGet(binaryRequest, stagedResponse);
                 }
-            }
+            });
         } else {
             Logger.warn(ShortyBundler.class,
                     String.format(
@@ -383,7 +368,7 @@ public class ShortyBundler implements IBundler {
         for(RegExMatch rem : l){
 
             Logger.debug(this.getClass(), "*** * **line:" + line);
-            Logger.info(this.getClass(), "*** * found :" + rem.getMatch());
+            Logger.debug(this.getClass(), () -> "*** * found :" + rem.getMatch());
             ret.add(rem.getMatch());
         }
         return ret;

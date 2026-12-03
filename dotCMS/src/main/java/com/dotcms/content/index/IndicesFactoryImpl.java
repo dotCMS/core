@@ -277,12 +277,12 @@ public class IndicesFactoryImpl implements IndicesFactory {
 
             // STRICT VERSION VALIDATION - skip entries without a version
             if (!UtilMethods.isSet(indexVersion)) {
-                Logger.debug(this, "Skipping index entry without version: " + indexName + " (type: " + indexType + ")");
+                Logger.debug(this, () -> "Skipping index entry without version: " + indexName + " (type: " + indexType + ")");
                 continue;
             }
 
             if (!UtilMethods.isSet(indexName) || !UtilMethods.isSet(indexType)) {
-                Logger.debug(this, "Skipping incomplete index entry for version: " + indexVersion);
+                Logger.debug(this, () -> "Skipping incomplete index entry for version: " + indexVersion);
                 continue;
             }
 
@@ -427,7 +427,7 @@ public class IndicesFactoryImpl implements IndicesFactory {
             final String indexType = (String) row.get("index_type");
 
             if (!UtilMethods.isSet(indexName) || !UtilMethods.isSet(indexType)) {
-                Logger.debug(this, "Skipping incomplete legacy index entry: name=" + indexName + ", type=" + indexType);
+                Logger.debug(this, () -> "Skipping incomplete legacy index entry: name=" + indexName + ", type=" + indexType);
                 continue;
             }
 
@@ -463,7 +463,7 @@ public class IndicesFactoryImpl implements IndicesFactory {
         }
 
         final VersionedIndices result = builder.build();
-        Logger.info(this, "Loaded legacy non-versioned indices: " + result.toString());
+        Logger.debug(this, () -> "Loaded legacy non-versioned indices: " + result.toString());
         return Optional.of(result);
     }
 }

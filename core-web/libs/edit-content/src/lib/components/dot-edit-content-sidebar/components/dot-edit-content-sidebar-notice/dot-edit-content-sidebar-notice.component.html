@@ -1,0 +1,24 @@
+@let isError = severity() === 'error';
+
+<div
+    class="flex items-start gap-2 rounded-md border px-3 py-2 text-[13px] [&_b]:font-semibold"
+    [class.border-(--p-yellow-200)]="!isError"
+    [class.bg-(--p-yellow-50)]="!isError"
+    [class.text-(--p-yellow-800)]="!isError"
+    [class.border-(--p-red-200)]="isError"
+    [class.bg-(--p-red-50)]="isError"
+    [class.text-(--p-red-800)]="isError"
+    [attr.role]="isError ? 'alert' : 'status'"
+    data-testId="sidebar-notice">
+    <span
+        class="material-symbols-outlined shrink-0 text-base! leading-5!"
+        [class.text-(--p-yellow-700)]="!isError"
+        [class.text-(--p-red-700)]="isError"
+        aria-hidden="true"
+        data-testId="sidebar-notice-icon">
+        {{ icon() }}
+    </span>
+    <div class="min-w-0" data-testId="sidebar-notice-content">
+        <ng-content />
+    </div>
+</div>

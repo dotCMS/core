@@ -198,7 +198,7 @@ public class OAuthWebInterceptor implements WebInterceptor {
 
         final String authUrl = provider.buildAuthorizationUrl(
                 state, nonce, codeChallenge, callbackUrl, config.scopes);
-        Logger.info(this, "OAuth: redirecting to provider authorization URL");
+        Logger.debug(this, "OAuth: redirecting to provider authorization URL");
         response.sendRedirect(authUrl);
         return Result.SKIP_NO_CHAIN;
     }

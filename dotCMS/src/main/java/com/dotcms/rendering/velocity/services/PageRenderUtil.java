@@ -656,7 +656,7 @@ public class PageRenderUtil implements Serializable {
                             anonymousUser, true);
         } catch (final Exception e) {
             Logger.debug(this,
-                    String.format("User '%s' does not have access to Contentlet '%s' in Edit Mode. Just move on",
+                    () -> String.format("User '%s' does not have access to Contentlet '%s' in Edit Mode. Just move on",
                             this.user.getUserId(), contentletId));
             return null;
         }

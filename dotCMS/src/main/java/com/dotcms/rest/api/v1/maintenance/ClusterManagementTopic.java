@@ -126,7 +126,7 @@ public class ClusterManagementTopic implements DotPubSubTopic,DotInitializer {
                 fireRestart(event);
                 break;
             case KILL_SESSIONS:
-                Logger.info(getClass(), "Killing Sessions not impl");
+                Logger.debug(getClass(), "Killing Sessions not impl");
                 break;
             default:
                 break;

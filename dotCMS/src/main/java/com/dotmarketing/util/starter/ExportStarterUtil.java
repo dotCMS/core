@@ -237,7 +237,7 @@ public class ExportStarterUtil {
      * structures in dotCMS.
      */
     public void getStarterDataAsJSON(final ZipOutputStream zip)  {
-        Logger.info(this, "Converting all repository data to JSON data...");
+        Logger.debug(this, "Converting all repository data to JSON data...");
         final Set<Class<?>> dotcmsTables = Try.of(this::getTableSet).getOrElse(new HashSet<>());
         final List<List<Class<?>>> dotcmsTablesSubset = this.splitTableList(dotcmsTables, SPLIT_VALUE.get());
         try {
@@ -246,7 +246,7 @@ public class ExportStarterUtil {
                     new DotConcurrentFactory.SubmitterConfigBuilder().poolSize(POOL_SIZE.get()).maxPoolSize(MAX_POOL_SIZE.get()).queueCapacity(QUEUE_CAPACITY.get()).build());
             final CompletionService<List<FileEntry>> completionService = new ExecutorCompletionService<>(dotSubmitter);
             final List<Future<List<FileEntry>>> futures = new ArrayList<>();
-            Logger.debug(this, String.format("Generating Starter Data JSON files for %d database tables", dotcmsTables.size()));
+            Logger.debug(this, () -> String.format("Generating Starter Data JSON files for %d database tables", dotcmsTables.size()));
             for (final List<Class<?>> dotCMSTables : dotcmsTablesSubset) {
                 final Future<List<FileEntry>> future = completionService.submit(() -> this.getStarterDataAsJSON(dotCMSTables));
                 futures.add(future);
@@ -275,7 +275,7 @@ public class ExportStarterUtil {
      */
     private void streamFilesToZip(final CompletionService<List<FileEntry>> completionService,
                                   final List<Future<List<FileEntry>>> futures, final ZipOutputStream zip) throws InterruptedException, ExecutionException {
-        Logger.info(this, "Streaming all JSON data files to starter file...");
+        Logger.debug(this, "Streaming all JSON data files to starter file...");
         for (int i = 0; i < futures.size(); i++) {
             Logger.debug(this, "Recovering result " + (i + 1) + " of " + futures.size());
             this.addFilesToZip(completionService.take().get(), zip);
@@ -355,7 +355,7 @@ public class ExportStarterUtil {
         List<?> resultList;
         final ObjectMapper defaultObjectMapper = tableDataMapper();
         try {
-            Logger.debug(this, String.format("Retrieving data from tables: %s", dbTablesAsClasses));
+            Logger.debug(this, () -> String.format("Retrieving data from tables: %s", dbTablesAsClasses));
             for (final Class<?> clazz : dbTablesAsClasses) {
                 int i;
                 int step = EXPORTED_RECORDS_PAGE_SIZE;
@@ -514,7 +514,7 @@ public class ExportStarterUtil {
             contentAsJson = defaultObjectMapper.writeValueAsString(experiments);
             starterFiles.add(new FileEntry("Experiment" + JSON_FILE_EXT, contentAsJson));
 
-            Logger.debug(this, String.format("Additional exportable entries added = %d", starterFiles.size()));
+            Logger.debug(this, () -> String.format("Additional exportable entries added = %d", starterFiles.size()));
             Logger.debug(this, "Additional exportable JSON files have been generated successfully!");
         } catch (final Exception e) {
             Logger.error(this, e.getMessage(), e);
@@ -534,7 +534,7 @@ public class ExportStarterUtil {
      */
     private void getAssets(final ZipOutputStream zip, final FileFilter fileFilter) {
 
-        Logger.info(this, "Adding all Assets into compressed file:");
+        Logger.debug(this, "Adding all Assets into compressed file:");
         // add all our b-tree directories
         for (int i = 0; i < assetDirs.length; i++) {
             for (int j = 0; j < assetDirs.length; j++) {
@@ -798,7 +798,7 @@ public class ExportStarterUtil {
                 .setSQL(SELECT_ALL_LIVE_WORKING_CONTENTLETS_COUNT)
                 .getInt("my_count");
 
-        Logger.info(this.getClass(), "Creating BloomFilter with " + contentCount + " expected size");
+        Logger.debug(this.getClass(), () -> "Creating BloomFilter with " + contentCount + " expected size");
 
         final BloomFilter<String> bloomFilter = BloomFilter.create(
                 Funnels.stringFunnel(Charset.defaultCharset()),
@@ -814,7 +814,7 @@ public class ExportStarterUtil {
                     bloomFilter.put(rs.getString("inode"));
                     i++;
                 }
-                Logger.info(this.getClass(), "Added " + i + " contentlets to the BloomFilter");
+                Logger.debug(this.getClass(), "Added " + i + " contentlets to the BloomFilter");
             }
         } catch (final SQLException e) {
             throw new DotRuntimeException(e);

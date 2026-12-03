@@ -689,7 +689,7 @@ public class BulkUploadProcessor implements JobProcessor, Cancellable {
             return;
         }
         try {
-            Logger.info(this, String.format(
+            Logger.debug(this, () -> String.format(
                     "Bulk upload job [%s]: resolving index visibility for %d asset(s)",
                     job.id(), createdInodes.size()));
 

@@ -64,8 +64,6 @@ try {
 		for(String portletId : portletIdsForLayout){
 		if (portletId.equals(PortletID.USERS)) {
 			userURL = "/c/portal/layout?p_l_id=" + layoutObj.getId() +"&p_p_id="+PortletID.USERS+"&p_p_action=0";
-		}else if (portletId.equals(PortletID.HTML_PAGES)) {
-			pagesURL = "/c/portal/layout?p_l_id=" + layoutObj.getId() +"&p_p_id="+PortletID.HTML_PAGES+"&p_p_action=0";
 		}else if (portletId.equals(PortletID.CONTENT)) {
 			contentURL = "/c/portal/layout?p_l_id=" + layoutObj.getId() +"&p_p_id="+PortletID.CONTENT;
 		}

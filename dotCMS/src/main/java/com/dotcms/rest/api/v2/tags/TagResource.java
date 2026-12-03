@@ -192,7 +192,7 @@ public class TagResource {
         // 2. Resolve site parameter
         final String resolvedSiteId = helper.resolveSiteParameter(site, user, request);
 
-        Logger.debug(this, UtilMethods.isSet(filter)
+        Logger.debug(this, () -> UtilMethods.isSet(filter)
                 ? String.format("Filtering Tag(s) '%s' from Site '%s', global=%s, page=%d, perPage=%s",
                                 filter, resolvedSiteId, global, page, perPage)
                 : String.format("Listing ALL Tags from Site '%s', global=%s, page=%d, perPage=%s",
@@ -337,12 +337,12 @@ public class TagResource {
             final boolean persona = (form.getPersona() != null) ? form.getPersona() : false;
             final Tag tag = tagAPI.getTagAndCreate(form.getName(), form.getOwnerId(), siteId, persona, false);
 
-            Logger.debug(TagResource.class, String.format("Saving Tag '%s'", tag.getTagName()));
+            Logger.debug(TagResource.class, () -> String.format("Saving Tag '%s'", tag.getTagName()));
 
             if (UtilMethods.isSet(form.getOwnerId())) {
                 tagAPI.addUserTagInode(tag, form.getOwnerId());
                 Logger.debug(TagResource.class,
-                        String.format("Tag '%s' is now bound to user '%s'", tag.getTagName(), form.getOwnerId()));
+                        () -> String.format("Tag '%s' is now bound to user '%s'", tag.getTagName(), form.getOwnerId()));
             }
 
             if (existing != null && UtilMethods.isSet(existing.getTagId())) {
@@ -540,7 +540,7 @@ public class TagResource {
 
         final InitDataObject initDataObject = getInitDataObject(request, response);
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is requesting tags owned by User '%s'",user.getUserId(), userId));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is requesting tags owned by User '%s'",user.getUserId(), userId));
         checkCanEditUserTags(user, userId);
 
         final List<Tag> tags = Try.of(() -> tagAPI.getTagsForUserByUserId(userId)).getOrElse(List.of());
@@ -823,7 +823,7 @@ public class TagResource {
 
         final InitDataObject initDataObject = getInitDataObject(request, response);
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is linking Tag '%s' with inode '%s'",user.getUserId(), nameOrId, inode));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is linking Tag '%s' with inode '%s'",user.getUserId(), nameOrId, inode));
         if (!tagAPI.canEditTagInodes(user, inode)) {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to change the tags of this inode", user.getUserId()));
@@ -831,7 +831,7 @@ public class TagResource {
         final List<Tag> tags = new ArrayList<>();
         if (isUUID(nameOrId)){
 
-            Logger.debug(TagResource.class, String.format("Trying to look up tag `%s` by name or id",nameOrId));
+            Logger.debug(TagResource.class, () -> String.format("Trying to look up tag `%s` by name or id",nameOrId));
             final Tag tag = Try.of(()->tagAPI.getTagByTagId(nameOrId)).getOrNull();
             if(null != tag) {
 
@@ -840,7 +840,7 @@ public class TagResource {
         } else {
 
             final List<Tag> tagsByName = Try.of(()->tagAPI.getTagsByName(nameOrId)).getOrNull();
-            Logger.debug(TagResource.class, String.format("There are `%d` tags found under `%s`",tagsByName.size(), nameOrId));
+            Logger.debug(TagResource.class, () -> String.format("There are `%d` tags found under `%s`",tagsByName.size(), nameOrId));
             tags.addAll(tagsByName);
         }
 
@@ -904,7 +904,7 @@ public class TagResource {
 
         final InitDataObject initDataObject = getInitDataObject(request, response);
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is requesting tags by inode '%s'",user.getUserId(), inode));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is requesting tags by inode '%s'",user.getUserId(), inode));
         if (!tagAPI.canReadTagInodes(user, inode)) {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to see the tags of this inode", user.getUserId()));
@@ -961,7 +961,7 @@ public class TagResource {
 
         final InitDataObject initDataObject = getInitDataObject(request, response);
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is deleting Tags by inode '%s'",user.getUserId(), inode));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is deleting Tags by inode '%s'",user.getUserId(), inode));
         if (!tagAPI.canDeleteTagInodesByInode(user, inode)) {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to remove the tags of inode '%s'", user.getUserId(), inode));
@@ -977,7 +977,7 @@ public class TagResource {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to remove the tags of inode '%s'", user.getUserId(), inode));
         }
-        Logger.debug(TagResource.class, String.format("Tags with inode '%s' were removed successfully",inode));
+        Logger.debug(TagResource.class, () -> String.format("Tags with inode '%s' were removed successfully",inode));
 
         return new ResponseEntityBooleanView(true);
     }
@@ -1075,7 +1075,7 @@ public class TagResource {
         final InitDataObject initDataObject = getInitDataObject(request, response);
 
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is importing Tags from CSV file.", user.getUserId()));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is importing Tags from CSV file.", user.getUserId()));
 
         // Get detailed import results
         final TagsResourceHelper.TagImportResult result = helper.importTags(form, user, request);

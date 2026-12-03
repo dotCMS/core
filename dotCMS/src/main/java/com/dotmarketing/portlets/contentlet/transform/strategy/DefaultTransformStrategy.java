@@ -269,7 +269,7 @@ public class DefaultTransformStrategy extends AbstractTransformStrategy<Contentl
             binaries.forEach(field -> 
                 map.remove(field.variable())
             );
-            Logger.info(DefaultTransformStrategy.class,
+            Logger.debug(DefaultTransformStrategy.class,
                     () -> "Transformer was instructed to exclude binaries.");
             return;
         }

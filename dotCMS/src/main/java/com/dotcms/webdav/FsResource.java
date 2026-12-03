@@ -87,7 +87,7 @@ public abstract class FsResource implements Resource, MoveableResource, Copyable
 
     public boolean authorise(Request request, Method method, Auth auth) {
         boolean b = factory.getSecurityManager().authorise(request, method, auth, this);
-        Logger.info(FileSystemResourceFactory.class,"authorise: result=" + b);
+        Logger.debug(FileSystemResourceFactory.class,() -> "authorise: result=" + b);
 
         return b;
     }
@@ -155,7 +155,7 @@ public abstract class FsResource implements Resource, MoveableResource, Copyable
         if (factory.getLockManager() != null) {
             return factory.getLockManager().getCurrentToken(this);
         } else {
-          Logger.info(FileSystemResourceFactory.class,"getCurrentLock called, but no lock manager: file: " + file.getAbsolutePath());
+          Logger.debug(FileSystemResourceFactory.class,() -> "getCurrentLock called, but no lock manager: file: " + file.getAbsolutePath());
             return null;
         }
     }

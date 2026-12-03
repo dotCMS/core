@@ -179,7 +179,7 @@ public class FieldAPIImpl implements FieldAPI {
             final Field newFieldCopy = FieldBuilder.builder(field).
                     modDate(existingField.modDate()).build();
             if (newFieldCopy.equals(existingField)) {
-                Logger.debug(this, "No changes made to field: " + field.variable() + ", returning");
+                Logger.debug(this, () -> "No changes made to field: " + field.variable() + ", returning");
                 return field;
             }
         }
