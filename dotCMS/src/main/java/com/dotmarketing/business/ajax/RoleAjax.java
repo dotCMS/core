@@ -4,7 +4,6 @@ import com.dotcms.api.system.event.Payload;
 import com.dotcms.api.system.event.SystemEventType;
 import com.dotcms.api.system.event.SystemEventsAPI;
 import com.dotcms.business.CloseDBIfOpened;
-import com.dotcms.featureflag.FeatureFlagName;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.repackage.org.directwebremoting.WebContext;
 import com.dotcms.repackage.org.directwebremoting.WebContextFactory;
@@ -50,7 +49,6 @@ import com.dotmarketing.quartz.ScheduledTask;
 import com.dotmarketing.quartz.job.CascadePermissionsJob;
 import com.dotmarketing.util.ActivityLogger;
 import com.dotmarketing.util.AdminLogger;
-import com.dotmarketing.util.Config;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.SecurityLogger;
@@ -63,7 +61,6 @@ import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Portlet;
 import com.liferay.portal.model.User;
-import io.vavr.Lazy;
 
 import javax.servlet.http.HttpServletRequest;
 import java.lang.reflect.InvocationTargetException;
@@ -81,7 +78,6 @@ import java.util.Set;
 import static com.dotmarketing.business.ajax.DwrUtil.getLoggedInUser;
 import static com.dotmarketing.business.ajax.DwrUtil.validateRoleMembershipPermissions;
 import static com.dotmarketing.business.ajax.DwrUtil.validateRolesPortletPermissions;
-import static com.dotmarketing.util.PortletID.LANGUAGES;
 
 /**
  * This class exposes Role and Portlet-related information to the DWR framework. This class is used
@@ -96,9 +92,6 @@ public class RoleAjax {
 	private final SystemEventsAPI systemEventsAPI;
 	private final PortletAPI portletAPI;
 	private final UserWebAPI userWebAPI;
-
-	private static final Lazy<Boolean> HIDE_OLD_LANGUAGES_PORTLET =
-			Lazy.of(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true));
 
     private static final ObjectMapper mapper = DotObjectMapperProvider.getInstance()
             .getDefaultObjectMapper();
@@ -483,10 +476,6 @@ public class RoleAjax {
 		final List<Map<String, Object>> listOfPortletsInfo = new ArrayList<>();
 		final Collection<Portlet> portlets = this.portletAPI.findAllPortlets();
 		for (final Portlet portlet : portlets) {
-			if (LANGUAGES.name().equalsIgnoreCase(portlet.getPortletId())
-					&& Boolean.TRUE.equals(HIDE_OLD_LANGUAGES_PORTLET.get())) {
-				continue;
-			}
 			if (this.portletAPI.canAddPortletToLayout(portlet)) {
 				final String portletTitle = LanguageUtil.get(this.userWebAPI.getLoggedInUser(request),
 								"com.dotcms.repackage.javax.portlet.title." + portlet.getPortletId());

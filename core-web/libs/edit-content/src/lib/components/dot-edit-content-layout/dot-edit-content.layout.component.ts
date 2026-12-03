@@ -4,7 +4,6 @@ import {
     computed,
     effect,
     inject,
-    model,
     signal,
     untracked,
     viewChild
@@ -103,11 +102,6 @@ import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-
 export class DotEditContentLayoutComponent {
     /** Top-bar banners are flat strips; the top bar draws the lines between and under them. */
     protected readonly bannerTokens = { root: { borderWidth: '0', borderRadius: '0' } };
-
-    /**
-     * Controls the visibility of the workflow selection dialog.
-     */
-    readonly $showDialog = model<boolean>(false);
 
     /**
      * The store instance for managing component state.
@@ -457,13 +451,6 @@ export class DotEditContentLayoutComponent {
             event.preventDefault();
             event.returnValue = 'unsaved-changes';
         }
-    }
-
-    /**
-     * Opens the workflow selection dialog.
-     */
-    selectWorkflow() {
-        this.$showDialog.set(true);
     }
 
     /**
