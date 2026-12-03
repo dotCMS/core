@@ -53,6 +53,9 @@ public record DriftLimits(Duration deadline, Duration statementTimeout, Duration
     /** Margin kept between the deadline and PostgreSQL's idle-in-transaction timeout. */
     public static final Duration IDLE_MARGIN = Duration.ofSeconds(1);
 
+    /** Margin kept between the OpenSearch cancel interval and the time the call has left. */
+    public static final Duration OS_CANCEL_MARGIN = Duration.ofMillis(100);
+
     /** Margin kept between the OpenSearch cancel interval and the client's socket timeout. */
     public static final Duration SOCKET_MARGIN = Duration.ofSeconds(1);
 
@@ -119,13 +122,14 @@ public record DriftLimits(Duration deadline, Duration statementTimeout, Duration
     }
 
     /**
-     * The cancel interval for the next OpenSearch request: never more than the time the call has left.
+     * The cancel interval for the next OpenSearch request: strictly less than the time the call has
+     * left (by {@link #OS_CANCEL_MARGIN}), so OpenSearch gives up before the call does.
      *
      * @param remaining the time left before the deadline
      * @return the interval, at least one millisecond
      */
     public Duration osCancelWithin(final Duration remaining) {
-        return max(min(osCancel, remaining), Duration.ofMillis(1));
+        return max(min(osCancel, remaining.minus(OS_CANCEL_MARGIN)), Duration.ofMillis(1));
     }
 
     private static Duration min(final Duration a, final Duration b) {

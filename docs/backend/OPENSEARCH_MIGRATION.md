@@ -855,6 +855,18 @@ and the response repeats it as a notice:
 | 2 | Also a `FORCE` / `WAIT_FOR` save whose synchronous OpenSearch write failed (thrown to the saving user, never retried), or a loss with no trace | A failure of either engine |
 | 3 | A synchronous save whose error only the saving user saw, or a loss with no trace | An OpenSearch failure |
 
+**Repairing what it lists.** The report only reads; the repair goes through the existing reindex
+machinery. Re-run the report afterwards to confirm.
+
+| You see | Do |
+|---|---|
+| `MISSING` or `STALE` rows of one content type | `POST /api/v1/esindex/reindex?contentType=<variable>`: queues every content of that type for reindex |
+| Rows with `journal: parked` | `POST /api/v1/index/failed/retry`: requeues the parked records (after fixing the cause in `journalReason`) |
+| `EXTRA` rows, or drift spread over many types | A full reindex (`POST /api/v1/esindex/reindex` with no `contentType`): builds a new index from the database, so documents with no database row are not carried over. It also deletes the parked records first |
+
+A reindex by content type only queues what the database has, so it never removes an `EXTRA`
+document: there is no row to queue for it.
+
 **How a walk goes.** A walk is a sequence of calls joined by the cursor; nothing is kept on the server.
 It first reads `contentlet_version_info` in primary key order, 1000 keys per window, and looks each
 window up in the index by `_id` (finds `MISSING` and `STALE`). Then it counts and reports the

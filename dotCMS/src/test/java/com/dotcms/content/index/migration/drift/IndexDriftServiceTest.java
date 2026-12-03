@@ -408,4 +408,74 @@ class IndexDriftServiceTest {
         assertFalse(page.notices().contains(IndexDriftService.NOTICE_JOURNAL_PHASE_2));
         assertEquals(new IndexDriftPage.Phase(3, "PHASE_3_OPENSEARCH_ONLY"), page.phase());
     }
+
+    /**
+     * A call the guard turns away has not read the index store nor asked OpenSearch anything: the slot
+     * index is resolved only once the call is admitted.
+     */
+    @Test
+    void guardBusy_noIndexResolution() {
+        final AtomicInteger lookups = new AtomicInteger();
+        final AtomicInteger existsChecks = new AtomicInteger();
+        final DriftGuard busy = new DriftGuard() {
+            @Override
+            public <T> T run(final Function<DriftLimits, T> walk) {
+                throw new DriftException(DriftException.Kind.BUSY, "another call");
+            }
+        };
+        final IndexDriftService service = new IndexDriftService(() -> phase, slot -> {
+            lookups.incrementAndGet();
+            return activeIndex;
+        }, name -> {
+            existsChecks.incrementAndGet();
+            return true;
+        }, () -> fullReindex, pageStep, reverseStep, annotator, busy, clock);
+
+        final DriftException e = assertThrows(DriftException.class,
+                () -> service.run(request(1000, null, DriftFilters.NONE)));
+        assertEquals(DriftException.Kind.BUSY, e.kind());
+        assertEquals(0, lookups.get(), "the index store was read before the guard");
+        assertEquals(0, existsChecks.get(), "OpenSearch was asked before the guard");
+    }
+
+    /**
+     * The deadline passes while the orphans are read: the reverse page is refused, and the call returns
+     * the orphans with a cursor instead of failing.
+     */
+    @Test
+    void deadlineDuringReversePage_returnsOrphansAndCursor() {
+        when(pageStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 1000))
+                .thenReturn(new DriftPageStep.Iteration(List.of(), dbKey("z"), true));
+        when(reverseStep.orphans(INDEX, DriftFilters.NONE, 1000)).thenReturn(new DriftReverseStep.Orphans(
+                List.of(new IndexDriftRow(null, null, null, "raw", null, "i", Status.EXTRA, null, null)), 1));
+        when(reverseStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 999))
+                .thenThrow(new DriftDeadlineReached());
+
+        final IndexDriftPage page = service().run(request(1000, null, DriftFilters.NONE));
+
+        assertEquals(1, page.rows().size());
+        assertTrue(page.stoppedOnDeadline());
+        final DriftCursor next = DriftCursor.decode(page.cursor(), DriftSlot.WORKING);
+        assertEquals(Step.REVERSE, next.step());
+        assertTrue(next.orphansDone(), "the orphans are not reported twice");
+        assertNull(next.os(), "the reverse step starts from the beginning");
+    }
+
+    /**
+     * The deadline passes during the second window: the first window's rows are returned and the
+     * cursor resumes where that window ended.
+     */
+    @Test
+    void deadlineDuringSecondWindow_keepsTheFirst() {
+        when(pageStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 1000))
+                .thenReturn(new DriftPageStep.Iteration(List.of(missing("a")), dbKey("k"), false));
+        when(pageStep.next(DriftSlot.WORKING, INDEX, dbKey("k"), DriftFilters.NONE, 999))
+                .thenThrow(new DriftDeadlineReached());
+
+        final IndexDriftPage page = service().run(request(1000, null, DriftFilters.NONE));
+
+        assertEquals(List.of("a"), page.rows().stream().map(IndexDriftRow::identifier).toList());
+        assertTrue(page.stoppedOnDeadline());
+        assertEquals(dbKey("k"), DriftCursor.decode(page.cursor(), DriftSlot.WORKING).db());
+    }
 }

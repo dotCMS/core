@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
-import org.opensearch.client.opensearch.core.CountResponse;
 import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.SearchResponse;
 import org.opensearch.client.opensearch.core.search.Hit;
@@ -71,14 +70,13 @@ public class OpenSearchDriftIndex implements DriftIndex {
 
     @Override
     public long orphanCount(final String index, final DriftFilters filters) {
-        final CountResponse response;
-        try {
-            response = client.count(DriftOpenSearchRequests.orphanCount(index, filters));
-        } catch (Exception e) {
-            throw unavailable(e);
+        final SearchResponse<Void> response =
+                search(DriftOpenSearchRequests.orphanCount(index, filters, cancelAfter.get()));
+        if (response.hits().total() == null) {
+            throw new DriftException(DriftException.Kind.UNAVAILABLE,
+                    "OpenSearch did not return the number of documents without an identifier.");
         }
-        DriftOpenSearchRequests.checkComplete(false, response.shards().failed());
-        return response.count();
+        return response.hits().total().value();
     }
 
     @Override

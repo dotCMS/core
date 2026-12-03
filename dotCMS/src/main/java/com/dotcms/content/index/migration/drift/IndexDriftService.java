@@ -74,6 +74,7 @@ public class IndexDriftService {
     private final UnaryOperator<List<IndexDriftRow>> annotator;
     private final DriftGuard guard;
     private final Clock clock;
+    private final DriftBudget budget;
 
     /**
      * Creates the service from its collaborators.
@@ -97,6 +98,35 @@ public class IndexDriftService {
             final UnaryOperator<List<IndexDriftRow>> annotator,
             final DriftGuard guard,
             final Clock clock) {
+        this(phase, activeOsIndex, indexExists, fullReindexInProgress, pageStep, reverseStep, annotator,
+                guard, clock, new DriftBudget(clock));
+    }
+
+    /**
+     * Creates the service with the budget its database and index adapters consult before each piece
+     * of work.
+     *
+     * @param phase                 the current migration phase
+     * @param activeOsIndex         the slot's active OpenSearch index name, empty when none is recorded
+     * @param indexExists           whether a physical index exists
+     * @param fullReindexInProgress whether a full reindex is running
+     * @param pageStep              the database-to-index step
+     * @param reverseStep           the index-to-database step
+     * @param annotator             adds what the reindex queue knows to a batch of rows
+     * @param guard                 runs the walk under the call's limits
+     * @param clock                 the clock the deadline is measured with
+     * @param budget                the call's time budget, shared with the adapters
+     */
+    public IndexDriftService(final Supplier<MigrationPhase> phase,
+            final Function<DriftSlot, Optional<String>> activeOsIndex,
+            final Predicate<String> indexExists,
+            final BooleanSupplier fullReindexInProgress,
+            final DriftPageStep pageStep,
+            final DriftReverseStep reverseStep,
+            final UnaryOperator<List<IndexDriftRow>> annotator,
+            final DriftGuard guard,
+            final Clock clock,
+            final DriftBudget budget) {
         this.phase = phase;
         this.activeOsIndex = activeOsIndex;
         this.indexExists = indexExists;
@@ -106,6 +136,7 @@ public class IndexDriftService {
         this.annotator = annotator;
         this.guard = guard;
         this.clock = clock;
+        this.budget = budget;
     }
 
     /**
@@ -116,6 +147,8 @@ public class IndexDriftService {
      * @throws DriftException when the call cannot answer; its kind decides the HTTP status
      */
     public IndexDriftPage run(final Request request) {
+        // Only checks that touch nothing run before the guard: a call it turns away must not have
+        // read the index store or asked OpenSearch anything.
         final DriftCursor resume = request.cursor() == null ? null
                 : DriftCursor.decode(request.cursor(), request.slot());
         final MigrationPhase current = phase.get();
@@ -123,6 +156,14 @@ public class IndexDriftService {
             throw new DriftException(Kind.CONFLICT,
                     "The migration has not started, so there is no OpenSearch index to compare.");
         }
+        return guard.run(limits -> {
+            final DriftCursor start = startingPoint(request, resume);
+            return walk(request, current, start, budget.start(limits));
+        });
+    }
+
+    /** Resolves the slot's index and checks that the cursor, if any, still belongs to it. */
+    private DriftCursor startingPoint(final Request request, final DriftCursor resume) {
         final String osIndex = activeOsIndex.apply(request.slot()).orElseThrow(() ->
                 new DriftException(Kind.CONFLICT, "No OpenSearch index is recorded for the "
                         + request.slot().wireName() + " slot."));
@@ -134,9 +175,7 @@ public class IndexDriftService {
             throw new DriftException(Kind.CONFLICT, "The " + request.slot().wireName()
                     + " slot now points to another index; start a new walk without a cursor.");
         }
-        final DriftCursor start = resume != null ? resume : DriftCursor.start(request.slot(), osIndex);
-        return guard.run(limits -> walk(request, current, start,
-                clock.instant().plus(limits.deadline())));
+        return resume != null ? resume : DriftCursor.start(request.slot(), osIndex);
     }
 
     /** Repeats iterations from {@code start} until the limit, the end of the walk or the deadline. */
@@ -157,36 +196,49 @@ public class IndexDriftService {
         boolean stoppedOnDeadline = false;
 
         while (true) {
-            if (step == Step.PAGE) {
-                final DriftPageStep.Iteration it =
-                        pageStep.next(slot, osIndex, db, filters, request.limit() - rows.size());
-                rows.addAll(annotator.apply(it.rows()));
-                db = it.resumeAfter();
-                if (it.exhausted()) {
-                    step = Step.REVERSE;
-                    os = null;
-                    orphansDone = false;
-                    // EXTRA documents have no version timestamp, so 'since' ends the walk here.
-                    complete = filters.hasSince();
+            try {
+                if (step == Step.PAGE) {
+                    final DriftPageStep.Iteration it =
+                            pageStep.next(slot, osIndex, db, filters, request.limit() - rows.size());
+                    final List<IndexDriftRow> annotated = annotator.apply(it.rows());
+                    rows.addAll(annotated);
+                    db = it.resumeAfter();
+                    if (it.exhausted()) {
+                        step = Step.REVERSE;
+                        os = null;
+                        orphansDone = false;
+                        // EXTRA documents have no version timestamp, so 'since' ends the walk here.
+                        complete = filters.hasSince();
+                    }
+                    budget.progressMade();
+                } else if (filters.hasSince()) {
+                    complete = true;
+                } else {
+                    if (!orphansDone) {
+                        final DriftReverseStep.Orphans orphans =
+                                reverseStep.orphans(osIndex, filters, request.limit() - rows.size());
+                        final List<IndexDriftRow> annotated = annotator.apply(orphans.rows());
+                        rows.addAll(annotated);
+                        orphanRows = orphans.rows().size();
+                        orphanTotal = orphans.total();
+                        orphansDone = true;
+                        budget.progressMade();
+                    }
+                    if (rows.size() < request.limit()) {
+                        final DriftReverseStep.Iteration it = reverseStep.next(slot, osIndex, os,
+                                filters, request.limit() - rows.size());
+                        final List<IndexDriftRow> annotated = annotator.apply(it.rows());
+                        rows.addAll(annotated);
+                        os = it.resumeAfter();
+                        complete = it.exhausted();
+                        budget.progressMade();
+                    }
                 }
-            } else if (filters.hasSince()) {
-                complete = true;
-            } else {
-                if (!orphansDone) {
-                    final DriftReverseStep.Orphans orphans =
-                            reverseStep.orphans(osIndex, filters, request.limit() - rows.size());
-                    rows.addAll(annotator.apply(orphans.rows()));
-                    orphanRows = orphans.rows().size();
-                    orphanTotal = orphans.total();
-                    orphansDone = true;
-                }
-                if (rows.size() < request.limit()) {
-                    final DriftReverseStep.Iteration it =
-                            reverseStep.next(slot, osIndex, os, filters, request.limit() - rows.size());
-                    rows.addAll(annotator.apply(it.rows()));
-                    os = it.resumeAfter();
-                    complete = it.exhausted();
-                }
+            } catch (DriftDeadlineReached e) {
+                // A statement or request was refused past the deadline: the state still holds the
+                // last finished step, so the cursor resumes exactly there.
+                stoppedOnDeadline = true;
+                break;
             }
             if (complete || rows.size() >= request.limit()) {
                 break;

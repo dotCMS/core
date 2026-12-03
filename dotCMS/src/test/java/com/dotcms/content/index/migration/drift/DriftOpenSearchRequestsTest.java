@@ -18,7 +18,6 @@ import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.mapping.FieldType;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
-import org.opensearch.client.opensearch.core.CountRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
 
 /**
@@ -115,8 +114,13 @@ class DriftOpenSearchRequestsTest {
     /** Orphans are the documents without an identifier, counted and read with the same filter. */
     @Test
     void orphanRequests_shape() {
-        final CountRequest count = DriftOpenSearchRequests.orphanCount(INDEX, DriftFilters.NONE);
+        // The count is a search for no hits, so that it can be cancelled on the server like the rest.
+        final SearchRequest count = DriftOpenSearchRequests.orphanCount(INDEX, DriftFilters.NONE, CANCEL);
         assertEquals(List.of(INDEX), count.index());
+        assertEquals(0, count.size());
+        assertFalse(count.source().fetch(), "_source: false");
+        assertTrue(count.trackTotalHits().enabled(), "the count must be exact");
+        assertEquals("5000ms", count.cancelAfterTimeInterval().time());
         assertEquals(List.of("exists:" + DriftOpenSearchRequests.IDENTIFIER_FIELD),
                 filterFields(count.query(), true));
 

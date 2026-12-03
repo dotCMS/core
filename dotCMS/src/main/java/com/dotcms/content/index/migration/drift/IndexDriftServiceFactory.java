@@ -10,12 +10,8 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.util.Logger;
 import io.vavr.control.Try;
 import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
 import org.opensearch.client.opensearch.OpenSearchClient;
 
 /**
@@ -41,25 +37,12 @@ public final class IndexDriftServiceFactory {
         final Clock clock = Clock.systemUTC();
         final ContentSlotIndices slots = ContentSlotIndices.fromStores();
 
-        // The call's limits and deadline, known once the guard has admitted it; every OpenSearch
-        // request then gets a cancel interval no longer than the time the call has left.
-        final AtomicReference<DriftLimits> callLimits = new AtomicReference<>();
-        final AtomicReference<Instant> deadline = new AtomicReference<>();
-        final DriftGuard admitted = new DriftCallGuard(NODE_PERMIT, DriftLimits::fromConfig,
+        // One budget per call, consulted before every statement and OpenSearch request.
+        final DriftBudget budget = new DriftBudget(clock);
+        final DriftGuard guard = new DriftCallGuard(NODE_PERMIT, DriftLimits::fromConfig,
                 new PostgresDriftTransaction());
-        final DriftGuard guard = new DriftGuard() {
-            @Override
-            public <T> T run(final Function<DriftLimits, T> walk) {
-                return admitted.run(limits -> {
-                    callLimits.set(limits);
-                    deadline.set(clock.instant().plus(limits.deadline()));
-                    return walk.apply(limits);
-                });
-            }
-        };
-        final DriftDatabase database = new PostgresDriftDatabase();
-        final DriftIndex index = new OpenSearchDriftIndex(client, () -> callLimits.get()
-                .osCancelWithin(Duration.between(clock.instant(), deadline.get())));
+        final DriftDatabase database = new PostgresDriftDatabase(budget::beforeWork);
+        final DriftIndex index = new OpenSearchDriftIndex(client, budget::osCancel);
 
         return new IndexDriftService(
                 MigrationPhase::current,
@@ -70,7 +53,8 @@ public final class IndexDriftServiceFactory {
                 new DriftReverseStep(database, index),
                 new JournalAnnotation(database)::annotate,
                 guard,
-                clock);
+                clock,
+                budget);
     }
 
     /** The slot's OpenSearch index from the shared resolver; an unreadable store fails the call. */

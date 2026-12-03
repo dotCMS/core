@@ -126,12 +126,16 @@ public class IndexDriftResource {
         responses = {
             @ApiResponse(responseCode = "200", description = "One page of the report",
                 content = @Content(schema = @Schema(implementation = IndexDriftPage.class))),
-            @ApiResponse(responseCode = "400", description = "Invalid parameter or cursor"),
+            @ApiResponse(responseCode = "400", description = "Invalid parameter or cursor",
+                content = @Content(schema = @Schema(implementation = DriftError.class))),
             @ApiResponse(responseCode = "401", description = "No authenticated backend user"),
             @ApiResponse(responseCode = "403", description = "Access denied"),
-            @ApiResponse(responseCode = "409", description = "Slot index changed, missing, or no OpenSearch target"),
-            @ApiResponse(responseCode = "429", description = "Another drift call is running"),
-            @ApiResponse(responseCode = "503", description = "Time limit hit or partial OpenSearch answer")
+            @ApiResponse(responseCode = "409", description = "Slot index changed, missing, or no OpenSearch target",
+                content = @Content(schema = @Schema(implementation = DriftError.class))),
+            @ApiResponse(responseCode = "429", description = "Another drift call is running",
+                content = @Content(schema = @Schema(implementation = DriftError.class))),
+            @ApiResponse(responseCode = "503", description = "Time limit hit or partial OpenSearch answer",
+                content = @Content(schema = @Schema(implementation = DriftError.class)))
         })
     public Response drift(@Context final HttpServletRequest request,
             @Context final HttpServletResponse response,

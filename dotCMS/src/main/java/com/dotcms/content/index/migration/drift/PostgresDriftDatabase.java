@@ -22,6 +22,23 @@ import java.util.StringJoiner;
  */
 public class PostgresDriftDatabase implements DriftDatabase {
 
+    private final Runnable beforeStatement;
+
+    /** Creates the database side with no time budget. */
+    public PostgresDriftDatabase() {
+        this(() -> { });
+    }
+
+    /**
+     * Creates the database side.
+     *
+     * @param beforeStatement runs before every statement; throws {@link DriftDeadlineReached} once the
+     *                        call's deadline has passed
+     */
+    public PostgresDriftDatabase(final Runnable beforeStatement) {
+        this.beforeStatement = beforeStatement;
+    }
+
     /** The first window of a walk, in primary key order. */
     public static final String WINDOW_FROM_START_SQL =
             "SELECT cvi.identifier, cvi.lang, cvi.variant_id, cvi.working_inode, cvi.live_inode,"
@@ -126,8 +143,12 @@ public class PostgresDriftDatabase implements DriftDatabase {
         return rows;
     }
 
-    /** Runs a statement; a database error (a statement timeout included) fails the call. */
-    private static List<Map<String, Object>> load(final DotConnect dc) {
+    /**
+     * Runs a statement once the call's budget allows it; a database error (a statement timeout
+     * included) fails the call.
+     */
+    private List<Map<String, Object>> load(final DotConnect dc) {
+        beforeStatement.run();
         try {
             return dc.loadObjectResults();
         } catch (DotDataException e) {

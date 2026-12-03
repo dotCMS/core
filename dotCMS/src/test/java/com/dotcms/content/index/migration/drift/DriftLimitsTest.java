@@ -109,12 +109,16 @@ class DriftLimitsTest {
         assertEquals(limits, limits.withinIdleTimeout(Duration.ofMinutes(5)));
     }
 
-    /** A search is never allowed to outlive the call: the cancel interval shrinks with the time left. */
+    /**
+     * A search is never allowed to outlive the call: the cancel interval shrinks with the time left
+     * and stays strictly shorter than it, so the server-side cancel fires first.
+     */
     @Test
     void osCancelWithin_remainingTime() {
         final DriftLimits limits = limits(10_000, 5_000, 5_000);
         assertEquals(Duration.ofMillis(5_000), limits.osCancelWithin(Duration.ofMillis(9_000)));
-        assertEquals(Duration.ofMillis(2_000), limits.osCancelWithin(Duration.ofMillis(2_000)));
+        assertEquals(Duration.ofMillis(2_000).minus(DriftLimits.OS_CANCEL_MARGIN),
+                limits.osCancelWithin(Duration.ofMillis(2_000)));
         assertEquals(Duration.ofMillis(1), limits.osCancelWithin(Duration.ZERO));
         assertEquals(Duration.ofMillis(1), limits.osCancelWithin(Duration.ofMillis(-50)));
     }

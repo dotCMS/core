@@ -12,7 +12,6 @@ import org.opensearch.client.opensearch._types.Time;
 import org.opensearch.client.opensearch._types.mapping.FieldType;
 import org.opensearch.client.opensearch._types.query_dsl.FieldAndFormat;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
-import org.opensearch.client.opensearch.core.CountRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
 
 /**
@@ -81,14 +80,20 @@ public final class DriftOpenSearchRequests {
     }
 
     /**
-     * Counts the documents without {@code identifier_dotraw}.
+     * Counts the documents without {@code identifier_dotraw}: a search for no hits that counts them
+     * exactly, so that it carries a server-side cancel like every other drift request.
      *
-     * @param index   the physical index
-     * @param filters the call's filters
+     * @param index       the physical index
+     * @param filters     the call's filters
+     * @param cancelAfter how long OpenSearch may run the search before cancelling it
      * @return the request
      */
-    public static CountRequest orphanCount(final String index, final DriftFilters filters) {
-        return CountRequest.of(c -> c.index(index).query(withoutIdentifier(filters)));
+    public static SearchRequest orphanCount(final String index, final DriftFilters filters,
+            final Duration cancelAfter) {
+        return cheapSearch(index, 0, cancelAfter)
+                .trackTotalHits(t -> t.enabled(true))
+                .query(withoutIdentifier(filters))
+                .build();
     }
 
     /**
