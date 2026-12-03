@@ -34,11 +34,11 @@ function deleteJobWithError(name, group) {
 		return;
 	}
 	deletingSystemJob = true;
-	// Tomcat refuses an encoded "/" in a path, and a User Job's name may contain one, so User Jobs
-	// go by query parameter to the scheduler endpoint; other groups keep the maintenance endpoint
+	// A job's name or group may hold characters a URL path refuses (an encoded "/" or ";"), so both
+	// go by query parameter: User Jobs to the scheduler endpoint, other groups to the maintenance one
 	const url = group === 'User Job'
 		? '/api/v1/scheduler/jobs?' + new URLSearchParams({jobName: name})
-		: '/api/v1/maintenance/_systemJobs/' + encodeURIComponent(group) + '/' + encodeURIComponent(name);
+		: '/api/v1/maintenance/_systemJobs?' + new URLSearchParams({group: group, name: name});
 	fetch(url, {
 		method: 'DELETE'
 	}).then(async (response) => {

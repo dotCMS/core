@@ -1815,7 +1815,80 @@ public class MaintenanceResource implements Serializable {
             @Parameter(description = "Quartz job name", required = true)
             @PathParam("name") final String name) {
 
+        return removeSystemJob(request, response, group, name);
+    }
+
+    /**
+     * Deletes a Quartz scheduler job by its group and name, both sent as query parameters. Behaves
+     * exactly like {@link #deleteSystemJob(HttpServletRequest, HttpServletResponse, String, String)}.
+     * It exists because a job name or group may hold characters that the request normalization
+     * filter refuses in a URL path (such as a semicolon), while the query string is not checked.
+     *
+     * @param request  The current {@link HttpServletRequest}
+     * @param response The current {@link HttpServletResponse}
+     * @param group    Quartz job group name
+     * @param name     Quartz job name
+     * @return Confirmation containing the deleted job's name and group.
+     */
+    @Operation(
+            summary = "Delete a Quartz scheduler job by query parameters",
+            description = "Same as the path variant, for jobs whose group or name holds "
+                    + "characters a URL path cannot carry. Removes a Quartz scheduler job "
+                    + "(and all associated triggers) by its group and name. Returns 400 if "
+                    + "either parameter is missing or empty, and 404 if no matching job "
+                    + "exists in the scheduler."
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200",
+                    description = "Job deleted",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = ResponseEntitySystemJobDeleteView.class))),
+            @ApiResponse(responseCode = "400",
+                    description = "The group or name parameter is missing or empty",
+                    content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "401",
+                    description = "Unauthorized - authentication required",
+                    content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "403",
+                    description = "Forbidden - CMS Administrator role and Maintenance portlet access required",
+                    content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "404",
+                    description = "No job matches the supplied group and name",
+                    content = @Content(mediaType = "application/json"))
+    })
+    @DELETE
+    @Path("/_systemJobs")
+    @NoCache
+    @Produces({MediaType.APPLICATION_JSON})
+    public final ResponseEntitySystemJobDeleteView deleteSystemJobByQuery(
+            @Parameter(hidden = true) @Context final HttpServletRequest request,
+            @Parameter(hidden = true) @Context final HttpServletResponse response,
+            @Parameter(description = "Quartz job group name", required = true)
+            @QueryParam("group") final String group,
+            @Parameter(description = "Quartz job name", required = true)
+            @QueryParam("name") final String name) {
+
+        return removeSystemJob(request, response, group, name);
+    }
+
+    /**
+     * Shared by both delete endpoints so they cannot drift: checks the caller, rejects an empty
+     * group or name, then removes the job and its triggers.
+     *
+     * @param request  The current {@link HttpServletRequest}
+     * @param response The current {@link HttpServletResponse}
+     * @param group    Quartz job group name
+     * @param name     Quartz job name
+     * @return Confirmation containing the deleted job's name and group.
+     */
+    private ResponseEntitySystemJobDeleteView removeSystemJob(final HttpServletRequest request,
+            final HttpServletResponse response, final String group, final String name) {
+
         final User user = assertBackendUser(request, response).getUser();
+
+        if (!UtilMethods.isSet(group) || !UtilMethods.isSet(name)) {
+            throw new BadRequestException("Both the Quartz job group and name are required");
+        }
 
         Logger.info(this, "Deleting Quartz job with name=" + name + " and group=" + group);
         SecurityLogger.logInfo(this.getClass(), String.format(

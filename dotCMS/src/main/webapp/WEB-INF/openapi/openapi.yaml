@@ -13800,6 +13800,52 @@ paths:
       tags:
       - Maintenance
   /v1/maintenance/_systemJobs:
+    delete:
+      description: "Same as the path variant, for jobs whose group or name holds characters\
+        \ a URL path cannot carry. Removes a Quartz scheduler job (and all associated\
+        \ triggers) by its group and name. Returns 400 if either parameter is missing\
+        \ or empty, and 404 if no matching job exists in the scheduler."
+      operationId: deleteSystemJobByQuery
+      parameters:
+      - description: Quartz job group name
+        in: query
+        name: group
+        required: true
+        schema:
+          type: string
+      - description: Quartz job name
+        in: query
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntitySystemJobDeleteView"
+          description: Job deleted
+        "400":
+          content:
+            application/json: {}
+          description: The group or name parameter is missing or empty
+        "401":
+          content:
+            application/json: {}
+          description: Unauthorized - authentication required
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - CMS Administrator role and Maintenance portlet
+            access required
+        "404":
+          content:
+            application/json: {}
+          description: No job matches the supplied group and name
+      summary: Delete a Quartz scheduler job by query parameters
+      tags:
+      - Maintenance
     get:
       description: "Returns every Quartz scheduler job across all job groups, with\
         \ trigger details (next fire time, misfire instruction) and current running\

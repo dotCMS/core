@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.fail;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -1138,6 +1139,113 @@ public class MaintenanceResourceIntegrationTest extends IntegrationTestBase {
             } finally {
                 DbConnectionFactory.closeSilently();
             }
+        }
+    }
+
+    // ==================== DELETE /_systemJobs?group=&name= ====================
+
+    /**
+     * Given scenario: a job whose name and group hold a semicolon, a slash, a percent sign and a
+     *                 space (characters NormalizationFilter or Tomcat refuse in a URL path) is
+     *                 deleted by an admin through the query-parameter variant
+     * Expected result: deleted=true with the same name and group, and the job is gone
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_nameAndGroupWithPathUnsafeCharacters_removesJob()
+            throws Exception {
+        final String jobName = "test;delete/job %2E " + UUIDGenerator.generateUuid();
+        final String jobGroup = "test;jobs/group %3B";
+        scheduleTestJob(jobName, jobGroup);
+        try {
+            final ResponseEntitySystemJobDeleteView result = resource.deleteSystemJobByQuery(
+                    createAdminRequest(), mockResponse, jobGroup, jobName);
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            assertEquals(jobName, result.getEntity().get("name"));
+            assertEquals(jobGroup, result.getEntity().get("group"));
+            assertNull("Job must be removed from the scheduler",
+                    QuartzUtils.getScheduler().getJobDetail(jobName, jobGroup));
+        } finally {
+            QuartzUtils.removeJob(jobName, jobGroup);
+        }
+    }
+
+    /**
+     * Given scenario: a job in the User Job group is deleted through the query variant
+     * Expected result: deleted, like the path variant, which does not treat that group specially
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_userJobGroup_removesJob() throws Exception {
+        final String jobName = "test-delete-job-" + UUIDGenerator.generateUuid();
+        scheduleTestJob(jobName, "User Job");
+        try {
+            final ResponseEntitySystemJobDeleteView result = resource.deleteSystemJobByQuery(
+                    createAdminRequest(), mockResponse, "User Job", jobName);
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            assertNull(QuartzUtils.getScheduler().getJobDetail(jobName, "User Job"));
+        } finally {
+            QuartzUtils.removeJob(jobName, "User Job");
+        }
+    }
+
+    /**
+     * Given scenario: the query variant is called for a job that does not exist
+     * Expected result: NotFoundException, as the path variant
+     */
+    @Test(expected = NotFoundException.class)
+    public void test_deleteSystemJobByQuery_nonExistent_throwsNotFound() {
+        resource.deleteSystemJobByQuery(createAdminRequest(), mockResponse,
+                "no-such-group-" + UUIDGenerator.generateUuid(),
+                "no-such-job-" + UUIDGenerator.generateUuid());
+    }
+
+    /**
+     * Given scenario: a user without the CMS Administrator role calls the query variant
+     * Expected result: SecurityException, and the job is untouched
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_asNonAdmin_throwsSecurityAndKeepsJob() throws Exception {
+        final String jobName = "test-delete-job-" + UUIDGenerator.generateUuid();
+        final String jobGroup = "test-jobs-group";
+        scheduleTestJob(jobName, jobGroup);
+        try {
+            try {
+                resource.deleteSystemJobByQuery(createRequestForUser(nonAdminUser),
+                        mockResponse, jobGroup, jobName);
+                fail("a non-administrator must be refused");
+            } catch (SecurityException expected) {
+                // expected
+            }
+            assertNotNull(QuartzUtils.getScheduler().getJobDetail(jobName, jobGroup));
+        } finally {
+            QuartzUtils.removeJob(jobName, jobGroup);
+        }
+    }
+
+    /**
+     * Given scenario: the group or the name is missing, empty or blank
+     * Expected result: BadRequestException each time, and an existing job is untouched
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_missingGroupOrName_throwsBadRequest() throws Exception {
+        final String jobName = "test-delete-job-" + UUIDGenerator.generateUuid();
+        final String jobGroup = "test-jobs-group";
+        scheduleTestJob(jobName, jobGroup);
+        try {
+            final String[][] cases = {{null, jobName}, {"", jobName}, {" ", jobName},
+                    {jobGroup, null}, {jobGroup, ""}, {jobGroup, " "}, {null, null}};
+            for (final String[] c : cases) {
+                try {
+                    resource.deleteSystemJobByQuery(createAdminRequest(), mockResponse, c[0], c[1]);
+                    fail("expected 400 for group=" + c[0] + " name=" + c[1]);
+                } catch (BadRequestException expected) {
+                    // expected
+                }
+            }
+            assertNotNull(QuartzUtils.getScheduler().getJobDetail(jobName, jobGroup));
+        } finally {
+            QuartzUtils.removeJob(jobName, jobGroup);
         }
     }
 
