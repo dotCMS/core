@@ -967,6 +967,39 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * A macro that a string defined with no scope open, restored on a server that knows it only from the shared macro
+     * cache, behaves as it does where it was defined: the cache entry records it as such, so called with no scope open
+     * it can change a user, and called inside a scope that names a content item it can change neither.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Cached_Unscoped_Macro_Behaves_As_Where_Defined() throws Exception {
+
+        final String defined = "definedUnscoped" + System.nanoTime();
+        final String restored = "restoredUnscoped" + System.nanoTime();
+        VelocityUtil.eval("#macro(" + defined + ")$u.setFirstName('changed')$!content.setInode('changed')#end",
+                VelocityUtil.getBasicContext());
+        copyCachedMacro(defined, restored);
+        Assert.assertEquals("noScope", CacheLocator.getVeloctyResourceCache().getMacro(restored)[2]);
+
+        final User user = new User();
+        user.setFirstName("original");
+        final Contentlet content = new Contentlet();
+        content.setInode("original");
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("u", user);
+        VelocityUtil.eval("#" + restored + "()", ctx);
+        Assert.assertEquals("called with no scope open", "changed", user.getFirstName());
+
+        user.setFirstName("original");
+        ctx.put("content", content);
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(content)) {
+            VelocityUtil.eval("#" + restored + "()", ctx);
+        }
+        Assert.assertEquals("called inside a content scope", "original", user.getFirstName());
+        Assert.assertEquals("called inside a content scope", "original", content.getInode());
+    }
+
+    /**
      * A stored template's body that defines a macro, evaluated outside any workflow while dotCMS looks for the
      * containers the body names, registers a macro that cannot change the processed content when a workflow script
      * calls it later: the body was written by whoever edited the template.
@@ -1205,6 +1238,32 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
 
             final Contentlet[] outcome = fireWithOtherContent(otherInode ->
                     "#set($read = \"#" + macro + "()\")\n$dotJSON.put(\"read\", $read)\n", null, null);
+
+            Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+            Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        } finally {
+            ContainerDataGen.remove(container);
+        }
+    }
+
+    /**
+     * An argument a workflow script passes to a macro that a container defined is evaluated by name inside the macro's
+     * body, so it runs as the macro does, with nothing editable: the script's own expression cannot change the
+     * processed content through it.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Argument_To_Container_Macro_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "containerArgMacro" + System.nanoTime();
+        final Container container = publishedContainer("#macro(" + macro + " $arg)macro-ran$!arg#end");
+        try {
+            VelocityUtil.mergeTemplate(new VelocityResourceKey(container, Container.LEGACY_RELATION_TYPE,
+                    PageMode.PREVIEW_MODE).path, VelocityUtil.getBasicContext());
+
+            final Contentlet[] outcome = fireWithOtherContent(otherInode -> "#set($read = \"#" + macro
+                    + "($content.setProperty('title', 'changed by an argument'))\")\n$dotJSON.put(\"read\", $read)\n",
+                    null, null);
 
             Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
             Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));

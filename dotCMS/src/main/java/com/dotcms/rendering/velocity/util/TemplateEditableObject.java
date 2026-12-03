@@ -116,7 +116,8 @@ public final class TemplateEditableObject implements AutoCloseable {
         READ_ONLY("readOnly"),
 
         /**
-         * Defined by a string evaluated with no scope open, such as stored code Java evaluates outside a workflow:
+         * Defined by a string evaluated with no scope open, such as a scripting endpoint's file or a workflow action's
+         * condition:
          * called with no scope open it runs as that code did; called inside a scope it runs with nothing editable.
          */
         NO_SCOPE("noScope"),

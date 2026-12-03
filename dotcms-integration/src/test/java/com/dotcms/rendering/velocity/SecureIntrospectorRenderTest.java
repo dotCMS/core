@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 
 import com.dotcms.business.SystemTable;
 import com.dotcms.datagen.ContainerDataGen;
+import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.contenttype.model.field.Field;
 import com.dotcms.contenttype.model.type.ContentType;
@@ -852,6 +853,37 @@ public class SecureIntrospectorRenderTest {
             assertEquals("original", user.getFirstName());
         } finally {
             ContainerDataGen.remove(container);
+        }
+    }
+
+    /**
+     * A macro defined in a widget's code, which is stored on the widget's content type, behaves as stored code does:
+     * it runs with nothing editable wherever it is called, so even with no scope open it cannot change a user.
+     */
+    @Test
+    public void a_widget_macro_cannot_change_a_user_with_no_scope_open() throws Exception {
+        final String macro = "widgetUserMacro" + System.nanoTime();
+        final ContentType widgetType = TestDataUtils.getWidgetLikeContentType(
+                "WidgetMacroType" + System.currentTimeMillis(), null,
+                () -> "#macro(" + macro + ")$u.setFirstName('changed')#end");
+        try {
+            final Contentlet widget = new ContentletDataGen(widgetType.id())
+                    .setProperty("widgetTitle", "a_widget_macro_cannot_change_a_user_with_no_scope_open")
+                    .setProperty("code", "widget")
+                    .nextPersisted();
+            WidgetRenderer.getInstance().renderWithDetails(new MockSessionRequest(new MockAttributeRequest(
+                            new MockHttpRequestIntegrationTest("localhost", "/").request()).request()).request(),
+                    new MockHttpResponse().response(), widget);
+            final User user = new User();
+            user.setFirstName("original");
+            final Context ctx = VelocityUtil.getBasicContext();
+            ctx.put("u", user);
+
+            VelocityUtil.eval("#" + macro + "()", ctx);
+
+            assertEquals("original", user.getFirstName());
+        } finally {
+            ContentTypeDataGen.remove(widgetType);
         }
     }
 

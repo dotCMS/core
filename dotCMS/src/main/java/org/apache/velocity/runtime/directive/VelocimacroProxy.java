@@ -57,7 +57,8 @@ public class VelocimacroProxy extends Directive
     private boolean localContextScope = false;
     private int maxCallDepth;
     private String bodyReference;
-    private TemplateEditableObject.DefinedScope definedScope = TemplateEditableObject.DefinedScope.CALLER;
+    /** How the body runs when called, set by whoever registers the macro; read-only until then. */
+    private TemplateEditableObject.DefinedScope definedScope = TemplateEditableObject.DefinedScope.READ_ONLY;
 
     /**
      * Return name of this Velocimacro.

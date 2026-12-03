@@ -48,8 +48,8 @@ public abstract class Block extends Directive
     protected Node block;
     protected int maxDepth;
     protected String key;
-    /** How the block runs when a reference to it renders later, decided where its text came from. */
-    private TemplateEditableObject.DefinedScope definedScope = TemplateEditableObject.DefinedScope.CALLER;
+    /** How the block runs when a reference to it renders later, decided in init; read-only until then. */
+    private TemplateEditableObject.DefinedScope definedScope = TemplateEditableObject.DefinedScope.READ_ONLY;
 
     /**
      * Return type of this directive.
