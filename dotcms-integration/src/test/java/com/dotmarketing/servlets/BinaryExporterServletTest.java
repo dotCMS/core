@@ -3,7 +3,15 @@ package com.dotmarketing.servlets;
 import com.dotcms.auth.providers.jwt.beans.ApiToken;
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.datagen.VariantDataGen;
+import com.dotcms.enterprise.publishing.bundlers.HTMLPageAsContentBundler;
+import com.dotcms.enterprise.publishing.bundlers.HTMLPageAsContentWrapper;
+import com.dotcms.enterprise.publishing.bundlers.ShortyBundler;
 import com.dotcms.mock.request.MockParameterRequest;
+import com.dotcms.publishing.BundlerStatus;
+import com.dotcms.publishing.BundlerUtil;
+import com.dotcms.publishing.DotBundleException;
+import com.dotcms.publishing.PublisherConfig;
+import com.dotcms.publishing.output.DirectoryBundleOutput;
 import com.dotcms.variant.VariantAPI;
 import com.dotcms.variant.model.Variant;
 import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
@@ -24,15 +32,19 @@ import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.mock.response.MockHttpStatusResponse;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
+import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import static com.dotmarketing.business.Role.DOTCMS_BACK_END_USER;
 import static com.dotmarketing.business.Role.DOTCMS_FRONT_END_USER;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.portlets.contentlet.business.exporter.ImageFilterExporter;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
+import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
 import com.dotmarketing.portlets.contentlet.model.IndexPolicy;
 import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -42,11 +54,15 @@ import com.liferay.portal.util.WebKeys;
 import com.tngtech.java.junit.dataprovider.DataProvider;
 import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import com.tngtech.java.junit.dataprovider.UseDataProvider;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -57,15 +73,21 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import javax.imageio.ImageIO;
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang.RandomStringUtils;
 import org.junit.AfterClass;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import org.junit.BeforeClass;
 import org.junit.Ignore;
@@ -73,6 +95,9 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @RunWith(DataProviderRunner.class)
@@ -516,6 +541,106 @@ public class BinaryExporterServletTest {
 
         assertEquals(expectedContentType, response.getContentType());
 
+    }
+
+    /** Full generation capacity rejects cache misses across exporters, but not cached or raw reads. */
+    @Test
+    public void busyImageGenerationReturns503() throws Exception {
+        final BinaryExporterServlet first = new BinaryExporterServlet();
+        first.init();
+        final BinaryExporterServlet second = new BinaryExporterServlet();
+        second.init();
+        final String asset = sharedFileAsset.getInode() + "/fileAsset/byInode/true";
+        final String image = "/contentAsset/image/" + asset;
+        final int cachedWidth = 32;
+        final String cached = image + "/resize_w/" + cachedWidth;
+        final String uncached = image + "/resize_w/48";
+
+        final byte[] rendition = captureBinary(first, cached, HttpServletResponse.SC_OK);
+        final BufferedImage rendered = ImageIO.read(new ByteArrayInputStream(rendition));
+        assertEquals(cachedWidth, rendered.getWidth());
+
+        // Reserve all permits without concurrent requests or real image-processing load.
+        final Field field = ImageFilterExporter.class.getDeclaredField("semaphore");
+        field.setAccessible(true);
+        final Semaphore permits = (Semaphore) field.get(first.exportersByPathMapping.get("image"));
+        final int reserved = permits.drainPermits();
+        try {
+            assertEquals("A busy response must not include the original image", 0,
+                    captureBinary(second, uncached, HttpServletResponse.SC_SERVICE_UNAVAILABLE).length);
+            assertArrayEquals(rendition, captureBinary(second, cached, HttpServletResponse.SC_OK));
+            assertArrayEquals(ShortyServletAndTitleImageTest.pngPixel,
+                    captureBinary(second, "/contentAsset/raw-data/" + asset, HttpServletResponse.SC_OK));
+        } finally {
+            permits.release(reserved);
+        }
+    }
+
+    /** Static publishing must fail rather than bundle an empty image on generation overload. */
+    @Test
+    public void busyImageGenerationFailsBundle() throws Exception {
+        final String uri = "/dA/" + sharedFileAsset.getInode() + "/fileAsset/64w";
+        final long language = sharedFileAsset.getLanguageId();
+        final String bundleImage = "live/" + host.getHostname() + "/" + language + uri;
+        final PublisherConfig config = new PublisherConfig();
+        config.setOperation(PublisherConfig.Operation.PUBLISH);
+        final ShortyBundler bundler = new ShortyBundler();
+        bundler.setConfig(config);
+
+        final HTMLPageAsset page = new HTMLPageAsset();
+        page.setInode(UUID.randomUUID().toString());
+        page.setLanguageId(language);
+        final ContentletVersionInfo version = new ContentletVersionInfo();
+        version.setLiveInode(page.getInode());
+        final Identifier identifier = new Identifier();
+        identifier.setHostId(host.getIdentifier());
+        final HTMLPageAsContentWrapper wrapper = new HTMLPageAsContentWrapper();
+        wrapper.setAsset(page);
+        wrapper.setInfo(version);
+        wrapper.setId(identifier);
+
+        final Path bundle = Files.createTempDirectory("busy-image-bundle-");
+        try (DirectoryBundleOutput output = new DirectoryBundleOutput(config, bundle.toFile())) {
+            Files.writeString(bundle.resolve("index"), "<img src=\"" + uri + "\">");
+            final Path metadata = bundle.resolve("index" + HTMLPageAsContentBundler.HTMLPAGE_ASSET_EXTENSION);
+            try (var stream = Files.newOutputStream(metadata)) {
+                BundlerUtil.objectToXML(wrapper, stream);
+            }
+
+            final Field field = ImageFilterExporter.class.getDeclaredField("semaphore");
+            field.setAccessible(true);
+            final Semaphore permits = (Semaphore) field.get(null);
+            final int reserved = permits.drainPermits();
+            try {
+                final DotBundleException failure = assertThrows(DotBundleException.class, () -> {
+                    try {
+                        bundler.generate(output, new BundlerStatus(bundler.getName()));
+                    } finally {
+                        assertFalse("An overloaded image must not leave a bundle entry", output.exists(bundleImage));
+                    }
+                });
+                assertTrue(failure.getMessage(), failure.getMessage().contains(
+                        Integer.toString(HttpServletResponse.SC_SERVICE_UNAVAILABLE)));
+            } finally {
+                permits.release(reserved);
+            }
+        } finally {
+            FileUtils.deleteDirectory(bundle.toFile());
+        }
+    }
+
+    /** Invoke the servlet in-process and capture its status and bytes. */
+    private byte[] captureBinary(final BinaryExporterServlet servlet, final String uri,
+            final int expectedStatus) throws ServletException, IOException {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        final HttpServletResponse response = spy(new MockHttpStatusResponse(
+                new MockHttpCaptureResponse(mock(HttpServletResponse.class), bytes)));
+        servlet.doGet(mockServletRequest(uri), response);
+        assertEquals(expectedStatus, response.getStatus());
+        if (expectedStatus == HttpServletResponse.SC_SERVICE_UNAVAILABLE) {
+            verify(response, never()).sendError(expectedStatus);
+        }
+        return bytes.toByteArray();
     }
 
     public static boolean equalsIgnoreNewlineStyle(String s1, String s2) {

@@ -463,19 +463,19 @@ public class DbConnectionFactory {
                 connectionsList.put(DATABASE_DEFAULT_DATASOURCE, connection);
                 isNewConnection = true;
                 Logger.debug(DbConnectionFactory.class,
-                    "Connection opened for thread " + Thread.currentThread().getId() + "-" +
+                    () -> "Connection opened for thread " + Thread.currentThread().getId() + "-" +
                         DATABASE_DEFAULT_DATASOURCE);
             }
 
             return new ManagedConnection(connection, isNewConnection);
         } catch (com.dotcms.shutdown.ShutdownException e) {
             // Handle shutdown exceptions quietly
-            Logger.debug(DbConnectionFactory.class, "Database access during shutdown: " + e.getMessage());
+            Logger.debug(DbConnectionFactory.class, () -> "Database access during shutdown: " + e.getMessage());
             throw e;
         } catch (Exception e) {
             // Check if this is during shutdown to reduce noise
             if (com.dotcms.shutdown.ShutdownCoordinator.isShutdownStarted()) {
-                Logger.debug(DbConnectionFactory.class, "Database access during shutdown: " + e.getMessage());
+                Logger.debug(DbConnectionFactory.class, () -> "Database access during shutdown: " + e.getMessage());
             } else {
                 Logger.error(DbConnectionFactory.class, "---------- DBConnectionFactory: error : " + e);
                 Logger.debug(DbConnectionFactory.class, "---------- DBConnectionFactory: error ", e);
@@ -607,7 +607,7 @@ public class DbConnectionFactory {
                 connection = db.getConnection();
                 connectionsList.put(dataSource, connection);
                 Logger.debug(DbConnectionFactory.class,
-                    "Connection opened for thread " + Thread.currentThread().getId() + "-" +
+                    () -> "Connection opened for thread " + Thread.currentThread().getId() + "-" +
                         dataSource);
             }
 
@@ -685,7 +685,7 @@ public class DbConnectionFactory {
                 cn.close();
                 connectionsList.remove(ds);
                 Logger.debug(DbConnectionFactory.class,
-                    "Connection closed for " + Thread.currentThread().getId() + "-" + ds);
+                    () -> "Connection closed for " + Thread.currentThread().getId() + "-" + ds);
             }
 
         } catch (Exception e) {

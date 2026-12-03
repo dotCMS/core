@@ -61,7 +61,7 @@ public interface FieldBuilder {
 					tryMe = Class.forName(immutable);
 				}
 				catch(ClassNotFoundException cnfe){
-					Logger.debug(FieldBuilder.class, "No immutable class found for field :" + clazz);
+					Logger.debug(FieldBuilder.class, () -> "No immutable class found for field :" + clazz);
 				}
 			}
 			

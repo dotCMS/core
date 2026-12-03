@@ -766,7 +766,7 @@ public class ImportStarterUtil {
                     try {
                         if (id.substring(id.length() - 2, id.length()).equalsIgnoreCase("id")) {
 
-                            Logger.debug(this, "Saving the object: " + obj.getClass() + ", with the id: " + prop);
+                            Logger.debug(this, () -> "Saving the object: " + obj.getClass() + ", with the id: " + prop);
 
                             long myId = Try.of(() -> Long.parseLong(prop)).getOrElse(-1l);
                             if (myId > 0) {
@@ -798,7 +798,7 @@ public class ImportStarterUtil {
                                 final Folder folder = Folder.class.cast(obj);
                                 FactoryLocator.getFolderFactory().save(folder);
                             } else{
-                                Logger.debug(this, "Saving the object: " + obj.getClass() + ", with the id: " + prop);
+                                Logger.debug(this, () -> "Saving the object: " + obj.getClass() + ", with the id: " + prop);
                                 HibernateUtil.saveWithPrimaryKey(obj, prop);
                                 HibernateUtil.flush();
                             }
@@ -809,7 +809,7 @@ public class ImportStarterUtil {
                             if (obj != null && !(obj instanceof Identifier)) {
 
                                 Logger.debug(this,
-                                        "Error on trying to save: " + e.getMessage()
+                                        () -> "Error on trying to save: " + e.getMessage()
                                                 + ", trying to Save the object again: " + obj.getClass()
                                                 + ", with the id: " + prop);
 
@@ -818,9 +818,9 @@ public class ImportStarterUtil {
                             }
                         } catch (Exception ex) {
                             Logger.debug(this,
-                                    "Usually not a problem can be that duplicate data or many times a row of data that is created by the system and is trying to be imported again : "
-                                            + ex.getMessage(),
-                                    ex);
+                                    ex,
+                                    () -> "Usually not a problem can be that duplicate data or many times a row of data that is created by the system and is trying to be imported again : "
+                                            + ex.getMessage());
                             Logger.warn(this,
                                     "Usually not a problem can be that duplicate data or many times a row of data that is created by the system and is trying to be imported again : "
                                             + ex.getMessage());
@@ -861,7 +861,7 @@ public class ImportStarterUtil {
 
                     } else {
 
-                        Logger.debug(this, "Saving the object: " + obj.getClass() + ", with the values: " + obj);
+                        Logger.debug(this, () -> "Saving the object: " + obj.getClass() + ", with the values: " + obj);
 
 
                         HibernateUtil.save(obj);

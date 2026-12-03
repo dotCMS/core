@@ -760,12 +760,12 @@ public class H22Cache extends CacheProvider {
 
 	private void handleError(final Exception ex, final Fqn fqn) {
         if (ex.getCause() != null && ex.getCause() instanceof java.lang.InterruptedException) {
-            Logger.debug(this.getClass(), ex.getMessage() + ": cache shutting down, ignoring", ex);
+            Logger.debug(this.getClass(), ex, () -> ex.getMessage() + ": cache shutting down, ignoring");
             return;
         }
 	    DONT_CACHE_ME.put(fqn.id, fqn.toString());
 		// debug all errors
-		Logger.debug(this.getClass(), ex.getMessage() + " on " + fqn, ex);
+		Logger.debug(this.getClass(), ex, () -> ex.getMessage() + " on " + fqn);
 		int db = db(fqn);
 		if (lastLog + limitErrorLogMillis < System.currentTimeMillis()) {
 			lastLog = System.currentTimeMillis();

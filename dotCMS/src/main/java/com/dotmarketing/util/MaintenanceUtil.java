@@ -71,7 +71,7 @@ public class MaintenanceUtil {
 		File file = new File(velocityRootPath + File.separator + "menus");
 		if (file.isDirectory())	{
 			FileUtil.deltree(file, false);
-			Logger.debug(MaintenanceUtil.class,"The directory " + file.getPath() + " has been deleted");
+			Logger.debug(MaintenanceUtil.class,() -> "The directory " + file.getPath() + " has been deleted");
 		}else{
 			Logger.error(MaintenanceUtil.class,file.getPath() + " is not a directory");
 		}

@@ -1288,7 +1288,7 @@ public class UtilMethods {
 				 html.append(body);
 			 }
 		 } catch (Exception e) {
-			 Logger.debug(UtilMethods.class, "Browser class failed to get page: " + URI + " - " + e, e);
+			 Logger.debug(UtilMethods.class, e, () -> "Browser class failed to get page: " + URI + " - " + e);
 			 Logger.warn(UtilMethods.class, "Browser class failed to get page: " + URI + " - " + e);
 		 }
 
@@ -1609,7 +1609,7 @@ public class UtilMethods {
             else
                 return null;
         } catch (Exception e) {
-            Logger.debug(UtilMethods.class, "Error evaluating velocity code: " + vtl, e);
+            Logger.debug(UtilMethods.class, e, () -> "Error evaluating velocity code: " + vtl);
             return "Syntax Error: " + UtilMethods.htmlLineBreak(e.getMessage());
         }
     }
@@ -2393,7 +2393,7 @@ public class UtilMethods {
         cal2.set(GregorianCalendar.MINUTE, 0);
         cal2.set(GregorianCalendar.SECOND, 0);
         cal2.set(GregorianCalendar.MILLISECOND, 0);
-        Logger.debug(UtilMethods.class, "cal1:" + cal1.getTime().toString() + " - cal2:" + cal2.getTime().toString());
+        Logger.debug(UtilMethods.class, () -> "cal1:" + cal1.getTime().toString() + " - cal2:" + cal2.getTime().toString());
         return cal1.compareTo(cal2);
     }
 

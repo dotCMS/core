@@ -141,7 +141,7 @@ public class VelocityLiveMode extends VelocityModeHandler {
 
         User user = getUser();
         final String uri = CMSUrlUtil.getCurrentURI(request);
-        Logger.debug(this.getClass(), "Page Permissions for URI=" + uri);
+        Logger.debug(this.getClass(), () -> "Page Permissions for URI=" + uri);
 
         // Verify and handle the case for unauthorized access of this contentlet
         boolean unauthorized = CMSUrlUtil.getInstance()
@@ -187,7 +187,7 @@ public class VelocityLiveMode extends VelocityModeHandler {
 
             String cachedPage2 = pageCache.get(htmlPage, cacheParameters);
             if (cachedPage2 != null) {
-                Logger.debug(this.getClass(), "Found cached page in striped lock: " + cacheParameters.getKey());
+                Logger.debug(this.getClass(), () -> "Found cached page in striped lock: " + cacheParameters.getKey());
                 // have cached response and are not refreshing, send it
                 out.write(cachedPage2.getBytes(StandardCharsets.UTF_8));
                 return;

@@ -100,7 +100,7 @@ public class ContentDriveResource {
 
         final User user = initDataObject.getUser();
         Logger.debug(this,
-                String.format("User [%s] is requesting content drive search for path [%s]",
+                () -> String.format("User [%s] is requesting content drive search for path [%s]",
                         user.getUserId(), form.assetPath()));
         return Response.ok(new ResponseEntityView<>(helper.driveSearch(form, user))).build();
     }

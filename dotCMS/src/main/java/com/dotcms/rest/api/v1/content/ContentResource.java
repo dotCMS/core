@@ -174,7 +174,7 @@ public class ContentResource {
         if (!UtilMethods.isSet(contentlet)) {
             throw new ResourceNotFoundException(String.format("Content ID '%s' does not exist", contentId));
         }
-        Logger.debug(this, String.format("Retrieving Push History for Content ID '%s' / limit = %s / offset = %s",
+        Logger.debug(this, () -> String.format("Retrieving Push History for Content ID '%s' / limit = %s / offset = %s",
                 contentId, limit, offset));
         final PaginationUtil paginationUtil = new PaginationUtil(new ContentPushHistoryPaginator());
 

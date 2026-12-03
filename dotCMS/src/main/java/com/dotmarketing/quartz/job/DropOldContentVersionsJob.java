@@ -89,14 +89,14 @@ public class DropOldContentVersionsJob implements StatefulJob {
         Logger.debug(this, () -> String.format("Looking for Contentlets with more than %d versions per " +
                 "language...", GREATER_THAN.get()));
         for (final Language language : languageIds) {
-            Logger.debug(this, String.format("Searching for Contentlets in language '%s' [ %s ] ...",
+            Logger.debug(this, () -> String.format("Searching for Contentlets in language '%s' [ %s ] ...",
                     language, language.getId()));
             while (true) {
                 final List<String> oldContentlets =
                         helper.findContentsWithTotalVersionsGreaterThan(GREATER_THAN.get(),
                                 language.getId(), PULL_BATCH_SIZE.get());
                 if (oldContentlets.isEmpty()) {
-                    Logger.debug(this, String.format("No more Contentlets in language '%s' [ %s ] " +
+                    Logger.debug(this, () -> String.format("No more Contentlets in language '%s' [ %s ] " +
                             "have been found", language, language.getId()));
                     break;
                 }

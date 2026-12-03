@@ -210,7 +210,7 @@ public class ContentMap implements Serializable {
 					try{
 						return new ContentMap(conAPI.findContentletByIdentifier( content.getHost() ,!EDIT_OR_PREVIEW_MODE, APILocator.getLanguageAPI().getDefaultLanguage().getId(), user, true ),user,EDIT_OR_PREVIEW_MODE,host,context);
 					} catch (final IndexOutOfBoundsException e) {
-						Logger.debug(this, String.format("Unable to get the Site object from content with ID '%s'",
+						Logger.debug(this, () -> String.format("Unable to get the Site object from content with ID '%s'",
 								this.content.getIdentifier()));
 						return null;
 					}
@@ -317,7 +317,7 @@ public class ContentMap implements Serializable {
 				if(InodeUtils.isSet(identifier.getId())){
 					return identifier.getURI();
 				}else{
-					Logger.debug(this, String.format("Value of URL field '%s' could not be retrieved from page with ID" +
+					Logger.debug(this, () -> String.format("Value of URL field '%s' could not be retrieved from page with ID" +
 															 " '%s'. It might not exist in the 'identifier' table.",
 							fieldVariableName, this.content.getIdentifier()));
 				}
@@ -348,7 +348,7 @@ public class ContentMap implements Serializable {
 					try{
 						return new ContentMap(conAPI.findContentletByIdentifier( content.getHost() ,!EDIT_OR_PREVIEW_MODE, APILocator.getLanguageAPI().getDefaultLanguage().getId(), user, true ),user,EDIT_OR_PREVIEW_MODE,host,context);
 					} catch (final IndexOutOfBoundsException e) {
-						Logger.debug(this, String.format("Unable to get the Site object from content with ID '%s'",
+						Logger.debug(this, () -> String.format("Unable to get the Site object from content with ID '%s'",
 								this.content.getIdentifier()));
 						return null;
 					}

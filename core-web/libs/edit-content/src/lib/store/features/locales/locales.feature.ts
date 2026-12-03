@@ -38,7 +38,11 @@ import {
     prepareContentletForCopy,
     sortLocalesTranslatedFirst
 } from '../../../utils/functions.util';
-import { parseCurrentActions, parseWorkflows } from '../../../utils/workflows.utils';
+import {
+    getRememberedWorkflowScheme,
+    parseCurrentActions,
+    parseWorkflowsWithDefault
+} from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
 /**
@@ -301,15 +305,19 @@ export function withLocales() {
                                         })
                                     )
                                     .subscribe(({ copyType, schemes }) => {
-                                        // Convert the schemes to an object with the schemeId as the key
-                                        const parsedSchemes = parseWorkflows(schemes);
-                                        const schemeIds = Object.keys(parsedSchemes);
-                                        // If we have only one scheme, we set it as the default one
-                                        const defaultSchemeId =
-                                            schemeIds.length === 1 ? schemeIds[0] : null;
-                                        // Parse the actions as an object with the schemeId as the key
+                                        const contentTypeId = store.contentType()?.id;
+                                        const {
+                                            schemes: parsedSchemes,
+                                            defaultSchemeId,
+                                            defaultScheme
+                                        } = parseWorkflowsWithDefault(
+                                            schemes,
+                                            contentTypeId
+                                                ? getRememberedWorkflowScheme(contentTypeId)
+                                                : null
+                                        );
                                         const parsedCurrentActions = parseCurrentActions(
-                                            parsedSchemes[defaultSchemeId]?.actions || []
+                                            defaultScheme?.actions ?? []
                                         );
                                         // Remember the version we came from: the new translation has
                                         // no inode yet, so related-content navigation uses this as
