@@ -76,6 +76,7 @@ import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.container.AsyncResponse;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.Response.Status;
+import org.apache.commons.io.FileUtils;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -984,6 +985,105 @@ public class BundleResourceTest {
     }
 
     /**
+     * Given: a generated bundle owned by one user that is listed as a publishing job (it has an
+     *        audit record)
+     * When:  another back-end user, who is not a CMS Administrator and has the new Publishing
+     *        Queue portlet, uploads a file named after that bundle's id to the synchronous upload
+     *        endpoint
+     * Then:  403, the owner's archive and the audit record are unchanged
+     */
+    @Test
+    public void test_uploadBundleSync_namedAfterListedBundleOfAnotherUser_isForbiddenAndChangesNothing()
+            throws Exception {
+        final Bundle bundle = newGeneratedUnsentBundle(newPublishingQueueUser());
+        final User otherUser = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final byte[] archiveBefore = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
+        insertPublishAuditStatus(PublishAuditStatus.Status.SUCCESS, bundle.getId());
+        foreignBundleId(otherUser);
+
+        final int status = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                mockRequestFor(otherUser), response,
+                uploadOf(bundle.getId() + ".tar.gz", foreignArchive))));
+
+        checkListedBundleUnchanged(status, bundle, archiveBefore);
+    }
+
+    /**
+     * Given: a generated bundle owned by one user that is listed as a publishing job (it has an
+     *        audit record)
+     * When:  another back-end user who has the legacy Publishing Queue portlet uploads a file
+     *        named after that bundle's id to the asynchronous upload endpoint
+     * Then:  403, the owner's archive and the audit record are unchanged
+     */
+    @Test
+    public void test_uploadBundleAsync_namedAfterListedBundleOfAnotherUser_isForbiddenAndChangesNothing()
+            throws Exception {
+        final Bundle bundle = newGeneratedUnsentBundle(newPublishingQueueUser());
+        final User otherUser = newPublishingQueueUser();
+        final byte[] archiveBefore = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
+        insertPublishAuditStatus(PublishAuditStatus.Status.SUCCESS, bundle.getId());
+        foreignBundleId(otherUser);
+
+        final int status = uploadAsync(otherUser,
+                uploadOf(bundle.getId() + ".tar.gz", foreignArchive));
+
+        checkListedBundleUnchanged(status, bundle, archiveBefore);
+    }
+
+    /**
+     * Given: a bundle archive generated elsewhere that a back-end user has already uploaded once,
+     *        so the bundle has an audit record and no bundle record on this server
+     * When:  the same user uploads it again, as when retrying after a failed import
+     * Then:  200 both times
+     */
+    @Test
+    public void test_uploadBundleSync_sameUserUploadsUnknownBundleTwice_isAcceptedBothTimes()
+            throws Exception {
+        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final String bundleId = foreignBundleId(user);
+
+        final int first = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                mockRequestFor(user), response, uploadOf(bundleId + ".tar.gz", foreignArchive))));
+        final int second = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                mockRequestFor(user), response, uploadOf(bundleId + ".tar.gz", foreignArchive))));
+
+        collector.checkThat("the first upload", first, is(Status.OK.getStatusCode()));
+        collector.checkThat("the retry", second, is(Status.OK.getStatusCode()));
+    }
+
+    /**
+     * Given: another bundle's archive in the bundles directory, and a bundle archive from a user
+     *        with the new Publishing Queue portlet whose entry resolves, from the folder the
+     *        upload is extracted into, to that archive's path
+     * When:  the user uploads it through the synchronous upload endpoint, which imports it before
+     *        answering
+     * Then:  the import fails and the other bundle's archive is unchanged
+     */
+    @Test
+    public void test_uploadBundleSync_entryResolvesToAnotherBundlesArchive_failsAndChangesNothing()
+            throws Exception {
+        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final Bundle other = newGeneratedUnsentBundle(newPublishingQueueUser());
+        final byte[] otherBefore = Files.readAllBytes(archiveOf(other.getId()).toPath());
+        final String bundleId = "traversal-" + System.nanoTime();
+        createdBundleIds.add(bundleId);
+
+        try {
+            bundleResource.uploadBundleSync(mockRequestFor(user), response, uploadOf(
+                    bundleId + ".tar.gz", tarGzWithEntry("../" + other.getId() + ".tar.gz")));
+
+            collector.checkThat("the other bundle's archive is unchanged", Arrays.equals(
+                    otherBefore, Files.readAllBytes(archiveOf(other.getId()).toPath())), is(true));
+            collector.checkThat("the import failed",
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundleId).getStatus(),
+                    is(PublishAuditStatus.Status.FAILED_TO_PUBLISH));
+        } finally {
+            Files.deleteIfExists(archiveOf(bundleId).toPath());
+            FileUtils.deleteQuietly(new File(ConfigUtils.getBundlePath(), bundleId));
+        }
+    }
+
+    /**
      * Given: a bundle owned by one user that has a queue row with a publish date and no audit
      *        record yet, as right after a push of a bundle with assets
      * When:  another back-end user with the Publishing Queue lists its assets
@@ -1074,6 +1174,41 @@ public class BundleResourceTest {
                 statusOf(Try.of(() -> bundleResource.getPublishQueueElements(bundle.getId(), null,
                         mockRequestFor(uploader), response))),
                 is(Status.FORBIDDEN.getStatusCode()));
+    }
+
+    /**
+     * Checks, collecting every failure, that an upload over another user's listed bundle was
+     * refused and left its archive and audit record as they were.
+     */
+    private void checkListedBundleUnchanged(final int uploadStatus, final Bundle bundle,
+            final byte[] archiveBefore) throws Exception {
+        collector.checkThat("the upload is refused", uploadStatus,
+                is(Status.FORBIDDEN.getStatusCode()));
+        collector.checkThat("the owner's archive is unchanged",
+                Arrays.equals(archiveBefore, Files.readAllBytes(archiveOf(bundle.getId()).toPath())),
+                is(true));
+        collector.checkThat("the audit record is unchanged",
+                APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatus(),
+                is(PublishAuditStatus.Status.SUCCESS));
+    }
+
+    /**
+     * A gzipped tar archive with one file entry of the given name.
+     */
+    private static byte[] tarGzWithEntry(final String entryName) throws java.io.IOException {
+        final byte[] content = "content".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        final java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (org.apache.commons.compress.archivers.tar.TarArchiveOutputStream tar =
+                new org.apache.commons.compress.archivers.tar.TarArchiveOutputStream(
+                        new java.util.zip.GZIPOutputStream(bytes))) {
+            final org.apache.commons.compress.archivers.tar.TarArchiveEntry entry =
+                    new org.apache.commons.compress.archivers.tar.TarArchiveEntry(entryName);
+            entry.setSize(content.length);
+            tar.putArchiveEntry(entry);
+            tar.write(content);
+            tar.closeArchiveEntry();
+        }
+        return bytes.toByteArray();
     }
 
     /**

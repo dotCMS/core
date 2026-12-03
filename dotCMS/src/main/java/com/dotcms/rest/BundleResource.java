@@ -518,13 +518,12 @@ public class BundleResource {
 
 	/**
 	 * Makes sure an upload may be stored under the given bundle id: a file named after a bundle
-	 * that exists here and has not been sent is only accepted from its owner or a CMS
-	 * Administrator (see {@link BundleAPI#checkCanUploadBundle(String, User)}).
+	 * that exists here is only accepted from its owner or a CMS Administrator (see {@link BundleAPI#checkCanUploadBundle(String, User)}).
 	 *
 	 * @param bundleId the id the upload would be stored under
 	 * @param user     the user uploading
-	 * @throws DotDataException   if the bundle, its job records or the user's roles cannot be read
-	 * @throws ForbiddenException if the id belongs to a bundle the user may not access
+	 * @throws DotDataException   if the bundle or the user's roles cannot be read
+	 * @throws ForbiddenException if the id belongs to a bundle the user may not change
 	 */
 	private void checkCanUploadBundle(final String bundleId, final User user)
 			throws DotDataException {
@@ -1120,8 +1119,8 @@ public class BundleResource {
      * Receives a bundle file and processes it right away. The caller needs access to the
      * publishing queue, through either the legacy or the new portlet; if the bundle carries plugins
      * the caller also needs access to the plugins portlet. A file named after a bundle that exists
-     * here and has not been sent is refused with 403 unless the caller owns that bundle or is a CMS
-     * Administrator, before anything is written.
+     * here is refused with 403 unless the caller owns that bundle or is a CMS Administrator,
+     * whether or not the bundle has been sent, before anything is written.
      *
      * @param request   The current request.
      * @param response  The current response.
@@ -1198,9 +1197,9 @@ public class BundleResource {
     /**
      * Receives a bundle file and processes it in the background. The caller needs access to the
      * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
-     * to the plugins portlet. A file named after a bundle that exists here and has not been sent is
-     * refused with 403 unless the caller owns that bundle or is a CMS Administrator, before
-     * anything is written.
+     * to the plugins portlet. A file named after a bundle that exists here is refused with 403
+     * unless the caller owns that bundle or is a CMS Administrator, whether or not the bundle has
+     * been sent, before anything is written.
      *
      * @param request       The current request.
      * @param response      The current response.

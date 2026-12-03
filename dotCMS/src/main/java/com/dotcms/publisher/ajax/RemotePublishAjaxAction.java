@@ -481,8 +481,8 @@ public class RemotePublishAjaxAction extends AjaxAction {
      * Receives a bundle file and publishes it. The action is off unless
      * {@code ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT} is set; uploads go to {@code /api/bundle/sync}
      * instead. The caller needs the publishing queue portlet, and a file named after a bundle that
-     * exists here and has not been sent is refused with 403 unless the caller owns that bundle or
-     * is a CMS Administrator, before anything is written.
+     * exists here is refused with 403 unless the caller owns that bundle or is a CMS
+     * Administrator, whether or not the bundle has been sent, before anything is written.
      *
      * @param request  HttpRequest
      * @param response HttpResponse

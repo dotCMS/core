@@ -522,7 +522,8 @@ public class AjaxDirectorServletIntegrationTest {
      * Given: a back-end user with the Publishing Queue, and the legacy upload action turned on
      * with ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT
      * When: the user uploads a bundle archive whose id does not exist on this server
-     * Then: no error, the archive is written under its id and an audit record is created
+     * Then: no error and an audit record is created. The background import is queued, so nothing
+     * is asserted about the archive or the record's final status
      */
     @Test
     public void test_uploadBundle_endpointFlagSet_bundleIdUnknownHere_isReceived() throws Exception {
@@ -538,7 +539,9 @@ public class AjaxDirectorServletIntegrationTest {
                     bundleId + ".tar.gz", emptyBundleArchive()), response);
 
             verify(response, never()).sendError(anyInt());
-            assertTrue("The archive should be written", archive.isFile());
+            // The archive is deliberately not asserted: the queued import may already have run and
+            // removed it (it has no metadata). The audit record is written before the import is
+            // queued and the import only updates it, so it holds either way.
             assertNotNull("An audit record should be created",
                     APILocator.getPublishAuditAPI().getPublishAuditStatus(bundleId));
         } finally {

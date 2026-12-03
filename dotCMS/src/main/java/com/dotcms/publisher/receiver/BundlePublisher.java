@@ -326,8 +326,22 @@ public class BundlePublisher extends Publisher {
     }
 
     /**
+     * Tells whether an extracted entry stays inside the folder the bundle is extracted into. The
+     * folder itself counts, so a directory entry for it is accepted.
+     */
+    private static boolean isInsideExtractionFolder(final File folder, final File entry) {
+        try {
+            return PathContainmentUtil.isContainedIn(folder, entry)
+                    || entry.getCanonicalFile().equals(folder.getCanonicalFile());
+        } catch (final IOException e) {
+            return false;
+        }
+    }
+
+    /**
      * Untars the given bundle file in order process its contents. An entry that does not resolve to
-     * a location inside the bundles directory makes the process fail.
+     * a location inside the folder the bundle is extracted into, such as one that reaches another
+     * bundle's archive or folder in the bundles directory, makes the process fail.
      *
      * @param bundle   - The {@link InputStream} containing the bundle.
      * @param path     - The location where the bundle will be uncompressed.
@@ -339,7 +353,8 @@ public class BundlePublisher extends Publisher {
         TarArchiveEntry entry;
         TarArchiveInputStream inputStream = null;
         OutputStream outputStream = null;
-        File baseBundlePath = new File(ConfigUtils.getBundlePath());
+        // the folder this bundle is extracted into: every entry must stay inside it
+        final File baseBundlePath = new File(path.substring(0, path.indexOf(fileName)));
         try {
             //Clean the bundler folder if exist to clean dirty data
             String previousFolderPath = path.replace(fileName, "");
@@ -363,7 +378,7 @@ public class BundlePublisher extends Publisher {
                 File fileOrDir = new File(pathWithoutName + entry.getName());
 
                 // if the logFile is outside of of the logFolder, die
-                if ( !PathContainmentUtil.isContainedIn(baseBundlePath, fileOrDir)) {
+                if ( !isInsideExtractionFolder(baseBundlePath, fileOrDir)) {
 
                     SecurityLogger.logInfo(this.getClass(),  "Invalid Bundle writing file outside of bundlePath"  );
                     SecurityLogger.logInfo(this.getClass(),  " Bundle path "  + baseBundlePath );

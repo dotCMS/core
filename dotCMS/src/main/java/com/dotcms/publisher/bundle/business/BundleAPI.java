@@ -210,8 +210,7 @@ public interface BundleAPI {
 	void checkCanModifyBundle(Bundle bundle, User user) throws DotDataException, DotSecurityException;
 
 	/**
-	 * Checks that a user may read a bundle or act on it in place, such as replacing its archive
-	 * with an upload. A bundle listed as a publishing job (it has an audit record or a dated queue
+	 * Checks that a user may read a bundle. A bundle listed as a publishing job (it has an audit record or a dated queue
 	 * row) is shown in the Publishing Queue to everyone with access to it, so anyone may; any other
 	 * bundle has not been sent yet and belongs to its owner, so only its owner or a CMS
 	 * Administrator may (see {@link #checkCanModifyBundle(Bundle, User)}).
@@ -226,16 +225,18 @@ public interface BundleAPI {
 
 	/**
 	 * Checks that a user may upload a bundle archive stored under the given id. An upload replaces
-	 * the archive and the audit record of the bundle with that id, so when such a bundle exists the
-	 * user needs the access {@link #checkCanAccessBundle(Bundle, User)} asks for. An id that no
-	 * bundle on this server uses is always accepted, which is how a bundle generated on another
-	 * server is received. Call it before anything of the upload is written.
+	 * the archive and the audit record of the bundle with that id, so when a bundle with that id
+	 * exists here, listed as a publishing job or not, only its owner or a CMS Administrator may
+	 * (see {@link #checkCanModifyBundle(Bundle, User)}). An id that no bundle on this server uses
+	 * is always accepted, which is how a bundle generated on another server is received, and why
+	 * a user can upload the same received archive again to retry. Call it before anything of the
+	 * upload is written.
 	 *
 	 * @param bundleId the id the uploaded archive would be stored under
 	 * @param user     {@link User} uploading
-	 * @throws DotDataException     when the bundle, its job records or the user's roles cannot be
-	 *                              read
-	 * @throws DotSecurityException when the id belongs to a bundle the user may not access
+	 * @throws DotDataException     when the bundle or the user's roles cannot be read
+	 * @throws DotSecurityException when the id belongs to a bundle the user neither owns nor may
+	 *                              change as a CMS Administrator
 	 */
 	void checkCanUploadBundle(String bundleId, User user) throws DotDataException, DotSecurityException;
 
