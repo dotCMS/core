@@ -389,6 +389,78 @@ describe('DotUsersListStore', () => {
         );
     });
 
+    it('setStatusFilter should reset page to 1 and reload with status', () => {
+        store.applyLazyLoad({ page: 3, rows: 20, sortField: 'lastLoginDate', sortOrder: 'DESC' });
+        spectator.flushEffects();
+        usersService.getUsersPaginated.mockClear();
+
+        store.setStatusFilter('inactive');
+        spectator.flushEffects();
+
+        expect(store.statusFilter()).toBe('inactive');
+        expect(store.page()).toBe(1);
+        expect(usersService.getUsersPaginated).toHaveBeenCalledTimes(1);
+        expect(usersService.getUsersPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({ status: 'inactive', page: 1 })
+        );
+    });
+
+    it('setStatusFilter with empty string should send status undefined', () => {
+        store.setStatusFilter('inactive');
+        spectator.flushEffects();
+        usersService.getUsersPaginated.mockClear();
+
+        store.setStatusFilter('');
+        spectator.flushEffects();
+
+        expect(store.statusFilter()).toBe('');
+        expect(usersService.getUsersPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({ status: undefined })
+        );
+    });
+
+    it('setStatusFilter should keep search, role filter and sort, and go back to page 1', () => {
+        store.setFilter('smith');
+        store.setRoleFilter('DOTCMS_BACK_END_USER');
+        store.applyLazyLoad({ page: 3, rows: 20, sortField: 'firstName', sortOrder: 'ASC' });
+        spectator.flushEffects();
+        usersService.getUsersPaginated.mockClear();
+
+        store.setStatusFilter('inactive');
+        spectator.flushEffects();
+
+        expect(store.page()).toBe(1);
+        expect(usersService.getUsersPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({
+                filter: 'smith',
+                roleKey: 'DOTCMS_BACK_END_USER',
+                orderBy: 'firstName',
+                direction: 'ASC',
+                status: 'inactive',
+                page: 1
+            })
+        );
+    });
+
+    it('setFilter and setRoleFilter should keep the status filter', () => {
+        store.setStatusFilter('inactive');
+        spectator.flushEffects();
+        usersService.getUsersPaginated.mockClear();
+
+        store.setFilter('smith');
+        store.setRoleFilter('DOTCMS_FRONT_END_USER');
+        spectator.flushEffects();
+
+        expect(store.statusFilter()).toBe('inactive');
+        expect(usersService.getUsersPaginated).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                filter: 'smith',
+                roleKey: 'DOTCMS_FRONT_END_USER',
+                status: 'inactive'
+            })
+        );
+    });
+
     it('setRoleFilter with empty string should send roleKey undefined', () => {
         store.setRoleFilter('DOTCMS_FRONT_END_USER');
         spectator.flushEffects();

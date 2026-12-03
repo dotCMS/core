@@ -53,7 +53,6 @@ com.dotmarketing.db.TomcatDatasourceStrategyTest
 com.dotmarketing.portlets.contentlet.transform.DotFolderTransformerTest
 com.dotmarketing.portlets.htmlpageasset.business.render.page.PageViewSerializerTest
 com.dotmarketing.portlets.htmlpages.business.HTMLPageAssetAPIImplTest
-com.dotmarketing.portlets.languagesmanager.action.EditLanguageActionTest
 com.dotmarketing.portlets.workflows.actionlet.CheckinContentActionletTest
 com.dotmarketing.portlets.workflows.actionlet.ResetApproversActionletTest
 com.dotmarketing.portlets.workflows.model.WorkflowHistoryTest

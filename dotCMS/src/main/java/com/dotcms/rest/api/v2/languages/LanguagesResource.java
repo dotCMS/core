@@ -229,7 +229,7 @@ public class LanguagesResource {
                 .requestAndResponse(request, response)
                 .requiredBackendUser(true)
                 .rejectWhenNoUser(true)
-                .requiredPortlet(PortletID.LANGUAGES.toString(), PortletID.LOCALES.toString())
+                .requiredPortlet(PortletID.LOCALES.toString())
                 .init();
         DotPreconditions.notNull(languageForm,"Expected Request body was empty.");
         final Language language = validateLanguageExists(languageForm);
@@ -256,7 +256,7 @@ public class LanguagesResource {
                 .requestAndResponse(request, response)
                 .requiredBackendUser(true)
                 .rejectWhenNoUser(true)
-                .requiredPortlet(PortletID.LANGUAGES.toString(), PortletID.LOCALES.toString())
+                .requiredPortlet(PortletID.LOCALES.toString())
                 .init();
 
         final LanguageForm languageForm = this.getLanguageData(languageTag, strict);
@@ -360,7 +360,7 @@ public class LanguagesResource {
                 .requestAndResponse(request, response)
                 .requiredBackendUser(true)
                 .rejectWhenNoUser(true)
-                .requiredPortlet(PortletID.LANGUAGES.toString(), PortletID.LOCALES.toString())
+                .requiredPortlet(PortletID.LOCALES.toString())
                 .init();
         DotPreconditions.checkArgument(UtilMethods.isSet(languageId),"Language Id is required.");
         DotPreconditions.isTrue(doesLanguageExist(languageId), DoesNotExistException.class, ()->"Language not found");
@@ -390,7 +390,7 @@ public class LanguagesResource {
                 .requestAndResponse(request, response)
                 .requiredBackendUser(true)
                 .rejectWhenNoUser(true)
-                .requiredPortlet(PortletID.LANGUAGES.toString(), PortletID.LOCALES.toString())
+                .requiredPortlet(PortletID.LOCALES.toString())
                 .init();
         DotPreconditions.checkArgument(UtilMethods.isSet(languageId),"Language Id is required.");
         DotPreconditions.isTrue(doesLanguageExist(languageId), DoesNotExistException.class, ()->"Language not found");
@@ -552,7 +552,7 @@ public class LanguagesResource {
                 new WebResource.InitBuilder(webResource)
                         .requiredBackendUser(true)
                         .requiredFrontendUser(true)
-                        .requiredPortlet(PortletID.LANGUAGES.toString(), PortletID.LOCALES.toString())
+                        .requiredPortlet(PortletID.LOCALES.toString())
                         .requestAndResponse(request, response)
                         .rejectWhenNoUser(true)
                         .init();
@@ -626,7 +626,7 @@ public class LanguagesResource {
                 .requestAndResponse(httpServletRequest, httpServletResponse)
                 .requiredBackendUser(true)
                 .rejectWhenNoUser(true)
-                .requiredPortlet(PortletID.LANGUAGES.toString(), PortletID.LOCALES.toString())
+                .requiredPortlet(PortletID.LOCALES.toString())
                 .init().getUser();
 
         Logger.info(LanguagesResource.class, String.format("Switching to a new default language with id `%s`. ",languageId));

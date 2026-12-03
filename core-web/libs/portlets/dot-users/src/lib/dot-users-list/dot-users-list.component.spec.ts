@@ -8,6 +8,7 @@ import { of } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { formatDate } from '@angular/common';
+import { signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
 import { DialogService } from 'primeng/dynamicdialog';
@@ -15,6 +16,7 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
+import { DIALOG_SIZE_TRANSITION } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import {
@@ -80,7 +82,7 @@ const MESSAGES = {
     'users.confirm.delete.header': 'Delete users',
     'users.confirm.delete.message': 'Delete {0} users?',
     'users.selected.count': '{0} selected',
-    'users.filter.by': 'Filter by',
+    'users.filter.role': 'Role',
     'users.filter.all-access': 'All access',
     'users.actions.more.aria': 'More actions',
     'users.actions.edit': 'Edit',
@@ -142,6 +144,8 @@ describe('DotUsersListComponent', () => {
                 selectedUsers: vi.fn().mockReturnValue([]),
                 filter: vi.fn().mockReturnValue(''),
                 roleFilter: vi.fn().mockReturnValue(''),
+                statusFilter: vi.fn().mockReturnValue(''),
+                setStatusFilter: vi.fn(),
                 canFilterByRole: vi.fn().mockReturnValue(true),
                 page: vi.fn().mockReturnValue(1),
                 rows: vi.fn().mockReturnValue(20),
@@ -299,7 +303,7 @@ describe('DotUsersListComponent', () => {
             expect.anything(),
             expect.objectContaining({
                 width: 'min(95vw, 90rem)',
-                height: 'min(92vh, 60rem)',
+                height: 'min(92vh, 70rem)',
                 maximizable: true,
                 templates: {
                     maximizeicon: DotUsersDialogMaximizeIconComponent,
@@ -308,6 +312,34 @@ describe('DotUsersListComponent', () => {
                 closable: true,
                 closeOnEscape: true
             })
+        );
+    });
+
+    it('should animate the dialog size when toggling full screen', () => {
+        const dialogService = spectator.inject(DialogService, true);
+        spectator.component.openCreateDialog();
+
+        expect(dialogService.open).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ style: { transition: DIALOG_SIZE_TRANSITION } })
+        );
+    });
+
+    it('should not animate the dialog size when the user prefers reduced motion', () => {
+        const dialogService = spectator.inject(DialogService, true);
+        vi.mocked(window.matchMedia).mockImplementationOnce(
+            (query: string) =>
+                ({
+                    matches: query === '(prefers-reduced-motion: reduce)',
+                    media: query
+                }) as MediaQueryList
+        );
+
+        spectator.component.openCreateDialog();
+
+        expect(dialogService.open).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ style: {} })
         );
     });
 
@@ -509,6 +541,8 @@ describe('DotUsersListComponent — non-enterprise instance', () => {
                 selectedUsers: vi.fn().mockReturnValue([]),
                 filter: vi.fn().mockReturnValue(''),
                 roleFilter: vi.fn().mockReturnValue(''),
+                statusFilter: vi.fn().mockReturnValue(''),
+                setStatusFilter: vi.fn(),
                 canFilterByRole: vi.fn().mockReturnValue(true),
                 page: vi.fn().mockReturnValue(1),
                 rows: vi.fn().mockReturnValue(20),
@@ -575,5 +609,113 @@ describe('DotUsersListComponent — non-enterprise instance', () => {
 
         expect(spectator.query(byTestId('users-bulk-push-publish-btn'))).toBeNull();
         expect(spectator.query(byTestId('users-bulk-add-to-bundle-btn'))).toBeTruthy();
+    });
+});
+
+/**
+ * Loading states, with the store's `users` and `status` as real signals so a
+ * test can move the table between "first load" and "reload" without
+ * recreating the component.
+ */
+describe('DotUsersListComponent — loading states', () => {
+    let spectator: Spectator<DotUsersListComponent>;
+    const users = signal<typeof MOCK_USERS>([]);
+    const status = signal<ComponentStatus>(ComponentStatus.LOADING);
+    // Sort lives in signals and `applyLazyLoad` writes it, like the real store,
+    // so a table wired to read it back would see the change.
+    const sortField = signal('lastLoginDate');
+    const sortOrder = signal<'ASC' | 'DESC'>('DESC');
+
+    const createComponent = createComponentFactory({
+        component: DotUsersListComponent,
+        detectChanges: false,
+        componentProviders: [
+            mockProvider(DotUsersListStore, {
+                users,
+                status,
+                userRoles: vi.fn().mockReturnValue({}),
+                selectedUsers: vi.fn().mockReturnValue([]),
+                filter: vi.fn().mockReturnValue(''),
+                roleFilter: vi.fn().mockReturnValue(''),
+                statusFilter: vi.fn().mockReturnValue(''),
+                setStatusFilter: vi.fn(),
+                canFilterByRole: vi.fn().mockReturnValue(true),
+                page: vi.fn().mockReturnValue(1),
+                rows: vi.fn().mockReturnValue(20),
+                totalRecords: vi.fn().mockReturnValue(2),
+                sortField,
+                sortOrder,
+                setFilter: vi.fn(),
+                setRoleFilter: vi.fn(),
+                applyLazyLoad: vi.fn((params: { sortField: string; sortOrder: 'ASC' | 'DESC' }) => {
+                    sortField.set(params.sortField);
+                    sortOrder.set(params.sortOrder);
+                }),
+                setSelectedUsers: vi.fn(),
+                deleteSelectedUsers: vi.fn(),
+                loadUsers: vi.fn()
+            }),
+            mockProvider(DialogService, { open: vi.fn() })
+        ],
+        providers: [
+            { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
+            { provide: ActivatedRoute, useValue: fakeRoute() },
+            mockProvider(DotPushPublishDialogService, { open: vi.fn() })
+        ]
+    });
+
+    it('should show the skeleton instead of the empty state on the first load', () => {
+        users.set([]);
+        status.set(ComponentStatus.LOADING);
+        spectator = createComponent();
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('users-loading-row'))).toBeTruthy();
+        expect(spectator.query(byTestId('users-empty-state'))).toBeNull();
+    });
+
+    it('should keep the current rows on screen while a filter reloads them', () => {
+        users.set(MOCK_USERS);
+        status.set(ComponentStatus.LOADING);
+        spectator = createComponent();
+        spectator.detectChanges();
+
+        expect(spectator.queryAll(byTestId('users-row'))).toHaveLength(MOCK_USERS.length);
+        expect(spectator.query(byTestId('users-loading-row'))).toBeNull();
+        expect(spectator.query(byTestId('users-table'))?.getAttribute('aria-busy')).toBe('true');
+    });
+
+    it('should load once per sort click', () => {
+        // The store saving the new sort must not echo back into the table:
+        // PrimeNG re-emits onLazyLoad when [sortField]/[sortOrder] change.
+        users.set(MOCK_USERS);
+        status.set(ComponentStatus.LOADED);
+        sortField.set('lastLoginDate');
+        sortOrder.set('DESC');
+        spectator = createComponent();
+        spectator.detectChanges();
+        const store = spectator.inject(DotUsersListStore, true);
+        vi.mocked(store.applyLazyLoad).mockClear();
+
+        const emailHeader = spectator
+            .queryAll('th')
+            .find((th) => th.textContent?.trim() === MESSAGES['users.table.header.email']);
+        spectator.click(emailHeader as HTMLElement);
+        spectator.detectChanges();
+
+        expect(store.applyLazyLoad).toHaveBeenCalledTimes(1);
+        expect(store.applyLazyLoad).toHaveBeenCalledWith(
+            expect.objectContaining({ sortField: 'emailAddress', sortOrder: 'ASC' })
+        );
+    });
+
+    it('should show the empty state once a load finishes with no users', () => {
+        users.set([]);
+        status.set(ComponentStatus.LOADED);
+        spectator = createComponent();
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('users-empty-state'))).toBeTruthy();
+        expect(spectator.query(byTestId('users-loading-row'))).toBeNull();
     });
 });

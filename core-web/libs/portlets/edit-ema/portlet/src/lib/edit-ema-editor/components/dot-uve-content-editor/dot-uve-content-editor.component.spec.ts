@@ -28,6 +28,7 @@ import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotContentletCanLock,
+    DotLanguage,
     DotTreeNode
 } from '@dotcms/dotcms-models';
 import {
@@ -303,6 +304,7 @@ function createStoreMock() {
         pageLanguageId: signal(1),
         pageVariantId: signal('DEFAULT'),
         pageTranslateProps: signal<TranslateProps>({ page: PAGE, currentLanguage: ENGLISH }),
+        pageLanguages: signal<DotLanguage[]>([ENGLISH, SPANISH]),
         $reloadEditorContent: signal<ReloadEditorContent>({
             code: undefined,
             pageType: PageType.TRADITIONAL,
@@ -1385,9 +1387,53 @@ describe('DotUveContentEditorComponent', () => {
             expect(requestOf(editPanel())).toEqual(expect.objectContaining({ languageId: 2 }));
         });
 
-        // Reloading the same URL would only show the prompt again (#36661), so declining takes
-        // the user out of the editor, to a page they can use.
+        // Declining keeps the user in the editor, on the same page in a language it has a version
+        // in (#38615). Reloading the untranslated language would only ask again (#36661).
         describe('when the user declines', () => {
+            const FRENCH = createFakeLanguage({ id: 3, language: 'French', translated: true });
+
+            it('should reload the page in the language of the version that rendered', () => {
+                // Under language fallback the page rendered from its English version, though
+                // French, listed first, has a version too.
+                store.pageLanguages.set([FRENCH, ENGLISH, SPANISH]);
+                store.pageTranslateProps.set({
+                    page: { ...PAGE, languageId: ENGLISH.id },
+                    currentLanguage: SPANISH
+                });
+                spectator.detectChanges();
+
+                translationPrompt().reject?.();
+
+                expect(store.pageLoad).toHaveBeenCalledTimes(1);
+                expect(store.pageLoad).toHaveBeenCalledWith({ language_id: '1' });
+                expect(store.pageLoad).not.toHaveBeenCalledWith({ language_id: '2' });
+                expect(router.navigateByUrl).not.toHaveBeenCalled();
+                expect(dotRouterService.gotoPortlet).not.toHaveBeenCalled();
+            });
+
+            it('should reload the page in the first language it has a version in, when the rendered one is not', () => {
+                store.pageLanguages.set([SPANISH, FRENCH]);
+                store.pageTranslateProps.set({
+                    page: { ...PAGE, languageId: SPANISH.id },
+                    currentLanguage: SPANISH
+                });
+                spectator.detectChanges();
+
+                translationPrompt().reject?.();
+
+                expect(store.pageLoad).toHaveBeenCalledTimes(1);
+                expect(store.pageLoad).toHaveBeenCalledWith({ language_id: '3' });
+                expect(store.pageLoad).not.toHaveBeenCalledWith({ language_id: '2' });
+                expect(router.navigateByUrl).not.toHaveBeenCalled();
+                expect(dotRouterService.gotoPortlet).not.toHaveBeenCalled();
+            });
+        });
+
+        // With no language to reload the page in, staying would leave the user on a page they
+        // can do nothing with (#36786), so declining takes them out of the editor.
+        describe('when the user declines a page with no language it has a version in', () => {
+            beforeEach(() => store.pageLanguages.set([SPANISH]));
+
             it('should go back to the dotCMS URL the user was on before the editor', () => {
                 setPreviousUrl('/pages/import');
                 loadPageInSpanish();
