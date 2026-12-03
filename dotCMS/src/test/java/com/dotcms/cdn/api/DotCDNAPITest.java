@@ -9,7 +9,9 @@ import com.dotcms.security.apps.AppSecrets;
 import com.dotcms.security.apps.AppsAPI;
 import com.dotcms.security.apps.Secret;
 import com.dotcms.security.apps.Type;
+import com.dotcms.uuid.shorty.ShortyIdAPI;
 import com.dotmarketing.beans.Host;
+import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.IdentifierAPI;
 import com.dotmarketing.exception.DotDataException;
@@ -416,9 +418,9 @@ class DotCDNAPITest {
         }
     }
 
-    /** With working lookups, nothing related and a CDN that accepts every purge, it reports success. */
+    /** A valid identifier permits purging; an empty lookup must report incomplete invalidation. */
     @Test
-    void test_invalidateContentlet_Should_Return_True_When_The_Lookups_Succeed()
+    void test_requiresValidIdentifier()
             throws DotDataException, DotSecurityException {
         try (MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
 
@@ -434,6 +436,15 @@ class DotCDNAPITest {
             final ContentletAPI contentletAPI = org.mockito.Mockito.mock(ContentletAPI.class);
             apiLocator.when(APILocator::getIdentifierAPI).thenReturn(identifierAPI);
             apiLocator.when(APILocator::getContentletAPI).thenReturn(contentletAPI);
+            final Identifier identifier = new Identifier();
+            identifier.setId("content-id");
+            identifier.setParentPath("/");
+            identifier.setAssetName("content");
+            when(identifierAPI.find("content-id")).thenReturn(identifier);
+            when(contentlet.getInode()).thenReturn("content-inode");
+            final ShortyIdAPI shortyAPI = org.mockito.Mockito.mock(ShortyIdAPI.class);
+            apiLocator.when(APILocator::getShortyAPI).thenReturn(shortyAPI);
+            when(shortyAPI.shortify(anyString())).thenReturn("short-id");
 
             try (MockedConstruction<CircuitBreakerUrlBuilder> ignoredUrlBuilder =
                     mockConstruction(CircuitBreakerUrlBuilder.class,
@@ -441,8 +452,12 @@ class DotCDNAPITest {
                 final CircuitBreakerUrl.Response<String> okResponse = okResponse();
                 when(circuitBreakerUrl.doResponse()).thenReturn(okResponse);
 
-                assertTrue(DotCDNAPI.api(host).invalidateContentlet(contentlet));
+                final DotCDNAPI cdnApi = DotCDNAPI.api(host);
+                assertTrue(cdnApi.invalidateContentlet(contentlet));
                 verify(contentletAPI).getUrlMapForContentlet(eq(contentlet), any(), eq(true));
+
+                when(identifierAPI.find("content-id")).thenReturn(new Identifier());
+                assertFalse(cdnApi.invalidateContentlet(contentlet));
             }
         }
     }

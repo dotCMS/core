@@ -374,10 +374,9 @@ public class DotCDNAPIImpl implements DotCDNAPI {
         final List<String> urlsForContentlet = new ArrayList<>();
 
         final Identifier identifier = APILocator.getIdentifierAPI().find(contentlet.getIdentifier());
-        if (identifier == null) {
-            Logger.debug(this.getClass().getName(),
-                    "No identifier found for contentlet: " + contentlet.getIdentifier());
-            return urlsForContentlet;
+        if (identifier == null || !identifier.exists()) {
+            throw new DotDataException("No identifier found for contentlet: "
+                    + contentlet.getIdentifier());
         }
 
         final String path = identifier.getPath();
