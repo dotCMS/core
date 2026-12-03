@@ -106,16 +106,30 @@ public class DotCDNAPIImpl implements DotCDNAPI {
                 return Optional.empty();
             }
             final String path = UtilMethods.isSet(uri.getRawPath()) ? uri.getRawPath() : "/";
-            return Optional.of(uri.getRawQuery() == null ? path : path + "?" + uri.getRawQuery());
+            return stripBasePath(path).map(relativePath -> uri.getRawQuery() == null
+                    ? relativePath : relativePath + "?" + uri.getRawQuery());
         }
 
         // No scheme: a path, or the CDN domain followed by a path, like demo.example.com/page
         final String firstSegment = url.split("[/?]", 2)[0];
         if (!url.startsWith("/") && isCdnHost(firstSegment)) {
-            final String rest = url.substring(firstSegment.length());
-            return Optional.of(rest.startsWith("/") ? rest : "/" + rest);
+            return toCdnPath("https://" + url);
         }
         return Optional.of(url);
+    }
+
+    private Optional<String> stripBasePath(final String path) {
+        final String basePath = Try.of(() -> new URI(cdnBaseUrl).getRawPath()).getOrElse("");
+        if (UtilMethods.isNotSet(basePath)) {
+            return Optional.of(path);
+        }
+        if (path.equals(basePath)) {
+            return Optional.of("/");
+        }
+        if (!path.startsWith(basePath + "/")) {
+            return Optional.empty();
+        }
+        return Optional.of(path.substring(basePath.length()));
     }
 
     /**
@@ -303,8 +317,14 @@ public class DotCDNAPIImpl implements DotCDNAPI {
         for (final Contentlet contentlet : contentlets) {
             try {
                 urlsToPurge.addAll(createUrlsToPurgeForContentlet(contentlet));
+            } catch (final Exception e) {
+                complete = false;
+                Logger.warn(this.getClass().getName(),
+                        "Unable to create purge URLs for contentlet: " + contentlet.getIdentifier(), e);
+            }
 
-                // Keep known paths even if resolving the public URL map fails.
+            // Either source can provide URLs even when the other lookup fails.
+            try {
                 final String urlMap = APILocator.getContentletAPI()
                         .getUrlMapForContentlet(contentlet, APILocator.systemUser(), true);
                 if (UtilMethods.isSet(urlMap)) {
@@ -313,7 +333,8 @@ public class DotCDNAPIImpl implements DotCDNAPI {
             } catch (final Exception e) {
                 complete = false;
                 Logger.warn(this.getClass().getName(),
-                        "Unable to create purge URLs for contentlet: " + contentlet.getIdentifier(), e);
+                        "Unable to resolve the purge URL map for contentlet: "
+                                + contentlet.getIdentifier(), e);
             }
         }
         return complete;

@@ -73,6 +73,8 @@ public interface DotCDNAPI {
      * a scheme, is reduced to its path when its host is the configured CDN domain, so
      * {@code https://cdn.example.com/images/*} becomes {@code /images/*}. The hosts are compared,
      * not the text, so {@code https://cdn.example.com.other.net/x} is not on {@code cdn.example.com}.
+     * A configured base-path prefix is removed from full URLs before the base is prepended again;
+     * full URLs outside that prefix are rejected rather than rewritten to a different address.
      *
      * @param url a path, or a URL that may be on the CDN domain
      * @return the path on the CDN domain, or empty when the URL is on any other host or is not a
