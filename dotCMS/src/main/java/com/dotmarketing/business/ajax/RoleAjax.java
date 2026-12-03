@@ -4,7 +4,6 @@ import com.dotcms.api.system.event.Payload;
 import com.dotcms.api.system.event.SystemEventType;
 import com.dotcms.api.system.event.SystemEventsAPI;
 import com.dotcms.business.CloseDBIfOpened;
-import com.dotcms.featureflag.FeatureFlagName;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.repackage.org.directwebremoting.WebContext;
 import com.dotcms.repackage.org.directwebremoting.WebContextFactory;
@@ -50,7 +49,6 @@ import com.dotmarketing.quartz.ScheduledTask;
 import com.dotmarketing.quartz.job.CascadePermissionsJob;
 import com.dotmarketing.util.ActivityLogger;
 import com.dotmarketing.util.AdminLogger;
-import com.dotmarketing.util.Config;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.SecurityLogger;
@@ -63,14 +61,11 @@ import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Portlet;
 import com.liferay.portal.model.User;
-import io.vavr.Lazy;
 
 import javax.servlet.http.HttpServletRequest;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -81,7 +76,6 @@ import java.util.Set;
 import static com.dotmarketing.business.ajax.DwrUtil.getLoggedInUser;
 import static com.dotmarketing.business.ajax.DwrUtil.validateRoleMembershipPermissions;
 import static com.dotmarketing.business.ajax.DwrUtil.validateRolesPortletPermissions;
-import static com.dotmarketing.util.PortletID.LANGUAGES;
 
 /**
  * This class exposes Role and Portlet-related information to the DWR framework. This class is used
@@ -97,9 +91,6 @@ public class RoleAjax {
 	private final PortletAPI portletAPI;
 	private final UserWebAPI userWebAPI;
 
-	private static final Lazy<Boolean> HIDE_OLD_LANGUAGES_PORTLET =
-			Lazy.of(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true));
-
     private static final ObjectMapper mapper = DotObjectMapperProvider.getInstance()
             .getDefaultObjectMapper();
     	
@@ -113,98 +104,6 @@ public class RoleAjax {
 		this.portletAPI = portletAPI;
 		this.userWebAPI = userWebAPI;
     }
-	
-	public List<Map<String, Object>> getRolesTreeFiltered(boolean onlyUserAssignableRoles, String excludeRoles) throws DotDataException{
-		return getRolesTree (onlyUserAssignableRoles, excludeRoles, false);
-	}
-
-	public List<Map<String, Object>> getRolesTree (boolean onlyUserAssignableRoles, String excludeRoles, boolean excludeUserRoles) throws DotDataException {
-
-		List<Map<String, Object>> toReturn = new ArrayList<>();
-
-		RoleAPI roleAPI = APILocator.getRoleAPI();
-		List<Role> rootRoles = roleAPI.findRootRoles();
-
-		List<String> excludeRolesArray = null;
-		if(UtilMethods.isSet(excludeRoles)){
-			excludeRoles = excludeRoles +","+getWorkflowRolesId();
-			excludeRolesArray = Arrays.asList(excludeRoles.split(","));
-		} else {
-			excludeRolesArray = Arrays.asList(getWorkflowRolesId().split(","));
-		}
-
-		for(Role r : rootRoles) {
-
-			if(onlyUserAssignableRoles) {
-
-				//If the role has no children and is not user assignable then we don't include it
-				if(!r.isEditUsers() && (r.getRoleChildren() == null || r.getRoleChildren().size() == 0))
-					continue;
-				//Special case the users roles branch should be entirely hidden
-				if(r.getRoleKey() != null && r.getRoleKey().equals(RoleAPI.USERS_ROOT_ROLE_KEY))
-					continue;
-			}
-
-			if(excludeUserRoles) {
-				if(r.getRoleKey() != null && r.getRoleKey().equals(RoleAPI.USERS_ROOT_ROLE_KEY))
-					continue;
-			}
-
-			Map<String, Object> roleMap = constructRoleMap(r, excludeRolesArray, onlyUserAssignableRoles);
-			toReturn.add(roleMap);
-
-		}
-		return toReturn;
-
-	}
-
-	private Map<String, Object> constructRoleMap(Role role, List<String> excludeRoles, boolean onlyUserAssignableRoles) throws DotDataException {
-
-		RoleAPI roleAPI = APILocator.getRoleAPI();
-		Map<String, Object> roleMap = new HashMap<>();
-        if(role!=null){
-        	 roleMap = role.toMap();
-        }
-
-
-		List<Map<String, Object>> children = new ArrayList<>();
-
-		if(role!=null && role.getRoleChildren() != null) {
-			for(String id : role.getRoleChildren()) {
-				Role childRole = roleAPI.loadRoleById(id);
-
-				if(onlyUserAssignableRoles) {
-					//If the role has no children and is not user assignable then we don't include it
-					if(!childRole.isEditUsers() && (childRole.getRoleChildren() == null || childRole.getRoleChildren().size() == 0))
-						continue;
-
-					//Special case the users roles branch should be entirely hidden
-					if(childRole.getRoleKey() != null && childRole.getRoleKey().equals(RoleAPI.USERS_ROOT_ROLE_KEY))
-						continue;
-				}
-
-				// Exclude roles in the excludeRoles list
-				if(excludeRoles.contains(id)) {
-					continue;
-				}
-
-				Map<String, Object> childMap = constructRoleMap(childRole, excludeRoles, onlyUserAssignableRoles);
-				children.add(childMap);
-			}
-		}
-
-		Collections.sort(children, new Comparator<Map<String, Object>> () {
-
-			public int compare(Map<String, Object> o1, Map<String, Object> o2) {
-				return ((String)o1.get("name")).compareTo((String)o2.get("name"));
-			}
-
-		});
-		roleMap.put("children", children);
-
-		return roleMap;
-
-	}
 
 	/**
 	 * Lists the users directly granted each of the given roles, keyed by role id. The caller
@@ -483,10 +382,6 @@ public class RoleAjax {
 		final List<Map<String, Object>> listOfPortletsInfo = new ArrayList<>();
 		final Collection<Portlet> portlets = this.portletAPI.findAllPortlets();
 		for (final Portlet portlet : portlets) {
-			if (LANGUAGES.name().equalsIgnoreCase(portlet.getPortletId())
-					&& Boolean.TRUE.equals(HIDE_OLD_LANGUAGES_PORTLET.get())) {
-				continue;
-			}
 			if (this.portletAPI.canAddPortletToLayout(portlet)) {
 				final String portletTitle = LanguageUtil.get(this.userWebAPI.getLoggedInUser(request),
 								"com.dotcms.repackage.javax.portlet.title." + portlet.getPortletId());
@@ -889,31 +784,6 @@ public class RoleAjax {
 
 		return ret;
 
-	}
-
-	/**
-	 * Get a string comma separated with the workflow special roles. These Workflow roles should not
-	 * be displayed in the permission tabs
-	 *
-	 * @return String of comma separated ID's of the workflow roles
-	 */
-	private String getWorkflowRolesId() throws DotDataException {
-
-		StringBuilder workflowRolesIds = new StringBuilder();
-		try {
-			for (Role role : APILocator.getRoleAPI().findWorkflowSpecialRoles()) {
-				if (workflowRolesIds.length() > 0) {
-					workflowRolesIds.append(",").append(role.getId());
-				} else {
-					workflowRolesIds.append(role.getId());
-				}
-			}
-
-		} catch (DotSecurityException e) {
-			Logger.error(this, "Error getting workflow roles.", e);
-
-		}
-		return workflowRolesIds.toString();
 	}
 
 }

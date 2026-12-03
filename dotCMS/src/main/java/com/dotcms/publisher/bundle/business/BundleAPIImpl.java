@@ -133,7 +133,7 @@ public class BundleAPIImpl implements BundleAPI {
 
 		try {
 
-			Logger.debug(this, "Removing audit status for a bundle: " + bundleId);
+			Logger.debug(this, () -> "Removing audit status for a bundle: " + bundleId);
 			this.publishAuditAPI.deletePublishAuditStatus(bundleId);
 		} catch (DotPublisherException e) {
 			Logger.error(this,"Error Removing audit status for bundle: " + bundleId,e);
@@ -144,13 +144,13 @@ public class BundleAPIImpl implements BundleAPI {
         //any deleteBundle operation should NOT touch or delete pushedAssets.
         //pushedAsset should only get removed when calling deletePushedAssetsByEnvironment endpoint.
 
-		Logger.debug(this, "Removing all assets from bundle: " + bundleId);
+		Logger.debug(this, () -> "Removing all assets from bundle: " + bundleId);
 		this.bundleFactory.deleteAllAssetsFromBundle(bundleId);
 
-		Logger.debug(this, "Removing environments from bundle: " + bundleId);
+		Logger.debug(this, () -> "Removing environments from bundle: " + bundleId);
 		this.bundleFactory.deleteBundleEnvironmentByBundle(bundleId);
 
-		Logger.debug(this, "Removing bundle: " + bundleId);
+		Logger.debug(this, () -> "Removing bundle: " + bundleId);
 		this.deleteBundle(bundleId);
 	}
 

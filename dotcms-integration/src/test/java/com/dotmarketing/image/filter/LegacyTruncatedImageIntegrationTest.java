@@ -121,7 +121,6 @@ public class LegacyTruncatedImageIntegrationTest {
         } catch (BinaryContentExporterException e) {
             // expected: the crop fails instead of returning a never-written rendition
         }
-        // the exporter added its resolved "filter" keys to params, which name the rendition
         final File rendition = new CropImageFilter().getResultsFile(source, params);
         generatedRenditions.add(rendition);
         assertNothingCached(rendition);
@@ -139,18 +138,21 @@ public class LegacyTruncatedImageIntegrationTest {
         assertNothingCached(rendition);
     }
 
+    /** Specifies the filter so a direct cache lookup matches the exporter. */
     private static Map<String, String[]> jpegParams() {
         final Map<String, String[]> params = new HashMap<>();
+        params.put(ImageFilterApiImpl.FILTER, new String[]{ImageFilterAPI.JPEG});
         params.put("jpeg_q", new String[]{"80"});
         return params;
     }
 
     /**
-     * Non-zero x/y so the crop does not use a focal point. {@code fieldVarName} is always sent by
-     * BinaryExporterServlet (default "fileAsset"); the crop cache key reads it for the focal-point lookup.
+     * Names the crop filter for cache lookup. Non-zero x/y avoids focal-point placement.
+     * {@code fieldVarName} matches the servlet default for the cache key.
      */
     private static Map<String, String[]> cropParams() {
         final Map<String, String[]> params = new HashMap<>();
+        params.put(ImageFilterApiImpl.FILTER, new String[]{ImageFilterAPI.CROP});
         params.put("crop_x", new String[]{"1"});
         params.put("crop_y", new String[]{"1"});
         params.put("crop_w", new String[]{"200"});

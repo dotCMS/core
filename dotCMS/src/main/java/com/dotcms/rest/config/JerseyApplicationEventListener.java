@@ -25,11 +25,11 @@ public class JerseyApplicationEventListener implements ApplicationEventListener 
     private void logLoadedClasses(ApplicationEvent event) {
         Set<Class<?>> resourceClasses = event.getResourceConfig().getClasses();
         Logger.debug(JerseyApplicationEventListener.class,"Loaded resource classes:");
-        resourceClasses.forEach(clazz -> Logger.debug(JerseyApplicationEventListener.class,clazz.getName()));
+        resourceClasses.forEach(clazz -> Logger.debug(JerseyApplicationEventListener.class,() -> clazz.getName()));
 
         Set<Object> providerClasses = event.getResourceConfig().getInstances();
         Logger.debug(JerseyApplicationEventListener.class,"Loaded provider classes:");
-        providerClasses.forEach(instance -> Logger.debug(JerseyApplicationEventListener.class,instance.getClass().getName()));
+        providerClasses.forEach(instance -> Logger.debug(JerseyApplicationEventListener.class,() -> instance.getClass().getName()));
     }
 
     @Override

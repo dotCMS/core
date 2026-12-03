@@ -370,7 +370,7 @@ public class CompanyConfigHelper {
             languageId = defaultUser.getLanguageId();
             timeZoneId = defaultUser.getTimeZoneId();
         } catch (Exception e) {
-            Logger.debug(this, "Could not read default user locale: " + e.getMessage());
+            Logger.debug(this, () -> "Could not read default user locale: " + e.getMessage());
         }
 
         return CompanyConfigView.builder()
@@ -414,7 +414,7 @@ public class CompanyConfigHelper {
                 }
             }
         } catch (Exception e) {
-            Logger.debug(this, "Could not extract domain from email: " + e.getMessage());
+            Logger.debug(this, () -> "Could not extract domain from email: " + e.getMessage());
         }
         return StringPool.BLANK;
     }

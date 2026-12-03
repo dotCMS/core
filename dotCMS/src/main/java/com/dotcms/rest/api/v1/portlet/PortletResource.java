@@ -130,8 +130,7 @@ public class PortletResource implements Serializable {
             operationId = "getToolsCatalog",
             summary = "List the tools that can be placed in a navigation section",
             description = "Every portlet that can be added to a section, with the same inclusion rules as the "
-                    + "legacy Roles & Tools tool picker: portlets excluded from layouts are omitted, and the old "
-                    + "Languages tool is omitted while FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET is on. "
+                    + "legacy Roles & Tools tool picker: portlets excluded from layouts are omitted. "
                     + "Sorted by title ignoring letter case. Each row carries the id, the localized title and "
                     + "an isCustom flag that is true only for tools an admin created through New Tool. "
                     + "Requires an authenticated back-end user with access to the tools portlet, "

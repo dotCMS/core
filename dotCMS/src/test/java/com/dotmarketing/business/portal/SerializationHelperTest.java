@@ -58,8 +58,6 @@ public class SerializationHelperTest {
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("tags")));
             assertTrue("PortletList should contain 'plugins' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("plugins")));
-            assertTrue("PortletList should contain 'plugins-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("plugins-legacy")));
             assertTrue("PortletList should contain 'publishing-queue' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("publishing-queue")));
             assertTrue("PortletList should contain 'publishing-queue-beta' portlet",

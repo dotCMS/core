@@ -422,7 +422,7 @@ public class ResourceCollectorUtil {
         boolean isMultiRelease = false;
 
         if (file == null || !file.exists() || !file.canRead()) {
-            Logger.debug(ResourceCollectorUtil.class, "Cannot read JAR file: " +
+            Logger.debug(ResourceCollectorUtil.class, () -> "Cannot read JAR file: " +
                 (file != null ? file.getName() : "null"));
             return new JavaVersionInfo(null, null, false);
         }
@@ -480,12 +480,12 @@ public class ResourceCollectorUtil {
                                         detectedVersion, entry.getName(), file.getName()));
                             } else {
                                 Logger.debug(ResourceCollectorUtil.class,
-                                    "Invalid class file magic number in: " + entry.getName());
+                                    () -> "Invalid class file magic number in: " + entry.getName());
                             }
                         }
                     } catch (IOException e) {
                         Logger.debug(ResourceCollectorUtil.class,
-                            "Error reading class file: " + entry.getName() + " - " + e.getMessage());
+                            () -> "Error reading class file: " + entry.getName() + " - " + e.getMessage());
                     }
                     break; // Only need to check one class file
                 }
@@ -542,7 +542,7 @@ public class ResourceCollectorUtil {
         String dotcmsCoreDependencyVersion = null;
 
         if (file == null || !file.exists() || !file.canRead()) {
-            Logger.debug(ResourceCollectorUtil.class, "Cannot read JAR file: " +
+            Logger.debug(ResourceCollectorUtil.class, () -> "Cannot read JAR file: " +
                 (file != null ? file.getName() : "null"));
             return new MavenInfo(false, null);
         }
@@ -587,7 +587,7 @@ public class ResourceCollectorUtil {
 
         } catch (Exception e) {
             Logger.debug(ResourceCollectorUtil.class,
-                "Error extracting Maven info from: " + file.getName() + " - " + e.getMessage());
+                () -> "Error extracting Maven info from: " + file.getName() + " - " + e.getMessage());
         }
 
         return new MavenInfo(isBuiltWithMaven, dotcmsCoreDependencyVersion);
@@ -635,7 +635,7 @@ public class ResourceCollectorUtil {
             }
         } catch (Exception e) {
             Logger.debug(ResourceCollectorUtil.class,
-                "Error parsing pom.xml for dotcms-core dependency: " + e.getMessage());
+                () -> "Error parsing pom.xml for dotcms-core dependency: " + e.getMessage());
         }
 
         return null;

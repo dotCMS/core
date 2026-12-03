@@ -115,7 +115,7 @@ public class CaffineCache extends CacheProvider {
 
     @Override
     public void remove(String group) {
-        Logger.debug(this.getClass(), "===== Calling remove for [" + getName()
+        Logger.debug(this.getClass(), () -> "===== Calling remove for [" + getName()
                 + "] - " + group);
         if (group == null) {
             return;
@@ -222,7 +222,7 @@ public class CaffineCache extends CacheProvider {
 
         // Prevent cache reinitialization during shutdown
         if (com.dotcms.shutdown.ShutdownCoordinator.isShutdownStarted()) {
-            Logger.debug(this.getClass(), "Shutdown in progress - returning null cache for: " + cacheName);
+            Logger.debug(this.getClass(), () -> "Shutdown in progress - returning null cache for: " + cacheName);
             return new DynamicTTLCache<>(1, 1000); // Return minimal cache to prevent NPE
         }
 

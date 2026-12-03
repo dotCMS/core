@@ -310,10 +310,10 @@ public class PermissionBitAPIImpl implements PermissionAPI {
 		if (UtilMethods.isEmpty(permissionable.getPermissionId())) {
 			Logger.debug(
 					this.getClass(),
-					"Trying to get permissions on null inode of type :" + permissionable.getPermissionType()) ;
+					() -> "Trying to get permissions on null inode of type :" + permissionable.getPermissionType()) ;
 			Logger.debug(
 					this.getClass(),
-					"Trying to get permissions on null inode of class :" + permissionable.getClass()) ;
+					() -> "Trying to get permissions on null inode of class :" + permissionable.getClass()) ;
 			return false;
 		}
 
@@ -359,10 +359,10 @@ public class PermissionBitAPIImpl implements PermissionAPI {
 		if (UtilMethods.isEmpty(permissionable.getPermissionId())) {
 			Logger.debug(
 					this.getClass(),
-					"Trying to get permissions on null inode of type :" + permissionable.getPermissionType()) ;
+					() -> "Trying to get permissions on null inode of type :" + permissionable.getPermissionType()) ;
 			Logger.debug(
 					this.getClass(),
-					"Trying to get permissions on null inode of class :" + permissionable.getClass()) ;
+					() -> "Trying to get permissions on null inode of class :" + permissionable.getClass()) ;
 			return false;
 		}
 
@@ -1633,8 +1633,8 @@ public class PermissionBitAPIImpl implements PermissionAPI {
 		// if we have bad data
 		if ((permissionable == null) || (!InodeUtils.isSet(permissionable.getPermissionId()))) {
 			if(permissionable != null){
-				Logger.debug(this, "Trying to get permissions on null inode of type :" + permissionable.getPermissionType()) ;
-				Logger.debug(this, "Trying to get permissions on null inode of class :" + permissionable.getClass()) ;
+				Logger.debug(this, () -> "Trying to get permissions on null inode of type :" + permissionable.getPermissionType()) ;
+				Logger.debug(this, () -> "Trying to get permissions on null inode of class :" + permissionable.getClass()) ;
 			}
 			if(permissionable == null){
 				Logger.error(this, "Permissionable object is null");

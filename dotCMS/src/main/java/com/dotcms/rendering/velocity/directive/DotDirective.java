@@ -182,7 +182,7 @@ abstract class DotDirective extends InputBase {
 
 
     try {
-    	Logger.debug(this, "Rendering templatePath: "+templatePath);
+    	Logger.debug(this, () -> "Rendering templatePath: "+templatePath);
       preRender(context);
       context.pushCurrentTemplateName(templatePath);
 

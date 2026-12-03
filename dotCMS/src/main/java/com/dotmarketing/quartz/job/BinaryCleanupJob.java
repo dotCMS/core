@@ -110,7 +110,7 @@ public class BinaryCleanupJob implements StatefulJob {
         return;
       }
       final Date olderThan =  Date.from(Instant.now().minus(Duration.ofDays(days)));
-      Logger.debug(this.getClass(), String.format(FILE_DELETION_STATUS_MSG, days, DAYS, ConfigUtils.getBundlePath()));
+      Logger.debug(this.getClass(), () -> String.format(FILE_DELETION_STATUS_MSG, days, DAYS, ConfigUtils.getBundlePath()));
       final File bundleFolder = new File(ConfigUtils.getBundlePath());
       FileUtil.cleanTree(bundleFolder, olderThan);
   }

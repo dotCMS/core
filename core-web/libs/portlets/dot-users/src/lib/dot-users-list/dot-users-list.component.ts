@@ -1,6 +1,6 @@
 import { Subject } from 'rxjs';
 
-import { DatePipe } from '@angular/common';
+import { DatePipe, DOCUMENT } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -25,13 +25,19 @@ import { debounceTime, distinctUntilChanged, take } from 'rxjs/operators';
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
 import { ComponentStatus, DotEnvironment } from '@dotcms/dotcms-models';
-import { DotAddToBundleComponent, DotMessagePipe } from '@dotcms/ui';
+import {
+    DIALOG_SIZE_TRANSITION,
+    DotAddToBundleComponent,
+    DotMessagePipe,
+    prefersReducedMotion
+} from '@dotcms/ui';
 
 import {
     DotUsersDialogMaximizeIconComponent,
     DotUsersDialogMinimizeIconComponent
 } from './components/dot-users-dialog-fullscreen-icon/dot-users-dialog-fullscreen-icon.component';
 import { DotUsersFilterByComponent } from './components/dot-users-filter-by/dot-users-filter-by.component';
+import { DotUsersFilterStatusComponent } from './components/dot-users-filter-status/dot-users-filter-status.component';
 import { DotUsersListStore } from './store/dot-users-list.store';
 
 import { DotUsersReplacementPickerComponent } from '../components/dot-users-replacement-picker/dot-users-replacement-picker.component';
@@ -68,6 +74,7 @@ const USER_ASSET_PREFIX = 'user_';
         DotAddToBundleComponent,
         DotMessagePipe,
         DotUsersFilterByComponent,
+        DotUsersFilterStatusComponent,
         DotUsersReplacementPickerComponent
     ],
     templateUrl: './dot-users-list.component.html',
@@ -83,6 +90,7 @@ export class DotUsersListComponent {
     readonly #pushPublishDialogService = inject(DotPushPublishDialogService);
     readonly #destroyRef = inject(DestroyRef);
     readonly #route = inject(ActivatedRoute);
+    readonly #document = inject(DOCUMENT);
 
     readonly #searchSubject = new Subject<string>();
 
@@ -93,6 +101,20 @@ export class DotUsersListComponent {
      * access to the enum).
      */
     protected readonly $isLoading = computed(() => this.store.status() === ComponentStatus.LOADING);
+
+    /** Placeholder rows shown on the first load, before the table has any users to render. */
+    protected readonly $skeletonRows = Array.from({ length: 5 });
+
+    /**
+     * The sort the table starts with, read from the store once. After that
+     * the table owns its sort and reports it through `onLazyLoad`; binding
+     * `[sortField]`/`[sortOrder]` to the live store would echo every change
+     * back, and PrimeNG answers a changed sort input on a lazy table with
+     * another `onLazyLoad` — three requests per sort click. Nothing outside
+     * the table changes the sort, so there is nothing to sync back.
+     */
+    protected readonly initialSortField = this.store.sortField();
+    protected readonly initialSortOrder = this.store.sortOrder() === 'DESC' ? -1 : 1;
 
     protected readonly $bulkDeleteVisible = signal(false);
     protected readonly $bulkReplacementUser = signal<DotUserListItem | null>(null);
@@ -284,7 +306,7 @@ export class DotUsersListComponent {
         const ref = this.#dialogService.open(DotUsersCreateComponent, {
             header: user ? editHeader : this.#dotMessageService.get('users.create.header'),
             width: 'min(95vw, 90rem)',
-            height: 'min(92vh, 60rem)',
+            height: 'min(92vh, 70rem)',
             data: user ? { user } : undefined,
             closable: true,
             closeOnEscape: true,
@@ -297,6 +319,13 @@ export class DotUsersListComponent {
             },
             draggable: false,
             position: 'center',
+            // PrimeNG's maximize button only toggles `.p-dialog-maximized`,
+            // so without a transition the dialog snaps to full screen. Same
+            // grow/shrink animation as the Image Editor and the Relationship
+            // picker; skipped when the user asked for reduced motion.
+            style: prefersReducedMotion(this.#document)
+                ? {}
+                : { transition: DIALOG_SIZE_TRANSITION },
             contentStyle: { padding: '0', overflow: 'hidden' },
             styleClass: 'p-dialog-content-flush'
         });
