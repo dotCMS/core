@@ -1,5 +1,6 @@
 package com.dotcms.system.event.local.business;
 
+import com.dotcms.cdn.pushpublish.receiver.event.PushPublishOnReceiverEndSubscriber;
 import com.dotcms.ai.listener.AIAppListener;
 import com.dotcms.analytics.listener.AnalyticsAppListener;
 import com.dotcms.analytics.listener.ContentAnalyticsAppListener;
@@ -111,6 +112,8 @@ public class LocalSystemEventSubscribersInitializer implements DotInitializer {
                 importCompletionListener);
         APILocator.getLocalSystemEventsAPI().subscribe(JobFailedEvent.class,
                 importCompletionListener);
+
+        APILocator.getLocalSystemEventsAPI().subscribe(new PushPublishOnReceiverEndSubscriber());
 
         this.initDotVelocityMacrosVtlFiles();
     }

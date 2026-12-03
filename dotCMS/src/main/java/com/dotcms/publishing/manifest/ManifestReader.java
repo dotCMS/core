@@ -26,7 +26,7 @@ public interface ManifestReader {
         final Operation operation = UtilMethods.isSet(OperationAsString) ?
                 Operation.valueOf(OperationAsString) : null;
 
-        return getAssets().stream()
+        return getIncludedAssets().stream()
                 .map(manifestInfo -> {
                     final PublishQueueElement publishQueueElement = new PublishQueueElement();
                     publishQueueElement.setAsset(UtilMethods.isSet(manifestInfo.inode()) ? manifestInfo.inode() : manifestInfo.id());
