@@ -367,4 +367,45 @@ class IndexDriftServiceTest {
         assertNotNull(page.cursor());
         verify(pageStep, never()).next(any(), anyString(), isNull(), any(), anyInt());
     }
+
+    /** Runs one call that stops on its deadline after the first window, in the given phase. */
+    private IndexDriftPage callIn(final MigrationPhase inPhase) {
+        phase = inPhase;
+        when(pageStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 1000)).thenAnswer(inv -> {
+            clock.advance(Duration.ofSeconds(11));
+            return new DriftPageStep.Iteration(List.of(), dbKey("z"), false);
+        });
+        return service().run(request(1000, null, DriftFilters.NONE));
+    }
+
+    /**
+     * Phase 1: 'none' is what an OpenSearch write failure leaves behind, and the queue does not say
+     * which engine failed.
+     */
+    @Test
+    void phase1_journalNotice() {
+        final IndexDriftPage page = callIn(MigrationPhase.PHASE_1_DUAL_WRITE_ES_READS);
+        assertTrue(page.notices().contains(IndexDriftService.NOTICE_JOURNAL_PHASE_1));
+        assertFalse(page.notices().contains(IndexDriftService.NOTICE_JOURNAL_PHASE_2));
+        assertFalse(page.notices().contains(IndexDriftService.NOTICE_JOURNAL_PHASE_3));
+        assertEquals(new IndexDriftPage.Phase(1, "PHASE_1_DUAL_WRITE_ES_READS"), page.phase());
+    }
+
+    /** Phase 2: 'none' also covers synchronous FORCE / WAIT_FOR failures that are not retried. */
+    @Test
+    void phase2_journalNotice() {
+        final IndexDriftPage page = callIn(MigrationPhase.PHASE_2_DUAL_WRITE_OS_READS);
+        assertTrue(page.notices().contains(IndexDriftService.NOTICE_JOURNAL_PHASE_2));
+        assertFalse(page.notices().contains(IndexDriftService.NOTICE_JOURNAL_PHASE_1));
+        assertEquals(new IndexDriftPage.Phase(2, "PHASE_2_DUAL_WRITE_OS_READS"), page.phase());
+    }
+
+    /** Phase 3: 'none' is a loss without trace; retrying and parked are OpenSearch failures. */
+    @Test
+    void phase3_journalNotice() {
+        final IndexDriftPage page = callIn(MigrationPhase.PHASE_3_OPENSEARCH_ONLY);
+        assertTrue(page.notices().contains(IndexDriftService.NOTICE_JOURNAL_PHASE_3));
+        assertFalse(page.notices().contains(IndexDriftService.NOTICE_JOURNAL_PHASE_2));
+        assertEquals(new IndexDriftPage.Phase(3, "PHASE_3_OPENSEARCH_ONLY"), page.phase());
+    }
 }

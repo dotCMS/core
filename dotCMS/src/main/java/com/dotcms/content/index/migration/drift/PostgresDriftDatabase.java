@@ -2,6 +2,7 @@ package com.dotcms.content.index.migration.drift;
 
 import com.dotcms.content.index.migration.drift.DriftCursor.DbKey;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.common.reindex.ReindexQueueFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Logger;
 import java.time.Instant;
@@ -55,6 +56,23 @@ public class PostgresDriftDatabase implements DriftDatabase {
                 + " WHERE (identifier, lang, variant_id) IN " + tuples;
     }
 
+    /**
+     * The reindex queue rows of {@code count} identifiers, each flagged by the queue's own
+     * failed-records predicate.
+     *
+     * @param count how many identifiers are bound
+     * @return the statement
+     */
+    public static String journalSql(final int count) {
+        final StringJoiner identifiers = new StringJoiner(", ", "(", ")");
+        for (int i = 0; i < count; i++) {
+            identifiers.add("?");
+        }
+        return "SELECT ident_to_index, priority, index_val, ("
+                + ReindexQueueFactory.FAILED_PREDICATE + ") AS failed"
+                + " FROM dist_reindex_journal WHERE ident_to_index IN " + identifiers;
+    }
+
     @Override
     public List<WindowRow> window(final DbKey after, final int size) {
         final DotConnect dc = new DotConnect();
@@ -95,7 +113,17 @@ public class PostgresDriftDatabase implements DriftDatabase {
 
     @Override
     public List<JournalRow> journal(final Collection<String> identifiers) {
-        throw new UnsupportedOperationException("not implemented yet");
+        if (identifiers.isEmpty()) {
+            return List.of();
+        }
+        final DotConnect dc = new DotConnect().setSQL(journalSql(identifiers.size()));
+        identifiers.forEach(dc::addParam);
+        final List<JournalRow> rows = new ArrayList<>();
+        for (final Map<String, Object> r : load(dc)) {
+            rows.add(new JournalRow(string(r, "ident_to_index"), (int) number(r, "priority"),
+                    string(r, "index_val"), Boolean.TRUE.equals(r.get("failed"))));
+        }
+        return rows;
     }
 
     /** Runs a statement; a database error (a statement timeout included) fails the call. */

@@ -81,6 +81,7 @@ import org.junit.runners.Suite;
         CountVariantsInAllEndedExperimentsMetricTypeTest.class,
         CountVariantsInAllRunningExperimentsMetricTypeTest.class,
         CountVariantsInAllScheduledExperimentsMetricTypeTest.class,
+    com.dotcms.content.index.migration.drift.JournalAnnotationIntegrationTest.class,
     com.dotmarketing.image.filter.LegacyTruncatedImageIntegrationTest.class,
         MetricTimeoutTest.class,
         Task230630CreateRunningIdsExperimentFieldIntegrationTest.class,

@@ -68,7 +68,7 @@ public final class IndexDriftServiceFactory {
                 IndexDriftServiceFactory::fullReindexInProgress,
                 new DriftPageStep(database, index),
                 new DriftReverseStep(database, index),
-                rows -> rows,
+                new JournalAnnotation(database)::annotate,
                 guard,
                 clock);
     }

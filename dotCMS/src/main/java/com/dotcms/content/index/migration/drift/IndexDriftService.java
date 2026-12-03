@@ -40,6 +40,21 @@ public class IndexDriftService {
     public static final String NOTICE_SINCE_NO_EXTRA =
             "EXTRA documents are not reported when 'since' is set: they have no database row and no version timestamp.";
 
+    /** Phase 1: what the journal can and cannot tell. */
+    public static final String NOTICE_JOURNAL_PHASE_1 =
+            "Phase 1: journal 'none' is the expected outcome of an OpenSearch write failure (the shadow"
+            + " write is fire-and-forget and only logged); 'retrying' and 'parked' do not say which"
+            + " engine failed.";
+    /** Phase 2: what the journal can and cannot tell. */
+    public static final String NOTICE_JOURNAL_PHASE_2 =
+            "Phase 2: journal 'none' also covers a FORCE or WAIT_FOR save whose synchronous OpenSearch"
+            + " write failed (reported to the saving user, never retried); 'retrying' and 'parked' do"
+            + " not say which engine failed.";
+    /** Phase 3: what the journal can and cannot tell. */
+    public static final String NOTICE_JOURNAL_PHASE_3 =
+            "Phase 3: journal 'none' is a loss without trace or an error only the saving user saw;"
+            + " 'retrying' and 'parked' are OpenSearch failures.";
+
     /**
      * One call's input, already validated.
      *
@@ -186,14 +201,22 @@ public class IndexDriftService {
                 : new DriftCursor(DriftCursor.VERSION, slot, osIndex, step, db, os, orphansDone)
                         .encode();
         return new IndexDriftPage(slot.wireName(), IndexDriftPage.ENGINE, osIndex,
-                new IndexDriftPage.Phase(current.ordinal(), current.name()), notices(filters),
+                new IndexDriftPage.Phase(current.ordinal(), current.name()), notices(current, filters),
                 orphanTotal != null && orphanTotal > orphanRows ? orphanTotal : null,
                 List.copyOf(rows), stoppedOnDeadline, cursor);
     }
 
-    private List<String> notices(final DriftFilters filters) {
-        final List<String> notices = new ArrayList<>(4);
+    private List<String> notices(final MigrationPhase current, final DriftFilters filters) {
+        final List<String> notices = new ArrayList<>(5);
         notices.add(NOTICE_POINT_IN_TIME);
+        switch (current) {
+            case PHASE_1_DUAL_WRITE_ES_READS -> notices.add(NOTICE_JOURNAL_PHASE_1);
+            case PHASE_2_DUAL_WRITE_OS_READS -> notices.add(NOTICE_JOURNAL_PHASE_2);
+            case PHASE_3_OPENSEARCH_ONLY -> notices.add(NOTICE_JOURNAL_PHASE_3);
+            default -> {
+                // Phase 0 never reaches a walk.
+            }
+        }
         if (fullReindexInProgress.getAsBoolean()) {
             notices.add(NOTICE_FULL_REINDEX);
         }
