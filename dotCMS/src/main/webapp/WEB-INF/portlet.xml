@@ -24,17 +24,6 @@
     </portlet>
 
     <portlet>
-        <portlet-name>html-pages</portlet-name>
-        <display-name>HTML Pages Manager</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/htmlpages/view_htmlpages</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-    </portlet>
-
-    <portlet>
         <portlet-name>links</portlet-name>
         <display-name>Links Manager</display-name>
         <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
@@ -82,17 +71,6 @@
         <init-param>
             <name>contentTypes</name>
             <value>LandingPage</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-    </portlet>
-
-    <portlet>
-        <portlet-name>languages</portlet-name>
-        <display-name>Languages Manager</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/languages_manager/view_languages_manager</value>
         </init-param>
         <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
     </portlet>
@@ -208,16 +186,6 @@
     </portlet>
 
     <portlet>
-        <portlet-name>plugins-legacy</portlet-name>
-        <display-name>Plugins Legacy</display-name>
-        <portlet-class>com.liferay.portlet.JSPPortlet</portlet-class>
-        <init-param>
-            <name>view-jsp</name>
-            <value>/portlet/ext/osgi/main.jsp</value>
-        </init-param>
-    </portlet>
-
-    <portlet>
         <portlet-name>plugins</portlet-name>
         <display-name>Plugins</display-name>
         <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
@@ -232,22 +200,6 @@
             <value>/portlet/ext/cmsconfig/main.jsp</value>
         </init-param>
         <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-    </portlet>
-
-    <portlet>
-        <portlet-name>tags-legacy</portlet-name>
-        <display-name>Tag Manager</display-name>
-        <portlet-class>com.liferay.portlet.JSPPortlet</portlet-class>
-        <init-param>
-            <name>view-jsp</name>
-            <value>/jsp/tag_manager/tag_manager.jsp</value>
-        </init-param>
-        <init-param>
-            <name>useWEBINFDIR</name>
-            <value>true</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-
     </portlet>
 
     <portlet>
@@ -320,58 +272,15 @@
         </init-param>
     </portlet>
 
-    <portlet>
-        <portlet-name>velocity_playground-legacy</portlet-name>
-        <display-name>Velocity Playground (Legacy)</display-name>
-        <portlet-class>com.liferay.portlet.JSPPortlet</portlet-class>
-        <init-param>
-            <name>view-jsp</name>
-            <value>/jsp/velocity_playground/render.jsp</value>
-        </init-param>
-        <init-param>
-            <name>useWEBINFDIR</name>
-            <value>true</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-    </portlet>
-
-    <!--
-        The dotAI portlet moved to Angular; `dotai` now lives in the Angular Portlets
-        section below. This twin keeps the original Dojo/JSP screen reachable at
-        /c/dotai-legacy for rollback. It is intentionally in no layout.
-
-        It must use com.liferay.portlet.JSPPortlet, not com.dotcms.rest.JSPPortlet:
-        the REST variant derives the JSP path from the portlet id
-        (BaseRestPortlet#getJspResponse builds "/WEB-INF/jsp/" + portletId + "/render.jsp"),
-        so a rest-JSPPortlet named dotai-legacy would look for jsp/dotai-legacy/render.jsp
-        and 404. The liferay variant takes an explicit view-jsp, which lets the original
-        WEB-INF/jsp/dotai/render.jsp stay exactly where it is. Same shape as
-        velocity_playground-legacy above.
-    -->
-    <portlet>
-        <portlet-name>dotai-legacy</portlet-name>
-        <display-name>dotAI (Legacy)</display-name>
-        <portlet-class>com.liferay.portlet.JSPPortlet</portlet-class>
-        <init-param>
-            <name>view-jsp</name>
-            <value>/jsp/dotai/render.jsp</value>
-        </init-param>
-        <init-param>
-            <name>useWEBINFDIR</name>
-            <value>true</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-    </portlet>
-
     <!--
         The Users and Roles portlets moved to Angular; `users` and `roles` now live in the
         Angular Portlets section below, next to the new `tools`. These twins keep the original
         Struts/JSP screens reachable at /c/users-legacy and /c/roles-legacy. They are
         intentionally in no layout: an administrator adds them to a section from Tools.
 
-        roles-legacy uses com.liferay.portlet.JSPPortlet with an explicit view-jsp, for the
-        same reason as dotai-legacy above: the REST JSPPortlet derives the JSP path from the
-        portlet id and would look for a page that does not exist.
+        roles-legacy uses com.liferay.portlet.JSPPortlet with an explicit view-jsp: the REST
+        JSPPortlet derives the JSP path from the portlet id and would look for a page that does
+        not exist.
     -->
     <portlet>
         <portlet-name>users-legacy</portlet-name>

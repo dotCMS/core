@@ -319,7 +319,7 @@ public class ReportIssueResource {
                 }
                 return normalizeReportedPath(uri.getPath());
             } catch (URISyntaxException e) {
-                Logger.debug(ReportIssueResource.class, "Unable to parse report issue URL metadata: " + metadataUrl);
+                Logger.debug(ReportIssueResource.class, () -> "Unable to parse report issue URL metadata: " + metadataUrl);
             }
         }
 

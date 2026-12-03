@@ -329,7 +329,7 @@ public class TailLogResource {
                         }
                     } else {
                         if(System.currentTimeMillis() > timeMark + TimeUnit.SECONDS.toMillis(KEEP_ALIVE_EVENT_INTERVAL)){
-                            Logger.debug(this.getClass(), String.format(" Thread [%s] is sending keepAlive event for file [%s] ", getName(), fileName));
+                            Logger.debug(this.getClass(), () -> String.format(" Thread [%s] is sending keepAlive event for file [%s] ", getName(), fileName));
                             eventBuilder.name("keepAlive");
                             eventBuilder.data(Map.class,
                                     Map.of("keepAlive", true ));

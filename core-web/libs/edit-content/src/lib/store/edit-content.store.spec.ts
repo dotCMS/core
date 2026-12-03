@@ -62,7 +62,9 @@ describe('DotEditContentStore', () => {
             mockProvider(DotEditContentService),
             mockProvider(DotContentTypeService),
             mockProvider(DotWorkflowsActionsService),
-            mockProvider(DotWorkflowService),
+            // getSchemaContentType() is piped by withWorkflowSelection's onInit effect once a
+            // content type without workflows loads; same unhandled-error reason as below.
+            mockProvider(DotWorkflowService, { getSchemaContentType: () => of({ schemes: [] }) }),
             mockProvider(DotWorkflowActionsFireService),
             mockProvider(MessageService),
             mockProvider(DotMessageService),

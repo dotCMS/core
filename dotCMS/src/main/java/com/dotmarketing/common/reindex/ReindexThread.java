@@ -520,7 +520,7 @@ public class ReindexThread {
                         break;
                     }
 
-                    Logger.debug(this, "Found  " + workingRecords + " index items to process");
+                    Logger.debug(this, () -> "Found  " + workingRecords + " index items to process");
 
                     // Fresh listener per batch: each afterBulk callback resolves against its own
                     // immutable workingRecords snapshot — no race with the next putAll.
@@ -549,7 +549,7 @@ public class ReindexThread {
                 // class was reworked to remove. A real connection error now falls through to the
                 // SLEEP_ON_ERROR back-off instead.
                 if (shutdownRequested() || ex instanceof com.dotcms.shutdown.ShutdownException) {
-                    Logger.debug(this, "ReindexThread stopping due to shutdown: " + ex.getMessage());
+                    Logger.debug(this, () -> "ReindexThread stopping due to shutdown: " + ex.getMessage());
                     requestStop();
                     break;
                 }

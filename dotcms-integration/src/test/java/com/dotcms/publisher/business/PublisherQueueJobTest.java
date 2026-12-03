@@ -18,6 +18,7 @@ import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.PublishAuditStatus.Status;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.publisher.environment.business.EnvironmentAPI;
 import com.dotcms.enterprise.publishing.staticpublishing.AWSS3Publisher;
 import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisher;
 import com.dotcms.publisher.pusher.PushPublisher;
@@ -29,12 +30,15 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotcms.publisher.assets.bean.PushedAsset;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.languagesmanager.business.UniqueLanguageDataGen;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import javax.ws.rs.client.Client;
 import org.glassfish.jersey.client.ClientProperties;
@@ -516,6 +520,511 @@ public class PublisherQueueJobTest {
             PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
             cleanUpAudit(bundle);
             PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when no endpoint of the bundle can
+     * be polled (issue #36343).
+     * <p>
+     * Given scenario: a bundle queued for an environment whose endpoint was deleted after the bundle
+     * was enqueued, so the audit tracks an endpoint that no longer exists and the remote status
+     * collection returns an empty tracking map without throwing.
+     * <p>
+     * Expected result: the bundle does not move to {@link Status#PUBLISHING_BUNDLE}, which would drop
+     * it from the retry queue for good, and the pass counts one attempt so the bundle keeps moving
+     * towards {@link PublisherQueueJob#MAX_NUM_TRIES}.
+     */
+    @Test
+    public void test_emptyTrackingMap_deletedEndpoint_countsAnAttemptAndIsNotStalled() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_SENT));
+            final PublishAuditHistory seeded = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS, seeded);
+            final int triesBefore = seeded.getNumTries();
+            APILocator.getPublisherEndPointAPI().deleteEndPointById(endpoint.getId());
+
+            invokeUpdateAuditStatus();
+
+            assertFalse("A bundle with nothing to poll must not be parked as PUBLISHING_BUNDLE",
+                    Status.PUBLISHING_BUNDLE == statusOf(bundle.getId()));
+            assertEquals("The pass must count one attempt", triesBefore + 1,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId())
+                            .getStatusPojo().getNumTries());
+        } finally {
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when no endpoint of the bundle can
+     * be polled (issue #36343).
+     * <p>
+     * Given scenario: same as above, with the bundle's assets still in the publishing queue, and the
+     * audit pass run {@link PublisherQueueJob#MAX_NUM_TRIES} times.
+     * <p>
+     * Expected result: the bundle reaches the terminal {@link Status#FAILED_TO_PUBLISH} status and is
+     * removed from the {@code publishing_queue}, so a deleted environment cannot stall it forever.
+     */
+    @Test
+    public void test_emptyTrackingMap_deletedEndpoint_reachesFailedToPublish() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_SENT));
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatusPojo());
+            APILocator.getPublisherEndPointAPI().deleteEndPointById(endpoint.getId());
+
+            for (int pass = 0; pass < PublisherQueueJob.MAX_NUM_TRIES; pass++) {
+                invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+            }
+
+            assertEquals("A bundle with nothing to poll must end as FAILED_TO_PUBLISH",
+                    Status.FAILED_TO_PUBLISH, statusOf(bundle.getId()));
+            assertFalse("The bundle must be removed from the publishing queue", isBundleQueued(bundle.getId()));
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when the only endpoint of the bundle
+     * is a sending ("Receive from") endpoint (issue #36343).
+     * <p>
+     * Given scenario: the audit tracks an endpoint that still exists but is flagged as sending, which
+     * the job never polls, so the tracking map is empty.
+     * <p>
+     * Expected result: the bundle is not parked as {@link Status#PUBLISHING_BUNDLE}, and the pass
+     * counts one attempt.
+     */
+    @Test
+    public void test_emptyTrackingMap_sendingEndpoint_countsAnAttemptAndIsNotStalled() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            endpoint.setSending(true);
+            APILocator.getPublisherEndPointAPI().updateEndPoint(endpoint);
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_SENT));
+            final PublishAuditHistory seeded = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS, seeded);
+            final int triesBefore = seeded.getNumTries();
+
+            invokeUpdateAuditStatus();
+
+            assertFalse("A bundle with nothing to poll must not be parked as PUBLISHING_BUNDLE",
+                    Status.PUBLISHING_BUNDLE == statusOf(bundle.getId()));
+            assertEquals("The pass must count one attempt", triesBefore + 1,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId())
+                            .getStatusPojo().getNumTries());
+        } finally {
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass over an audit created by a
+     * receiving server (issue #36343 review).
+     * <p>
+     * Given scenario: a server that is importing a bundle keeps an audit whose environment and
+     * endpoint keys are both the sender's address, and whose status is
+     * {@link Status#RECEIVED_BUNDLE}. That audit is pending, but the address is not an endpoint of
+     * this server, so the remote status collection returns an empty tracking map.
+     * <p>
+     * Expected result: the import is not treated as a failed push. It is not marked
+     * {@link Status#FAILED_TO_PUBLISH} and no attempt is counted, however many passes run.
+     */
+    @Test
+    public void test_emptyTrackingMap_receiverSideAudit_isLeftAlone() throws Exception {
+        final Bundle bundle = new BundleDataGen().pushPublisherConfig(new PushPublisherConfig()).nextPersisted();
+        try {
+            final String senderAddress = "10.9.8.7";
+            final PublishAuditHistory history = new PublishAuditHistory();
+            history.setNumTries(1);
+            history.addOrUpdateEndpoint(senderAddress, senderAddress,
+                    endpointDetail(Status.RECEIVED_BUNDLE, "Received bundle"));
+            final PublishAuditStatus audit = new PublishAuditStatus(bundle.getId());
+            audit.setStatusPojo(history);
+            APILocator.getPublishAuditAPI().insertPublishAuditStatus(audit);
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.RECEIVED_BUNDLE, history);
+
+            for (int pass = 0; pass < PublisherQueueJob.MAX_NUM_TRIES; pass++) {
+                invokeUpdateAuditStatus();
+            }
+
+            assertFalse("An import in progress must not be failed by the empty-map handling",
+                    Status.FAILED_TO_PUBLISH == statusOf(bundle.getId()));
+            assertEquals("No attempt may be counted for a receiver-side audit", 1,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId())
+                            .getStatusPojo().getNumTries());
+        } finally {
+            cleanUpAudit(bundle);
+            try {
+                APILocator.getBundleAPI().deleteBundle(bundle.getId());
+            } catch (final Exception e) {
+                // best-effort cleanup
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when no endpoint of the bundle can
+     * be polled and the bundle is scheduled for later (issue #36343 review).
+     * <p>
+     * Given scenario: a bundle whose audit only tracks a deleted endpoint, pushed again for
+     * tomorrow. Its queue rows are not due yet.
+     * <p>
+     * Expected result: the scheduled push is kept. After {@link PublisherQueueJob#MAX_NUM_TRIES}
+     * passes the bundle is not {@link Status#FAILED_TO_PUBLISH}, no attempt is counted, and its queue
+     * rows are still there.
+     */
+    @Test
+    public void test_emptyTrackingMap_futureScheduledBundle_keepsItsScheduledRows() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            final Date tomorrow = new Date(System.currentTimeMillis() + 24L * 60 * 60 * 1000);
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), tomorrow, user);
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_SENT));
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatusPojo());
+            APILocator.getPublisherEndPointAPI().deleteEndPointById(endpoint.getId());
+            assertFalse("A push scheduled for tomorrow is not due yet", isBundleQueued(bundle.getId()));
+
+            for (int pass = 0; pass < PublisherQueueJob.MAX_NUM_TRIES; pass++) {
+                invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+            }
+
+            assertFalse("A bundle scheduled for later must not be failed",
+                    Status.FAILED_TO_PUBLISH == statusOf(bundle.getId()));
+            assertEquals("No attempt may be counted before the scheduled date", 1,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId())
+                            .getStatusPojo().getNumTries());
+            assertFalse("The scheduled queue rows must be kept",
+                    PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when a bundle's assets were saved
+     * without a publish date (issue #36343 review).
+     * <p>
+     * Given scenario: a failed bundle whose endpoint was deleted had its assets saved again with
+     * {@link PublisherAPI#saveBundleAssets}, which stores them with a {@code null} publish date, so
+     * they are never due.
+     * <p>
+     * Expected result: the audit pass leaves the bundle alone and keeps the saved queue rows, instead
+     * of counting attempts and deleting them.
+     */
+    @Test
+    public void test_emptyTrackingMap_unscheduledSavedAssets_areKept() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            PublisherAPI.getInstance().saveBundleAssets(list(contentlet.getIdentifier()), bundle.getId(), user);
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_SENT));
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatusPojo());
+            APILocator.getPublisherEndPointAPI().deleteEndPointById(endpoint.getId());
+
+            for (int pass = 0; pass < PublisherQueueJob.MAX_NUM_TRIES; pass++) {
+                invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+            }
+
+            assertFalse("A bundle that was only saved must not be failed",
+                    Status.FAILED_TO_PUBLISH == statusOf(bundle.getId()));
+            assertFalse("The saved queue rows must be kept",
+                    PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when it finalizes a bundle with no
+     * endpoint to poll (issue #36343 review).
+     * <p>
+     * Given scenario: the bundle recorded a pushed asset for its environment, its endpoint was
+     * deleted, and the audit pass ran {@link PublisherQueueJob#MAX_NUM_TRIES} times.
+     * <p>
+     * Expected result: the bundle ends as {@link Status#FAILED_TO_PUBLISH} and its pushed-asset
+     * record is removed, as on the normal failure path, so a later bundle does not leave out
+     * dependencies that were never delivered.
+     */
+    @Test
+    public void test_emptyTrackingMap_finalizedBundle_clearsItsPushedAssets() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            APILocator.getPushedAssetsAPI().savePushedAsset(new PushedAsset(bundle.getId(),
+                    contentlet.getIdentifier(), "contentlet", new Date(), environment.getId(),
+                    endpoint.getId(), user.getUserId()));
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.FAILED_TO_SENT));
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatusPojo());
+            APILocator.getPublisherEndPointAPI().deleteEndPointById(endpoint.getId());
+            assertFalse("Precondition: the pushed asset is recorded", APILocator.getPushedAssetsAPI()
+                    .getPushedAssetsByBundleIdAndEnvironmentId(bundle.getId(), environment.getId()).isEmpty());
+
+            for (int pass = 0; pass < PublisherQueueJob.MAX_NUM_TRIES; pass++) {
+                invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+            }
+
+            assertEquals(Status.FAILED_TO_PUBLISH, statusOf(bundle.getId()));
+            assertTrue("The pushed-asset record of a failed bundle must be removed",
+                    APILocator.getPushedAssetsAPI().getPushedAssetsByBundleIdAndEnvironmentId(
+                            bundle.getId(), environment.getId()).isEmpty());
+        } finally {
+            APILocator.getPushedAssetsAPI().deletePushedAssetsByBundleId(bundle.getId());
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when the audit only tracks deleted
+     * endpoints but the bundle has a live target now (issue #36343 review).
+     * <p>
+     * Given scenario: a failed bundle with one attempt left was pushed again to a new environment with
+     * an enabled endpoint, and it is due. Its audit still tracks the endpoint of the old, deleted
+     * environment, so the tracking map is empty. The send loop, which runs right after the audit pass
+     * and counts its own attempt, will send it to the new endpoint.
+     * <p>
+     * Expected result: the audit pass counts nothing and finalizes nothing, so the last send is not
+     * used up before it happens, and the queue rows are kept.
+     */
+    @Test
+    public void test_emptyTrackingMap_dueBundleWithLiveTarget_keepsItsLastSendAttempt() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment oldEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint oldEndpoint = PublisherTestUtil.createEndpoint(oldEnvironment);
+        final Environment newEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint newEndpoint = PublisherTestUtil.createEndpoint(newEnvironment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, newEnvironment);
+        try {
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            seedAudit(bundle, oldEnvironment, Map.of(oldEndpoint.getId(), Status.FAILED_TO_SENT));
+            final PublishAuditHistory history = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            history.setNumTries(PublisherQueueJob.MAX_NUM_TRIES - 1);
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS, history);
+            PublisherTestUtil.cleanBundleEndpointEnv(null, oldEndpoint, oldEnvironment);
+            assertTrue("The bundle must be due", isBundleQueued(bundle.getId()));
+
+            invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+
+            assertFalse("The last send attempt must be left to the send loop",
+                    Status.FAILED_TO_PUBLISH == statusOf(bundle.getId()));
+            assertEquals("The audit pass must not count an attempt the send will count",
+                    PublisherQueueJob.MAX_NUM_TRIES - 1,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId())
+                            .getStatusPojo().getNumTries());
+            assertFalse("The queue rows must be kept",
+                    PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, newEndpoint, newEnvironment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when the bundle's only enabled
+     * endpoint speaks a protocol that no publisher handles (issue #36343 review).
+     * <p>
+     * Given scenario: a due bundle with one attempt left, whose audit tracks only a deleted endpoint,
+     * and which now points at an enabled endpoint with an unsupported protocol. The send loop picks
+     * its publishers by protocol, so it finds none and never counts an attempt.
+     * <p>
+     * Expected result: the audit pass is the only place that counts, so it counts the last attempt
+     * and finalizes the bundle as {@link Status#FAILED_TO_PUBLISH} instead of leaving it for a send
+     * that will never happen.
+     */
+    @Test
+    public void test_emptyTrackingMap_dueBundleWithUnsupportedProtocol_isStillFinalized() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment oldEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint oldEndpoint = PublisherTestUtil.createEndpoint(oldEnvironment);
+        final Environment newEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint newEndpoint = PublisherTestUtil.createEndpoint(newEnvironment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, newEnvironment);
+        try {
+            newEndpoint.setProtocol("ftp");
+            APILocator.getPublisherEndPointAPI().updateEndPoint(newEndpoint);
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            seedAudit(bundle, oldEnvironment, Map.of(oldEndpoint.getId(), Status.FAILED_TO_SENT));
+            final PublishAuditHistory history = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            history.setNumTries(PublisherQueueJob.MAX_NUM_TRIES - 1);
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS, history);
+            PublisherTestUtil.cleanBundleEndpointEnv(null, oldEndpoint, oldEnvironment);
+            assertTrue("The bundle must be due", isBundleQueued(bundle.getId()));
+
+            invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+
+            assertEquals("No publisher can send it, so the audit pass must finalize it",
+                    Status.FAILED_TO_PUBLISH, statusOf(bundle.getId()));
+            assertFalse("The bundle must be removed from the publishing queue", isBundleQueued(bundle.getId()));
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, newEndpoint, newEnvironment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass when the publishers of a due bundle
+     * cannot be looked up (issue #36343 review).
+     * <p>
+     * Given scenario: a due bundle with one attempt left, whose audit tracks only a deleted endpoint,
+     * and which does have an enabled endpoint, but the environment lookup fails with a database error.
+     * <p>
+     * Expected result: a failed lookup says nothing about whether the bundle can be sent, so nothing is
+     * counted or finalized and the queue rows are kept, instead of deleting a bundle that may be fine.
+     */
+    @Test
+    public void test_emptyTrackingMap_dueBundleWhenPublisherLookupFails_isLeftAlone() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment oldEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint oldEndpoint = PublisherTestUtil.createEndpoint(oldEnvironment);
+        final Environment newEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint newEndpoint = PublisherTestUtil.createEndpoint(newEnvironment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, newEnvironment);
+        try {
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            seedAudit(bundle, oldEnvironment, Map.of(oldEndpoint.getId(), Status.FAILED_TO_SENT));
+            final PublishAuditHistory history = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            history.setNumTries(PublisherQueueJob.MAX_NUM_TRIES - 1);
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.FAILED_TO_SEND_TO_ALL_GROUPS, history);
+            PublisherTestUtil.cleanBundleEndpointEnv(null, oldEndpoint, oldEnvironment);
+            assertTrue("The bundle must be due", isBundleQueued(bundle.getId()));
+
+            final PublisherQueueJob job = new PublisherQueueJob();
+            final EnvironmentAPI failingEnvironmentAPI = Mockito.mock(EnvironmentAPI.class);
+            Mockito.when(failingEnvironmentAPI.findEnvironmentsByBundleId(Mockito.anyString()))
+                    .thenThrow(new DotDataException("simulated lookup failure"));
+            final Field environmentAPI = PublisherQueueJob.class.getDeclaredField("environmentAPI");
+            environmentAPI.setAccessible(true);
+            environmentAPI.set(job, failingEnvironmentAPI);
+
+            invokeUpdateAuditStatus(job, PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+
+            assertFalse("A failed lookup must not finalize the bundle",
+                    Status.FAILED_TO_PUBLISH == statusOf(bundle.getId()));
+            assertEquals("A failed lookup must not count an attempt",
+                    PublisherQueueJob.MAX_NUM_TRIES - 1,
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId())
+                            .getStatusPojo().getNumTries());
+            assertFalse("The queue rows must be kept",
+                    PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, newEndpoint, newEnvironment);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass for a bundle parked as
+     * {@link Status#PUBLISHING_BUNDLE} before this fix, whose audit tracks only deleted endpoints
+     * (issue #36343 review).
+     * <p>
+     * Given scenario: the same bundle as above, but parked in {@code PUBLISHING_BUNDLE}, so it is
+     * excluded from the due list and the send loop never sends it.
+     * <p>
+     * Expected result: the audit pass is its only way forward, so it counts the attempt and finalizes
+     * the bundle as {@link Status#FAILED_TO_PUBLISH}, and a bundle left stuck by the old behaviour recovers.
+     */
+    @Test
+    public void test_emptyTrackingMap_parkedBundleWithLiveTarget_isStillFinalized() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted())
+                .nextPersisted();
+        final Environment oldEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint oldEndpoint = PublisherTestUtil.createEndpoint(oldEnvironment);
+        final Environment newEnvironment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint newEndpoint = PublisherTestUtil.createEndpoint(newEnvironment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, newEnvironment);
+        try {
+            PublisherAPI.getInstance().addContentsToPublish(
+                    list(contentlet.getIdentifier()), bundle.getId(), new Date(), user);
+            seedAudit(bundle, oldEnvironment, Map.of(oldEndpoint.getId(), Status.FAILED_TO_SENT));
+            final PublishAuditHistory history = APILocator.getPublishAuditAPI()
+                    .getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            history.setNumTries(PublisherQueueJob.MAX_NUM_TRIES - 1);
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(),
+                    Status.PUBLISHING_BUNDLE, history);
+            PublisherTestUtil.cleanBundleEndpointEnv(null, oldEndpoint, oldEnvironment);
+            assertFalse("A parked bundle is not in the due list", isBundleQueued(bundle.getId()));
+
+            invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+
+            assertEquals("A bundle parked by the old behaviour must be finalized",
+                    Status.FAILED_TO_PUBLISH, statusOf(bundle.getId()));
+        } finally {
+            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundle.getId());
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, newEndpoint, newEnvironment);
         }
     }
 
@@ -1556,7 +2065,18 @@ public class PublisherQueueJobTest {
      * @throws Exception the pass could not be invoked
      */
     private void invokeUpdateAuditStatus(final List<Map<String, Object>> bundlesInQueue) throws Exception {
-        final PublisherQueueJob job = new PublisherQueueJob();
+        invokeUpdateAuditStatus(new PublisherQueueJob(), bundlesInQueue);
+    }
+
+    /**
+     * Runs one audit-status pass on the given job instance, so a test can swap one of its services.
+     *
+     * @param job            the job to run the pass on
+     * @param bundlesInQueue the queue rows the pass sees
+     * @throws Exception the pass could not be invoked
+     */
+    private void invokeUpdateAuditStatus(final PublisherQueueJob job,
+                                         final List<Map<String, Object>> bundlesInQueue) throws Exception {
         final Method updateAuditStatus =
                 PublisherQueueJob.class.getDeclaredMethod("updateAuditStatus", List.class);
         updateAuditStatus.setAccessible(true);

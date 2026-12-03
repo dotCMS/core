@@ -200,7 +200,7 @@ public class URLMapBundler implements IBundler {
                 }
                 luceneQuery.append(" ) ");
             }
-            Logger.debug( this.getClass(), luceneQuery.toString() );
+            Logger.debug( this.getClass(), () -> luceneQuery.toString() );
 
             for (final Long languageId : getSortedConfigLanguages(this.config, this.langAPI.getDefaultLanguage().getId())){
                 processURLMaps(output, status, systemUser, luceneQuery.toString() + " +languageid:" + languageId + " ");

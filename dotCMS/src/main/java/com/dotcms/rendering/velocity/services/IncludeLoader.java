@@ -79,7 +79,7 @@ public class IncludeLoader implements DotLoader {
 
 
     InputStream streamFile(String filePath) throws IOException {
-        Logger.debug(this, "Not a CMS Velocity File : " + filePath);
+        Logger.debug(this, () -> "Not a CMS Velocity File : " + filePath);
         final File fileToServe = allowedToServe(filePath);
         return new BufferedInputStream(Files.newInputStream(fileToServe.toPath()));
     }
