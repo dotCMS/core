@@ -210,10 +210,10 @@ public interface BundleAPI {
 	void checkCanModifyBundle(Bundle bundle, User user) throws DotDataException, DotSecurityException;
 
 	/**
-	 * Checks that a user may read a bundle. A bundle listed as a publishing job (it has an audit record or a dated queue
-	 * row) is shown in the Publishing Queue to everyone with access to it, so anyone may; any other
-	 * bundle has not been sent yet and belongs to its owner, so only its owner or a CMS
-	 * Administrator may (see {@link #checkCanModifyBundle(Bundle, User)}).
+	 * Checks that a user may read a bundle. A bundle listed as a publishing job (it has an audit
+	 * record or a dated queue row) is shown in the Publishing Queue to everyone with access to
+	 * it, so anyone may; any other bundle has not been sent yet and belongs to its owner, so only
+	 * its owner or a CMS Administrator may (see {@link #checkCanModifyBundle(Bundle, User)}).
 	 *
 	 * @param bundle the bundle to read or act on
 	 * @param user   {@link User} making the request
