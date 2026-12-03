@@ -929,6 +929,24 @@ public class BundleResourceTest {
     }
 
     /**
+     * Given: a generated bundle that has not been sent, owned by a non-admin back-end user
+     * When:  a CMS Administrator uploads an archive named after that bundle's id through the
+     *        synchronous upload endpoint
+     * Then:  200, and the bundle is received
+     */
+    @Test
+    public void test_uploadBundleSync_adminOverUnsentBundleOfAnotherUser_isAccepted() throws Exception {
+        final Bundle bundle = newGeneratedUnsentBundle(newPublishingQueueUser());
+        final byte[] archive = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
+
+        final Response resp = bundleResource.uploadBundleSync(mockRequestFor(adminUser), response,
+                uploadOf(bundle.getId() + ".tar.gz", archive));
+
+        assertEquals(Status.OK.getStatusCode(), resp.getStatus());
+        assertNotNull(APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()));
+    }
+
+    /**
      * Given: a bundle archive generated elsewhere, whose id does not exist on this server
      * When:  a back-end user who has only the new Publishing Queue portlet uploads it through the
      *        synchronous upload endpoint
