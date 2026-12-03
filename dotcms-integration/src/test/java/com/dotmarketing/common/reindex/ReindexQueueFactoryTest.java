@@ -1,6 +1,7 @@
 package com.dotmarketing.common.reindex;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 
 import com.dotcms.contenttype.model.type.ContentType;
@@ -340,17 +341,26 @@ public class ReindexQueueFactoryTest {
     }
 
     /**
-     * Asserts that every row the method under test added carries the time it was queued. The
-     * column defaults to the current date, so a row an INSERT leaves unstamped reads as midnight,
-     * which is more than a minute ago for all but the first minute of the day.
+     * Asserts that every row the method under test added for an identifier the class owns carries
+     * the time it was queued. Rows for other identifiers are not read, as another writer can add
+     * rows above the watermark with an older time. The column defaults to the current date, so a
+     * row an INSERT leaves unstamped reads as midnight, which is more than a minute ago for all
+     * but the first minute of the day.
      *
      * @throws DotDataException if the journal cannot be read
      */
     private void assertQueuedRowsStampedNow() throws DotDataException {
-        final List<Map<String, Object>> unstamped = new DotConnect()
+        assertFalse("The class must own at least one identifier for the check to mean anything",
+                ownedIdentifiers.isEmpty());
+        final String placeholders = ownedIdentifiers.stream().map(identifier -> "?")
+                .collect(Collectors.joining(", "));
+        final DotConnect dotConnect = new DotConnect()
                 .setSQL("select id, ident_to_index, time_entered from dist_reindex_journal"
-                        + " where id > ? and time_entered < now() - interval '1 minute'")
-                .addParam(assertionWatermark).loadObjectResults();
+                        + " where id > ? and ident_to_index in (" + placeholders + ")"
+                        + " and time_entered < now() - interval '1 minute'")
+                .addParam(assertionWatermark);
+        ownedIdentifiers.forEach(dotConnect::addParam);
+        final List<Map<String, Object>> unstamped = dotConnect.loadObjectResults();
         assertEquals("journal rows not stamped with the time they were queued: " + unstamped,
                 0, unstamped.size());
     }
