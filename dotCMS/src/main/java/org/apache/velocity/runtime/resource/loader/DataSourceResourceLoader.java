@@ -151,9 +151,9 @@ public class DataSourceResourceLoader extends ResourceLoader
         {
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"DataSourceResourceLoader: using dataSource instance with table \""
+                Logger.debug(this,() -> "DataSourceResourceLoader: using dataSource instance with table \""
                           + tableName + "\"");
-                Logger.debug(this,"DataSourceResourceLoader: using columns \""
+                Logger.debug(this,() -> "DataSourceResourceLoader: using columns \""
                           + keyColumn + "\", \"" + templateColumn + "\" and \""
                           + timestampColumn + "\"");
             }
@@ -164,9 +164,9 @@ public class DataSourceResourceLoader extends ResourceLoader
         {
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"DataSourceResourceLoader: using \"" + dataSourceName
+                Logger.debug(this,() -> "DataSourceResourceLoader: using \"" + dataSourceName
                           + "\" datasource with table \"" + tableName + "\"");
-                Logger.debug(this,"DataSourceResourceLoader: using columns \""
+                Logger.debug(this,() -> "DataSourceResourceLoader: using columns \""
                           + keyColumn + "\", \"" + templateColumn + "\" and \""
                           + timestampColumn + "\"");
             }

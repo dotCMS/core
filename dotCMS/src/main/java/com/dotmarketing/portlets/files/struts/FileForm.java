@@ -415,7 +415,7 @@ public class FileForm extends ValidatorForm {
 	 * @param categories The categories to set
 	 */
 	public void setCategories(String[] categories) {
-        Logger.debug(this, "\n\nFileForm setCategories=" + categories.length);
+        Logger.debug(this, () -> "\n\nFileForm setCategories=" + categories.length);
 		this.categories = categories;
 	}
 

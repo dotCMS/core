@@ -224,7 +224,7 @@ public abstract class ResourceLoader
         {
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"Could not load resource '" + resourceName 
+                Logger.debug(this,() -> "Could not load resource '" + resourceName 
                         + "' from ResourceLoader " + this.getClass().getName() 
                         + ": " + e.getMessage());
             }

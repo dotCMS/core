@@ -65,7 +65,7 @@ public class EditWorkflowTaskAction extends DotPortletAction {
 		String cmd = req.getParameter(Constants.CMD);
 		String referer = req.getParameter("referer");
 		HttpServletRequest request =  ((ActionRequestImpl)req).getHttpServletRequest();
-		Logger.debug(this, "EditWorkflowTaskAction cmd=" + cmd);
+		Logger.debug(this, () -> "EditWorkflowTaskAction cmd=" + cmd);
 
 		HibernateUtil.startTransaction();
 

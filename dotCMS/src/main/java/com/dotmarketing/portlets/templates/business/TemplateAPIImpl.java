@@ -306,7 +306,7 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		if (isNew) {
 			// creates new identifier for this webasset and persists it
 			Identifier newIdentifier = com.dotmarketing.business.APILocator.getIdentifierAPI().createNew(newTemplate, destination);
-			Logger.debug(TemplateFactory.class, "Parent newIdentifier=" + newIdentifier.getId());
+			Logger.debug(TemplateFactory.class, () -> "Parent newIdentifier=" + newIdentifier.getId());
 
 			newTemplate.setIdentifier(newIdentifier.getId());
 			// persists the webasset
@@ -463,7 +463,7 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 							false);
 			for (final Container container : containersInTemplate) {
 				Logger.debug(PublishFactory.class,
-						"*****I'm a Template -- Publishing my Container Child= " + container
+						() -> "*****I'm a Template -- Publishing my Container Child= " + container
 								.getInode());
 				if (!container.isLive()) {
 					if (this.permissionAPI.doesUserHavePermission(container, PERMISSION_PUBLISH, user, false)) {

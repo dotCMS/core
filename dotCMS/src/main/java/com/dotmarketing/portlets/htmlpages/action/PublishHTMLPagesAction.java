@@ -56,7 +56,7 @@ public class PublishHTMLPagesAction extends DotPortletAction {
 	 */
 	public void processAction(ActionMapping mapping, ActionForm form, PortletConfig config, ActionRequest req, ActionResponse res) throws Exception {
 		String cmd = req.getParameter("cmd");
-		Logger.debug(this, "Running PublishHTMLPagesAction!!!! cmd=" + cmd);
+		Logger.debug(this, () -> "Running PublishHTMLPagesAction!!!! cmd=" + cmd);
 		String referer = req.getParameter("referer");
 		if ((referer != null) && (referer.length() != 0)) {
 			referer = URLDecoder.decode(referer, "UTF-8");
