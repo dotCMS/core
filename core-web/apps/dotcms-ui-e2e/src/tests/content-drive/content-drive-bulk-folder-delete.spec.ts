@@ -182,6 +182,7 @@ test.describe('Content Drive bulk folder delete', () => {
                     (response) => response.url().includes(DRIVE_SEARCH_URL) && response.ok()
                 );
                 let attempts = 0;
+                let failedListingStatus: number | undefined;
                 let resolveListedFolder: (folder: string | undefined) => void = () => undefined;
                 const listedFolder = new Promise<string | undefined>((resolve) => {
                     resolveListedFolder = resolve;
@@ -198,6 +199,14 @@ test.describe('Content Drive bulk folder delete', () => {
                                     `/${name}/${folder}`
                                 ]);
                                 const response = await route.fetch();
+                                if (!response.ok()) {
+                                    // Not a listing, so it cannot say whether the delete is running.
+                                    // The page gets the answer as it came and no further folder is
+                                    // deleted; the failure below names the status.
+                                    failedListingStatus = response.status();
+                                    await route.fulfill({ response });
+                                    break;
+                                }
                                 const body = await response.json();
                                 const running = listsRunningDelete(body, `/${name}/${folder}/`);
                                 if (running || attempts === RELOAD_CANDIDATES.length) {
@@ -223,6 +232,12 @@ test.describe('Content Drive bulk folder delete', () => {
                     type: 'delete attempts',
                     description: `${attempts} of ${RELOAD_CANDIDATES.length}`
                 });
+                if (failedListingStatus !== undefined) {
+                    throw new Error(
+                        `Precondition not met: the active listing answered HTTP ${failedListingStatus} ` +
+                            `on attempt ${attempts}, so it could not say whether the delete was running`
+                    );
+                }
                 if (folder === undefined) {
                     throw new Error(
                         `Precondition not met: each of ${attempts} deletes had finished before the ` +
