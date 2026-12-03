@@ -46,6 +46,7 @@ import com.dotmarketing.common.reindex.ReindexThread;
 import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
 import com.dotmarketing.portlets.contentlet.model.IndexPolicy;
@@ -433,6 +434,64 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
                             + describePermissions(favorite, "favorite"),
                     permissionAPI.doesUserHavePermission(favorite, PermissionAPI.PERMISSION_WRITE, owner, true));
             assertOnlyCMSOwnerRows(favorite);
+        } finally {
+
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            UserDataGen.remove(owner);
+            permissionAPI.removePermissions(contentType);
+            new ContentTypeInitializer().init();
+        }
+    }
+
+    /**
+     * Method to test: the calls the Favorite Page dialog makes through
+     * {@link WorkflowResource#fireActionDefaultSinglePart}: PUBLISH to create a favorite and to save
+     * every edit of it (title, URL, thumbnail), and DESTROY to delete it.
+     * Given Scenario: The initializer's repair has not run, and the favorite page content type
+     * passes CMS Owner and no other role to its contentlets, with READ and WRITE but not PUBLISH.
+     * A back-end user creates a favorite, renames it and changes its URL, then deletes it.
+     * ExpectedResult: Each call succeeds. Publishing an edit and destroying check PUBLISH on the
+     * favorite itself, so the favorite needs its own CMS Owner row rather than inheriting the
+     * type's grant without PUBLISH.
+     */
+    @Test
+    public void test_owner_can_edit_and_delete_a_favorite_while_the_type_passes_owner_without_publish()
+            throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final ContentType contentType = APILocator.getContentTypeAPI(APILocator.systemUser())
+                .find(ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME);
+        permissionAPI.removePermissions(contentType);
+        permissionAPI.assignPermissions(List.of(
+                new Permission(contentType.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
+                new Permission(Contentlet.class.getCanonicalName(), contentType.getPermissionId(),
+                        cmsOwner.getId(), PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_WRITE, true)),
+                contentType, APILocator.systemUser(), false);
+        CacheLocator.getPermissionCache().clearCache();
+        final User owner = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        Contentlet favorite = null;
+        try {
+
+            favorite = saveFavoriteAs(owner);
+            final String renamedUrl = "/renamed-" + System.nanoTime() + "?language_id=1";
+            final Contentlet edited = fireFavoriteAction(owner, SystemAction.PUBLISH, favorite.getInode(), Map.of(
+                    "contentType", ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME,
+                    "title", "renamed",
+                    "url", renamedUrl,
+                    "order", 1));
+            Assert.assertEquals("The edit must be saved", "renamed", edited.getTitle());
+            Assert.assertEquals("The edit must be saved", renamedUrl, edited.getStringProperty("url"));
+            Assert.assertTrue("The edit must be published", edited.isLive());
+            favorite = edited;
+
+            fireFavoriteAction(owner, SystemAction.DESTROY, favorite.getInode(), Map.of());
+            Assert.assertNull("The owner must be able to delete the favorite",
+                    APILocator.getContentletAPI().findContentletByIdentifierAnyLanguage(favorite.getIdentifier()));
+            favorite = null;
         } finally {
 
             if (null != favorite) {
@@ -1730,6 +1789,102 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: saving an existing favorite page through the contentlet API, then reading it
+     * through {@link com.dotmarketing.portlets.contentlet.business.ContentletAPI#find},
+     * {@link com.dotmarketing.portlets.contentlet.business.ContentletAPI#findContentletByIdentifier}
+     * and a content search.
+     * Given Scenario: The type passes CMS Owner to its contentlets. A published favorite with no
+     * rows of its own is on a site whose content a role may read. A user with that role reads its
+     * live version by inode and by identifier, so the contentlet cache holds that version with the
+     * site as its host. An edit of the favorite is saved, which puts it at the System Host root and
+     * leaves the live version as it was, and the favorite's reindex runs later from the queue, as
+     * it does outside the tests.
+     * ExpectedResult: Once the save's reference reset has run, the same user is refused the live
+     * version by inode and by identifier, and does not find the favorite in a content search: no
+     * lookup works out the favorite's parent from the cached copy that still names the site.
+     */
+    @Test
+    public void test_saving_a_favorite_on_a_site_drops_cached_versions_that_name_the_site() throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final ContentletAPI contentletAPI = APILocator.getContentletAPI();
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+        waitForPendingCleanupToFinish();
+
+        final Host site = new SiteDataGen().nextPersisted();
+        final Role reader = new RoleDataGen().nextPersisted();
+        final User readerUser = new UserDataGen().active(true).roles(reader).nextPersisted();
+        // the same name and settings PermissionBitFactoryImpl uses, so this is its submitter
+        final DotSubmitter referenceWriter = DotConcurrentFactory.getInstance().getSubmitter("permissionreferences",
+                new SubmitterConfigBuilder().poolSize(1).maxPoolSize(5).queueCapacity(10000).build());
+        Contentlet live = null;
+        try {
+
+            permissionAPI.assignPermissions(List.of(new Permission(Contentlet.class.getCanonicalName(),
+                    site.getPermissionId(), reader.getId(), PermissionAPI.PERMISSION_READ, true)),
+                    site, APILocator.systemUser(), false);
+            live = moveToSite(new ContentletDataGen(contentType).setPolicy(IndexPolicy.WAIT_FOR)
+                    .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                    .nextPersistedAndPublish(), site);
+            final String liveInode = live.getInode();
+            final String identifier = live.getIdentifier();
+            final long languageId = live.getLanguageId();
+            Assert.assertEquals("Before the save the reader reads the live version through its site",
+                    liveInode, contentletAPI.find(liveInode, readerUser, true).getInode());
+            Assert.assertEquals("Before the save the reader finds the live version through its site", liveInode,
+                    contentletAPI.findContentletByIdentifier(identifier, true, languageId, readerUser, true)
+                            .getInode());
+
+            final Contentlet edit = contentletAPI.checkout(liveInode, APILocator.systemUser(), false);
+            edit.setProperty("title", "edited");
+            edit.setIndexPolicy(IndexPolicy.DEFER);
+            Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", true);
+            ReindexThread.pause();
+            try {
+
+                final Contentlet working = contentletAPI.checkin(edit, APILocator.systemUser(), false);
+                Assert.assertNotEquals("The save must leave the live version as it was", liveInode,
+                        working.getInode());
+                // the save's reference reset runs on the writer after the commit
+                referenceWriter.submit(() -> { }).get(1, TimeUnit.MINUTES);
+
+                // nothing here may look up permissions on the test's own copy of the live version,
+                // which still names the site: with no reference, that lookup would write one to it
+                final Try<Contentlet> byInode = Try.of(() -> contentletAPI.find(liveInode, readerUser, true));
+                Assert.assertTrue("The reader must not read the live version by inode once the favorite left"
+                                + " its site: " + describeRead(byInode),
+                        byInode.isFailure() && byInode.getCause() instanceof DotSecurityException);
+                final Try<Contentlet> byIdentifier = Try.of(() -> contentletAPI.findContentletByIdentifier(
+                        identifier, true, languageId, readerUser, true));
+                Assert.assertTrue("The reader must not find the live version by identifier once the favorite"
+                                + " left its site: " + describeRead(byIdentifier),
+                        byIdentifier.isFailure() && byIdentifier.getCause() instanceof DotSecurityException);
+            } finally {
+
+                ReindexThread.unpause();
+                Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false);
+            }
+            final long deadline = System.currentTimeMillis() + 60_000;
+            while (APILocator.getReindexQueueAPI().recordsInQueue() > 0 && System.currentTimeMillis() < deadline) {
+                DateUtil.sleep(1000);
+            }
+            Assert.assertTrue("The reader must not find the favorite in a content search",
+                    contentletAPI.search("+contentType:" + ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME
+                            + " +identifier:" + identifier, 10, 0, null, readerUser, true).isEmpty());
+        } finally {
+
+            if (null != live) {
+                ContentletDataGen.destroy(live);
+            }
+            APILocator.getHostAPI().archive(site, APILocator.systemUser(), false);
+            APILocator.getHostAPI().delete(site, APILocator.systemUser(), false);
+            UserDataGen.remove(readerUser);
+            RoleDataGen.remove(reader, true);
+        }
+    }
+
+    /**
      * Method to test: saving a new language version of a favorite page through
      * {@link com.dotcms.content.elasticsearch.business.ESContentletAPIImpl#checkin}.
      * Given Scenario: The type passes CMS Owner to its contentlets. A favorite with no rows of its
@@ -2805,6 +2960,17 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
     }
 
     /**
+     * Describes the outcome of a read, for a failure message: the exception it ended with, or the
+     * version it returned, the host that version names and where its permissions come from.
+     */
+    private static String describeRead(final Try<Contentlet> read) throws DotDataException {
+
+        return read.isFailure() ? "refused with " + read.getCause()
+                : "read " + read.get().getInode() + " on host " + read.get().getHost() + ", "
+                        + describePermissions(read.get(), "favorite");
+    }
+
+    /**
      * Describes where a favorite's permissions come from, for a failure message: the favorite, the
      * permissions it resolves to, its own rows and its permission reference in the database.
      */
@@ -2827,8 +2993,25 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
      * with an API token for the given user and the fields the Favorite Page dialog sends, without
      * a permission list, and returns the saved contentlet.
      */
-    @SuppressWarnings("unchecked")
     private static Contentlet saveFavoriteAs(final User user) throws Exception {
+
+        return fireFavoriteAction(user, SystemAction.PUBLISH, null, Map.of(
+                "contentType", ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME,
+                "title", "favorite",
+                "url", "/favorite-" + System.nanoTime() + "?language_id=1",
+                "order", 1));
+    }
+
+    /**
+     * Fires a default workflow action on a favorite page through
+     * {@link WorkflowResource#fireActionDefaultSinglePart} with an API token for the given user, as
+     * the Favorite Page dialog does: the inode, when given, as a query parameter and the fields
+     * without a permission list. Asserts the call succeeds and returns the contentlet it saved as
+     * found again, or {@code null} when it saved none, as after a DESTROY.
+     */
+    @SuppressWarnings("unchecked")
+    private static Contentlet fireFavoriteAction(final User user, final SystemAction action, final String inode,
+            final Map<String, Object> fields) throws Exception {
 
         final MockHeaderRequest request = new MockHeaderRequest(new MockSessionRequest(
                 new MockAttributeRequest(new MockHttpRequestIntegrationTest("localhost", "/").request())
@@ -2838,16 +3021,15 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
         HttpServletRequestThreadLocal.INSTANCE.setRequest(request);
         try {
 
-            final FireActionForm form = new FireActionForm(new FireActionForm.Builder().contentlet(Map.of(
-                    "contentType", ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME,
-                    "title", "favorite",
-                    "url", "/favorite-" + System.nanoTime() + "?language_id=1",
-                    "order", 1)));
+            final FireActionForm form = new FireActionForm(new FireActionForm.Builder().contentlet(fields));
             final Response response = new WorkflowResource().fireActionDefaultSinglePart(request,
-                    new EmptyHttpResponse(), null, null, "WAIT_FOR",
+                    new EmptyHttpResponse(), inode, null, "WAIT_FOR",
                     String.valueOf(APILocator.getLanguageAPI().getDefaultLanguage().getId()),
-                    "DEFAULT", SystemAction.PUBLISH, form);
-            Assert.assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+                    "DEFAULT", action, form);
+            Assert.assertEquals(action + " must succeed", Response.Status.OK.getStatusCode(), response.getStatus());
+            if (SystemAction.DESTROY == action) {
+                return null;
+            }
             final Map<String, Object> saved =
                     (Map<String, Object>) ((ResponseEntityView<?>) response.getEntity()).getEntity();
             return APILocator.getContentletAPI().find(String.valueOf(saved.get("inode")),

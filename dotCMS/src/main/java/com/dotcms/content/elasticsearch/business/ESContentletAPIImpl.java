@@ -11620,11 +11620,12 @@ public class ESContentletAPIImpl implements ContentletAPI {
     /**
      * Keeps a favorite page that has no rows of its own from inheriting another role's access from
      * its content type. When the type passes CMS Owner and no other role to its contentlets, with
-     * at least READ and WRITE, the favorite inherits from it. Otherwise the type passes nothing, and
-     * the favorite would inherit from the System Host, or passes another role too, or passes CMS
-     * Owner without READ or WRITE, so the owner could not read or edit the favorite; these are
-     * states the type can be in when {@code DO_DEFAULT_PAGE_PERMISSIONS=false} turns the favorite
-     * page permission repair off.
+     * at least READ, WRITE and PUBLISH, the favorite inherits from it. Otherwise the type passes
+     * nothing, and the favorite would inherit from the System Host, or passes another role too, or
+     * passes CMS Owner without one of those bits, so the owner could not read the favorite, edit it,
+     * or publish an edit and delete it, which the Favorite Page dialog does on every save and
+     * delete; these are states the type can be in when {@code DO_DEFAULT_PAGE_PERMISSIONS=false}
+     * turns the favorite page permission repair off.
      * The favorite then gets its own CMS Owner row, with the bits the repair gives CMS Owner on the
      * type. The row is written directly in the saving transaction, as the repair writes favorite
      * rows, rather than through {@link PermissionAPI#save}, which first reads the favorite's
@@ -11648,11 +11649,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
         final List<Permission> passed = null == inheritable ? List.of() : inheritable.stream()
                 .filter(permission -> Contentlet.class.getCanonicalName().equals(permission.getType()))
                 .collect(Collectors.toList());
-        final int readWrite = PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_WRITE;
+        // publishing an edit and destroying check PUBLISH on the favorite itself; only a brand
+        // new favorite falls back to the type's own CMS Owner PUBLISH row
+        final int ownerBits = PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_WRITE
+                | PermissionAPI.PERMISSION_PUBLISH;
         final boolean typePassesOwnerOnly = !passed.isEmpty()
                 && passed.stream().allMatch(permission -> cmsOwner.getId().equals(permission.getRoleId()))
                 && (passed.stream().mapToInt(Permission::getPermission).reduce(0, (a, b) -> a | b)
-                        & readWrite) == readWrite;
+                        & ownerBits) == ownerBits;
         if (!typePassesOwnerOnly && new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
                 .addParam(favorite.getPermissionId()).getInt("total") == 0) {
             new DotConnect().executeUpdate("insert into permission (id, permission_type, inode_id, roleid, permission)"
@@ -11669,22 +11673,35 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
     /**
      * Runs once the save of an existing favorite page has committed, and drops what was worked out
-     * from where the favorite inherited its permissions before the save. Read decisions cached
-     * for its versions, such as its unchanged live version, are flushed at once. Its permission
-     * reference is then reset again on this node's permission reference writer, behind any
-     * reference write queued before the commit, such as the one a permission check during the save
-     * computed from the site the favorite was on; the read decisions cached in between are
-     * flushed after that. Failures are logged rather than thrown, since the save has already
-     * committed.
+     * from where the favorite inherited its permissions before the save. Its versions cached in
+     * the contentlet cache, such as its unchanged live version, still name the site and folder it
+     * had when they were loaded, and a permission lookup that finds no permission reference works
+     * out the favorite's parent from the version it is given; so they are evicted, and the read
+     * decisions cached for them are flushed, at once. Its permission reference is then reset again
+     * on this node's permission reference writer, behind any reference write queued before the
+     * commit, such as the one a permission check during the save computed from the site the
+     * favorite was on; the versions cached and the read decisions made in between, from data read
+     * before the commit, are dropped again after that. Failures are logged rather than thrown,
+     * since the save has already committed.
      *
      * @param favorite the favorite page just saved
      */
     private void dropStaleFavoritePermissions(final Contentlet favorite) {
 
+        final List<String> versions = Try.of(() -> new DotConnect()
+                        .setSQL("select inode from contentlet where identifier = ?")
+                        .addParam(favorite.getIdentifier()).loadObjectResults().stream()
+                        .map(row -> String.valueOf(row.get("inode"))).collect(Collectors.toList()))
+                .onFailure(e -> Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not list the versions of"
+                        + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e))
+                .getOrElse(List.of(favorite.getInode()));
+        final ContentletCache contentletCache = CacheLocator.getContentletCache();
+        versions.forEach(contentletCache::remove);
         CacheLocator.getPermissionCache().flushShortTermCache();
         try {
 
             PermissionBitFactoryImpl.submitAfterQueuedReferenceWrites(() -> {
+                versions.forEach(contentletCache::remove);
                 try {
 
                     permissionAPI.resetPermissionReferences(favorite);
