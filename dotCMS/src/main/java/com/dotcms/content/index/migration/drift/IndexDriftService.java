@@ -21,9 +21,10 @@ import java.util.function.UnaryOperator;
  * cursor, and repeats iterations of the page step and then the reverse step until it has
  * {@code limit} rows, the walk ends, or the call's deadline is reached.
  *
- * <p>Each iteration reads at most one window in each direction. The deadline is checked between
- * iterations, never by interrupting one, and every call makes at least one iteration so that a walk
- * always moves forward.</p>
+ * <p>Each iteration reads at most one window in each direction. The call's {@link DriftBudget} is
+ * consulted before every statement and every OpenSearch request; once the first step has finished,
+ * work refused past the deadline ends the call at the last finished step, with its rows and a cursor
+ * that resumes there. The first step is never refused, so a walk always moves forward.</p>
  */
 public class IndexDriftService {
 
