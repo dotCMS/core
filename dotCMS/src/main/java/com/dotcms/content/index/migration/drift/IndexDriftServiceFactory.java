@@ -52,9 +52,9 @@ public final class IndexDriftServiceFactory {
                 name -> indexExists(client, name),
                 () -> fullReindexInProgress(
                         () -> APILocator.getContentletIndexAPI().isInFullReindex(),
-                        e -> Logger.warn(IndexDriftServiceFactory.class,
+                        e -> Logger.warnAndDebug(IndexDriftServiceFactory.class,
                                 "Could not check whether a full reindex is running; the drift page"
-                                        + " omits that notice: " + e.getMessage())),
+                                        + " omits that notice", e)),
                 new DriftPageStep(database, index),
                 new DriftReverseStep(database, index),
                 new JournalAnnotation(database)::annotate,
