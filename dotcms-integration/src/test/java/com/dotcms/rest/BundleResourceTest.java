@@ -565,8 +565,15 @@ public class BundleResourceTest {
      * Creates a non-admin back-end user with the Publishing Queue in their layout.
      */
     private static User newPublishingQueueUser() throws Exception {
+        return newUserWithPortlet(PortletID.PUBLISHING_QUEUE);
+    }
+
+    /**
+     * Creates a non-admin back-end user with only the given portlet in their layout.
+     */
+    private static User newUserWithPortlet(final PortletID portlet) throws Exception {
         final Layout layout = new LayoutDataGen().name("publishing-queue-" + System.nanoTime())
-                .portletIds(PortletID.PUBLISHING_QUEUE.toString()).nextPersisted();
+                .portletIds(portlet.toString()).nextPersisted();
         createdLayouts.add(layout);
         final User user = newBackendUser();
         APILocator.getRoleAPI().addLayoutToRole(layout, APILocator.getRoleAPI().getUserRole(user));
@@ -770,6 +777,97 @@ public class BundleResourceTest {
 
         final Response resp = bundleResource.downloadBundle(mockRequestFor(owner), response,
                 bundle.getId());
+
+        assertEquals(Status.OK.getStatusCode(), resp.getStatus());
+    }
+
+    /**
+     * Given: a generated bundle that has not been sent, owned by a back-end user who has only the
+     *        new Publishing Queue portlet
+     * When:  the owner downloads it
+     * Then:  200
+     */
+    @Test
+    public void test_downloadBundle_ownUnsentBundle_newPublishingQueueOnly_isAllowed() throws Exception {
+        final User owner = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final Bundle bundle = newUnsentBundle(owner);
+        createFilter();
+        try {
+            bundle.setOperation(PushPublisherConfig.Operation.PUBLISH.ordinal());
+            APILocator.getBundleAPI().generateTarGzipBundleFile(bundle);
+        } finally {
+            PublisherAPIImpl.class.cast(APILocator.getPublisherAPI()).clearFilterDescriptorList();
+        }
+
+        final Response resp = bundleResource.downloadBundle(mockRequestFor(owner), response,
+                bundle.getId());
+
+        assertEquals(Status.OK.getStatusCode(), resp.getStatus());
+    }
+
+    /**
+     * Given: a bundle that has not been sent, owned by one user
+     * When:  another back-end user who has only the new Publishing Queue portlet downloads it
+     * Then:  403, from the owner check
+     */
+    @Test
+    public void test_downloadBundle_unsentBundleOfAnotherUser_newPublishingQueueOnly_isForbidden() throws Exception {
+        final Bundle bundle = newUnsentBundle(newBackendUser());
+        final User otherUser = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+
+        final Response resp = bundleResource.downloadBundle(mockRequestFor(otherUser), response,
+                bundle.getId());
+
+        assertEquals(Status.FORBIDDEN.getStatusCode(), resp.getStatus());
+    }
+
+    /**
+     * Given: a back-end user who has only the new Publishing Queue portlet
+     * When:  they post an upload with no files to the synchronous upload endpoint
+     * Then:  200, so the portlet check lets them reach the upload
+     */
+    @Test
+    public void test_uploadBundleSync_newPublishingQueueOnly_isAccepted() throws Exception {
+        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final FormDataMultiPart multipart = mock(FormDataMultiPart.class);
+        when(multipart.getBodyParts()).thenReturn(list());
+
+        final Response resp = bundleResource.uploadBundleSync(mockRequestFor(user), response,
+                multipart);
+
+        assertEquals(Status.OK.getStatusCode(), resp.getStatus());
+    }
+
+    /**
+     * Given: a back-end user with neither Publishing Queue portlet
+     * When:  they post an upload to the synchronous upload endpoint
+     * Then:  the request is refused because a Publishing Queue portlet is required
+     */
+    @Test
+    public void test_uploadBundleSync_userWithoutPublishingQueue_isRejected() throws Exception {
+        final User user = newBackendUser();
+        final FormDataMultiPart multipart = mock(FormDataMultiPart.class);
+        when(multipart.getBodyParts()).thenReturn(list());
+
+        assertThrows(SecurityException.class, () -> bundleResource.uploadBundleSync(
+                mockRequestFor(user), response, multipart));
+    }
+
+    /**
+     * Given: a bundle that has not been sent, owned by a back-end user who has only the new
+     *        Publishing Queue portlet
+     * When:  the owner deletes it by id
+     * Then:  200, and the bundle is reported as found for deletion
+     */
+    @Test
+    public void test_deleteBundlesByIdentifiers_newPublishingQueueOnly_isAccepted() throws Exception {
+        final User owner = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final Bundle bundle = newUnsentBundle(owner);
+        final DeleteBundlesByIdentifierForm form = new DeleteBundlesByIdentifierForm.Builder()
+                .identifiers(list(bundle.getId())).build();
+
+        final Response resp = bundleResource.deleteBundlesByIdentifiers(mockRequestFor(owner),
+                response, form);
 
         assertEquals(Status.OK.getStatusCode(), resp.getStatus());
     }
