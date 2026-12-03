@@ -1,11 +1,14 @@
 package com.dotcms.rest.api.v1.scheduler;
 
 import com.dotcms.enterprise.linkchecker.LinkCheckerJob;
+import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.rest.ErrorEntity;
+import com.dotcms.rest.ResponseEntityBooleanView;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.quartz.CronScheduledTask;
 import com.dotmarketing.quartz.JobNotFoundException;
@@ -48,6 +51,7 @@ import java.util.Set;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.Consumes;
+import javax.ws.rs.DELETE;
 import javax.ws.rs.POST;
 import javax.ws.rs.PUT;
 import javax.ws.rs.Path;
@@ -63,10 +67,11 @@ import org.quartz.ObjectAlreadyExistsException;
 import org.quartz.SchedulerException;
 
 /**
- * Saves the jobs people schedule from the Scheduler portlet, in its {@code User Job} group. The
- * caller needs the Scheduler portlet. A job class must come from the list the Scheduler form offers
- * ({@link SchedulerJobLocator#getJobClassess()}) and not be one of {@link #ADMIN_ONLY_CLASSES}, unless
- * the caller is a CMS Administrator.
+ * Saves and deletes the jobs people schedule from the Scheduler portlet, in its {@code User Job}
+ * group. The caller needs the Scheduler portlet. A job class must come from the list the Scheduler
+ * form offers ({@link SchedulerJobLocator#getJobClassess()}) and not be one of
+ * {@link #ADMIN_ONLY_CLASSES}, unless the caller is a CMS Administrator; deleting a job follows the
+ * same rule for the job's stored class.
  */
 @Path("/v1/scheduler/jobs")
 @Tag(name = "Scheduler", description = "Jobs scheduled from the Scheduler portlet")
@@ -94,9 +99,7 @@ public class SchedulerJobResource {
      *     <li>{@link BinaryCleanupJob} empties the whole trash folder each time it runs, including files
      *     moved there a moment earlier, besides removing temporary files past their configured age.</li>
      * </ul>
-     * The other listed classes cannot run, so saving them is refused with 400 for every user:
-     * {@link com.dotmarketing.quartz.DotJob} is abstract, and {@code TrashCleanupJob},
-     * {@code WebDavCleanupJob} and {@code WebFormsMailExcelJob} no longer exist.
+     * That is every class on the list, so in practice only CMS Administrators can schedule a job.
      */
     public static final Set<String> ADMIN_ONLY_CLASSES = Set.of(
             BinaryCleanupJob.class.getName(),
@@ -151,8 +154,9 @@ public class SchedulerJobResource {
                     + "job (ContentImportThread), whose parameters are file paths on the server, "
                     + "BinaryCleanupJob, which empties the whole trash folder, and "
                     + "ContentFromEmailJob, LinkCheckerJob, UsersToDeleteThread, CascadePermissionsJob "
-                    + "and ResetPermissionsJob, which act as the system user. The job records the user "
-                    + "who saved it, and the content import job runs as that user.",
+                    + "and ResetPermissionsJob, which act as the system user. Every class on that list "
+                    + "is one of these, so in practice only CMS Administrators can schedule a job. "
+                    + "The job records the user who saved it, and the content import job runs as that user.",
             responses = {
                     @ApiResponse(responseCode = "200", description = "Job scheduled",
                             content = @Content(mediaType = "application/json",
@@ -253,6 +257,107 @@ public class SchedulerJobResource {
         return save(jobName, form, user, QuartzUtils.SaveMode.UPDATE_ONLY);
     }
 
+    /**
+     * Deletes a job in the {@code User Job} group, with its triggers. The caller needs the Scheduler
+     * portlet, and must be a CMS Administrator unless the job's stored class is one a user who is not
+     * an administrator may schedule. The class is read from the job table rather than loaded, so a
+     * job whose class no longer exists can be judged (it is outside the list, so it needs an
+     * administrator) and deleted.
+     *
+     * @param request  the HTTP request
+     * @param response the HTTP response
+     * @param jobName  the name of the job to delete
+     * @return {@code true} once the job is deleted
+     * @throws DotDataException when the job or the caller's roles cannot be read
+     */
+    @DELETE
+    @NoCache
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(
+            operationId = "deleteSchedulerJob",
+            summary = "Delete a scheduled job",
+            description = "Deletes a job in the Scheduler portlet's User Job group, with its triggers. "
+                    + "The job is named in the jobName query parameter. The caller needs the Scheduler "
+                    + "portlet, and must be a CMS Administrator unless the job's class is one that users "
+                    + "who are not administrators may schedule; a job whose class no longer exists needs "
+                    + "an administrator, and can be deleted. Jobs in other groups are not deleted here.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Job deleted",
+                            content = @Content(mediaType = "application/json",
+                                    schema = @Schema(implementation = ResponseEntityBooleanView.class))),
+                    @ApiResponse(responseCode = "401", description = "Not authenticated as a back-end "
+                            + "user, or the user lacks the Scheduler portlet",
+                            content = @Content(mediaType = "application/json")),
+                    @ApiResponse(responseCode = "403", description = "The caller is not a CMS "
+                            + "Administrator and the job's class needs one",
+                            content = @Content(mediaType = "application/json")),
+                    @ApiResponse(responseCode = "404", description = "No job with this name in the User Job group",
+                            content = @Content(mediaType = "application/json"))
+            })
+    public ResponseEntityBooleanView deleteJob(
+            @Context final HttpServletRequest request,
+            @Context final HttpServletResponse response,
+            @Parameter(description = "The name of the job to delete", required = true)
+            @QueryParam("jobName") final String jobName) throws DotDataException {
+
+        final User user = init(request, response);
+        final String javaClass = UtilMethods.isSet(jobName) ? storedJavaClass(jobName) : null;
+        if (javaClass == null) {
+            throw refused(Response.Status.NOT_FOUND, user, "message.Scheduler.jobNotFound");
+        }
+        if (!mayUseClass(javaClass, user)) {
+            throw refused(Response.Status.FORBIDDEN, user, "message.Scheduler.deleteNotAllowed");
+        }
+        final boolean removed;
+        try {
+            removed = QuartzUtils.removeJobAndTriggers(jobName, USER_JOB_GROUP);
+        } catch (final SchedulerException e) {
+            // The cause can carry database details, so it goes to the log and not the response
+            Logger.error(SchedulerJobResource.class, "Unable to delete the job " + jobName, e);
+            throw refused(Response.Status.INTERNAL_SERVER_ERROR, user, "message.Scheduler.deleteFailed");
+        }
+        if (!removed) {
+            // Another request deleted the job after this one read it
+            throw refused(Response.Status.NOT_FOUND, user, "message.Scheduler.jobNotFound");
+        }
+        Logger.info(SchedulerJobResource.class,
+                "User " + user.getUserId() + " deleted the Scheduler job " + jobName);
+        return new ResponseEntityBooleanView(true);
+    }
+
+    /**
+     * Reads the class name stored for a job in the User Job group from the job table, without
+     * loading the class, so a job whose class no longer exists can still be judged.
+     *
+     * @param jobName the job's name
+     * @return the stored class name, or {@code null} when the group has no job with this name
+     * @throws DotDataException when the job table cannot be read
+     */
+    @CloseDBIfOpened
+    static String storedJavaClass(final String jobName) throws DotDataException {
+        final List<Map<String, Object>> rows = new DotConnect()
+                .setSQL("SELECT job_class_name FROM qrtz_excl_job_details WHERE job_name = ? AND job_group = ?")
+                .addParam(jobName)
+                .addParam(USER_JOB_GROUP)
+                .loadObjectResults();
+        return rows.isEmpty() ? null : (String) rows.get(0).get("job_class_name");
+    }
+
+    /**
+     * Tells whether the user may save or delete a job of this class: a class on the Scheduler form's
+     * list that is not in {@link #ADMIN_ONLY_CLASSES} is open to every Scheduler user, and any other
+     * class needs a CMS Administrator.
+     *
+     * @param javaClass the job's class name
+     * @param user      the caller
+     * @return {@code true} when the user may save or delete the job
+     * @throws DotDataException when the caller's roles cannot be read
+     */
+    private static boolean mayUseClass(final String javaClass, final User user) throws DotDataException {
+        return (SchedulerJobLocator.getJobClassess().contains(javaClass) && !ADMIN_ONLY_CLASSES.contains(javaClass))
+                || APILocator.getUserAPI().isCMSAdmin(user);
+    }
+
     private User init(final HttpServletRequest request, final HttpServletResponse response) {
         return new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
@@ -293,8 +398,9 @@ public class SchedulerJobResource {
      * @param mode       {@link QuartzUtils.SaveMode#CREATE_ONLY} to only create a new job: a job that
      *                   already has this name, even one created after the caller checked, is left as
      *                   it was and the save answers 409; {@link QuartzUtils.SaveMode#UPDATE_ONLY} to
-     *                   only save over an existing job: a job deleted after the caller checked is not
-     *                   created again and the save answers 404
+     *                   only save over an existing job: when the job's row is gone by the time the
+     *                   save writes it, for example because a delete removed it after the caller
+     *                   checked, nothing is created and the save answers 404
      * @return the saved job
      * @throws DotDataException when the caller's roles cannot be read
      */
@@ -304,9 +410,7 @@ public class SchedulerJobResource {
         if (form == null || !UtilMethods.isSet(form.javaClass())) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJavaClass");
         }
-        final boolean openToSchedulerUsers = SchedulerJobLocator.getJobClassess().contains(form.javaClass())
-                && !ADMIN_ONLY_CLASSES.contains(form.javaClass());
-        if (!openToSchedulerUsers && !APILocator.getUserAPI().isCMSAdmin(user)) {
+        if (!mayUseClass(form.javaClass(), user)) {
             throw refused(Response.Status.FORBIDDEN, user, "message.Scheduler.javaClassNotAllowed");
         }
         // Longer values do not fit Quartz's columns, and the database would refuse them with a 500

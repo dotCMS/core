@@ -489,15 +489,17 @@ public class QuartzUtils {
 		CREATE_OR_UPDATE,
 		/** Only create the job: an existing one, even one stored a moment earlier, is left as it was. */
 		CREATE_ONLY,
-		/** Only save over an existing job: a missing one, even one deleted a moment earlier, is not created. */
+		/** Only save over an existing job: the job's row is updated, never inserted, so a missing job is not created. */
 		UPDATE_ONLY
 	}
 
 	/**
 	 * Schedules the given job as {@link #scheduleTask(ScheduledTask)} does, limited by the mode.
 	 * In {@link SaveMode#CREATE_ONLY} the job and its trigger are stored in one insert-only call. In
-	 * {@link SaveMode#UPDATE_ONLY} the job is saved only if it still exists inside the transaction
-	 * that replaces it, so a job deleted by another request is not created again.
+	 * {@link SaveMode#UPDATE_ONLY} the job's stored row is updated, never inserted, in the
+	 * transaction that also replaces its trigger. When a delete running at the same time removes
+	 * the row first, nothing is saved; when this save updates the row first, the delete cannot
+	 * remove the job until this save commits, and then fails because the job has a trigger again.
 	 *
 	 * @param job the job to save
 	 * @param mode whether the job may be created, updated, or either
@@ -560,7 +562,7 @@ public class QuartzUtils {
 			scheduler.scheduleJob(jobDetail, trigger);
 		} else {
 			// Saves the job and replaces or adds its trigger in one transaction; in update-only mode
-			// that transaction also checks the job still exists
+			// the job's row is only updated, so a job deleted meanwhile is not inserted again
 			trigger.validate();
 			DotJobStore.getInstance().replaceJobAndTrigger(jobDetail, trigger, mode == SaveMode.UPDATE_ONLY);
 		}
@@ -677,6 +679,21 @@ public class QuartzUtils {
 	public static boolean removeSequentialJob(final String jobName, final String jobGroup) throws SchedulerException {
 		final Scheduler scheduler = getScheduler();
 		return removeJob(jobName, jobGroup, scheduler);
+	}
+
+	/**
+	 * Removes a job and its triggers without loading the job's class, so a job whose class no
+	 * longer exists (for example after an upgrade removed it) can be removed too;
+	 * {@link #removeJob(String, String)} cannot remove such a job while it has a trigger. See
+	 * {@link DotJobStore#removeJobAndTriggers(String, String)}.
+	 *
+	 * @param jobName  the job's name
+	 * @param jobGroup the job's group
+	 * @return {@code true} when the job existed and was removed, {@code false} when there was no such job
+	 * @throws SchedulerException when the job cannot be removed; nothing is removed
+	 */
+	public static boolean removeJobAndTriggers(final String jobName, final String jobGroup) throws SchedulerException {
+		return DotJobStore.getInstance().removeJobAndTriggers(jobName, jobGroup);
 	}
 
 	/**

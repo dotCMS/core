@@ -1824,7 +1824,8 @@ public class MaintenanceResource implements Serializable {
 
         final boolean removed;
         try {
-            removed = QuartzUtils.removeJob(name, group);
+            // Removes errored jobs too: Quartz's own delete fails when the job's class is gone
+            removed = QuartzUtils.removeJobAndTriggers(name, group);
         } catch (Exception e) {
             Logger.error(this, "Failed to delete Quartz job name=" + name + " group=" + group
                     + ": " + e.getMessage(), e);

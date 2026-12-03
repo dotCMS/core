@@ -16,16 +16,13 @@
 		schedulerForm = (SchedulerForm) request.getAttribute("SchedulerForm");
 	}
 
-	java.util.Hashtable params = new java.util.Hashtable();
-	params.put("struts_action", new String [] {"/ext/scheduler/view_schedulers"} );
-
-	String referrer = com.dotmarketing.util.PortletURLUtil.getRenderURL(request, com.dotcms.repackage.javax.portlet.WindowState.MAXIMIZED.toString(), params);
-
 	// Only offer the classes the user may save: the REST endpoint refuses the admin-only ones
 	final boolean isCMSAdmin = com.dotmarketing.business.APILocator.getUserAPI().isCMSAdmin(user);
 	List<String> listJobClasses = SchedulerJobLocator.getJobClassess().stream()
 			.filter(c -> isCMSAdmin || !SchedulerJobResource.ADMIN_ONLY_CLASSES.contains(c))
 			.collect(java.util.stream.Collectors.toList());
+	// Every listed class needs a CMS Administrator, so other users can view jobs but not save them
+	final boolean canSchedule = !listJobClasses.isEmpty();
 
 %>
 
@@ -113,19 +110,29 @@ function cancelEdit() {
 }
 
 
+// Deletes the job through the scheduler REST endpoint, then returns to the list of user jobs
 function deleteSchedule(form) {
 	// A save still in flight could recreate the job after the delete, so wait for it to finish
 	if (form.dataset.saving === 'true') {
 		return;
 	}
 	if(confirm('<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "message.Scheduler.confirm.delete")) %>')){
-		form.<portlet:namespace />cmd.value = '<%=Constants.DELETE%>';
-		form.<portlet:namespace />redirect.value = '<%= referrer %>';
-		form.referrer.value = '<%= referrer %>';
-		form.action = '<portlet:actionURL><portlet:param name="struts_action" value="/ext/scheduler/edit_scheduler" /></portlet:actionURL>';
-		// Blocks Save while the delete is on its way, for the same reason
+		// Blocks Save, and a second Delete, while the delete is on its way
 		form.dataset.saving = 'true';
-		submitForm(form);
+		fetch('/api/v1/scheduler/jobs?' + new URLSearchParams({jobName: form['jobName'].value}), {
+			method: 'DELETE'
+		}).then(async (response) => {
+			if (response.ok) {
+				self.location = '<portlet:renderURL windowState="<%= WindowState.MAXIMIZED.toString() %>"><portlet:param name="struts_action" value="/ext/scheduler/view_schedulers" /><portlet:param name="group" value="user_jobs" /></portlet:renderURL>';
+				return;
+			}
+			const body = await response.json().catch(() => ({}));
+			delete form.dataset.saving;
+			showDotCMSErrorMessage((body.errors && body.errors.length) ? body.errors[0].message : response.statusText);
+		}).catch((error) => {
+			delete form.dataset.saving;
+			showDotCMSErrorMessage(String(error));
+		});
 	}
 }
 	 function validate() {
@@ -166,10 +173,10 @@ function deleteSchedule(form) {
 
 	<div  id="mainTabContainer"  dolayout="false" dojoType="dijit.layout.TabContainer">
 		  <div id="main" class="aligncenter" dojoType="dijit.layout.ContentPane" title="<%= LanguageUtil.get(pageContext, "Main") %>">
-			<input name="<portlet:namespace /><%= Constants.CMD %>" type="hidden" value="">
-			<input name="<portlet:namespace />redirect" type="hidden" value="">
-			<input name="referrer" type="hidden" value="">
 			<input type="hidden" name="jobGroup" id="jobGroup" value="User Job">
+			<% if (!canSchedule) { %>
+				<div class="callOutBox2"><%= LanguageUtil.get(pageContext, "message.Scheduler.adminRequired") %></div>
+			<% } %>
 			<dl>
 					<dt>
 						<b><%= LanguageUtil.get(pageContext, "Job-Name") %>:</b>
@@ -382,7 +389,9 @@ function deleteSchedule(form) {
 						<b><%= LanguageUtil.get(pageContext, "Class-to-be-executed") %>:</b>
 					</dt>
 					<dd>
-						<%if ((schedulerForm.getJobGroup() == null) || (schedulerForm.getJobGroup().equals("User Job"))) {%>
+						<%if (!canSchedule) {%>
+							<%= Xss.encodeForHTML(UtilMethods.isSet(schedulerForm.getJavaClass()) ? schedulerForm.getJavaClass() : "") %>
+						<%} else if ((schedulerForm.getJobGroup() == null) || (schedulerForm.getJobGroup().equals("User Job"))) {%>
 							<select id="javaClass" name="javaClass" dojoType="dijit.form.ComboBox" required="true" value="<%= UtilMethods.isSet(schedulerForm.getJavaClass()) ? schedulerForm.getJavaClass() : "" %>" style="width: 300px;">
 								 <% for(String c : listJobClasses){ %>
 									<option><%= c %></option>
@@ -481,7 +490,7 @@ function deleteSchedule(form) {
 	if ((schedulerForm.getJobGroup() == null) || (schedulerForm.getJobGroup().equals("User Job"))) {
 %>
 	<div class="buttonRow">
-	<% if ((schedulerForm != null) && (UtilMethods.isSet(schedulerForm.getJobGroup()))) { %>
+	<% if (canSchedule && (schedulerForm != null) && (UtilMethods.isSet(schedulerForm.getJobGroup()))) { %>
 		<button dojoType="dijit.form.Button" onClick="deleteSchedule(document.getElementById('fm'))" iconClass="deleteIcon">
 			<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Delete")) %>
 		</button>
@@ -489,9 +498,11 @@ function deleteSchedule(form) {
 		<button dojoType="dijit.form.Button"  onClick="cancelEdit();return false;" iconClass="cancelIcon">
 			<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Cancel")) %>
 		</button>
+	<% if (canSchedule) { %>
 		<button dojoType="dijit.form.Button" onClick="submitfm(document.getElementById('fm'))" iconClass="saveIcon">
 			<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Save")) %>
 		</button>
+	<% } %>
 	</div>
 <%
 	}

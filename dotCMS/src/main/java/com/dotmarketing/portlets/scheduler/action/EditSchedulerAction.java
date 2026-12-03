@@ -6,7 +6,6 @@ import com.dotcms.repackage.javax.portlet.PortletConfig;
 import com.dotcms.repackage.org.apache.struts.action.ActionForm;
 import com.dotcms.repackage.org.apache.struts.action.ActionMapping;
 import com.dotmarketing.business.APILocator;
-import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.portal.struts.DotPortletAction;
 import com.dotmarketing.portlets.scheduler.struts.SchedulerForm;
 import com.dotmarketing.quartz.CronScheduledTask;
@@ -14,10 +13,8 @@ import com.dotmarketing.quartz.QuartzUtils;
 import com.dotmarketing.quartz.ScheduledTask;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
-import com.liferay.portal.model.User;
 import com.liferay.portal.util.Constants;
 import com.liferay.util.servlet.SessionMessages;
-import java.net.URLDecoder;
 import java.text.SimpleDateFormat;
 import java.util.HashMap;
 import java.util.Map;
@@ -34,15 +31,15 @@ public class EditSchedulerAction extends DotPortletAction {
 	static final String SCHEDULED_BY_ATTRIBUTE = "scheduledByUserName";
 
 	/**
-	 * Deletes a job ({@code cmd=delete}) or loads one into the edit form ({@code cmd=edit}), then shows
-	 * the edit form. Saving a job is done by {@link com.dotcms.rest.api.v1.scheduler.SchedulerJobResource}.
+	 * Loads a job into the edit form ({@code cmd=edit}), then shows the edit form. Saving and
+	 * deleting a job are done by {@link com.dotcms.rest.api.v1.scheduler.SchedulerJobResource}.
 	 *
 	 * @param mapping the Struts mapping
 	 * @param form    the {@link SchedulerForm} naming the job
 	 * @param config  the portlet configuration
 	 * @param req     the request
 	 * @param res     the response
-	 * @throws Exception if the job cannot be read or deleted
+	 * @throws Exception if the job cannot be read
 	 */
 	@Override
 	public void processAction(ActionMapping mapping, ActionForm form, PortletConfig config, ActionRequest req, ActionResponse res)
@@ -51,9 +48,6 @@ public class EditSchedulerAction extends DotPortletAction {
 		String cmd = req.getParameter(Constants.CMD);
         Logger.debug(this, "Inside EditSchedulerAction cmd=" + cmd);
 
-		//get the user
-		User user = _getUser(req);
-		
 		CronScheduledTask scheduler = null;
 		
 		try {
@@ -62,32 +56,6 @@ public class EditSchedulerAction extends DotPortletAction {
 		}
 		catch (Exception ae) {
 			_handleException(ae, req);
-		}
-
-		/*
-		 * deleting the list, return to listing page. Jobs are saved through
-		 * SchedulerJobResource (/api/v1/scheduler/jobs), not through this action.
-		 */
-		if ((cmd != null) && cmd.equals(Constants.DELETE)) {
-			try {
-		        Logger.debug(this, "I'm deleting the scheduler");
-				_deleteScheduler(req, res, config, form,user);
-
-			}
-			catch (Exception ae) {
-				try{
-					_forceTodDeleteScheduler(req, res, config, form,user);
-				}catch(Exception a){
-					_handleException(a, req);
-				}
-			}
-			
-			String redirect = req.getParameter("referrer");
-			if (UtilMethods.isSet(redirect)) {
-				redirect = URLDecoder.decode(redirect, "UTF-8");
-				_sendToReferral(req, res, redirect);
-				return;
-			}
 		}
 
 		/*
@@ -173,44 +141,6 @@ public class EditSchedulerAction extends DotPortletAction {
 		req.setAttribute(SCHEDULED_BY_ATTRIBUTE, name);
 	}
 
-	private void _deleteScheduler(ActionRequest req, ActionResponse res, PortletConfig config, ActionForm form , User user) throws Exception {
-		SchedulerForm schedulerForm = (SchedulerForm) form;
-		
-		if (UtilMethods.isSet(schedulerForm.getJobGroup()))
-			QuartzUtils.removeJob(schedulerForm.getJobName(), schedulerForm.getJobGroup());
-		else
-			QuartzUtils.removeJob(req.getParameter("name"), req.getParameter("group"));
-		
-		SessionMessages.add(req, "message", "message.Scheduler.delete");
-	}
-	
-	/**
-	 * This method force the job deletion when the job class is not found
-	 */
-	private String update_class_to_delete = "update qrtz_excl_job_details set job_class_name=? where job_name=? and job_group=?";
-	private void _forceTodDeleteScheduler(ActionRequest req, ActionResponse res, PortletConfig config, ActionForm form , User user) throws Exception {
-		SchedulerForm schedulerForm = (SchedulerForm) form;
-		if (UtilMethods.isSet(schedulerForm.getJobGroup())){
-			DotConnect dc = new DotConnect();
-			dc.setSQL(update_class_to_delete);
-			dc.addParam("com.dotmarketing.quartz.job.TimeMachineJob");
-			dc.addParam(schedulerForm.getJobName());
-			dc.addParam(schedulerForm.getJobGroup());
-			dc.loadResult();
-			
-			QuartzUtils.removeJob(schedulerForm.getJobName(), schedulerForm.getJobGroup());
-		}else{
-			DotConnect dc = new DotConnect();
-			dc.setSQL(update_class_to_delete);
-			dc.addParam("com.dotmarketing.quartz.job.TimeMachineJob");
-			dc.addParam(req.getParameter("name"));
-			dc.addParam(req.getParameter("group"));
-			dc.loadResult();
-			
-			QuartzUtils.removeJob(req.getParameter("name"), req.getParameter("group"));
-		}
-		SessionMessages.add(req, "message", "message.Scheduler.delete");
-	}
 	private void _populateForm(ActionForm form, CronScheduledTask scheduler) {
 		try {
 			BeanUtils.copyProperties(form, scheduler);

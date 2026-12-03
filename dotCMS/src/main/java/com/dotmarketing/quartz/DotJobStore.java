@@ -9,6 +9,7 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
 import com.microsoft.sqlserver.jdbc.ISQLServerConnection;
 import com.rainerhahnekamp.sneakythrow.Sneaky;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import javax.sql.DataSource;
@@ -19,12 +20,14 @@ import org.quartz.SchedulerConfigException;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
 import org.quartz.core.SchedulingContext;
+import org.quartz.impl.jdbcjobstore.DriverDelegate;
 import org.quartz.impl.jdbcjobstore.JobStoreCMT;
 import org.quartz.impl.jdbcjobstore.UpdateLockRowSemaphore;
 import org.quartz.spi.ClassLoadHelper;
 import org.quartz.spi.SchedulerSignaler;
 import org.quartz.utils.ConnectionProvider;
 import org.quartz.utils.DBConnectionManager;
+import org.quartz.utils.Key;
 
 /**
  *
@@ -69,9 +72,9 @@ public class DotJobStore extends JobStoreCMT {
 	 *
 	 * @param job        the job to save, replacing the stored one of the same name and group
 	 * @param trigger    the trigger that fires the job; its first fire time must already be computed
-	 * @param updateOnly {@code true} to save only if the job still exists when the transaction runs,
-	 *                   so a job another request deleted is not created again
-	 * @throws JobNotFoundException    when {@code updateOnly} is set and the job no longer exists
+	 * @param updateOnly {@code true} to only update the stored job row, never insert one: when the row
+	 *                   is gone, for example because a delete removed it first, nothing is saved
+	 * @throws JobNotFoundException    when {@code updateOnly} is set and there is no job row to update
 	 * @throws JobPersistenceException when either cannot be stored, or the trigger belongs to another
 	 *                                 job; nothing is kept
 	 */
@@ -80,16 +83,81 @@ public class DotJobStore extends JobStoreCMT {
 		final SchedulingContext ctxt = new SchedulingContext();
 		ctxt.setInstanceId(getInstanceId());
 		executeInNonManagedTXLock(LOCK_TRIGGER_ACCESS, conn -> {
-			// Quartz deletes a job under the same lock, so the job cannot go between this check and the write
-			if (updateOnly && !jobExists(conn, job.getName(), job.getGroup())) {
-				throw new JobNotFoundException(job.getName(), job.getGroup());
+			if (updateOnly) {
+				// Quartz's delete does not hold its lock for the whole delete, and storeJob inserts a
+				// missing job, so update the row directly: the database orders this UPDATE and the
+				// delete's DELETE of the same row, and an UPDATE that finds no row saves nothing
+				if (updateJobDetail(conn, job) == 0) {
+					throw new JobNotFoundException(job.getName(), job.getGroup());
+				}
+			} else {
+				storeJob(conn, ctxt, job, true);
 			}
-			storeJob(conn, ctxt, job, true);
 			if (!replaceTrigger(conn, ctxt, trigger.getName(), trigger.getGroup(), trigger)) {
 				storeTrigger(conn, ctxt, trigger, job, false, STATE_WAITING, false, false);
 			}
 			signalSchedulingChangeOnTxCompletion(trigger.getNextFireTime() == null ? 0L : trigger.getNextFireTime().getTime());
 		});
+	}
+
+	/**
+	 * Removes a job and every trigger that fires it in one transaction, without loading the job's
+	 * class, so a job whose class no longer exists can be removed too. Quartz's own delete
+	 * ({@code QuartzScheduler.deleteJob}) cannot remove such a job: it first unschedules each trigger
+	 * through {@code JobStoreSupport.removeTrigger}, which loads the job's class
+	 * ({@code DriverDelegate.selectJobForTrigger}) and fails when the class is missing.
+	 * <p>
+	 * The rows are deleted in the order {@code JobStoreSupport.removeJob(Connection, ...)} uses:
+	 * {@code selectTriggerNamesForJob}; then, for each trigger, as {@code deleteTriggerAndChildren}
+	 * does, {@code deleteSimpleTrigger}, {@code deleteCronTrigger} only when no simple trigger row
+	 * was deleted, {@code deleteBlobTrigger} only when neither was, {@code deleteTriggerListeners}
+	 * and {@code deleteTrigger}; then, as {@code deleteJobAndChildren} does,
+	 * {@code deleteJobListeners} and {@code deleteJobDetail}. Like Quartz, it leaves the fired
+	 * trigger rows of a run in progress alone, so that run finishes, and it does not touch paused
+	 * trigger groups. The scheduler is told about the change once the transaction commits, as
+	 * Quartz's delete tells it; Quartz's scheduler listeners are not called.
+	 *
+	 * @param jobName  the job's name
+	 * @param jobGroup the job's group
+	 * @return {@code true} when the job existed and was removed, {@code false} when there was no such job
+	 * @throws JobPersistenceException when the rows cannot be deleted; nothing is removed
+	 */
+	public boolean removeJobAndTriggers(final String jobName, final String jobGroup) throws JobPersistenceException {
+		return (Boolean) executeInNonManagedTXLock(LOCK_TRIGGER_ACCESS, (TransactionCallback) conn -> {
+			try {
+				final DriverDelegate delegate = getDelegate();
+				for (final Key trigger : delegate.selectTriggerNamesForJob(conn, jobName, jobGroup)) {
+					if (delegate.deleteSimpleTrigger(conn, trigger.getName(), trigger.getGroup()) == 0
+							&& delegate.deleteCronTrigger(conn, trigger.getName(), trigger.getGroup()) == 0) {
+						delegate.deleteBlobTrigger(conn, trigger.getName(), trigger.getGroup());
+					}
+					delegate.deleteTriggerListeners(conn, trigger.getName(), trigger.getGroup());
+					delegate.deleteTrigger(conn, trigger.getName(), trigger.getGroup());
+				}
+				delegate.deleteJobListeners(conn, jobName, jobGroup);
+				final boolean removed = delegate.deleteJobDetail(conn, jobName, jobGroup) > 0;
+				signalSchedulingChangeOnTxCompletion(0L);
+				return removed;
+			} catch (final SQLException e) {
+				throw new JobPersistenceException("Couldn't remove job: " + e.getMessage(), e);
+			}
+		});
+	}
+
+	/**
+	 * Updates the stored row of a job, never inserting one.
+	 *
+	 * @param conn the store's connection for the current transaction
+	 * @param job  the job whose row to update
+	 * @return the number of rows updated: 0 when the job does not exist
+	 * @throws JobPersistenceException when the row cannot be written
+	 */
+	private int updateJobDetail(final Connection conn, final JobDetail job) throws JobPersistenceException {
+		try {
+			return getDelegate().updateJobDetail(conn, job);
+		} catch (final IOException | SQLException e) {
+			throw new JobPersistenceException("Couldn't update job: " + e.getMessage(), e);
+		}
 	}
 
 	/**

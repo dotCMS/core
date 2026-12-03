@@ -20,14 +20,22 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.business.RoleAPI;
+import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.business.web.UpdatePageTemplatePathJob;
 import com.dotmarketing.quartz.CronScheduledTask;
+import com.dotmarketing.quartz.DotJobStore;
+import com.dotmarketing.quartz.JobNotFoundException;
 import com.dotmarketing.quartz.QuartzUtils;
 import com.dotmarketing.quartz.ScheduledTask;
 import com.dotmarketing.quartz.job.ContentImportThread;
+import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.SchedulerJobLocator;
 import com.liferay.portal.model.User;
+import io.vavr.control.Try;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
@@ -36,10 +44,13 @@ import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Response;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.quartz.CronTrigger;
 import org.quartz.JobDetail;
 import org.quartz.SchedulerException;
+import org.quartz.SimpleTrigger;
 
 /**
  * Integration tests for {@link SchedulerJobResource}, which saves the jobs people schedule from the
@@ -79,6 +90,10 @@ public class SchedulerJobResourceTest {
     private static User admin;
     private static User otherAdmin;
 
+    /** Users and layouts this class creates, removed once its tests have run. */
+    private static final List<User> createdUsers = new ArrayList<>();
+    private static final List<Layout> createdLayouts = new ArrayList<>();
+
     @BeforeClass
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
@@ -88,6 +103,15 @@ public class SchedulerJobResourceTest {
         admin = APILocator.getUserAPI().loadUserById("dotcms.org.1");
         otherAdmin = backendUser(PortletID.JOBS.toString());
         APILocator.getRoleAPI().addRoleToUser(APILocator.getRoleAPI().loadCMSAdminRole(), otherAdmin);
+    }
+
+    /** Removes the users and layouts the tests created; each test removes the jobs it saves. */
+    @AfterClass
+    public static void cleanUp() {
+        createdUsers.forEach(UserDataGen::remove);
+        createdLayouts.forEach(layout -> Try.run(() -> APILocator.getLayoutAPI().removeLayout(layout))
+                .onFailure(e -> Logger.warn(SchedulerJobResourceTest.class,
+                        "Unable to remove the layout " + layout.getId() + ": " + e.getMessage())));
     }
 
     /**
@@ -418,6 +442,35 @@ public class SchedulerJobResourceTest {
     }
 
     /**
+     * Method to test: {@link DotJobStore#replaceJobAndTrigger} in update-only mode, the write
+     * {@link SchedulerJobResource#updateJob} ends in
+     * Given: a job and trigger for a name that has no job, as when a delete removed the job after
+     * the caller looked it up
+     * Expected: {@link JobNotFoundException}, and neither the job nor its trigger is stored
+     */
+    @Test
+    public void test_replaceJobAndTrigger_updateOnly_missingJob_shouldStoreNothing() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            final JobDetail detail = new JobDetail(jobName, SchedulerJobResource.USER_JOB_GROUP,
+                    Class.forName(LISTED));
+            final CronTrigger trigger = new CronTrigger(jobName + "_trigger", SchedulerJobResource.USER_JOB_GROUP,
+                    jobName, SchedulerJobResource.USER_JOB_GROUP, NEVER);
+            trigger.computeFirstFireTime(null);
+            try {
+                DotJobStore.getInstance().replaceJobAndTrigger(detail, trigger, true);
+                fail("an update-only save of a missing job must not store it");
+            } catch (final JobNotFoundException expected) {
+                // nothing is stored
+            }
+            assertNull(QuartzUtils.getScheduler().getJobDetail(jobName, SchedulerJobResource.USER_JOB_GROUP));
+            assertNull(QuartzUtils.getScheduler().getTrigger(jobName + "_trigger", SchedulerJobResource.USER_JOB_GROUP));
+        } finally {
+            remove(jobName);
+        }
+    }
+
+    /**
      * Method to test: {@link SchedulerJobResource#updateJob}
      * Given: a job name that does not exist
      * Expected: 404, and no job is created
@@ -607,27 +660,35 @@ public class SchedulerJobResourceTest {
     }
 
     /**
-     * Method to test: {@link SchedulerJobResource#createJob}
-     * Given: a Scheduler portlet user who is not a CMS Administrator, and each class on the Scheduler
-     * form's list that is not kept for CMS Administrators: {@link com.dotmarketing.quartz.DotJob},
-     * which is abstract, and classes that no longer exist
-     * Expected: 400 for each, because Quartz cannot run any of them, and no job is created
+     * Method to test: {@link SchedulerJobLocator#getJobClassess} against
+     * {@link SchedulerJobResource#ADMIN_ONLY_CLASSES}
+     * Given: the classes the Scheduler form offers
+     * Expected: every one of them needs a CMS Administrator, so none is open to other Scheduler
+     * users; a class added to the list later fails here until it is placed deliberately
      */
     @Test
-    public void test_createJob_classOpenToNonAdmins_shouldBeRefusedAsNotRunnable() {
+    public void test_jobClassList_shouldOpenNoClassToNonAdmins() {
         final List<String> open = SchedulerJobLocator.getJobClassess().stream()
                 .filter(javaClass -> !SchedulerJobResource.ADMIN_ONLY_CLASSES.contains(javaClass))
                 .collect(Collectors.toList());
-        assertTrue(open.contains("com.dotmarketing.quartz.DotJob"));
-        for (final String javaClass : open) {
-            final String jobName = "scheduler-job-" + UUID.randomUUID();
-            try {
-                assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(jobsPortletUser),
-                        new MockHttpResponse().response(), form(jobName, javaClass)));
-                assertFalse(javaClass, exists(jobName));
-            } finally {
-                remove(jobName);
-            }
+        assertEquals("listed classes open to users who are not CMS Administrators", List.of(), open);
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#createJob}
+     * Given: a CMS Administrator and {@link com.dotmarketing.quartz.DotJob}, which is abstract, so
+     * Quartz cannot run it
+     * Expected: 400, and no job is created
+     */
+    @Test
+    public void test_createJob_abstractClass_shouldBeRefused() {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(admin),
+                    new MockHttpResponse().response(), form(jobName, "com.dotmarketing.quartz.DotJob")));
+            assertFalse(exists(jobName));
+        } finally {
+            remove(jobName);
         }
     }
 
@@ -818,6 +879,165 @@ public class SchedulerJobResourceTest {
         }
     }
 
+    /**
+     * Method to test: {@link SchedulerJobResource#deleteJob}
+     * Given: a job with a cron trigger saved by a CMS Administrator, deleted by a CMS Administrator
+     * Expected: the job, its trigger and its cron trigger row are gone
+     */
+    @Test
+    public void test_deleteJob_byAdmin_shouldRemoveJobAndTrigger() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(jobName, LISTED));
+            assertTrue(storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP) > 0);
+
+            resource.deleteJob(requestFor(admin), new MockHttpResponse().response(), jobName);
+
+            assertEquals(0, storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP));
+        } finally {
+            purge(jobName, SchedulerJobResource.USER_JOB_GROUP);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#deleteJob}
+     * Given: a job with a simple (not cron) trigger in the User Job group, deleted by a CMS Administrator
+     * Expected: the job, its trigger and its simple trigger row are gone
+     */
+    @Test
+    public void test_deleteJob_simpleTrigger_shouldRemoveJobAndTrigger() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            final JobDetail detail = new JobDetail(jobName, SchedulerJobResource.USER_JOB_GROUP,
+                    Class.forName(LISTED));
+            final SimpleTrigger trigger = new SimpleTrigger(jobName + "_trigger",
+                    SchedulerJobResource.USER_JOB_GROUP, jobName, SchedulerJobResource.USER_JOB_GROUP,
+                    java.util.Date.from(java.time.Instant.parse("2099-01-01T01:00:00Z")), null, 0, 0L);
+            QuartzUtils.getScheduler().scheduleJob(detail, trigger);
+            assertTrue(storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP) > 0);
+
+            resource.deleteJob(requestFor(admin), new MockHttpResponse().response(), jobName);
+
+            assertEquals(0, storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP));
+        } finally {
+            purge(jobName, SchedulerJobResource.USER_JOB_GROUP);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#deleteJob}
+     * Given: a job with a trigger whose stored class no longer exists, as after an upgrade removed
+     * the class, deleted by a CMS Administrator
+     * Expected: the job and its trigger rows are gone; Quartz's own delete cannot remove such a
+     * job because it loads the class first
+     */
+    @Test
+    public void test_deleteJob_classNoLongerExists_shouldRemoveJobAndTrigger() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(jobName, LISTED));
+            storeMissingClass(jobName, SchedulerJobResource.USER_JOB_GROUP);
+
+            resource.deleteJob(requestFor(admin), new MockHttpResponse().response(), jobName);
+
+            assertEquals(0, storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP));
+        } finally {
+            purge(jobName, SchedulerJobResource.USER_JOB_GROUP);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#deleteJob}
+     * Given: a Scheduler portlet user who is not a CMS Administrator, and jobs whose class only CMS
+     * Administrators may schedule, is outside the Scheduler form's list, or no longer exists
+     * Expected: 403 with {@code message.Scheduler.deleteNotAllowed} for each, and every job is kept
+     */
+    @Test
+    public void test_deleteJob_byNonAdmin_shouldBeRefused() throws Exception {
+        final String adminOnly = "scheduler-job-" + UUID.randomUUID();
+        final String outsideList = "scheduler-job-" + UUID.randomUUID();
+        final String missingClass = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(adminOnly, LISTED));
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(),
+                    form(outsideList, UpdatePageTemplatePathJob.class.getName()));
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(missingClass, LISTED));
+            storeMissingClass(missingClass, SchedulerJobResource.USER_JOB_GROUP);
+
+            for (final String jobName : List.of(adminOnly, outsideList, missingClass)) {
+                try {
+                    resource.deleteJob(requestFor(jobsPortletUser), new MockHttpResponse().response(), jobName);
+                    fail(jobName + ": expected 403");
+                } catch (final WebApplicationException e) {
+                    assertEquals(jobName, Response.Status.FORBIDDEN.getStatusCode(), e.getResponse().getStatus());
+                    assertEquals(jobName, "message.Scheduler.deleteNotAllowed",
+                            ((ResponseEntityView<?>) e.getResponse().getEntity()).getErrors().get(0).getErrorCode());
+                }
+                assertTrue(jobName, storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP) > 0);
+            }
+        } finally {
+            purge(adminOnly, SchedulerJobResource.USER_JOB_GROUP);
+            purge(outsideList, SchedulerJobResource.USER_JOB_GROUP);
+            purge(missingClass, SchedulerJobResource.USER_JOB_GROUP);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#deleteJob}
+     * Given: a job name that exists only in a group other than User Job, deleted by a CMS Administrator
+     * Expected: 404, and that job is still there
+     */
+    @Test
+    public void test_deleteJob_nameInAnotherGroupOnly_shouldBeNotFound() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        final String otherGroup = "scheduler-test-group";
+        try {
+            final JobDetail detail = new JobDetail(jobName, otherGroup, Class.forName(LISTED));
+            detail.setDurability(true);
+            QuartzUtils.getScheduler().addJob(detail, false);
+
+            assertStatus(Response.Status.NOT_FOUND, () -> resource.deleteJob(requestFor(admin),
+                    new MockHttpResponse().response(), jobName));
+            assertTrue(storedRows(jobName, otherGroup) > 0);
+        } finally {
+            purge(jobName, otherGroup);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#deleteJob}
+     * Given: a job name that does not exist, and no job name at all
+     * Expected: 404 for each
+     */
+    @Test
+    public void test_deleteJob_missingJob_shouldBeNotFound() {
+        assertStatus(Response.Status.NOT_FOUND, () -> resource.deleteJob(requestFor(admin),
+                new MockHttpResponse().response(), "scheduler-job-" + UUID.randomUUID()));
+        assertStatus(Response.Status.NOT_FOUND, () -> resource.deleteJob(requestFor(admin),
+                new MockHttpResponse().response(), null));
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#deleteJob}
+     * Given: a back-end user without the Scheduler portlet
+     * Expected: the request is rejected, and the job is kept
+     */
+    @Test
+    public void test_deleteJob_withoutSchedulerPortlet_shouldBeRejected() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(jobName, LISTED));
+            try {
+                resource.deleteJob(requestFor(noPortletUser), new MockHttpResponse().response(), jobName);
+                fail("the request must be rejected");
+            } catch (final SecurityException expected) {
+                assertTrue(storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP) > 0);
+            }
+        } finally {
+            purge(jobName, SchedulerJobResource.USER_JOB_GROUP);
+        }
+    }
+
     private static SchedulerJobForm form(final String jobName, final String javaClass) {
         return SchedulerJobForm.builder()
                 .jobName(jobName)
@@ -886,6 +1106,58 @@ public class SchedulerJobResourceTest {
         }
     }
 
+    /** A class name that does not exist, stored as a job's class to stand for one removed by an upgrade. */
+    private static final String MISSING_CLASS = "com.dotmarketing.quartz.job.NoLongerExistingJob";
+
+    /** Stores {@link #MISSING_CLASS} as the job's class, as an upgrade that removed the class would leave it. */
+    private static void storeMissingClass(final String jobName, final String jobGroup) throws DotDataException {
+        try {
+            new DotConnect()
+                    .setSQL("UPDATE qrtz_excl_job_details SET job_class_name = ? WHERE job_name = ? AND job_group = ?")
+                    .addParam(MISSING_CLASS).addParam(jobName).addParam(jobGroup)
+                    .loadResult();
+        } finally {
+            DbConnectionFactory.closeSilently();
+        }
+    }
+
+    /**
+     * Counts the rows the scheduler keeps for a job: the job, its triggers and their cron and simple
+     * trigger rows (a test job's trigger is named {@code <name>_trigger}).
+     */
+    private static int storedRows(final String jobName, final String jobGroup) throws DotDataException {
+        try {
+            final String trigger = jobName + "_trigger";
+            return new DotConnect().setSQL("SELECT job_name FROM qrtz_excl_job_details WHERE job_name = ? AND job_group = ?")
+                    .addParam(jobName).addParam(jobGroup).loadObjectResults().size()
+                    + new DotConnect().setSQL("SELECT trigger_name FROM qrtz_excl_triggers WHERE job_name = ? AND job_group = ?")
+                    .addParam(jobName).addParam(jobGroup).loadObjectResults().size()
+                    + new DotConnect().setSQL("SELECT trigger_name FROM qrtz_excl_cron_triggers WHERE trigger_name = ? AND trigger_group = ?")
+                    .addParam(trigger).addParam(jobGroup).loadObjectResults().size()
+                    + new DotConnect().setSQL("SELECT trigger_name FROM qrtz_excl_simple_triggers WHERE trigger_name = ? AND trigger_group = ?")
+                    .addParam(trigger).addParam(jobGroup).loadObjectResults().size();
+        } finally {
+            DbConnectionFactory.closeSilently();
+        }
+    }
+
+    /** Deletes every row a test left for a job, including one whose class no longer loads. */
+    private static void purge(final String jobName, final String jobGroup) throws DotDataException {
+        try {
+            final String trigger = jobName + "_trigger";
+            new DotConnect().setSQL("DELETE FROM qrtz_excl_cron_triggers WHERE trigger_name = ? AND trigger_group = ?")
+                    .addParam(trigger).addParam(jobGroup).loadResult();
+            new DotConnect().setSQL("DELETE FROM qrtz_excl_simple_triggers WHERE trigger_name = ? AND trigger_group = ?")
+                    .addParam(trigger).addParam(jobGroup).loadResult();
+            new DotConnect().setSQL("DELETE FROM qrtz_excl_triggers WHERE job_name = ? AND job_group = ?")
+                    .addParam(jobName).addParam(jobGroup).loadResult();
+            new DotConnect().setSQL("DELETE FROM qrtz_excl_job_details WHERE job_name = ? AND job_group = ?")
+                    .addParam(jobName).addParam(jobGroup).loadResult();
+        } finally {
+            DbConnectionFactory.closeSilently();
+        }
+    }
+
     private static void remove(final String jobName) {
         try {
             QuartzUtils.removeJob(jobName, SchedulerJobResource.USER_JOB_GROUP);
@@ -906,8 +1178,10 @@ public class SchedulerJobResourceTest {
     private static User backendUser(final String... portletIds) throws Exception {
         final RoleAPI roleAPI = APILocator.getRoleAPI();
         final User user = new UserDataGen().roles(roleAPI.loadBackEndUserRole()).nextPersisted();
+        createdUsers.add(user);
         if (portletIds.length > 0) {
             final Layout layout = new LayoutDataGen().portletIds(portletIds).nextPersisted();
+            createdLayouts.add(layout);
             roleAPI.addLayoutToRole(layout, roleAPI.getUserRole(user));
         }
         return user;

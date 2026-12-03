@@ -17552,6 +17552,45 @@ paths:
       tags:
       - Roles
   /v1/scheduler/jobs:
+    delete:
+      description: "Deletes a job in the Scheduler portlet's User Job group, with\
+        \ its triggers. The job is named in the jobName query parameter. The caller\
+        \ needs the Scheduler portlet, and must be a CMS Administrator unless the\
+        \ job's class is one that users who are not administrators may schedule; a\
+        \ job whose class no longer exists needs an administrator, and can be deleted.\
+        \ Jobs in other groups are not deleted here."
+      operationId: deleteSchedulerJob
+      parameters:
+      - description: The name of the job to delete
+        in: query
+        name: jobName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityBooleanView"
+          description: Job deleted
+        "401":
+          content:
+            application/json: {}
+          description: "Not authenticated as a back-end user, or the user lacks the\
+            \ Scheduler portlet"
+        "403":
+          content:
+            application/json: {}
+          description: The caller is not a CMS Administrator and the job's class needs
+            one
+        "404":
+          content:
+            application/json: {}
+          description: No job with this name in the User Job group
+      summary: Delete a scheduled job
+      tags:
+      - Scheduler
     post:
       description: "Schedules a new job in the Scheduler portlet's User Job group.\
         \ The caller needs the Scheduler portlet. Users who are not CMS Administrators\
@@ -17560,8 +17599,10 @@ paths:
         \ the content import job (ContentImportThread), whose parameters are file\
         \ paths on the server, BinaryCleanupJob, which empties the whole trash folder,\
         \ and ContentFromEmailJob, LinkCheckerJob, UsersToDeleteThread, CascadePermissionsJob\
-        \ and ResetPermissionsJob, which act as the system user. The job records the\
-        \ user who saved it, and the content import job runs as that user."
+        \ and ResetPermissionsJob, which act as the system user. Every class on that\
+        \ list is one of these, so in practice only CMS Administrators can schedule\
+        \ a job. The job records the user who saved it, and the content import job\
+        \ runs as that user."
       operationId: createSchedulerJob
       requestBody:
         content:

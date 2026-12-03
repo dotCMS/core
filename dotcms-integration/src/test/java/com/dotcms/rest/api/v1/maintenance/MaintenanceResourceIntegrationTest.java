@@ -45,6 +45,7 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.init.DotInitScheduler;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -1084,6 +1085,60 @@ public class MaintenanceResourceIntegrationTest extends IntegrationTestBase {
         resource.deleteSystemJob(createAdminRequest(), mockResponse,
                 "no-such-group-" + UUIDGenerator.generateUuid(),
                 "no-such-job-" + UUIDGenerator.generateUuid());
+    }
+
+    /**
+     * Given scenario: a scheduled test job, with its cron trigger, whose stored class no longer
+     *                 exists (as after an upgrade removed the class) is DELETEd by an admin
+     * Expected result: deleted=true, and no row is left for the job or its trigger. Quartz's own
+     *                  delete cannot remove such a job, because it loads the class first
+     */
+    @Test
+    public void test_deleteSystemJob_classNoLongerExists_removesJobAndTrigger() throws Exception {
+        final String jobName = "test-delete-job-" + UUIDGenerator.generateUuid();
+        final String jobGroup = "test-jobs-group";
+        final String triggerName = jobName + "_trigger";
+        scheduleTestJob(jobName, jobGroup);
+        try {
+            try {
+                new DotConnect()
+                        .setSQL("UPDATE qrtz_excl_job_details SET job_class_name = ? WHERE job_name = ? AND job_group = ?")
+                        .addParam("com.dotmarketing.quartz.job.NoLongerExistingJob")
+                        .addParam(jobName).addParam(jobGroup).loadResult();
+            } finally {
+                DbConnectionFactory.closeSilently();
+            }
+
+            final ResponseEntitySystemJobDeleteView result =
+                    resource.deleteSystemJob(createAdminRequest(), mockResponse, jobGroup, jobName);
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            try {
+                assertTrue("the job row must be gone", new DotConnect()
+                        .setSQL("SELECT job_name FROM qrtz_excl_job_details WHERE job_name = ? AND job_group = ?")
+                        .addParam(jobName).addParam(jobGroup).loadObjectResults().isEmpty());
+                assertTrue("the trigger rows must be gone", new DotConnect()
+                        .setSQL("SELECT trigger_name FROM qrtz_excl_triggers WHERE job_name = ? AND job_group = ?")
+                        .addParam(jobName).addParam(jobGroup).loadObjectResults().isEmpty());
+                assertTrue("the cron trigger row must be gone", new DotConnect()
+                        .setSQL("SELECT trigger_name FROM qrtz_excl_cron_triggers WHERE trigger_name = ? AND trigger_group = ?")
+                        .addParam(triggerName).addParam(jobGroup).loadObjectResults().isEmpty());
+            } finally {
+                DbConnectionFactory.closeSilently();
+            }
+        } finally {
+            // Whatever the delete left behind, removed without loading the missing class
+            try {
+                new DotConnect().setSQL("DELETE FROM qrtz_excl_cron_triggers WHERE trigger_name = ? AND trigger_group = ?")
+                        .addParam(triggerName).addParam(jobGroup).loadResult();
+                new DotConnect().setSQL("DELETE FROM qrtz_excl_triggers WHERE job_name = ? AND job_group = ?")
+                        .addParam(jobName).addParam(jobGroup).loadResult();
+                new DotConnect().setSQL("DELETE FROM qrtz_excl_job_details WHERE job_name = ? AND job_group = ?")
+                        .addParam(jobName).addParam(jobGroup).loadResult();
+            } finally {
+                DbConnectionFactory.closeSilently();
+            }
+        }
     }
 
     // ==================== DELETE /_sessions ====================

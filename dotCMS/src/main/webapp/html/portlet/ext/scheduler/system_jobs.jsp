@@ -1,5 +1,4 @@
 <%@page import="com.dotcms.repackage.javax.portlet.WindowState"%>
-<%@page import="com.liferay.portal.util.Constants"%>
 <%@page import="com.liferay.portal.language.LanguageUtil"%>
 <%@page import="org.quartz.CronTrigger"%>
 <%@page import="java.text.SimpleDateFormat"%>
@@ -23,20 +22,33 @@
 	params2.put("pageNumber",new String[] { "1" });
 	
 	String referrer2 = com.dotmarketing.util.PortletURLUtil.getRenderURL(request, WindowState.MAXIMIZED.toString(), params2);
+	// Jobs in any group are deleted through the maintenance endpoint, which needs a CMS Administrator
+	final boolean canDeleteSystemJobs = APILocator.getUserAPI().isCMSAdmin(user);
 %>
 <%@ include file="/html/common/uservalidation.jsp"%>
 <script type="text/javascript">
-function deleteJobWithError(name,group) {
-	if(confirm('<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "message.Scheduler.confirm.delete")) %>')){
-		var form = document.getElementById('deleteJobForm');
-		form.<portlet:namespace />cmd.value = '<%=Constants.DELETE%>';
-		form.<portlet:namespace />redirect.value = '<%= referrer2 %>';
-		form.referrer.value = '<%= referrer2 %>';
-		form.name.value = name;
-		form.group.value = group;
-		form.action = '<portlet:actionURL><portlet:param name="struts_action" value="/ext/scheduler/edit_scheduler" /></portlet:actionURL>';
-		submitForm(form);
+// Deletes a job that cannot be loaded, one at a time, then shows the list again
+let deletingSystemJob = false;
+function deleteJobWithError(name, group) {
+	if (deletingSystemJob || !confirm('<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "message.Scheduler.confirm.delete")) %>')) {
+		return;
 	}
+	deletingSystemJob = true;
+	fetch('/api/v1/maintenance/_systemJobs/' + encodeURIComponent(group) + '/' + encodeURIComponent(name), {
+		method: 'DELETE'
+	}).then(async (response) => {
+		if (response.ok) {
+			self.location = '<%= referrer2 %>';
+			return;
+		}
+		const body = await response.json().catch(() => ({}));
+		deletingSystemJob = false;
+		showDotCMSErrorMessage((body.errors && body.errors.length) ? body.errors[0].message
+			: (body.message || response.statusText));
+	}).catch((error) => {
+		deletingSystemJob = false;
+		showDotCMSErrorMessage(String(error));
+	});
 }
 </script>
 <%String[] groups = QuartzUtils.getScheduler().getJobGroupNames(); %>
@@ -108,20 +120,13 @@ function deleteJobWithError(name,group) {
 		</tr>
 		<%}catch(Exception e){%>
 		<tr><td><%=t%></td><td colspan="4" class="red"><%=LanguageUtil.get(pageContext, "an-unexpected-error-occurred")+"<br/>"+e.getMessage() %></td>
-		<td colspan="2"><button dojoType="dijit.form.Button" onclick="deleteJobWithError('<%=t%>','<%=myGroup%>')" iconClass="deleteIcon">
+		<td colspan="2"><% if (canDeleteSystemJobs) { %><button dojoType="dijit.form.Button" data-job-name="<%= Xss.encodeForHTMLAttribute(t) %>" data-job-group="<%= Xss.encodeForHTMLAttribute(myGroup) %>" onclick="deleteJobWithError(this.dataset.jobName, this.dataset.jobGroup)" iconClass="deleteIcon">
 			<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Delete")) %>
-						</button>
+						</button><% } %>
 		</td></tr>
 		<%} %>
 	<%} %>
 
 
 	</table>
-	<html:form action="/ext/scheduler/edit_scheduler" styleId="deleteJobForm" style="display:hidden">
-	  		<input name="<portlet:namespace /><%= Constants.CMD %>" type="hidden" value="">
-			<input name="<portlet:namespace />redirect" type="hidden" value="">
-			<input name="referrer" type="hidden" value="">
-			<input type="hidden" name="group" type="hidden" id="group" value="">
-			<input type="hidden" name="name" type="hidden" id="name" value="">
-	</html:form>
 <%}%>
