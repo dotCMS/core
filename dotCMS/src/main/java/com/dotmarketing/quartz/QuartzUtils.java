@@ -480,23 +480,34 @@ public class QuartzUtils {
 	 * @throws ClassNotFoundException when the job class is not on the classpath
 	 */
 	public static void scheduleTask(final ScheduledTask job) throws SchedulerException, ParseException, ClassNotFoundException {
-		scheduleTask(job, false);
+		scheduleTask(job, SaveMode.CREATE_OR_UPDATE);
+	}
+
+	/** How {@link #scheduleTask(ScheduledTask, SaveMode)} treats a job of the same name and group. */
+	public enum SaveMode {
+		/** Create the job, or save over an existing one. */
+		CREATE_OR_UPDATE,
+		/** Only create the job: an existing one, even one stored a moment earlier, is left as it was. */
+		CREATE_ONLY,
+		/** Only save over an existing job: a missing one, even one deleted a moment earlier, is not created. */
+		UPDATE_ONLY
 	}
 
 	/**
-	 * Schedules the given job as {@link #scheduleTask(ScheduledTask)} does, or, when
-	 * {@code createOnly} is set, only creates it: the job and its trigger are then stored in one
-	 * insert-only call, and a job of the same name and group, even one stored a moment earlier by
-	 * another save, is left as it was.
+	 * Schedules the given job as {@link #scheduleTask(ScheduledTask)} does, limited by the mode.
+	 * In {@link SaveMode#CREATE_ONLY} the job and its trigger are stored in one insert-only call. In
+	 * {@link SaveMode#UPDATE_ONLY} the job is saved only if it still exists inside the transaction
+	 * that replaces it, so a job deleted by another request is not created again.
 	 *
 	 * @param job the job to save
-	 * @param createOnly {@code true} to refuse to save over an existing job
-	 * @throws org.quartz.ObjectAlreadyExistsException when {@code createOnly} is set and the job exists
+	 * @param mode whether the job may be created, updated, or either
+	 * @throws org.quartz.ObjectAlreadyExistsException in {@link SaveMode#CREATE_ONLY} when the job exists
+	 * @throws JobNotFoundException in {@link SaveMode#UPDATE_ONLY} when the job does not exist
 	 * @throws SchedulerException when the schedule never fires, or Quartz cannot store the job
 	 * @throws ParseException when the cron expression is not valid
 	 * @throws ClassNotFoundException when the job class is not on the classpath
 	 */
-	public static void scheduleTask(final ScheduledTask job, final boolean createOnly)
+	public static void scheduleTask(final ScheduledTask job, final SaveMode mode)
 			throws SchedulerException, ParseException, ClassNotFoundException {
 
 		final Scheduler scheduler = getScheduler();
@@ -514,7 +525,10 @@ public class QuartzUtils {
 		final Date startDate = job.getStartDate();
 		final Date endDate = job.getEndDate();
 
-		if (createOnly || (jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
+		if (mode == SaveMode.CREATE_ONLY || (jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
+			if (mode == SaveMode.UPDATE_ONLY) {
+				throw new JobNotFoundException(jobName, jobGroup);
+			}
 			jobDetail = new JobDetail(jobName, jobGroup, Class.forName(job.getJavaClassName()));
 			isNew = true;
 		} else {
@@ -545,9 +559,10 @@ public class QuartzUtils {
 			// Stores the job and its trigger in one call, which fails if another save created the job first
 			scheduler.scheduleJob(jobDetail, trigger);
 		} else {
-			// Saves the job and replaces or adds its trigger in one transaction
+			// Saves the job and replaces or adds its trigger in one transaction; in update-only mode
+			// that transaction also checks the job still exists
 			trigger.validate();
-			DotJobStore.getInstance().replaceJobAndTrigger(jobDetail, trigger);
+			DotJobStore.getInstance().replaceJobAndTrigger(jobDetail, trigger, mode == SaveMode.UPDATE_ONLY);
 		}
 
 		QuartzUtils.initializeTaskRuntimeValues(jobName, jobGroup);

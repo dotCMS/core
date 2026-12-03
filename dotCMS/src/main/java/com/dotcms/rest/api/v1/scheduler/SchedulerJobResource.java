@@ -8,8 +8,10 @@ import com.dotcms.rest.annotation.NoCache;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.quartz.CronScheduledTask;
+import com.dotmarketing.quartz.JobNotFoundException;
 import com.dotmarketing.quartz.QuartzUtils;
 import com.dotmarketing.quartz.ScheduledTask;
+import com.dotmarketing.quartz.job.BinaryCleanupJob;
 import com.dotmarketing.quartz.job.CascadePermissionsJob;
 import com.dotmarketing.quartz.job.ContentFromEmailJob;
 import com.dotmarketing.quartz.job.ContentImportThread;
@@ -89,13 +91,15 @@ public class SchedulerJobResource {
      *     <li>{@link CascadePermissionsJob} and {@link ResetPermissionsJob} change permissions as the
      *     system user. They take their asset from the internal job that queues them, so a copy saved
      *     here does nothing today, but they are kept from Scheduler users in case that changes.</li>
+     *     <li>{@link BinaryCleanupJob} empties the whole trash folder each time it runs, including files
+     *     moved there a moment earlier, besides removing temporary files past their configured age.</li>
      * </ul>
-     * The other listed classes stay open: {@link com.dotmarketing.quartz.job.BinaryCleanupJob} acts for no
-     * user and only removes temporary and expired files past their configured age, as the copy dotCMS
-     * schedules itself already does; the rest cannot run (an abstract class, or classes that no longer
-     * exist), so saving them is refused with 400.
+     * The other listed classes cannot run, so saving them is refused with 400 for every user:
+     * {@link com.dotmarketing.quartz.DotJob} is abstract, and {@code TrashCleanupJob},
+     * {@code WebDavCleanupJob} and {@code WebFormsMailExcelJob} no longer exist.
      */
     public static final Set<String> ADMIN_ONLY_CLASSES = Set.of(
+            BinaryCleanupJob.class.getName(),
             ContentImportThread.class.getName(),
             ContentFromEmailJob.class.getName(),
             LinkCheckerJob.class.getName(),
@@ -144,7 +148,8 @@ public class SchedulerJobResource {
                     + "needs the Scheduler portlet. Users who are not CMS Administrators can only "
                     + "schedule a class from the list the Scheduler form offers, and not one of the "
                     + "classes that work with more access than the saving user has: the content import "
-                    + "job (ContentImportThread), whose parameters are file paths on the server, and "
+                    + "job (ContentImportThread), whose parameters are file paths on the server, "
+                    + "BinaryCleanupJob, which empties the whole trash folder, and "
                     + "ContentFromEmailJob, LinkCheckerJob, UsersToDeleteThread, CascadePermissionsJob "
                     + "and ResetPermissionsJob, which act as the system user. The job records the user "
                     + "who saved it, and the content import job runs as that user.",
@@ -184,7 +189,7 @@ public class SchedulerJobResource {
         if (exists(jobName, user)) {
             throw refused(Response.Status.CONFLICT, user, "message.Scheduler.jobAlreadyExists");
         }
-        return save(jobName, form, user, true);
+        return save(jobName, form, user, QuartzUtils.SaveMode.CREATE_ONLY);
     }
 
     /**
@@ -237,6 +242,7 @@ public class SchedulerJobResource {
             final SchedulerJobForm form) throws DotDataException {
 
         final User user = init(request, response);
+        // An early answer only: the update-only save is what keeps a concurrent delete from being undone
         if (!UtilMethods.isSet(jobName) || !exists(jobName, user)) {
             throw refused(Response.Status.NOT_FOUND, user, "message.Scheduler.jobNotFound");
         }
@@ -244,7 +250,7 @@ public class SchedulerJobResource {
         if (characters(jobName + "_trigger") > NAME_LIMIT) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJobName");
         }
-        return save(jobName, form, user, false);
+        return save(jobName, form, user, QuartzUtils.SaveMode.UPDATE_ONLY);
     }
 
     private User init(final HttpServletRequest request, final HttpServletResponse response) {
@@ -284,14 +290,16 @@ public class SchedulerJobResource {
      * @param jobName    the name to save the job under
      * @param form       the job's settings
      * @param user       the {@link User} saving the job, whom the job then runs as
-     * @param createOnly {@code true} to only create a new job: a job that already has this name,
-     *                   even one created after the caller checked, is left as it was and the save
-     *                   answers 409; {@code false} to create the job or save over an existing one
+     * @param mode       {@link QuartzUtils.SaveMode#CREATE_ONLY} to only create a new job: a job that
+     *                   already has this name, even one created after the caller checked, is left as
+     *                   it was and the save answers 409; {@link QuartzUtils.SaveMode#UPDATE_ONLY} to
+     *                   only save over an existing job: a job deleted after the caller checked is not
+     *                   created again and the save answers 404
      * @return the saved job
      * @throws DotDataException when the caller's roles cannot be read
      */
     static ResponseEntitySchedulerJobView save(final String jobName, final SchedulerJobForm form,
-            final User user, final boolean createOnly) throws DotDataException {
+            final User user, final QuartzUtils.SaveMode mode) throws DotDataException {
 
         if (form == null || !UtilMethods.isSet(form.javaClass())) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJavaClass");
@@ -354,12 +362,15 @@ public class SchedulerJobResource {
                     form.cronExpression()).computeFirstFireTime(null) == null) {
                 throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJobSettings");
             }
-            QuartzUtils.scheduleTask(job, createOnly);
+            QuartzUtils.scheduleTask(job, mode);
         } catch (final ParseException e) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidCronExpression");
         } catch (final ObjectAlreadyExistsException e) {
             // Another save created the job after this request checked for it
             throw refused(Response.Status.CONFLICT, user, "message.Scheduler.jobAlreadyExists");
+        } catch (final JobNotFoundException e) {
+            // Another request deleted the job after this request checked for it
+            throw refused(Response.Status.NOT_FOUND, user, "message.Scheduler.jobNotFound");
         } catch (final ClassNotFoundException | NoSuchMethodException | IllegalArgumentException e) {
             // Not on the classpath, no public no-argument constructor, or not a Quartz job
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.javaClassNotFound");

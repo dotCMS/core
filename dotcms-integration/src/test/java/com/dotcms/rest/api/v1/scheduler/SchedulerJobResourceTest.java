@@ -26,11 +26,13 @@ import com.dotmarketing.quartz.QuartzUtils;
 import com.dotmarketing.quartz.ScheduledTask;
 import com.dotmarketing.quartz.job.ContentImportThread;
 import com.dotmarketing.util.PortletID;
+import com.dotmarketing.util.SchedulerJobLocator;
 import com.liferay.portal.model.User;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Response;
@@ -55,14 +57,16 @@ public class SchedulerJobResourceTest {
     /** One character outside the Basic Multilingual Plane (U+1F600), which Java counts as two. */
     private static final String WIDE = new String(Character.toChars(0x1F600));
 
-    /** A class on the Scheduler form's list that takes no file paths. */
+    /** A runnable class on the Scheduler form's list that takes no parameters. */
     private static final String LISTED = "com.dotmarketing.quartz.job.BinaryCleanupJob";
 
     /**
-     * Classes on the Scheduler form's list that do their work as the system user (or, for the two
-     * permission jobs, would if they were given an asset), so only CMS Administrators may schedule them.
+     * Classes on the Scheduler form's list, other than the content import job, that only CMS
+     * Administrators may schedule: they do their work as the system user (or, for the two permission
+     * jobs, would if they were given an asset), or empty the whole trash folder.
      */
-    private static final List<String> SYSTEM_USER_CLASSES = List.of(
+    private static final List<String> ADMIN_ONLY_CLASSES = List.of(
+            "com.dotmarketing.quartz.job.BinaryCleanupJob",
             "com.dotmarketing.quartz.job.CascadePermissionsJob",
             "com.dotmarketing.quartz.job.ContentFromEmailJob",
             "com.dotmarketing.quartz.job.ResetPermissionsJob",
@@ -73,6 +77,7 @@ public class SchedulerJobResourceTest {
     private static User jobsPortletUser;
     private static User noPortletUser;
     private static User admin;
+    private static User otherAdmin;
 
     @BeforeClass
     public static void prepare() throws Exception {
@@ -81,6 +86,8 @@ public class SchedulerJobResourceTest {
         jobsPortletUser = backendUser(PortletID.JOBS.toString());
         noPortletUser = backendUser();
         admin = APILocator.getUserAPI().loadUserById("dotcms.org.1");
+        otherAdmin = backendUser(PortletID.JOBS.toString());
+        APILocator.getRoleAPI().addRoleToUser(APILocator.getRoleAPI().loadCMSAdminRole(), otherAdmin);
     }
 
     /**
@@ -144,13 +151,13 @@ public class SchedulerJobResourceTest {
 
     /**
      * Method to test: {@link SchedulerJobResource#createJob}
-     * Given: a Scheduler portlet user who is not a CMS Administrator, and each listed class that does
-     * its work as the system user rather than as the user who saved the job
+     * Given: a Scheduler portlet user who is not a CMS Administrator, and each listed class that only
+     * CMS Administrators may schedule
      * Expected: 403 with {@code message.Scheduler.javaClassNotAllowed}, and no job is created
      */
     @Test
-    public void test_createJob_systemUserClass_byNonAdmin_shouldBeRefused() {
-        for (final String javaClass : SYSTEM_USER_CLASSES) {
+    public void test_createJob_adminOnlyClass_byNonAdmin_shouldBeRefused() {
+        for (final String javaClass : ADMIN_ONLY_CLASSES) {
             final String jobName = "scheduler-job-" + UUID.randomUUID();
             try {
                 assertNotAllowed(javaClass, () -> resource.createJob(requestFor(jobsPortletUser),
@@ -164,21 +171,21 @@ public class SchedulerJobResourceTest {
 
     /**
      * Method to test: {@link SchedulerJobResource#updateJob}
-     * Given: a job of an open class saved by a Scheduler portlet user who is not a CMS Administrator,
-     * saved again by that user with each listed class that does its work as the system user
+     * Given: a job saved by a CMS Administrator, saved again by a Scheduler portlet user who is not a
+     * CMS Administrator with each listed class that only CMS Administrators may schedule
      * Expected: 403 with {@code message.Scheduler.javaClassNotAllowed}, and the job keeps its class
      */
     @Test
-    public void test_updateJob_systemUserClass_byNonAdmin_shouldBeRefused() throws Exception {
-        for (final String javaClass : SYSTEM_USER_CLASSES) {
+    public void test_updateJob_adminOnlyClass_byNonAdmin_shouldBeRefused() throws Exception {
+        for (final String javaClass : ADMIN_ONLY_CLASSES) {
             final String jobName = "scheduler-job-" + UUID.randomUUID();
             try {
-                resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(),
-                        form(jobName, LISTED));
+                resource.createJob(requestFor(admin), new MockHttpResponse().response(),
+                        form(jobName, UpdatePageTemplatePathJob.class.getName()));
 
                 assertNotAllowed(javaClass, () -> resource.updateJob(requestFor(jobsPortletUser),
                         new MockHttpResponse().response(), jobName, form(jobName, javaClass)));
-                assertEquals(javaClass, LISTED, saved(jobName).getJavaClassName());
+                assertEquals(javaClass, UpdatePageTemplatePathJob.class.getName(), saved(jobName).getJavaClassName());
             } finally {
                 remove(jobName);
             }
@@ -187,12 +194,12 @@ public class SchedulerJobResourceTest {
 
     /**
      * Method to test: {@link SchedulerJobResource#createJob} and {@link SchedulerJobResource#updateJob}
-     * Given: a CMS Administrator and each listed class that does its work as the system user
+     * Given: a CMS Administrator and each listed class that only CMS Administrators may schedule
      * Expected: the job is created and saved again with that class
      */
     @Test
-    public void test_saveJob_systemUserClass_byAdmin_shouldBeScheduled() throws Exception {
-        for (final String javaClass : SYSTEM_USER_CLASSES) {
+    public void test_saveJob_adminOnlyClass_byAdmin_shouldBeScheduled() throws Exception {
+        for (final String javaClass : ADMIN_ONLY_CLASSES) {
             final String jobName = "scheduler-job-" + UUID.randomUUID();
             try {
                 resource.createJob(requestFor(admin), new MockHttpResponse().response(),
@@ -224,9 +231,9 @@ public class SchedulerJobResourceTest {
                     .readValue("{\"jobName\":\"" + jobName + "\",\"javaClass\":\"" + LISTED
                             + "\",\"cronExpression\":\"" + NEVER + "\",\"properties\":null}", SchedulerJobForm.class);
 
-            resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(), form);
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form);
 
-            assertEquals(Map.of(ScheduledTask.SCHEDULED_BY_USER_ID, jobsPortletUser.getUserId()),
+            assertEquals(Map.of(ScheduledTask.SCHEDULED_BY_USER_ID, admin.getUserId()),
                     saved(jobName).getProperties());
         } finally {
             remove(jobName);
@@ -261,7 +268,7 @@ public class SchedulerJobResourceTest {
     public void test_updateJob_classOutsideList_byNonAdmin_shouldBeRefused() throws Exception {
         final String jobName = "scheduler-job-" + UUID.randomUUID();
         try {
-            resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(),
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(),
                     form(jobName, LISTED));
 
             assertStatus(Response.Status.FORBIDDEN, () -> resource.updateJob(requestFor(jobsPortletUser),
@@ -292,7 +299,7 @@ public class SchedulerJobResourceTest {
 
     /**
      * Method to test: {@link SchedulerJobResource#createJob}
-     * Given: a Scheduler portlet user who is not a CMS Administrator, a class from the list, and a
+     * Given: a CMS Administrator, a class from the list, and a
      * {@link ScheduledTask#SCHEDULED_BY_USER_ID} parameter naming another user
      * Expected: the job is scheduled, records the user who saved it, and keeps the other parameters
      */
@@ -305,11 +312,11 @@ public class SchedulerJobResourceTest {
                     .properties(Map.of("structure", "SomeType", ScheduledTask.SCHEDULED_BY_USER_ID, "another-user"))
                     .build();
 
-            final SchedulerJobForm returned = resource.createJob(requestFor(jobsPortletUser),
+            final SchedulerJobForm returned = resource.createJob(requestFor(admin),
                     new MockHttpResponse().response(), form).getEntity();
 
             final Map<String, Object> properties = saved(jobName).getProperties();
-            assertEquals(jobsPortletUser.getUserId(), properties.get(ScheduledTask.SCHEDULED_BY_USER_ID));
+            assertEquals(admin.getUserId(), properties.get(ScheduledTask.SCHEDULED_BY_USER_ID));
             assertEquals("SomeType", properties.get("structure"));
             assertEquals(Map.of("structure", "SomeType"), returned.properties());
         } finally {
@@ -319,24 +326,23 @@ public class SchedulerJobResourceTest {
 
     /**
      * Method to test: {@link SchedulerJobResource#updateJob}
-     * Given: an existing job saved again by another Scheduler portlet user with a new cron expression
+     * Given: an existing job saved again by another CMS Administrator with a new cron expression
      * Expected: the job has the new cron expression and runs as the user who saved it last
      */
     @Test
     public void test_updateJob_listedClass_shouldSaveTheNewSettings() throws Exception {
         final String jobName = "scheduler-job-" + UUID.randomUUID();
-        final User otherUser = backendUser(PortletID.JOBS.toString());
         try {
-            resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(),
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(),
                     form(jobName, LISTED));
 
-            resource.updateJob(requestFor(otherUser), new MockHttpResponse().response(), jobName,
+            resource.updateJob(requestFor(otherAdmin), new MockHttpResponse().response(), jobName,
                     SchedulerJobForm.builder().from(form(jobName, LISTED))
                             .cronExpression("0 0 2 1 1 ? 2099").build());
 
             final ScheduledTask job = saved(jobName);
             assertEquals("0 0 2 1 1 ? 2099", ((com.dotmarketing.quartz.CronScheduledTask) job).getCronExpression());
-            assertEquals(otherUser.getUserId(), job.getProperties().get(ScheduledTask.SCHEDULED_BY_USER_ID));
+            assertEquals(otherAdmin.getUserId(), job.getProperties().get(ScheduledTask.SCHEDULED_BY_USER_ID));
         } finally {
             remove(jobName);
         }
@@ -351,10 +357,10 @@ public class SchedulerJobResourceTest {
     public void test_createJob_existingName_shouldBeRefused() throws Exception {
         final String jobName = "scheduler-job-" + UUID.randomUUID();
         try {
-            resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(),
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(),
                     form(jobName, LISTED));
 
-            assertStatus(Response.Status.CONFLICT, () -> resource.createJob(requestFor(jobsPortletUser),
+            assertStatus(Response.Status.CONFLICT, () -> resource.createJob(requestFor(otherAdmin),
                     new MockHttpResponse().response(),
                     SchedulerJobForm.builder().from(form(jobName, LISTED))
                             .cronExpression("0 0 2 1 1 ? 2099").build()));
@@ -375,16 +381,37 @@ public class SchedulerJobResourceTest {
     public void test_save_createOnly_nameTakenAfterCheck_shouldBeRefused() throws Exception {
         final String jobName = "scheduler-job-" + UUID.randomUUID();
         try {
-            resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(),
+            resource.createJob(requestFor(otherAdmin), new MockHttpResponse().response(),
                     form(jobName, LISTED));
 
             assertStatus(Response.Status.CONFLICT, () -> SchedulerJobResource.save(jobName,
                     SchedulerJobForm.builder().from(form(jobName, LISTED))
                             .cronExpression("0 0 2 1 1 ? 2099").build(),
-                    admin, true));
+                    admin, QuartzUtils.SaveMode.CREATE_ONLY));
             final ScheduledTask job = saved(jobName);
             assertEquals(NEVER, ((CronScheduledTask) job).getCronExpression());
-            assertEquals(jobsPortletUser.getUserId(), job.getProperties().get(ScheduledTask.SCHEDULED_BY_USER_ID));
+            assertEquals(otherAdmin.getUserId(), job.getProperties().get(ScheduledTask.SCHEDULED_BY_USER_ID));
+        } finally {
+            remove(jobName);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#save} in update-only mode, the step
+     * {@link SchedulerJobResource#updateJob} takes after checking that the job exists
+     * Given: the job is deleted after that check, as a delete running at the same time would delete it
+     * Expected: 404, and the save does not create the job again
+     */
+    @Test
+    public void test_save_updateOnly_jobDeletedAfterCheck_shouldBeNotFound() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(jobName, LISTED));
+            remove(jobName);
+
+            assertStatus(Response.Status.NOT_FOUND, () -> SchedulerJobResource.save(jobName,
+                    form(jobName, LISTED), admin, QuartzUtils.SaveMode.UPDATE_ONLY));
+            assertNull(QuartzUtils.getScheduler().getJobDetail(jobName, SchedulerJobResource.USER_JOB_GROUP));
         } finally {
             remove(jobName);
         }
@@ -417,10 +444,10 @@ public class SchedulerJobResourceTest {
         final String jobName = "scheduler-job-" + UUID.randomUUID();
         final SchedulerJobForm valid = form(jobName, LISTED);
         try {
-            assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(jobsPortletUser),
+            assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(admin),
                     new MockHttpResponse().response(),
                     SchedulerJobForm.builder().from(valid).cronExpression("not a cron").build()));
-            assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(jobsPortletUser),
+            assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(admin),
                     new MockHttpResponse().response(),
                     SchedulerJobForm.builder().from(valid).startDate("2098-02-01 00:00").endDate("2098-01-01 00:00").build()));
             assertFalse(exists(jobName));
@@ -494,11 +521,11 @@ public class SchedulerJobResourceTest {
             QuartzUtils.getScheduler().addJob(detail, false);
             assertFalse(exists(jobName));
 
-            assertStatus(Response.Status.CONFLICT, () -> resource.createJob(requestFor(jobsPortletUser),
+            assertStatus(Response.Status.CONFLICT, () -> resource.createJob(requestFor(admin),
                     new MockHttpResponse().response(), form(jobName, LISTED)));
             assertFalse(exists(jobName));
 
-            resource.updateJob(requestFor(jobsPortletUser), new MockHttpResponse().response(), jobName,
+            resource.updateJob(requestFor(admin), new MockHttpResponse().response(), jobName,
                     form(jobName, LISTED));
             assertEquals(NEVER, ((CronScheduledTask) saved(jobName)).getCronExpression());
         } finally {
@@ -581,19 +608,26 @@ public class SchedulerJobResourceTest {
 
     /**
      * Method to test: {@link SchedulerJobResource#createJob}
-     * Given: {@link com.dotmarketing.quartz.DotJob}, which is on the Scheduler form's list but is
-     * abstract, so Quartz cannot run it
-     * Expected: 400, and no job is created
+     * Given: a Scheduler portlet user who is not a CMS Administrator, and each class on the Scheduler
+     * form's list that is not kept for CMS Administrators: {@link com.dotmarketing.quartz.DotJob},
+     * which is abstract, and classes that no longer exist
+     * Expected: 400 for each, because Quartz cannot run any of them, and no job is created
      */
     @Test
-    public void test_createJob_abstractClass_shouldBeRefused() {
-        final String jobName = "scheduler-job-" + UUID.randomUUID();
-        try {
-            assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(jobsPortletUser),
-                    new MockHttpResponse().response(), form(jobName, "com.dotmarketing.quartz.DotJob")));
-            assertFalse(exists(jobName));
-        } finally {
-            remove(jobName);
+    public void test_createJob_classOpenToNonAdmins_shouldBeRefusedAsNotRunnable() {
+        final List<String> open = SchedulerJobLocator.getJobClassess().stream()
+                .filter(javaClass -> !SchedulerJobResource.ADMIN_ONLY_CLASSES.contains(javaClass))
+                .collect(Collectors.toList());
+        assertTrue(open.contains("com.dotmarketing.quartz.DotJob"));
+        for (final String javaClass : open) {
+            final String jobName = "scheduler-job-" + UUID.randomUUID();
+            try {
+                assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(jobsPortletUser),
+                        new MockHttpResponse().response(), form(jobName, javaClass)));
+                assertFalse(javaClass, exists(jobName));
+            } finally {
+                remove(jobName);
+            }
         }
     }
 
@@ -741,7 +775,7 @@ public class SchedulerJobResourceTest {
         final String jobName = "scheduler-job-" + UUID.randomUUID();
         final User otherUser = backendUser(PortletID.JOBS.toString());
         try {
-            resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(),
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(),
                     SchedulerJobForm.copyOf(form(jobName, LISTED)).withProperties(Map.of("kept", "1")));
             try {
                 QuartzUtils.scheduleTask(task(jobName, TOO_LONG_CRON, Map.of("new", "2",
@@ -755,7 +789,7 @@ public class SchedulerJobResourceTest {
             assertEquals(NEVER, ((com.dotmarketing.quartz.CronScheduledTask) job).getCronExpression());
             assertEquals("1", job.getProperties().get("kept"));
             assertFalse(job.getProperties().containsKey("new"));
-            assertEquals(jobsPortletUser.getUserId(), job.getProperties().get(ScheduledTask.SCHEDULED_BY_USER_ID));
+            assertEquals(admin.getUserId(), job.getProperties().get(ScheduledTask.SCHEDULED_BY_USER_ID));
         } finally {
             remove(jobName);
         }

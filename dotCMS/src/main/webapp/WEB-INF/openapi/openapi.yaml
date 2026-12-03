@@ -17558,10 +17558,10 @@ paths:
         \ can only schedule a class from the list the Scheduler form offers, and not\
         \ one of the classes that work with more access than the saving user has:\
         \ the content import job (ContentImportThread), whose parameters are file\
-        \ paths on the server, and ContentFromEmailJob, LinkCheckerJob, UsersToDeleteThread,\
-        \ CascadePermissionsJob and ResetPermissionsJob, which act as the system user.\
-        \ The job records the user who saved it, and the content import job runs as\
-        \ that user."
+        \ paths on the server, BinaryCleanupJob, which empties the whole trash folder,\
+        \ and ContentFromEmailJob, LinkCheckerJob, UsersToDeleteThread, CascadePermissionsJob\
+        \ and ResetPermissionsJob, which act as the system user. The job records the\
+        \ user who saved it, and the content import job runs as that user."
       operationId: createSchedulerJob
       requestBody:
         content:

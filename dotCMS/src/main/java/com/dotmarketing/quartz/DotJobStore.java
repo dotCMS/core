@@ -67,15 +67,23 @@ public class DotJobStore extends JobStoreCMT {
 	 * settings with the old schedule. The scheduler is told about the new schedule once the
 	 * transaction commits.
 	 *
-	 * @param job     the job to save, replacing the stored one of the same name and group
-	 * @param trigger the trigger that fires the job; its first fire time must already be computed
+	 * @param job        the job to save, replacing the stored one of the same name and group
+	 * @param trigger    the trigger that fires the job; its first fire time must already be computed
+	 * @param updateOnly {@code true} to save only if the job still exists when the transaction runs,
+	 *                   so a job another request deleted is not created again
+	 * @throws JobNotFoundException    when {@code updateOnly} is set and the job no longer exists
 	 * @throws JobPersistenceException when either cannot be stored, or the trigger belongs to another
 	 *                                 job; nothing is kept
 	 */
-	public void replaceJobAndTrigger(final JobDetail job, final Trigger trigger) throws JobPersistenceException {
+	public void replaceJobAndTrigger(final JobDetail job, final Trigger trigger, final boolean updateOnly)
+			throws JobPersistenceException {
 		final SchedulingContext ctxt = new SchedulingContext();
 		ctxt.setInstanceId(getInstanceId());
 		executeInNonManagedTXLock(LOCK_TRIGGER_ACCESS, conn -> {
+			// Quartz deletes a job under the same lock, so the job cannot go between this check and the write
+			if (updateOnly && !jobExists(conn, job.getName(), job.getGroup())) {
+				throw new JobNotFoundException(job.getName(), job.getGroup());
+			}
 			storeJob(conn, ctxt, job, true);
 			if (!replaceTrigger(conn, ctxt, trigger.getName(), trigger.getGroup(), trigger)) {
 				storeTrigger(conn, ctxt, trigger, job, false, STATE_WAITING, false, false);
