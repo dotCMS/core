@@ -36,8 +36,13 @@ class SystemTableImpl implements SystemTable {
         this.systemTableFactory.initIfNeeded();
     }
 
+    /**
+     * Looks up a value and reloads the table only on a miss in an unloaded cache.
+     *
+     * @param key system table key
+     * @return the value, or empty if absent
+     */
     @Override
-    @CloseDBIfOpened
     public Optional<String> get(final String key) {
 
         try {

@@ -140,9 +140,9 @@ public class DatabaseMetrics implements MeterBinder {
                     Set<ObjectName> found = mBeanServer.queryNames(new ObjectName(pattern), null);
                     poolMBeans.addAll(found);
                     if (!found.isEmpty()) {
-                        Logger.info(this, "Found " + found.size() + " Pool MBeans with pattern: " + pattern);
+                        Logger.debug(this, () -> "Found " + found.size() + " Pool MBeans with pattern: " + pattern);
                         for (ObjectName mbean : found) {
-                            Logger.info(this, "  Pool MBean: " + mbean.toString());
+                            Logger.debug(this, () -> "  Pool MBean: " + mbean.toString());
                         }
                     }
                 } catch (Exception e) {
@@ -165,9 +165,9 @@ public class DatabaseMetrics implements MeterBinder {
                     Set<ObjectName> found = mBeanServer.queryNames(new ObjectName(pattern), null);
                     configMBeans.addAll(found);
                     if (!found.isEmpty()) {
-                        Logger.info(this, "Found " + found.size() + " PoolConfig MBeans with pattern: " + pattern);
+                        Logger.debug(this, () -> "Found " + found.size() + " PoolConfig MBeans with pattern: " + pattern);
                         for (ObjectName mbean : found) {
-                            Logger.info(this, "  PoolConfig MBean: " + mbean.toString());
+                            Logger.debug(this, () -> "  PoolConfig MBean: " + mbean.toString());
                         }
                     }
                 } catch (Exception e) {
@@ -182,7 +182,7 @@ public class DatabaseMetrics implements MeterBinder {
                 for (ObjectName mbean : allHikariMBeans) {
                     String type = mbean.getKeyProperty("type");
                     String pool = mbean.getKeyProperty("Pool");
-                    Logger.info(this, "  MBean: " + mbean.toString() + " [type=" + type + ", pool=" + pool + "]");
+                    Logger.debug(this, () -> "  MBean: " + mbean.toString() + " [type=" + type + ", pool=" + pool + "]");
                 }
             } catch (Exception e) {
                 Logger.debug(this, "Error listing all HikariCP MBeans: " + e.getMessage());
@@ -193,7 +193,7 @@ public class DatabaseMetrics implements MeterBinder {
                 Logger.info(this, "Registering usage metrics from " + poolMBeans.size() + " Pool MBeans...");
                 for (ObjectName poolMBean : poolMBeans) {
                     String poolName = extractPoolName(poolMBean);
-                    Logger.info(this, "Registering usage metrics for pool: " + poolName);
+                    Logger.debug(this, () -> "Registering usage metrics for pool: " + poolName);
                     registerPoolMetrics(registry, poolMBean, poolName);
                 }
             } else {
@@ -205,7 +205,7 @@ public class DatabaseMetrics implements MeterBinder {
                 Logger.info(this, "Registering configuration metrics from " + configMBeans.size() + " PoolConfig MBeans...");
                 for (ObjectName configMBean : configMBeans) {
                     String poolName = extractPoolName(configMBean);
-                    Logger.info(this, "Registering config metrics for pool: " + poolName);
+                    Logger.debug(this, () -> "Registering config metrics for pool: " + poolName);
                     registerPoolConfigMetrics(registry, configMBean, poolName);
                 }
             } else {

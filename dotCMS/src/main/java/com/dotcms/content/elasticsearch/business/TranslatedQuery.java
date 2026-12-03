@@ -16,6 +16,7 @@ import com.dotmarketing.util.RegEX;
 import com.dotmarketing.util.RegExMatch;
 import com.dotmarketing.util.UtilMethods;
 import java.io.Serializable;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -131,7 +132,10 @@ public class TranslatedQuery implements Serializable {
             List<Field> fields = FieldsCache.getFieldsByStructureVariableName(st.getVelocityVarName());
             Map<String, Field> fieldsMap;
             try {
-                fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+                fieldsMap = new HashMap<>();
+                for (final Field field : fields) {
+                    fieldsMap.put(field.getFieldContentlet(), field);
+                }
             } catch (Exception e) {
                 Logger.error(TranslatedQuery.class, e.getMessage(), e);
                 result.setQuery(query);
@@ -271,7 +275,10 @@ public class TranslatedQuery implements Serializable {
 
         Map<String, Field> fieldsMap;
         try {
-            fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+            fieldsMap = new HashMap<>();
+            for (final Field field : fields) {
+                fieldsMap.put(field.getFieldContentlet(), field);
+            }
         } catch (Exception e) {
             Logger.error(TranslatedQuery.class, e.getMessage(), e);
             return sortBy;

@@ -276,7 +276,7 @@ public class JobQueueHelper {
                     Logger.error(this.getClass(), "Error saving temp file", e);
                 }
         } else {
-            Logger.info(this.getClass(), "No file was uploaded.");
+            Logger.debug(this.getClass(), "No file was uploaded.");
         }
     }
 

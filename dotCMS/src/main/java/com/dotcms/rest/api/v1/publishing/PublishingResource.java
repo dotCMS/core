@@ -682,7 +682,7 @@ public class PublishingResource {
                         .build());
 
             } catch (final Exception e) {
-                Logger.debug(this, "Error retrying bundle " + retryBundleId + ": " + e.getMessage(), e);
+                Logger.debug(this, e, () -> "Error retrying bundle " + retryBundleId + ": " + e.getMessage());
 
                 // Build failure result
                 results.add(RetryBundleResultView.builder()

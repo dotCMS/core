@@ -74,7 +74,7 @@ public class ContainerLoader implements DotLoader {
                 throw new DotStateException("The container  : " + key  + " is archived");
             }
 
-            Logger.debug(this, "DotResourceLoader:\tWriting out container inode = " + container.getInode());
+            Logger.debug(this, () -> "DotResourceLoader:\tWriting out container inode = " + container.getInode());
 
             return this.buildVelocity(container, key.id2, key.mode, key.path);
         } catch (DotStateException e) {
@@ -439,7 +439,7 @@ public class ContainerLoader implements DotLoader {
 
 
         final String containerCode = velocityCodeBuilder.toString();
-        Logger.debug(this, "DotResourceLoader:\tWriting out container code = " + containerCode);
+        Logger.debug(this, () -> "DotResourceLoader:\tWriting out container code = " + containerCode);
         return writeOutVelocity(filePath, containerCode);
     }
 

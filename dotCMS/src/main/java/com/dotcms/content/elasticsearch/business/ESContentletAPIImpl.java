@@ -68,6 +68,7 @@ import com.dotcms.util.ConversionUtils;
 import com.dotcms.util.DotPreconditions;
 import com.dotcms.util.FunctionUtils;
 import com.dotcms.util.JsonUtil;
+import com.dotcms.util.PathContainmentUtil;
 import com.dotcms.util.RelationshipUtil;
 import com.dotcms.util.ThreadContextUtil;
 import com.dotcms.util.xstream.XStreamHandler;
@@ -481,7 +482,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         }
                     }
                 } catch (Exception e) {
-                    Logger.debug(this, "Could not populate URL for HTML Page: " + e.getMessage());
+                    Logger.debug(this, () -> "Could not populate URL for HTML Page: " + e.getMessage());
                 }
             }
             
@@ -766,7 +767,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
             throws DotDataException, DotSecurityException, DotContentletStateException{
         final Contentlet contentlet = contentFactory.findContentletByIdentifier(identifier, languageId, variantId, timeMachineDate);
         if (contentlet == null) {
-            Logger.debug(this, "Contentlet not found for identifier: " + identifier + " lang:" + languageId + " variant:" + variantId + " date:" + timeMachineDate);
+            Logger.debug(this, () -> "Contentlet not found for identifier: " + identifier + " lang:" + languageId + " variant:" + variantId + " date:" + timeMachineDate);
             return null;
         }
         if (permissionAPI.doesUserHavePermission(contentlet, PermissionAPI.PERMISSION_READ, user, respectFrontendRoles)) {
@@ -1160,7 +1161,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                     user, respectFrontendRoles);
             if (contentletOpt.isPresent()) {
 
-                Logger.debug(this, "A Workflow has been run instead of a simple publish: " +
+                Logger.debug(this, () -> "A Workflow has been run instead of a simple publish: " +
                         contentlet.getIdentifier());
                 if (!contentlet.getInode().equals(contentletOpt.get().getInode())) {
                     this.copyProperties(contentlet, contentletOpt.get().getMap());
@@ -1409,12 +1410,12 @@ public class ESContentletAPIImpl implements ContentletAPI {
         for (Link link : links) {
 
             Logger.debug(this,
-                    "*****I'm a Contentlet -- Publishing my Link Child=" + link.getInode());
+                    () -> "*****I'm a Contentlet -- Publishing my Link Child=" + link.getInode());
             try {
 
                 PublishFactory.publishAsset(link, systemUser, false, isNewVersion);
             } catch (DotSecurityException e) {
-                Logger.debug(this, "User has permissions to publish the content = "
+                Logger.debug(this, () -> "User has permissions to publish the content = "
                         + contentlet.getIdentifier()
                         + " but not the related link = " + link.getIdentifier());
                 throw new DotStateException(
@@ -1460,51 +1461,35 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 PermissionAPI.PERMISSION_READ);
     }
 
+    /**
+     * Loads contentlets in index hit order, preserving the total hit count for pagination.
+     */
     @Override
     public List<Contentlet> search(String luceneQuery, int limit, int offset, String sortBy,
             User user, boolean respectFrontendRoles, int requiredPermission)
             throws DotDataException, DotSecurityException {
-        Logger.debug(this, "search - search: " + luceneQuery);
-        Logger.debug(this, "search - limit: " + limit);
-        Logger.debug(this, "search - offset: " + offset);
-        Logger.debug(this, "search - sortBy: " + sortBy);
-        Logger.debug(this, "search - user: " + user);
-        Logger.debug(this, "search - respectFrontendRoles: " + respectFrontendRoles);
-        Logger.debug(this, "search - requiredPermission: " + requiredPermission);
-
         PaginatedArrayList<Contentlet> contents = new PaginatedArrayList<>();
         ArrayList<String> inodes = new ArrayList<>();
 
         PaginatedArrayList<ContentletSearch> list = (PaginatedArrayList) searchIndex(luceneQuery,
                 limit, offset, sortBy, user, respectFrontendRoles);
         contents.setTotalResults(list.getTotalResults());
-        Logger.debug(this, "search - list size: " + contents.getTotalResults());
         for (ContentletSearch conwrap : list) {
             inodes.add(conwrap.getInode());
-            Logger.debug(this, "search - inode Added: " + conwrap.getInode());
         }
 
-        Logger.debug(this, "search - inodes: " + inodes);
         List<Contentlet> contentlets = findContentlets(inodes);
-        Logger.debug(this, "search - contentlets size: " + contentlets.size());
-        Logger.debug(this, "search - contentlets: " + contentlets);
         Map<String, Contentlet> map = new HashMap<>(contentlets.size());
         for (Contentlet contentlet : contentlets) {
-            Logger.debug(this, "search - contentlet: " + contentlet);
-            Logger.debug(this, "search - contentlet inode: " + contentlet.getInode());
             map.put(contentlet.getInode(), contentlet);
-            Logger.debug(this, "search - map size: " + map.size());
         }
-        Logger.debug(this, "search - map: " + map);
         for (String inode : inodes) {
-            Logger.debug(this, "search - inode: " + inode);
             if (map.get(inode) != null) {
-                Logger.debug(this, "search - map.get(inode): " + map.get(inode));
                 contents.add(map.get(inode));
-                Logger.debug(this, "search - contents size: " + contents.size());
             }
         }
-        Logger.debug(this, "search - contents: " + contents);
+        Logger.debug(this, () -> "search - returned: " + contents.size()
+                + ", total hits: " + contents.getTotalResults());
         return contents;
     }
 
@@ -1592,7 +1577,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
             throws DotDataException, DotStateException,
             DotSecurityException {
 
-        Logger.debug(this, "Experiments - getAllContentByVariants: " + Arrays.toString(variantNames));
+        Logger.debug(this, () -> "Experiments - getAllContentByVariants: " + Arrays.toString(variantNames));
 
         final String queryWithoutParenthesis = Arrays.stream(variantNames)
                 .map((variant) -> "variant:" + variant)
@@ -1600,12 +1585,12 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
         final String query = "+(" + queryWithoutParenthesis + ")";
 
-        Logger.debug(this, "Experiments - getAllContentByVariants: query: " + query);
+        Logger.debug(this, () -> "Experiments - getAllContentByVariants: query: " + query);
 
         final List<Contentlet> search = search(query, -1, 0, null,
                 user, respectFrontendRoles);
 
-        Logger.debug(this, "Experiments - getAllContentByVariants: search: " + search);
+        Logger.debug(this, () -> "Experiments - getAllContentByVariants: search: " + search);
 
         return search;
     }
@@ -2774,14 +2759,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.empty();
             }
 
-            Logger.info(this, () -> "The contentlet: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The contentlet: " + contentletIn.getIdentifier()
                     + " hasn't action id set"
                     + " using the default action: " + actionId);
 
             // if the action has a save action, we skip the current checkin
             if (workflowActionOpt.get().hasDeleteActionlet()) {
 
-                Logger.info(this,
+                Logger.debug(this,
                         () -> "The action: " + actionId + " has a delete contentlet actionlet"
                                 + " so firing a workflow and skipping the current delete for the contentlet: "
                                 + contentletIn.getIdentifier());
@@ -2800,7 +2785,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.ofNullable(false);
             }
 
-            Logger.info(this, () -> "The action: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The action: " + contentletIn.getIdentifier()
                     + " hasn't a delete contentlet actionlet"
                     + " so including just the action to the contentlet: " + title);
 
@@ -2818,7 +2803,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
         final Optional<Boolean> deleteOpt = this.checkAndRunDeleteAsWorkflow(contentlet, user,
                 respectFrontendRoles);
         if (deleteOpt.isPresent()) {
-            Logger.info(this, String.format("A delete workflow has been used to delete Contentlet ID " +
+            Logger.debug(this, () -> String.format("A delete workflow has been used to delete Contentlet ID " +
                     "'%s' instead of calling the APIs", contentlet.getIdentifier()));
             return deleteOpt.get();
         }
@@ -2957,14 +2942,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.empty();
             }
 
-            Logger.info(this, () -> "The contentlet: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The contentlet: " + contentletIn.getIdentifier()
                     + " hasn't action id set"
                     + " using the default action: " + actionId);
 
             // if the action has a destroy action, we skip the current checkin
             if (workflowActionOpt.get().hasDestroyActionlet()) {
 
-                Logger.info(this,
+                Logger.debug(this,
                         () -> "The action: " + actionId + " has a destroy contentlet actionlet"
                                 + " so firing a workflow and skipping the current destroy for the contentlet: "
                                 + contentletIn.getIdentifier());
@@ -2983,7 +2968,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.ofNullable(false);
             }
 
-            Logger.info(this, () -> "The action: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The action: " + contentletIn.getIdentifier()
                     + " hasn't a destroy contentlet actionlet"
                     + " so including just the action to the contentlet: " + title);
 
@@ -3001,7 +2986,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 respectFrontendRoles);
         if (deleteOpt.isPresent()) {
 
-            Logger.info(this, "A Workflow has been ran instead of destroy the contentlet: " +
+            Logger.debug(this, () -> "A Workflow has been ran instead of destroy the contentlet: " +
                     contentlet.getIdentifier());
 
             return deleteOpt.get();
@@ -3030,7 +3015,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
         if (contentlets == null || contentlets.size() == 0) {
 
-            Logger.info(this, "No contents passed to delete so returning");
+            Logger.debug(this, "No contents passed to delete so returning");
             return false;
         }
 
@@ -3044,7 +3029,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 contentletsToDelete.add(contentlet);
             } else {
 
-                Logger.info(this, "A Workflow has been ran instead of destroy the contentlet: " +
+                Logger.debug(this, () -> "A Workflow has been ran instead of destroy the contentlet: " +
                         contentlet.getIdentifier());
                 destroyed |= deleteOpt.get();
             }
@@ -3363,9 +3348,8 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         "Error destroying Contentlet from Publishing Queue with Identifier: "
                                 + contentlet.getIdentifier());
                 Logger.debug(getClass(),
-                        "Error destroying Contentlet from Publishing Queue with Identifier: "
-                                + contentlet.getIdentifier(),
-                        e);
+                        e, () -> "Error destroying Contentlet from Publishing Queue with Identifier: "
+                                + contentlet.getIdentifier());
             }
         }
     }
@@ -3462,7 +3446,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
         boolean noErrors = true;
 
         if (UtilMethods.isNotSet(contentlets)) {
-            Logger.info(this, "No contents passed to delete");
+            Logger.debug(this, "No contents passed to delete");
             noErrors = false;
             return noErrors;
         }
@@ -3590,8 +3574,8 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                 "Error deleting Contentlet from Publishing Queue with Identifier: "
                                         + contentlet.getIdentifier());
                         Logger.debug(getClass(),
-                                "Error deleting Contentlet from Publishing Queue with Identifier: "
-                                        + contentlet.getIdentifier(), e);
+                                e, () -> "Error deleting Contentlet from Publishing Queue with Identifier: "
+                                        + contentlet.getIdentifier());
                     }
                 }
             }
@@ -3682,7 +3666,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
     public void deleteAllVersionsandBackup(List<Contentlet> contentlets, User user,
             boolean respectFrontendRoles) throws DotDataException, DotSecurityException {
         if (contentlets == null || contentlets.size() == 0) {
-            Logger.info(this, "No contents passed to delete so returning");
+            Logger.debug(this, "No contents passed to delete so returning");
             return;
         }
         for (Contentlet con : contentlets) {
@@ -3801,7 +3785,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
     public void deleteVersion(Contentlet contentlet, User user, boolean respectFrontendRoles)
             throws DotDataException, DotSecurityException {
         if (contentlet == null) {
-            Logger.info(this, "No contents passed to delete so returning");
+            Logger.debug(this, "No contents passed to delete so returning");
             return;
         }
         if (contentlet.getInode().equals("")) {
@@ -3885,14 +3869,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.empty();
             }
 
-            Logger.info(this, () -> "The contentlet: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The contentlet: " + contentletIn.getIdentifier()
                     + " hasn't action id set"
                     + " using the default action: " + actionId);
 
             // if the action has a save action, we skip the current checkin
             if (workflowActionOpt.get().hasArchiveActionlet()) {
 
-                Logger.info(this,
+                Logger.debug(this,
                         () -> "The action: " + actionId + " has an archive contentlet actionlet"
                                 + " so firing a workflow and skipping the current archive for the contentlet: "
                                 + contentletIn.getIdentifier());
@@ -3905,7 +3889,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 ));
             }
 
-            Logger.info(this, () -> "The action: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The action: " + contentletIn.getIdentifier()
                     + " hasn't a archive contentlet actionlet"
                     + " so including just the action to the contentlet: " + title);
 
@@ -3932,7 +3916,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                     user, respectFrontendRoles);
             if (contentletOpt.isPresent()) {
 
-                Logger.info(this, "A Workflow has been ran instead of archive the contentlet: " +
+                Logger.debug(this, () -> "A Workflow has been ran instead of archive the contentlet: " +
                         contentlet.getIdentifier());
                 if (!contentlet.getInode().equals(contentletOpt.get().getInode())) {
                     this.copyProperties(contentlet, contentletOpt.get().getMap());
@@ -3986,7 +3970,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
         } catch (DotContentletStateException ce) {
 
             Logger.debug(this,
-                    "No live contentlet found for identifier = " + contentlet.getIdentifier());
+                    () -> "No live contentlet found for identifier = " + contentlet.getIdentifier());
         }
 
         this.canLock(contentlet, user);
@@ -4367,14 +4351,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.empty();
             }
 
-            Logger.info(this, () -> "The contentlet: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The contentlet: " + contentletIn.getIdentifier()
                     + " hasn't action id set"
                     + " using the default action: " + actionId);
 
             // if the action has a save action, we skip the current checkin
             if (workflowActionOpt.get().hasUnpublishActionlet()) {
 
-                Logger.info(this,
+                Logger.debug(this,
                         () -> "The action: " + actionId + " has an unpublish contentlet actionlet"
                                 + " so firing a workflow and skipping the current publish for the contentlet: "
                                 + contentletIn.getIdentifier());
@@ -4387,7 +4371,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 ));
             }
 
-            Logger.info(this, () -> "The action: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The action: " + contentletIn.getIdentifier()
                     + " hasn't a unpublish contentlet actionlet"
                     + " so including just the action to the contentlet: " + title);
 
@@ -4419,7 +4403,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                     contentlet, user, respectFrontendRoles);
             if (contentletOpt.isPresent()) {
 
-                Logger.info(this, "A Workflow has been ran instead of unpublish the contentlet: " +
+                Logger.debug(this, () -> "A Workflow has been ran instead of unpublish the contentlet: " +
                         contentlet.getIdentifier());
                 if (!contentlet.getInode().equals(contentletOpt.get().getInode())) {
                     this.copyProperties(contentlet, contentletOpt.get().getMap());
@@ -4609,14 +4593,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.empty();
             }
 
-            Logger.info(this, () -> "The contentlet: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The contentlet: " + contentletIn.getIdentifier()
                     + " hasn't action id set"
                     + " using the default action: " + actionId);
 
             // if the action has a save action, we skip the current checkin
             if (workflowActionOpt.get().hasUnarchiveActionlet()) {
 
-                Logger.info(this,
+                Logger.debug(this,
                         () -> "The action: " + actionId + " has an unarchive contentlet actionlet"
                                 + " so firing a workflow and skipping the current unarchive for the contentlet: "
                                 + contentletIn.getIdentifier());
@@ -4629,7 +4613,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 ));
             }
 
-            Logger.info(this, () -> "The action: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The action: " + contentletIn.getIdentifier()
                     + " hasn't a unarchive contentlet actionlet"
                     + " so including just the action to the contentlet: " + title);
 
@@ -4671,7 +4655,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                     contentlet, user, respectFrontendRoles);
             if (contentletOpt.isPresent()) {
 
-                Logger.info(this, "A Workflow has been ran instead of unarchive the contentlet: " +
+                Logger.debug(this, () -> "A Workflow has been ran instead of unarchive the contentlet: " +
                         contentlet.getIdentifier());
                 if (!contentlet.getInode().equals(contentletOpt.get().getInode())) {
                     this.copyProperties(contentlet, contentletOpt.get().getMap());
@@ -5077,8 +5061,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
             }
         } catch (DotCacheException e) {
             Logger.debug(this,
-                    String.format("Cache entry with key %s was not found.", contentletIdentifier),
-                    e);
+                    e, () -> String.format("Cache entry with key %s was not found.", contentletIdentifier));
         }
 
         if (relatedIds == null) {
@@ -5389,8 +5372,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 HibernateUtil.commitTransaction();
             }
         } catch (Exception exception) {
-            Logger.debug(this.getClass(), "Failed to relate content. : " + exception.toString(),
-                    exception);
+            Logger.debug(this.getClass(), exception, () -> "Failed to relate content. : " + exception.toString());
             if (localTransaction) {
                 HibernateUtil.rollbackTransaction();
             }
@@ -5656,8 +5638,8 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                 generateSystemEvent);
 
                 if (workflowContentletOpt.isPresent()) {
-                    Logger.info(this,
-                            "A Workflow has been run instead of checking in Contentlet with ID: " +
+                    Logger.debug(this,
+                            () -> "A Workflow has been run instead of checking in Contentlet with ID: " +
                                     workflowContentletOpt.get().getIdentifier());
                     return workflowContentletOpt.get();
                 }
@@ -5801,14 +5783,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.empty();
             }
 
-            Logger.info(this, () -> "The contentlet: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The contentlet: " + contentletIn.getIdentifier()
                     + " hasn't action id set"
                     + " using the default action: " + actionId);
 
             // if the action has a save action, we skip the current checkin
             if (workflowActionOpt.get().hasPublishActionlet()) {
 
-                Logger.info(this,
+                Logger.debug(this,
                         () -> "The action: " + actionId + " has a publish contentlet actionlet"
                                 + " so firing a workflow and skipping the current publish for the contentlet: "
                                 + contentletIn.getIdentifier());
@@ -5821,7 +5803,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 ));
             }
 
-            Logger.info(this, () -> "The action: " + contentletIn.getIdentifier()
+            Logger.debug(this, () -> "The action: " + contentletIn.getIdentifier()
                     + " hasn't a publish contentlet actionlet"
                     + " so including just the action to the contentlet: " + title);
 
@@ -5841,7 +5823,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
             return true;
         }
 
-        Logger.info(this, () -> "The contentlet: " + contentletIn.getIdentifier()
+        Logger.debug(this, () -> "The contentlet: " + contentletIn.getIdentifier()
                 + " has the action: " + actionId
                 + " but the this is not an available action for it");
         return false;
@@ -5882,13 +5864,13 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 return Optional.empty();
             }
 
-            Logger.info(this, () -> "The contentlet: " + title + " hasn't action id set"
+            Logger.debug(this, () -> "The contentlet: " + title + " hasn't action id set"
                     + " using the default action: " + actionId);
 
             // if the action has a save action, we skip the current checkin
             if (workflowActionOpt.get().hasSaveActionlet()) {
 
-                Logger.info(this,
+                Logger.debug(this,
                         () -> "The action: " + actionId + " has a save contentlet actionlet"
                                 + " so firing a workflow and skipping the current checkin for the contentlet: "
                                 + title);
@@ -5903,7 +5885,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 ));
             }
 
-            Logger.info(this,
+            Logger.debug(this,
                     () -> "The action: " + actionId + " hasn't a save contentlet actionlet"
                             + " so including just the action to the contentlet: " + title);
 
@@ -5940,6 +5922,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
         if (user.isAnonymousUser() && AnonymousAccess.systemSetting() != AnonymousAccess.WRITE) {
             throw new DotSecurityException(
                     "CONTENT_APIS_ALLOW_ANONYMOUS setting does not allow anonymous content WRITEs");
+        }
+
+        // A caller may choose the inode of new content, and the inode names the folders its
+        // binaries are stored in, so it must have the form of a generated id. UtilMethods.isSet is
+        // the test the factory uses to keep a caller's inode, so values such as "0", which
+        // InodeUtils.isSet treats as unset, are checked too
+        if (UtilMethods.isSet(contentlet.getInode()) && !InodeUtils.hasIdFormat(contentlet.getInode())) {
+            throw new DotContentletStateException("The content inode is not a valid id");
         }
 
         if (contentRelationships == null) {
@@ -6472,7 +6462,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
                         if (SKIP_FILE_ASSET_BINARY_VALIDATION_FLAG.get()) {
                             Logger.debug(this,
-                                    "Missing binary field " + FileAssetAPI.BINARY_FIELD
+                                    () -> "Missing binary field " + FileAssetAPI.BINARY_FIELD
                                             + " for identifier: " + binaryIdentifier
                                             + ", inode: " + binaryNode);
                         } else {
@@ -6874,14 +6864,19 @@ public class ESContentletAPIImpl implements ContentletAPI {
     }
 
     /**
+     * Stores the binaries of a content version under {@code <assets root>/<i0>/<i1>/<inode>/}.
+     *
      * @param contentlet        Just Saved contentlet it is supposed to have at least an inode
-     * @param createNewVersion
+     * @param createNewVersion  Whether a new version is being created, as opposed to the current
+     *                          one being updated in place
      * @param contentType       ContentType
      * @param workingContentlet Working version of our content. If different from the actual then it
      *                          has prior version's inode
      * @param contentletRaw     incoming content loaded from the ui. This one has all the files
      * @return bool that says whether or not there were files to process
      * @throws DotDataException
+     * @throws DotContentletStateException If an inode does not name a folder inside the asset store,
+     *                                     before anything is written
      */
     private boolean handleBinaries(final Contentlet contentlet, final boolean createNewVersion,
             final ContentType contentType, final Contentlet workingContentlet,
@@ -6898,27 +6893,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
         final String newInode = contentlet.getInode();
         final String oldInode = workingContentlet.getInode();
 
-        File newDir = new File(APILocator.getFileAssetAPI().getRealAssetsRootPath() + File.separator
-                + newInode.charAt(0)
-                + File.separator
-                + newInode.charAt(1) + File.separator + newInode);
+        // All folders are built, and so checked, before the new one is created
+        final String assetsRoot = APILocator.getFileAssetAPI().getRealAssetsRootPath();
+        final File newDir = inodeFolder(assetsRoot, newInode);
+        final File oldDir = UtilMethods.isSet(oldInode) ? inodeFolder(assetsRoot, oldInode) : null;
+        final File tmpDir = UtilMethods.isSet(oldInode)
+                ? inodeFolder(APILocator.getFileAssetAPI().getRealAssetPathTmpBinary(), oldInode)
+                : null;
         newDir.mkdirs();
-
-        File oldDir = null;
-        if (UtilMethods.isSet(oldInode)) {
-            oldDir = new File(APILocator.getFileAssetAPI().getRealAssetsRootPath()
-                    + File.separator + oldInode.charAt(0)
-                    + File.separator + oldInode.charAt(1)
-                    + File.separator + oldInode);
-        }
-
-        File tmpDir = null;
-        if (UtilMethods.isSet(oldInode)) {
-            tmpDir = new File(APILocator.getFileAssetAPI().getRealAssetPathTmpBinary()
-                    + File.separator + oldInode.charAt(0)
-                    + File.separator + oldInode.charAt(1)
-                    + File.separator + oldInode);
-        }
 
         boolean binaryHandled = false;
 
@@ -7010,7 +6992,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         if (workingContentlet != contentlet) {
                             //This copies the metadata from version to version so we don't lose any any custom attribute previously added
                             fileMetadataAPI.copyCustomMetadata(workingContentlet, contentlet);
-                            Logger.debug(ESContentletAPIImpl.class, String.format(
+                            Logger.debug(ESContentletAPIImpl.class, () -> String.format(
                                     "Metadata copied from inode: `%s` to  inode `%s` ",
                                     workingContentlet
                                             .getInode(), contentlet.getInode()));
@@ -7029,7 +7011,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                         contentlet,
                                         ImmutableMap.of(velocityVarNm, tempMeta.getCustomMeta()));
                                 Logger.debug(ESContentletAPIImpl.class,
-                                        String.format("Metadata copied from temp resource: `%s` ",
+                                        () -> String.format("Metadata copied from temp resource: `%s` ",
                                                 tempResourceId.get()));
                             }
                         }
@@ -8000,7 +7982,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
     @CloseDBIfOpened
     @Override
     public List<Contentlet> findAllVersions(final SearchCriteria searchCriteria) throws DotSecurityException, DotDataException {
-        Logger.debug(this.getClass(), String.format("Retrieving all versions for Identifier [ %s ], " +
+        Logger.debug(this.getClass(), () -> String.format("Retrieving all versions for Identifier [ %s ], " +
                         "Language ID [ %s ], bringOldVersions [ %b ], limit [ %d ], offset [ %d ]",
                 searchCriteria.identifier(), searchCriteria.languageId(), searchCriteria.bringOldVersions(),
                 searchCriteria.limit(), searchCriteria.offset()));
@@ -9370,7 +9352,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                 .dbRelatedContent(rel, contentlet, checkParent, false, null, 1, 0)
                                 .isEmpty();
                         if (hasExistingRelatedContent) {
-                            Logger.debug(this, String.format("Required %s relationship [%s] not present in contentRelationships but found existing related content for contentlet [%s]",
+                            Logger.debug(this, () -> String.format("Required %s relationship [%s] not present in contentRelationships but found existing related content for contentlet [%s]",
                                     (checkParent ? "child" : "parent"), rel.getRelationTypeValue(), contentletId));
                         }
                     } catch (final DotDataException e) {
@@ -9824,13 +9806,32 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * the transaction later rolls back, as a folder delete refused partway through its tree does.
      * Outside a transaction the removal runs at once, as before.
      *
+     * <p>
+     * A version whose inode does not name a folder inside the asset store is logged and left out
+     * of the cleanup, metadata included, so the destroy itself still goes through.
+     *
      * @param contentlets the destroyed versions
      * @param field       the binary field to remove, or null for every binary of each version
      */
-    private void deleteBinaryFiles(final List<Contentlet> contentlets, final Field field) {
-        final int count = contentlets.size();
+    @VisibleForTesting
+    void deleteBinaryFiles(final List<Contentlet> contentlets, final Field field) {
+        record Directories(File asset, File cache) { }
+        final List<Contentlet> versions = new ArrayList<>(contentlets.size());
+        final List<Directories> directories = new ArrayList<>(contentlets.size());
+        for (final Contentlet contentlet : contentlets) {
+            try {
+                directories.add(new Directories(
+                        new File(getContentletAssetPath(contentlet, field)),
+                        new File(getContentletCacheAssetPath(contentlet, field))));
+                versions.add(contentlet);
+            } catch (final DotContentletStateException e) {
+                Logger.warn(this, "Skipping the binary cleanup of content inode '"
+                        + contentlet.getInode() + "': " + e.getMessage());
+            }
+        }
+        final int count = versions.size();
         for (int index = 0; index < count; index++) {
-            final Contentlet contentlet = contentlets.get(index);
+            final Contentlet contentlet = versions.get(index);
             final Runnable metadataRemoval = fileMetadataAPI.prepareMetadataRemoval(contentlet);
             // Only strings are captured: the part is held until commit, and a folder delete
             // destroys its whole subtree in one transaction, so capturing the Contentlet would
@@ -9840,16 +9841,16 @@ public class ESContentletAPIImpl implements ContentletAPI {
             BinaryRemovalAfterCommit.schedule("the metadata of " + contentlet.getInode(), () -> {
                 metadataRemoval.run();
                 Logger.debug(ESContentletAPIImpl.class,
-                        String.format("metadata removed for %s", identifier));
+                        () -> String.format("metadata removed for %s", identifier));
                 if (last) {
                     Logger.debug(ESContentletAPIImpl.class,
-                            String.format("Done removing metadata for %d elements.", count));
+                            () -> String.format("Done removing metadata for %d elements.", count));
                 }
             });
         }
-        for (final Contentlet contentlet : contentlets) {
-            final File assetDirectory = new File(getContentletAssetPath(contentlet, field));
-            final File cacheDirectory = new File(getContentletCacheAssetPath(contentlet, field));
+        for (final Directories directory : directories) {
+            final File assetDirectory = directory.asset();
+            final File cacheDirectory = directory.cache();
             BinaryRemovalAfterCommit.schedule(assetDirectory.getAbsolutePath(),
                     () -> deleteDirectory(assetDirectory));
             BinaryRemovalAfterCommit.schedule(cacheDirectory.getAbsolutePath(),
@@ -9951,14 +9952,26 @@ public class ESContentletAPIImpl implements ContentletAPI {
     }
 
     /**
-     * @param contentlets
-     * @param field
+     * Moves the binaries and resized images of a field to the trash, for each of the given content
+     * versions. A version whose inode does not name a folder inside the asset store is skipped with
+     * a warning, so it does not stop the others from being cleaned up.
+     *
+     * @param contentlets The content versions.
+     * @param field       The binary field whose files are moved.
      */
-    private void moveBinaryFilesToTrash(List<Contentlet> contentlets, Field field) {
-        contentlets.stream().forEach(con -> {
+    private void moveBinaryFilesToTrash(final List<Contentlet> contentlets, final Field field) {
+        contentlets.forEach(con -> {
 
-            String contentletAssetPath = getContentletAssetPath(con, field);
-            String contentletAssetCachePath = getContentletCacheAssetPath(con, field);
+            final String contentletAssetPath;
+            final String contentletAssetCachePath;
+            try {
+                contentletAssetPath = getContentletAssetPath(con, field);
+                contentletAssetCachePath = getContentletCacheAssetPath(con, field);
+            } catch (final DotContentletStateException e) {
+                Logger.warn(this, "Skipping the binary cleanup of content inode '" + con.getInode()
+                        + "': " + e.getMessage());
+                return;
+            }
 
             try {
                 // To delete binary files
@@ -9977,20 +9990,44 @@ public class ESContentletAPIImpl implements ContentletAPI {
     }
 
     /**
-     * @param con
-     * @param field
-     * @return
+     * Returns {@code <root>/<i0>/<i1>/<inode>}, the folder below {@code root} that holds the
+     * binaries of the content version with that inode, after checking that it stays inside
+     * {@code root}.
+     * <p>The check is made on the path alone ({@link PathContainmentUtil#isLexicallyContainedIn}):
+     * it refuses an inode whose {@code .} or {@code ..} segments, or absolute form, would place the
+     * folder outside {@code root}, and it reads nothing from the file system, since it runs on
+     * every check-in and removal. It does not follow symbolic links, so a link inside the asset
+     * store is out of its scope. Inodes of new content are already limited to the form of a
+     * generated id by {@link InodeUtils#hasIdFormat(String)}; this check also covers inodes that
+     * come from anywhere else.
+     *
+     * @param root  The folder the binary folders live under, such as the assets root.
+     * @param inode The inode of the content version.
+     * @return The folder.
+     * @throws DotContentletStateException If the folder would not be inside {@code root}.
+     */
+    private static File inodeFolder(final String root, final String inode) {
+        final File folder = new File(root + File.separator + inode.charAt(0) + File.separator
+                + inode.charAt(1) + File.separator + inode);
+        if (!PathContainmentUtil.isLexicallyContainedIn(new File(root), folder)) {
+            throw new DotContentletStateException(
+                    "The content inode does not name a folder inside the asset store");
+        }
+        return folder;
+    }
+
+    /**
+     * Returns the path of the folder holding a content version's binaries, or the binaries of one
+     * of its fields.
+     *
+     * @param con   The content version.
+     * @param field The binary field, or {@code null} for the folder of all its binaries.
+     * @return The path.
+     * @throws DotContentletStateException If the path would not be inside the asset store.
      */
     private String getContentletAssetPath(Contentlet con, Field field) {
-        String inode = con.getInode();
-
-        String result = APILocator.getFileAssetAPI().getRealAssetsRootPath()
-                + File.separator
-                + inode.charAt(0)
-                + File.separator
-                + inode.charAt(1)
-                + File.separator
-                + inode;
+        String result = inodeFolder(APILocator.getFileAssetAPI().getRealAssetsRootPath(),
+                con.getInode()).getPath();
 
         if (field != null) {
             result += File.separator + field.getVelocityVarName();
@@ -10000,22 +10037,17 @@ public class ESContentletAPIImpl implements ContentletAPI {
     }
 
     /**
-     * @param con
-     * @param field
-     * @return
+     * Returns the path of the folder holding a content version's resized images, or those of one
+     * of its fields.
+     *
+     * @param con   The content version.
+     * @param field The binary field, or {@code null} for the folder of all its resized images.
+     * @return The path.
+     * @throws DotContentletStateException If the path would not be inside the image cache folder.
      */
     private String getContentletCacheAssetPath(Contentlet con, Field field) {
-        String inode = con.getInode();
-
-        String result = APILocator.getFileAssetAPI().getRealAssetsRootPath()
-                + File.separator
-                + "cache"
-                + File.separator
-                + inode.charAt(0)
-                + File.separator
-                + inode.charAt(1)
-                + File.separator
-                + inode;
+        String result = inodeFolder(APILocator.getFileAssetAPI().getRealAssetsRootPath()
+                + File.separator + "cache", con.getInode()).getPath();
 
         if (field != null) {
             result += File.separator + field.getVelocityVarName();
@@ -10462,7 +10494,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 copyName = originalName + copySuffix;
             }
         }
-        Logger.debug(this, "new copy file will be named: " + copyName);
+        Logger.debug(this, () -> "new copy file will be named: " + copyName);
         return copyName;
     }
 

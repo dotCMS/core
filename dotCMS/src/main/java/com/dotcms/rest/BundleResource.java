@@ -691,7 +691,7 @@ public class BundleResource {
                 this.bundleAPI.deleteBundleAndDependencies(bundleId, initData.getUser());
                 successCount++;
             } catch (Exception e) {
-                Logger.debug(this,"Exception on deleting bundle with id: " + bundleId,e);
+                Logger.debug(this,e, () -> "Exception on deleting bundle with id: " + bundleId);
                 fails.add(bundleId);
             }
         }

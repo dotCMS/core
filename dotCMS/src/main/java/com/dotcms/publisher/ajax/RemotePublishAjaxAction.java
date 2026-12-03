@@ -930,7 +930,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
                             } catch ( DotSecurityException e ) {
                                 Logger.error( getClass(), "User: " + getUser() + " does not have permission to access folder. Folder identifier: " + assetId );
                             } catch ( DotDataException e ) {
-                                Logger.info( getClass(), "FolderAPI.find(): Identifier is null" );
+                                Logger.debug( getClass(), "FolderAPI.find(): Identifier is null" );
                             }
 
                             if ( folder != null && UtilMethods.isSet( folder.getInode() ) ) {

@@ -1,0 +1,85 @@
+import { APIRequestContext, expect } from '@playwright/test';
+import { admin1 } from '@utils/credentials';
+import { generateBase64Credentials } from '@utils/generateBase64Credential';
+
+export interface TestUser {
+    userId: string;
+    email: string;
+    firstName: string;
+    lastName: string;
+}
+
+const headers = () => ({
+    Authorization: generateBase64Credentials(admin1.username, admin1.password)
+});
+
+/**
+ * A password that meets the users form policy (15 to 64 characters with an uppercase letter, a
+ * lowercase letter, a digit and a special character). Test users never sign in, so it only has to
+ * be valid.
+ */
+const testPassword = () => `E2e-Pass-${Date.now()}x`;
+
+/**
+ * Creates a back-end user through the REST API.
+ *
+ *   POST /api/v1/users   { firstName, lastName, email, password, active, roles } -> 200, entity.userID
+ *
+ * @param active `false` creates the user deactivated, the way the Status filter's "Inactive" option sees it.
+ */
+export async function createUser(
+    request: APIRequestContext,
+    user: { firstName: string; lastName: string; email: string; active: boolean }
+): Promise<TestUser> {
+    const response = await request.post('/api/v1/users', {
+        headers: headers(),
+        data: {
+            ...user,
+            password: testPassword(),
+            roles: ['DOTCMS_BACK_END_USER']
+        }
+    });
+    expect(response.status(), await response.text()).toBe(200);
+    const { entity } = await response.json();
+
+    return {
+        userId: entity.userID ?? entity.userId,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName
+    };
+}
+
+/**
+ * Deletes a user through the REST API. Their content is reassigned to the calling admin, the
+ * endpoint's default when no replacement user is given.
+ *
+ *   DELETE /api/v1/users/{userId}
+ */
+export async function deleteUser(request: APIRequestContext, userId: string): Promise<void> {
+    await request.delete(`/api/v1/users/${encodeURIComponent(userId)}`, { headers: headers() });
+}
+
+/**
+ * Finds a user's id by exact email through the REST API, for users a test created through the UI.
+ *
+ *   GET /api/v1/users/filter?query=<email>
+ *
+ * @returns The user id, or `null` when no user has that email.
+ */
+export async function findUserIdByEmail(
+    request: APIRequestContext,
+    email: string
+): Promise<string | null> {
+    const response = await request.get(
+        `/api/v1/users/filter?query=${encodeURIComponent(email)}&per_page=10`,
+        { headers: headers() }
+    );
+    expect(response.status(), await response.text()).toBe(200);
+    const { entity } = await response.json();
+    const user = (entity as { userId: string; emailAddress: string }[]).find(
+        (item) => item.emailAddress?.toLowerCase() === email.toLowerCase()
+    );
+
+    return user?.userId ?? null;
+}
