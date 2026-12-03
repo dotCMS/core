@@ -22,7 +22,7 @@
 	params2.put("pageNumber",new String[] { "1" });
 	
 	String referrer2 = com.dotmarketing.util.PortletURLUtil.getRenderURL(request, WindowState.MAXIMIZED.toString(), params2);
-	// Jobs in any group are deleted through the maintenance endpoint, which needs a CMS Administrator
+	// Both delete endpoints need a CMS Administrator for the jobs listed here
 	final boolean canDeleteSystemJobs = APILocator.getUserAPI().isCMSAdmin(user);
 %>
 <%@ include file="/html/common/uservalidation.jsp"%>
@@ -34,7 +34,12 @@ function deleteJobWithError(name, group) {
 		return;
 	}
 	deletingSystemJob = true;
-	fetch('/api/v1/maintenance/_systemJobs/' + encodeURIComponent(group) + '/' + encodeURIComponent(name), {
+	// Tomcat refuses an encoded "/" in a path, and a User Job's name may contain one, so User Jobs
+	// go by query parameter to the scheduler endpoint; other groups keep the maintenance endpoint
+	const url = group === 'User Job'
+		? '/api/v1/scheduler/jobs?' + new URLSearchParams({jobName: name})
+		: '/api/v1/maintenance/_systemJobs/' + encodeURIComponent(group) + '/' + encodeURIComponent(name);
+	fetch(url, {
 		method: 'DELETE'
 	}).then(async (response) => {
 		if (response.ok) {

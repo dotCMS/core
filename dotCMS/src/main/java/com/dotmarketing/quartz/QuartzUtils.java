@@ -498,8 +498,9 @@ public class QuartzUtils {
 	 * In {@link SaveMode#CREATE_ONLY} the job and its trigger are stored in one insert-only call. In
 	 * {@link SaveMode#UPDATE_ONLY} the job's stored row is updated, never inserted, in the
 	 * transaction that also replaces its trigger. When a delete running at the same time removes
-	 * the row first, nothing is saved; when this save updates the row first, the delete cannot
-	 * remove the job until this save commits, and then fails because the job has a trigger again.
+	 * the row first, nothing is saved; when this save gets in first,
+	 * {@link #removeJobAndTriggers(String, String)} waits for it to commit and then removes the job
+	 * with its new trigger.
 	 *
 	 * @param job the job to save
 	 * @param mode whether the job may be created, updated, or either
