@@ -160,7 +160,7 @@ public class CategoryHandler implements IHandler {
                     // 3.1 Publish Remote.
                     final String format = String.format("Category: '%s' not found in Server, "
                                     + "creating a new one.", categoryBundle.getCategoryName());
-                    Logger.info(this, format);
+                    Logger.debug(this, () -> format);
                     createCategory(categoryBundle, parentCategory);
                 }
 

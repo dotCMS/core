@@ -2388,12 +2388,12 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 				if (UtilMethods.isSet(processor.getContentlet()) && processor.getContentlet().needsReindex()) {
 
-					Logger.info(this, "Needs reindex, adding the contentlet to the index at the end of the workflow execution");
+					Logger.debug(this, "Needs reindex, adding the contentlet to the index at the end of the workflow execution");
 				    final Contentlet content = processor.getContentlet();
 				    final ThreadContext threadContext = ThreadContextUtil.getOrCreateContext();
 					final boolean includeDependencies = null != threadContext && threadContext.isIncludeDependencies();
 					this.contentletIndexAPI.addContentToIndex(content, includeDependencies);
-					Logger.info(this, "Added contentlet to the index at the end of the workflow execution, dependencies: " + includeDependencies);
+					Logger.debug(this, () -> "Added contentlet to the index at the end of the workflow execution, dependencies: " + includeDependencies);
 				}
 			}
 		} catch (final Exception e) {
@@ -3152,8 +3152,8 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		final int partitionSize = Math
 				.max((contentlets.size() / maxThreads), 10);
 
-		Logger.info(getClass(),
-				String.format(
+		Logger.debug(getClass(),
+				() -> String.format(
 						"Number of threads is limited to %d. Number of Contentlets to process is %d. Load will be distributed in groups of %d ",
 						maxThreads, contentlets.size(),
 						partitionSize)
@@ -3344,7 +3344,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		if (null != processor.getContentlet()) {
 			processor.getContentlet().setProperty(Contentlet.WORKFLOW_IN_PROGRESS, Boolean.FALSE);
 		} else {
-            Logger.info(this, String.format("Workflow Action '%s' was not executed on Contentlet with ID '%s'", (null
+            Logger.debug(this, () -> String.format("Workflow Action '%s' was not executed on Contentlet with ID '%s'", (null
                     != contentlet ? contentlet.getActionId() : "Unknown"), (null != contentlet ? contentlet.getIdentifier()
                     : "Unknown")));
         }

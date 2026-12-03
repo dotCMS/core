@@ -19,7 +19,6 @@ public enum PortletID {
     DIRECTOR,
     DYNAMIC_PLUGINS,
     PLUGINS,
-    PLUGINS_LEGACY("plugins-legacy"),
     ES_SEARCH,
     EVENTS,
     EVENTS_APPROVAL,
@@ -27,9 +26,7 @@ public enum PortletID {
     EXPERIMENTS,
     FOLDERS,
     FORMS, 
-    HTML_PAGES,
     JOBS,
-    LANGUAGES, 
     LEGACY_PAGE_VIEWS,
     LINKS,
     LINK_CHECKER,
@@ -37,10 +34,14 @@ public enum PortletID {
     MY_ACCOUNT,
     PERSONAS,
     PUBLISHING_QUEUE,
+    /**
+     * The Angular Publishing Queue portlet while it ships as a beta. When it is promoted, update the
+     * portlets accepted by {@code PublishingResource}.
+     */
+    PUBLISHING_QUEUE_BETA("publishing-queue-beta"),
     PUBLISHING_QUEUE_LEGACY("publishing-queue-legacy"),
     QUERY_TOOL,
     TAGS,
-    TAGS_LEGACY("tags-legacy"),
     TEMPLATES,
     TIME_MACHINE,
     REPORTS,
@@ -74,7 +75,6 @@ public enum PortletID {
     ANALYTICS_DASHBOARD,
     USAGE,
     VELOCITY_PLAYGROUND("velocity_playground"),
-    VELOCITY_PLAYGROUND_LEGACY("velocity_playground-legacy"),
     DOT_AUTH("dotAuth"),
     /** The Tools portlet, which owns the navigation sections and the tools inside them. */
     TOOLS,

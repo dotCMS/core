@@ -218,17 +218,6 @@
     </portlet>
 
     <portlet>
-        <portlet-name>languages</portlet-name>
-        <display-name>Languages Manager</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/languages_manager/view_languages_manager</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
-    </portlet>
-
-    <portlet>
         <portlet-name>events</portlet-name>
         <display-name>Events</display-name>
         <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>

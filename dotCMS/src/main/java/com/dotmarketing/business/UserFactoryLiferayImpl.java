@@ -89,10 +89,10 @@ public class UserFactoryLiferayImpl extends UserFactoryLiferay {
 		try {
 			user = UserLocalManagerUtil.addUser(companyId, false, userId, true, null, null, false, userId, null, userId, null, true, null, email, defaultUser.getLocale());
 		}catch (DuplicateUserEmailAddressException e) {
-			Logger.info(this, "User already exists with this email");
+			Logger.debug(this, "User already exists with this email");
 			throw new DuplicateUserException(e.getMessage(), e);
 		}catch (DuplicateUserIdException e) {
-			Logger.info(this, "User already exists with this ID");
+			Logger.debug(this, "User already exists with this ID");
 			throw new DuplicateUserException(e.getMessage(), e);
 		} catch (Exception e) {
 			Logger.error(this, e.getMessage(), e);

@@ -11,6 +11,9 @@ import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.api.v2.languages.LanguageForm;
+import com.dotcms.rest.api.v2.languages.LanguageVariablesHelper;
+import com.dotcms.rest.api.v2.languages.MakeDefaultLangForm;
+import com.dotcms.rest.api.v2.languages.PaginationContext;
 import com.dotcms.rest.api.v2.languages.LanguageView;
 import com.dotcms.rest.api.v2.languages.LanguagesResource;
 import com.dotcms.rest.api.v2.languages.ResponseEntityLanguageMessagesView;
@@ -38,6 +41,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
 import javax.ws.rs.core.Response;
 import org.junit.Assert;
 import org.junit.Test;
@@ -310,7 +314,8 @@ public class LanguagesResourceTest {
     }
 
     // -------------------------------------------------------------------------
-    // Issue #34685 — backend must accept both "languages" AND "locales" portlet
+    // The language write endpoints require the Locales portlet, the only tool that manages
+    // languages since the legacy Languages screen was removed (#38774)
     // -------------------------------------------------------------------------
 
     private static InitDataObject mockInitDataObject() {
@@ -320,8 +325,7 @@ public class LanguagesResourceTest {
     }
 
     /**
-     * Given a user with the Locales portlet (and no Languages portlet),
-     * saveLanguage() must pass both portlet IDs to WebResource so the OR-check grants access.
+     * saveLanguage() must require the Locales portlet, the only tool that manages languages.
      * Refs: #34685
      */
     @Test
@@ -346,12 +350,12 @@ public class LanguagesResourceTest {
         final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
         verify(webResource).init(captor.capture());
         final Set<String> portlets = captor.getValue().getRequiredPortlets();
-        Assert.assertTrue("languages portlet must be required", portlets.contains(PortletID.LANGUAGES.toString()));
-        Assert.assertTrue("locales portlet must also be accepted", portlets.contains(PortletID.LOCALES.toString()));
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
     }
 
     /**
-     * saveFromLanguageTag() must also include both portlet IDs.
+     * saveFromLanguageTag() must require the Locales portlet.
      * Refs: #34685
      */
     @Test
@@ -373,12 +377,12 @@ public class LanguagesResourceTest {
         final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
         verify(webResource).init(captor.capture());
         final Set<String> portlets = captor.getValue().getRequiredPortlets();
-        Assert.assertTrue("languages portlet must be required", portlets.contains(PortletID.LANGUAGES.toString()));
-        Assert.assertTrue("locales portlet must also be accepted", portlets.contains(PortletID.LOCALES.toString()));
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
     }
 
     /**
-     * updateLanguage() must include both portlet IDs.
+     * updateLanguage() must require the Locales portlet.
      * Refs: #34685
      */
     @Test
@@ -405,12 +409,12 @@ public class LanguagesResourceTest {
         final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
         verify(webResource).init(captor.capture());
         final Set<String> portlets = captor.getValue().getRequiredPortlets();
-        Assert.assertTrue("languages portlet must be required", portlets.contains(PortletID.LANGUAGES.toString()));
-        Assert.assertTrue("locales portlet must also be accepted", portlets.contains(PortletID.LOCALES.toString()));
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
     }
 
     /**
-     * deleteLanguage() must include both portlet IDs.
+     * deleteLanguage() must require the Locales portlet.
      * Refs: #34685
      */
     @Test
@@ -432,8 +436,65 @@ public class LanguagesResourceTest {
         final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
         verify(webResource).init(captor.capture());
         final Set<String> portlets = captor.getValue().getRequiredPortlets();
-        Assert.assertTrue("languages portlet must be required", portlets.contains(PortletID.LANGUAGES.toString()));
-        Assert.assertTrue("locales portlet must also be accepted", portlets.contains(PortletID.LOCALES.toString()));
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
+    }
+
+
+    /**
+     * makeDefault() must require the Locales portlet.
+     * Refs: #38774
+     */
+    @Test
+    public void test_makeDefault_requiredPortlet_includesLocales() throws Exception {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        final WebResource webResource = mock(WebResource.class);
+        final LanguageAPI languageAPI = mock(LanguageAPI.class);
+        final LanguageVariableAPI languageVariableAPI = mock(LanguageVariableAPI.class);
+        final InitDataObject initDataObject = mockInitDataObject();
+        final Language french = new Language(2L, "fr", "FR", "French", "France");
+
+        when(webResource.init(any(WebResource.InitBuilder.class))).thenReturn(initDataObject);
+        when(languageAPI.getDefaultLanguage()).thenReturn(french);
+        when(languageAPI.makeDefault(eq(2L), any(User.class))).thenReturn(french);
+        when(request.getSession()).thenReturn(mock(HttpSession.class));
+
+        final LanguagesResource resource = new LanguagesResource(languageAPI, languageVariableAPI, webResource);
+        resource.makeDefault(request, response, 2L, new MakeDefaultLangForm(false));
+
+        final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
+        verify(webResource).init(captor.capture());
+        final Set<String> portlets = captor.getValue().getRequiredPortlets();
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
+    }
+
+    /**
+     * getVariables() must require the Locales portlet.
+     * Refs: #38774
+     */
+    @Test
+    public void test_getVariables_requiredPortlet_includesLocales() throws Exception {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        final WebResource webResource = mock(WebResource.class);
+        final LanguageAPI languageAPI = mock(LanguageAPI.class);
+        final LanguageVariableAPI languageVariableAPI = mock(LanguageVariableAPI.class);
+        final InitDataObject initDataObject = mockInitDataObject();
+
+        when(webResource.init(any(WebResource.InitBuilder.class))).thenReturn(initDataObject);
+
+        final LanguagesResource resource = new LanguagesResource(languageAPI, languageVariableAPI, webResource);
+        try (MockedConstruction<LanguageVariablesHelper> ignored = mockConstruction(LanguageVariablesHelper.class)) {
+            resource.getVariables(request, response, true, mock(PaginationContext.class));
+        }
+
+        final ArgumentCaptor<WebResource.InitBuilder> captor = ArgumentCaptor.forClass(WebResource.InitBuilder.class);
+        verify(webResource).init(captor.capture());
+        final Set<String> portlets = captor.getValue().getRequiredPortlets();
+        Assert.assertEquals("only the Locales portlet grants access",
+                Set.of(PortletID.LOCALES.toString()), portlets);
     }
 
 }

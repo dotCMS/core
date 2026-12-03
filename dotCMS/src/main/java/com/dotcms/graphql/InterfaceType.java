@@ -342,7 +342,7 @@ public enum InterfaceType {
         try {
             type = InterfaceType.valueOf(baseContentType.name()).getType();
         } catch (IllegalArgumentException e) {
-            Logger.debug(InterfaceType.class, "No GraphQL Interface for this base type: " + baseContentType.name());
+            Logger.debug(InterfaceType.class, () -> "No GraphQL Interface for this base type: " + baseContentType.name());
         }
 
         return type;

@@ -386,7 +386,7 @@ public class WorkflowResource {
                 (null, request, response, true, null);
         try {
             Logger.debug(this,
-                    "Getting the workflow schemes for the contentTypeId: " + contentTypeId);
+                    () -> "Getting the workflow schemes for the contentTypeId: " + contentTypeId);
             final List<WorkflowScheme> schemes = (null != contentTypeId) ?
                     ((showArchived)?
                             this.workflowHelper.findSchemesByContentType(contentTypeId, initDataObject.getUser()):
@@ -570,7 +570,7 @@ public class WorkflowResource {
         try {
 
             Logger.debug(this,
-                    "Getting the workflow schemes for the contentTypeId: " + contentTypeId
+                    () -> "Getting the workflow schemes for the contentTypeId: " + contentTypeId
                             + " and including All Schemes");
             final List<WorkflowScheme> schemes = this.workflowHelper.findSchemes();
             final List<WorkflowScheme> contentTypeSchemes = this.workflowHelper.findSchemesByContentType(contentTypeId, initDataObject.getUser());
@@ -759,7 +759,7 @@ public class WorkflowResource {
                 (null, request, response, true, null);
 
         try {
-            Logger.debug(this, "Getting the workflow steps for the scheme: " + schemeId);
+            Logger.debug(this, () -> "Getting the workflow steps for the scheme: " + schemeId);
             final List<WorkflowStep> steps = this.workflowHelper.findSteps(schemeId);
             return Response.ok(new ResponseEntityView<>(steps)).build(); // 200
         } catch (Exception e) {
@@ -1178,7 +1178,7 @@ public class WorkflowResource {
 
             try {
                 workflowHelper.fireBulkActionsNoReturn(fireBulkActionsForm, initDataObject.getUser());
-                Logger.info(this, "finished");
+                Logger.debug(this, "finished");
             } catch (DotSecurityException | DotDataException e) {
                 throw new DotRuntimeException(e);
             }
@@ -1334,7 +1334,7 @@ public class WorkflowResource {
         final InitDataObject initDataObject = this.webResource.init
                 (null, request, response, true, null);
         try {
-            Logger.debug(this, "Getting the workflow action " + actionId + " for the step: " + stepId);
+            Logger.debug(this, () -> "Getting the workflow action " + actionId + " for the step: " + stepId);
             final WorkflowAction action = this.workflowHelper.findAction(actionId, stepId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(action)).build(); // 200
         } catch (Exception e) {
@@ -1386,7 +1386,7 @@ public class WorkflowResource {
                 (null, request, response, true, null);
         final User user = initDataObject.getUser();
         try {
-            Logger.debug(this, "Getting the workflow actions for the step: " + stepId);
+            Logger.debug(this, () -> "Getting the workflow actions for the step: " + stepId);
             final List<WorkflowAction> actions = this.workflowHelper.findActions(stepId, user);
             return Response.ok(new ResponseEntityView<>(actions)).build(); // 200
         } catch (Exception e) {
@@ -1435,7 +1435,7 @@ public class WorkflowResource {
         final InitDataObject initDataObject = this.webResource.init
                 (null, request, response, true, null);
         try {
-            Logger.debug(this, "Getting the workflow actions: " + schemeId);
+            Logger.debug(this, () -> "Getting the workflow actions: " + schemeId);
             final List<WorkflowAction> actions = this.workflowHelper.findActionsByScheme(schemeId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(actions)).build(); // 200
         } catch (Exception e) {
@@ -1565,7 +1565,7 @@ public class WorkflowResource {
                 (null, request, response, true, null);
         try {
 
-            Logger.debug(this, "Getting the system actions for the scheme: " + schemeId);
+            Logger.debug(this, () -> "Getting the system actions for the scheme: " + schemeId);
             final List<SystemActionWorkflowActionMapping> systemActions =
                     this.workflowAPI.findSystemActionsByScheme(this.workflowAPI.findScheme(schemeId), initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(systemActions)).build(); // 200
@@ -1622,7 +1622,7 @@ public class WorkflowResource {
                 (null, request, response, true, null);
         try {
 
-            Logger.debug(this, "Getting the system actions for the content type: " + contentTypeVarOrId);
+            Logger.debug(this, () -> "Getting the system actions for the content type: " + contentTypeVarOrId);
             final User user = initDataObject.getUser();
             final ContentType contentType = APILocator.getContentTypeAPI(user).find(contentTypeVarOrId);
             final List<SystemActionWorkflowActionMapping> systemActions =
@@ -1916,7 +1916,7 @@ public class WorkflowResource {
 
         try {
             DotPreconditions.notNull(workflowActionForm,"Expected Request body was empty.");
-            Logger.debug(this, "Saving new workflow action: " + workflowActionForm.getActionName());
+            Logger.debug(this, () -> "Saving new workflow action: " + workflowActionForm.getActionName());
             newAction = this.workflowHelper.saveAction(workflowActionForm, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(newAction)).build(); // 200
 
@@ -2063,7 +2063,7 @@ public class WorkflowResource {
         final InitDataObject initDataObject = this.webResource.init(null, request, response, true, null);
         try {
             DotPreconditions.notNull(workflowActionForm,"Expected Request body was empty.");
-            Logger.debug(this, "Updating action with id: " + actionId);
+            Logger.debug(this, () -> "Updating action with id: " + actionId);
             final WorkflowAction workflowAction = this.workflowHelper.updateAction(actionId, workflowActionForm, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(workflowAction)).build(); // 200
         } catch (final Exception e) {
@@ -2163,7 +2163,7 @@ public class WorkflowResource {
                 (null, request, response, true, null);
         try {
             DotPreconditions.notNull(workflowActionStepForm,"Expected Request body was empty.");
-            Logger.debug(this, "Saving a workflow action " + workflowActionStepForm.getActionId()
+            Logger.debug(this, () -> "Saving a workflow action " + workflowActionStepForm.getActionId()
                     + " in to a step: " + stepId);
             this.workflowHelper.saveActionToStep(new WorkflowActionStepBean.Builder().stepId(stepId)
                     .actionId(workflowActionStepForm.getActionId()).build(), initDataObject.getUser());
@@ -2266,7 +2266,7 @@ public class WorkflowResource {
         try {
 
             DotPreconditions.notNull(workflowActionletActionForm,"Expected Request body was empty.");
-            Logger.debug(this, "Saving a workflow actionlet " + workflowActionletActionForm.getActionletClass()
+            Logger.debug(this, () -> "Saving a workflow actionlet " + workflowActionletActionForm.getActionletClass()
                     + " in to a action : " + actionId);
             this.workflowHelper.saveActionletToAction(new WorkflowActionletActionBean.Builder().actionId(actionId)
                             .actionletClass(workflowActionletActionForm.getActionletClass())
@@ -2320,7 +2320,7 @@ public class WorkflowResource {
                 (null, request, new EmptyHttpResponse(), true, null);
 
         try {
-            Logger.debug(this, "Deleting the step: " + stepId);
+            Logger.debug(this, () -> "Deleting the step: " + stepId);
             ResponseUtil.handleAsyncResponse(this.workflowHelper.deleteStep(stepId, initDataObject.getUser()), asyncResponse);
         } catch (final Exception e) {
             Logger.error(this.getClass(),
@@ -2374,7 +2374,7 @@ public class WorkflowResource {
 
         try {
 
-            Logger.debug(this, "Deleting the action: " + actionId + " for the step: " + stepId);
+            Logger.debug(this, () -> "Deleting the action: " + actionId + " for the step: " + stepId);
             this.workflowHelper.deleteAction(actionId, stepId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (final Exception e) {
@@ -2424,7 +2424,7 @@ public class WorkflowResource {
 
         try {
 
-            Logger.debug(this, "Deleting the action: " + actionId);
+            Logger.debug(this, () -> "Deleting the action: " + actionId);
             this.workflowHelper.deleteAction(actionId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (Exception e) {
@@ -2475,7 +2475,7 @@ public class WorkflowResource {
 
         try {
 
-            Logger.debug(this, "Deleting the actionletId: " + actionletId);
+            Logger.debug(this, () -> "Deleting the actionletId: " + actionletId);
 
             DotPreconditions.notNull(actionletId,
                     ()-> "Not is not allowed for the parameter actionletId on the method deleteActionlet.",
@@ -2544,7 +2544,7 @@ public class WorkflowResource {
 
         try {
 
-            Logger.debug(this, "Doing reordering of step: " + stepId + ", order: " + order);
+            Logger.debug(this, () -> "Doing reordering of step: " + stepId + ", order: " + order);
             this.workflowHelper.reorderStep(stepId, order, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (Exception e) {
@@ -2613,7 +2613,7 @@ public class WorkflowResource {
                                              )
                                      ) final WorkflowStepUpdateForm stepForm) {
         final InitDataObject initDataObject = this.webResource.init(null, request, response, true, null);
-        Logger.debug(this, "updating step for scheme with stepId: " + stepId);
+        Logger.debug(this, () -> "updating step for scheme with stepId: " + stepId);
         try {
             DotPreconditions.notNull(stepForm,"Expected Request body was empty.");
             final WorkflowStep step = this.workflowHelper.updateStep(stepId, stepForm, initDataObject.getUser());
@@ -2726,7 +2726,7 @@ public class WorkflowResource {
                                                schema = @Schema(type = "string")
                                        ) final String stepId) {
         this.webResource.init(null, request, response, true, null);
-        Logger.debug(this, "finding step by id stepId: " + stepId);
+        Logger.debug(this, () -> "finding step by id stepId: " + stepId);
         try {
             final WorkflowStep step = this.workflowHelper.findStepById(stepId);
             return Response.ok(new ResponseEntityView<>(step)).build();
@@ -3155,7 +3155,7 @@ public class WorkflowResource {
         // the contentlets BEFORE the entity map is built so the transient key never leaks.
         final List<MessageEntity> messages = mergeMessages(
                 ignoredSystemFieldsMessages(ignoredSystemFields),
-                MapToContentletPopulator.popStoryBlockConversionMessages(
+                MapToContentletPopulator.popSaveWarningMessages(
                         contentlet, basicContentlet, hydratedContentlet));
         final Map<String, Object> entity = this.workflowHelper.contentletToMap(hydratedContentlet);
         return Response.ok(
@@ -3340,11 +3340,26 @@ public class WorkflowResource {
                     "}\n" +
                     "```\n" +
                     "Field keys inside `contentlet` are the content type's field `variable` names " +
-                    "(e.g., `title`, `body`, `image`). Unknown field names are silently dropped " +
-                    "(a typo like `titel` will be ignored and may surface as a misleading 'title is required' error). " +
+                    "(e.g., `title`, `body`, `image`), and they are case-sensitive. Unknown field names are " +
+                    "dropped (a typo like `titel` will be ignored and may surface as a misleading 'title is " +
+                    "required' error); a key that matches a field only by case (`Title` for `title`) is dropped " +
+                    "too and reported in `messages`. " +
                     "Radio/Select/Checkbox values are not validated against the field's `values` list — out-of-range " +
                     "values are accepted as-is. Always verify spelling against `fields[].variable` from " +
                     "`GET /api/v1/contenttype/id/{idOrVar}`.\n\n" +
+                    "**Language** — set `languageId` in `contentlet`. Without it, new content is saved in the " +
+                    "instance's default language. To add a language version to existing content, send its " +
+                    "`identifier` with the new `languageId`.\n\n" +
+                    "**Relationship fields** — the value is the related content's identifiers, as a " +
+                    "comma-separated string (`\"id1,id2\"`) or an array (`[\"id1\", \"id2\"]`), or a Lucene " +
+                    "query; an empty string or array clears the relationship. Relationships are read per " +
+                    "language: content read in a language shows only related items that have a version in that " +
+                    "language. The save still succeeds when an identifier does not exist (it is skipped) or when " +
+                    "related content has no version in the content's language; both are reported in `messages`. " +
+                    "Read relationships back with `POST /api/v1/content/_search` and `depth: 1`.\n\n" +
+                    "**`messages`** — advisory entries about the save (ignored keys, related content that will " +
+                    "not resolve as sent, Story Block conversion). The save itself succeeded; read them before " +
+                    "assuming the content looks exactly as sent.\n\n" +
                     "**Validation error response shape:**\n\n" +
                     "```json\n" +
                     "{\n" +
@@ -3565,7 +3580,7 @@ public class WorkflowResource {
                 final WorkflowAction workflowAction = workflowActionOpt.get();
                 final String actionId = workflowAction.getId();
 
-                Logger.info(this, "Using the default action: " + workflowAction +
+                Logger.debug(this, () -> "Using the default action: " + workflowAction +
                         ", for the system action: " + systemAction);
 
                 final Optional<SystemActionApiFireCommand> fireCommandOpt =
@@ -4276,7 +4291,7 @@ public class WorkflowResource {
 
                 try {
 
-                    Logger.info(this, "Recovering the result " + (i + 1) + " of " + futures.size());
+                    Logger.debug(this, "Recovering the result " + (i + 1) + " of " + futures.size());
                     final Map<String, Object> resultMap = completionService.take().get();
                     objectMapper.writeValue(outputStream, resultMap);
 
@@ -4326,7 +4341,7 @@ public class WorkflowResource {
             final WorkflowAction workflowAction = workflowActionOpt.get();
             final String actionId = workflowAction.getId();
 
-            Logger.info(this, "Using the default action: " + workflowAction +
+            Logger.debug(this, () -> "Using the default action: " + workflowAction +
                     ", for the system action: " + systemAction);
 
             final Optional<SystemActionApiFireCommand> fireCommandOpt =
@@ -5263,7 +5278,7 @@ public class WorkflowResource {
         }
 
         final Contentlet contentlet = this.contentHelper.populateContentletFromMap
-                (contentletInput, fireActionForm.getContentletFormData());
+                (contentletInput, fireActionForm.getContentletFormData(), user);
 
         final Supplier<String> errorMessageSupplier = () -> {
 
@@ -5366,7 +5381,7 @@ public class WorkflowResource {
 
         try {
             DotPreconditions.notNull(workflowReorderActionStepForm,"Expected Request body was empty.");
-            Logger.debug(this, "Doing reordering of: " + workflowReorderActionStepForm);
+            Logger.debug(this, () -> "Doing reordering of: " + workflowReorderActionStepForm);
             this.workflowHelper.reorderAction(
                     new WorkflowReorderBean.Builder().stepId(stepId).actionId(actionId)
                             .order(workflowReorderActionStepForm.getOrder()).build(),
@@ -5653,7 +5668,7 @@ public class WorkflowResource {
 
         try {
 
-            Logger.debug(this, "Exporting the workflow scheme: " + schemeIdOrVariable);
+            Logger.debug(this, () -> "Exporting the workflow scheme: " + schemeIdOrVariable);
             this.workflowAPI.isUserAllowToModifiedWorkflow(initDataObject.getUser());
 
             scheme = this.workflowAPI.findScheme(schemeIdOrVariable);
@@ -5742,7 +5757,7 @@ public class WorkflowResource {
                             )
             );
 
-            Logger.debug(this, "Copying the workflow scheme: " + schemeId);
+            Logger.debug(this, () -> "Copying the workflow scheme: " + schemeId);
             response     = Response.ok(new ResponseEntityView<>(
                     this.workflowAPI.deepCopyWorkflowScheme(
                             this.workflowAPI.findScheme(schemeId),
@@ -6016,7 +6031,7 @@ public class WorkflowResource {
                                                )
                                        ) final WorkflowSchemeForm workflowSchemeForm) {
         final InitDataObject initDataObject = this.webResource.init(null, request, response, true, null);
-        Logger.debug(this, "Updating scheme with id: " + schemeId);
+        Logger.debug(this, () -> "Updating scheme with id: " + schemeId);
         try {
             DotPreconditions.notNull(workflowSchemeForm,"Expected Request body was empty.");
             final User           user   = initDataObject.getUser();
@@ -6129,7 +6144,7 @@ public class WorkflowResource {
                                                                                      schema = @Schema(type = "string")
                                                                              ) final String contentletInode)
             throws DotDataException, DotSecurityException, InvocationTargetException, IllegalAccessException {
-        Logger.debug(this, String.format("Retrieving Workflow status for Contentlet with Inode " +
+        Logger.debug(this, () -> String.format("Retrieving Workflow status for Contentlet with Inode " +
                 "'%s'", contentletInode));
         final InitDataObject initDataObject = this.webResource.init
                 (null, request, response, true, null);
@@ -6218,7 +6233,7 @@ public class WorkflowResource {
             throw new BadRequestException("the body could not be null");
         }
 
-        Logger.debug(this, String.format("Retrieving Workflow tasks based on the '%s'", workflowSearcherForm.toString()));
+        Logger.debug(this, () -> String.format("Retrieving Workflow tasks based on the '%s'", workflowSearcherForm.toString()));
         final InitDataObject initDataObject = new WebResource.InitBuilder(webResource)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true) // todo: check if here may need more than that
@@ -6301,7 +6316,7 @@ public class WorkflowResource {
                                                                        )
             throws DotDataException, DotSecurityException, InvocationTargetException, IllegalAccessException {
 
-        Logger.debug(this, String.format("Retrieving Workflow tasks for Contentlet with identifier " +
+        Logger.debug(this, () -> String.format("Retrieving Workflow tasks for Contentlet with identifier " +
                 "'%s'", contentletIdentifier));
         final InitDataObject initDataObject = new WebResource.InitBuilder(webResource)
                 .requestAndResponse(request, response)
