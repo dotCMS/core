@@ -109,8 +109,8 @@ public class PushPublishOnReceiverEndSubscriber {
 
     /**
      * Finds the contentlet a received queue element points at. Elements read from a bundle
-     * manifest carry the contentlet's inode and no language, while elements from a legacy
-     * {@code bundle.xml} carry an identifier and a language, so each shape is looked up its own way.
+     * manifest carry an inode, or an identifier when the inode is absent, and no language.
+     * Legacy {@code bundle.xml} elements carry an identifier and a language.
      *
      * @param contentletAPI the API used for the lookup
      * @param user the user the lookup runs as
@@ -122,10 +122,17 @@ public class PushPublishOnReceiverEndSubscriber {
 
         final String asset = publishQueueElement.getAsset();
         final Integer languageId = publishQueueElement.getLanguageId();
-        return Try.of(() -> null == languageId
-                ? contentletAPI.find(asset, user, RESPECT_FRONTEND_ROLES)
-                : contentletAPI.findContentletByIdentifier(asset, LIVE, languageId, user,
-                        RESPECT_FRONTEND_ROLES)).getOrNull();
+        return Try.of(() -> {
+            if (languageId != null) {
+                return contentletAPI.findContentletByIdentifier(asset, LIVE, languageId, user,
+                        RESPECT_FRONTEND_ROLES);
+            }
+
+            final Contentlet byInode = Try.of(() ->
+                    contentletAPI.find(asset, user, RESPECT_FRONTEND_ROLES)).getOrNull();
+            return byInode != null ? byInode
+                    : contentletAPI.findContentletByIdentifierAnyLanguage(asset);
+        }).getOrNull();
     }
 
     private void invalidateAllSites(final ContentletAPI contentletAPI,
