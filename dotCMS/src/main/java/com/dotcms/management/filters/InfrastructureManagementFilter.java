@@ -67,51 +67,30 @@ public class InfrastructureManagementFilter implements Filter {
     }
 
     /**
-     * Simple port validation for management endpoints.
-     * Uses the same CMS_MANAGEMENT_PORT environment variable that server.xml uses.
+     * Decides whether a request under the management prefix may reach its servlet.
+     * <p>
+     * The decision is taken on the connector that accepted the request: its local port must be
+     * the management port ({@code CMS_MANAGEMENT_PORT}, the same value {@code server.xml} binds
+     * the management connector to). Request headers and {@link HttpServletRequest#getServerPort()}
+     * are not consulted, since a client or a valve can set them for a request that arrived on the
+     * application connector. When {@code management.port.strict.check.enabled} is {@code false},
+     * every request is let through.
+     *
+     * @param request the incoming request
+     * @return {@code true} when the request may be forwarded to the management servlet
      */
-    private boolean isManagementAccessAuthorized(HttpServletRequest request) {
-        int serverPort = request.getServerPort();
-        int managementPort = getManagementPortFromEnvironment();
-        
-        // Check if on management port
-        if (serverPort == managementPort) {
+    private boolean isManagementAccessAuthorized(final HttpServletRequest request) {
+        if (request.getLocalPort() == getManagementPortFromEnvironment()) {
             return true;
         }
-        
-        // Check proxy headers for Docker/proxy scenarios
-        String forwardedPort = request.getHeader(InfrastructureConstants.Headers.X_FORWARDED_PORT);
-        if (forwardedPort != null) {
-            try {
-                int proxyPort = Integer.parseInt(forwardedPort);
-                if (proxyPort == managementPort) {
-                    return true;
-                }
-            } catch (NumberFormatException e) {
-                // Invalid port header
-            }
-        }
-        
-        // Check alternative proxy headers
-        String originalPort = request.getHeader(InfrastructureConstants.Headers.X_ORIGINAL_PORT);
-        if (originalPort != null) {
-            try {
-                int proxyPort = Integer.parseInt(originalPort);
-                if (proxyPort == managementPort) {
-                    return true;
-                }
-            } catch (NumberFormatException e) {
-                // Invalid port header
-            }
-        }
-        
+
         // Check if management port enforcement is disabled (for development/testing)
-        boolean strictChecking = Config.getBooleanProperty(InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
+        final boolean strictChecking = Config.getBooleanProperty(InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
         if (!strictChecking) {
             Logger.debug(this, "Management port strict checking disabled - allowing access");
             return true;
         }
-        
+
         return false;
     }
 

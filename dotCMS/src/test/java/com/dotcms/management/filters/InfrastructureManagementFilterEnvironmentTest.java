@@ -70,7 +70,7 @@ public class InfrastructureManagementFilterEnvironmentTest extends UnitTestBase 
         // Setup - Request on the environment-configured port
         String requestURI = HealthEndpointConstants.Endpoints.LIVENESS;
         when(request.getRequestURI()).thenReturn(requestURI);
-        when(request.getServerPort()).thenReturn(9090); // Port from configuration
+        when(request.getLocalPort()).thenReturn(9090); // Port from configuration
         when(request.getRequestDispatcher(requestURI)).thenReturn(requestDispatcher);
 
         // Execute
@@ -94,7 +94,7 @@ public class InfrastructureManagementFilterEnvironmentTest extends UnitTestBase 
         // Setup - Request on different port than configured
         String requestURI = HealthEndpointConstants.Endpoints.LIVENESS;
         when(request.getRequestURI()).thenReturn(requestURI);
-        when(request.getServerPort()).thenReturn(8080); // Not the management port
+        when(request.getLocalPort()).thenReturn(8080); // Not the management port
         when(request.getHeader(InfrastructureConstants.Headers.X_FORWARDED_PORT)).thenReturn(null);
 
         // Execute
@@ -117,7 +117,7 @@ public class InfrastructureManagementFilterEnvironmentTest extends UnitTestBase 
         // Setup - Request on default port (should work despite invalid config)
         String requestURI = HealthEndpointConstants.Endpoints.HEALTH;
         when(request.getRequestURI()).thenReturn(requestURI);
-        when(request.getServerPort()).thenReturn(InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT); // Default port
+        when(request.getLocalPort()).thenReturn(InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT); // Default port
         when(request.getRequestDispatcher(requestURI)).thenReturn(requestDispatcher);
 
         // Execute
@@ -141,7 +141,7 @@ public class InfrastructureManagementFilterEnvironmentTest extends UnitTestBase 
         // Setup - Request on default port
         String requestURI = HealthEndpointConstants.Endpoints.READINESS;
         when(request.getRequestURI()).thenReturn(requestURI);
-        when(request.getServerPort()).thenReturn(InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
+        when(request.getLocalPort()).thenReturn(InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
         when(request.getRequestDispatcher(requestURI)).thenReturn(requestDispatcher);
 
         // Execute

@@ -216,41 +216,25 @@ private int getManagementPortFromEnvironment() {
 
 ### **Port Validation Logic**
 
-The filter validates requests using multiple methods:
+The filter validates requests on the connector that accepted them:
 
 ```java
-private boolean isManagementAccessAuthorized(HttpServletRequest request) {
-    int serverPort = request.getServerPort();
-    int managementPort = getManagementPortFromEnvironment();
-
-    // Direct port match
-    if (serverPort == managementPort) {
+private boolean isManagementAccessAuthorized(final HttpServletRequest request) {
+    // The connector that accepted the request decides: its local port must be the management port
+    if (request.getLocalPort() == getManagementPortFromEnvironment()) {
         return true;
     }
 
-    // Docker/proxy header support
-    String forwardedPort = request.getHeader(InfrastructureConstants.Headers.X_FORWARDED_PORT);
-    if (forwardedPort != null) {
-        try {
-            int proxyPort = Integer.parseInt(forwardedPort);
-            return proxyPort == managementPort;
-        } catch (NumberFormatException e) { /* ignore */ }
-    }
-
-    // Alternative proxy header support
-    String originalPort = request.getHeader(InfrastructureConstants.Headers.X_ORIGINAL_PORT);
-    if (originalPort != null) {
-        try {
-            int proxyPort = Integer.parseInt(originalPort);
-            return proxyPort == managementPort;
-        } catch (NumberFormatException e) { /* ignore */ }
-    }
-
     // Strict checking can be disabled for complex Docker setups
-    boolean strictChecking = Config.getBooleanProperty(InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
+    final boolean strictChecking = Config.getBooleanProperty(InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
     return !strictChecking;
 }
 ```
+
+Request headers such as `X-Forwarded-Port` or `X-Original-Port`, and `getServerPort()` (which
+Tomcat's `RemoteIpValve` and the connector's `proxyPort` can change), do not take part in the
+decision. A proxy or load balancer that serves `/dotmgt/*` must forward to the management
+connector (`CMS_MANAGEMENT_PORT`), not to the application port.
 
 ### **Docker & Kubernetes Support**
 
@@ -451,7 +435,7 @@ The infrastructure monitoring system cannot use the standard WebInterceptor patt
 The `InfrastructureManagementFilter` provides:
 - ✅ **Early execution** at position 4 in filter chain
 - ✅ **Complete filter bypass** for infrastructure endpoints
-- ✅ **Port-based security** with proxy header support
+- ✅ **Port-based security** decided on the accepting connector
 - ✅ **Database independence** during startup/shutdown
 - ✅ **Sub-5ms response times** for monitoring tools
 
@@ -474,13 +458,16 @@ curl http://localhost:8080/dotmgt/livez   # → 404 "Management endpoints are on
 ### **Docker Testing**
 
 ```bash
-# Test with Docker port mapping
-curl -H "X-Forwarded-Port: 9090" http://localhost:8080/dotmgt/livez  # → "alive"
+# Test with Docker port mapping (host port 9090 published to the management connector 8090)
+curl http://localhost:9090/dotmgt/livez  # → "alive"
+
+# Headers do not open the application port
+curl -H "X-Forwarded-Port: 8090" http://localhost:8080/dotmgt/livez  # → 404
 ```
 
 ### **Unit Test Coverage**
 
-- ✅ **InfrastructureManagementFilter**: Port validation, proxy headers, forwarding
+- ✅ **InfrastructureManagementFilter**: Port validation on the accepting connector, forwarding
 - ✅ **HealthProbeServlet**: Endpoint routing, error handling, responses  
 - ✅ **AbstractManagementServlet**: Path validation, security enforcement
 - ✅ **HealthEndpointConstants**: Constants validation, prefix construction
@@ -510,7 +497,7 @@ management.port.strict.check.enabled=true
 Error: "Management endpoints are only available on the management port"
 Solutions:
 1. Check Docker port mapping: -p 9090:8090
-2. Configure proxy headers: X-Forwarded-Port
+2. Point the proxy or load balancer at the management connector (CMS_MANAGEMENT_PORT), not the application port
 3. Verify CMS_MANAGEMENT_PORT environment variable
 4. Disable strict checking: management.port.strict.check.enabled=false
 ```

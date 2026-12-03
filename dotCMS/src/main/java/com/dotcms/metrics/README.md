@@ -238,8 +238,8 @@ metrics.sampling.rate=1.0             # No sampling
 # Direct access (local)
 curl http://localhost:8090/dotmgt/metrics
 
-# Through load balancer with proxy headers
-curl -H "X-Forwarded-Port: 8090" http://dotcms.example.com/dotmgt/metrics
+# Through a load balancer: route it to the management connector (8090), not the application port
+curl http://dotcms-lb.example.com:8090/dotmgt/metrics
 
 # Kubernetes service
 curl http://dotcms-service:8090/dotmgt/metrics
