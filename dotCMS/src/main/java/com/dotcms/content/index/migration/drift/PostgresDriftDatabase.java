@@ -1,8 +1,17 @@
 package com.dotcms.content.index.migration.drift;
 
 import com.dotcms.content.index.migration.drift.DriftCursor.DbKey;
+import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.util.Logger;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.StringJoiner;
 
 /**
  * The drift statements as PostgreSQL runs them, through {@code DotConnect} with bound parameters
@@ -38,21 +47,85 @@ public class PostgresDriftDatabase implements DriftDatabase {
      * @return the statement
      */
     public static String byKeysSql(final int count) {
-        throw new UnsupportedOperationException("not implemented yet");
+        final StringJoiner tuples = new StringJoiner(", ", "(", ")");
+        for (int i = 0; i < count; i++) {
+            tuples.add("(?, ?, ?)");
+        }
+        return "SELECT identifier, lang, variant_id, live_inode FROM contentlet_version_info"
+                + " WHERE (identifier, lang, variant_id) IN " + tuples;
     }
 
     @Override
     public List<WindowRow> window(final DbKey after, final int size) {
-        throw new UnsupportedOperationException("not implemented yet");
+        final DotConnect dc = new DotConnect();
+        if (after == null) {
+            dc.setSQL(WINDOW_FROM_START_SQL);
+        } else {
+            dc.setSQL(WINDOW_AFTER_SQL)
+                    .addParam(after.identifier())
+                    .addParam(after.lang())
+                    .addParam(after.variantId());
+        }
+        dc.addParam(size);
+        final List<WindowRow> rows = new ArrayList<>(size);
+        for (final Map<String, Object> r : load(dc)) {
+            rows.add(new WindowRow(string(r, "identifier"), number(r, "lang"),
+                    string(r, "variant_id"), string(r, "working_inode"), string(r, "live_inode"),
+                    instant(r.get("version_ts")), string(r, "asset_subtype")));
+        }
+        return rows;
     }
 
     @Override
     public List<KeyRow> findByKeys(final Collection<DbKey> keys) {
-        throw new UnsupportedOperationException("not implemented yet");
+        if (keys.isEmpty()) {
+            return List.of();
+        }
+        final DotConnect dc = new DotConnect().setSQL(byKeysSql(keys.size()));
+        for (final DbKey key : keys) {
+            dc.addParam(key.identifier()).addParam(key.lang()).addParam(key.variantId());
+        }
+        final List<KeyRow> rows = new ArrayList<>(keys.size());
+        for (final Map<String, Object> r : load(dc)) {
+            rows.add(new KeyRow(string(r, "identifier"), number(r, "lang"),
+                    string(r, "variant_id"), string(r, "live_inode")));
+        }
+        return rows;
     }
 
     @Override
     public List<JournalRow> journal(final Collection<String> identifiers) {
         throw new UnsupportedOperationException("not implemented yet");
+    }
+
+    /** Runs a statement; a database error (a statement timeout included) fails the call. */
+    private static List<Map<String, Object>> load(final DotConnect dc) {
+        try {
+            return dc.loadObjectResults();
+        } catch (DotDataException e) {
+            Logger.warn(PostgresDriftDatabase.class,
+                    "A drift statement failed: " + e.getMessage(), e);
+            throw new DriftException(DriftException.Kind.UNAVAILABLE,
+                    "The database could not answer the drift request; try again later.", e);
+        }
+    }
+
+    private static String string(final Map<String, Object> row, final String column) {
+        final Object value = row.get(column);
+        return value == null ? null : value.toString();
+    }
+
+    private static long number(final Map<String, Object> row, final String column) {
+        return ((Number) row.get(column)).longValue();
+    }
+
+    private static Instant instant(final Object value) {
+        if (value instanceof Date date) {
+            return date.toInstant();
+        }
+        if (value instanceof OffsetDateTime odt) {
+            return odt.toInstant();
+        }
+        return null;
     }
 }

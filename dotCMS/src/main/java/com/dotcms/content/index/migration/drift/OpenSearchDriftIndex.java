@@ -1,15 +1,30 @@
 package com.dotcms.content.index.migration.drift;
 
 import com.dotcms.content.index.migration.drift.DriftCursor.OsKey;
+import com.dotmarketing.util.Logger;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonString;
+import jakarta.json.JsonValue;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch.core.CountResponse;
+import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.SearchResponse;
+import org.opensearch.client.opensearch.core.search.Hit;
 
 /**
  * The drift requests as OpenSearch runs them. Requests are built by {@link DriftOpenSearchRequests};
  * every answer is checked for {@code timed_out} and failed shards before it is read.
+ *
+ * <p>Any failure to get a complete answer, including OpenSearch cancelling the search on its side,
+ * becomes a {@link DriftException.Kind#UNAVAILABLE}: an incomplete answer must never be read as
+ * missing documents.</p>
  */
 public class OpenSearchDriftIndex implements DriftIndex {
 
@@ -30,22 +45,83 @@ public class OpenSearchDriftIndex implements DriftIndex {
 
     @Override
     public Map<String, String> indexedInodes(final String index, final List<String> documentIds) {
-        throw new UnsupportedOperationException("not implemented yet");
+        if (documentIds.isEmpty()) {
+            return Map.of();
+        }
+        final SearchResponse<Void> response =
+                search(DriftOpenSearchRequests.idsLookup(index, documentIds, cancelAfter.get()));
+        final Map<String, String> found = new HashMap<>();
+        for (final Hit<Void> hit : response.hits().hits()) {
+            found.put(hit.id(), inodeOf(hit));
+        }
+        return found;
     }
 
     @Override
     public List<OsHit> reversePage(final String index, final OsKey after, final DriftFilters filters,
             final int size) {
-        throw new UnsupportedOperationException("not implemented yet");
+        final SearchResponse<Void> response = search(
+                DriftOpenSearchRequests.reversePage(index, after, filters, size, cancelAfter.get()));
+        final List<OsHit> hits = new ArrayList<>(response.hits().hits().size());
+        for (final Hit<Void> hit : response.hits().hits()) {
+            hits.add(new OsHit(hit.id(), DriftOpenSearchRequests.keyOf(hit.sort())));
+        }
+        return hits;
     }
 
     @Override
     public long orphanCount(final String index, final DriftFilters filters) {
-        throw new UnsupportedOperationException("not implemented yet");
+        final CountResponse response;
+        try {
+            response = client.count(DriftOpenSearchRequests.orphanCount(index, filters));
+        } catch (Exception e) {
+            throw unavailable(e);
+        }
+        DriftOpenSearchRequests.checkComplete(false, response.shards().failed());
+        return response.count();
     }
 
     @Override
     public List<Orphan> orphans(final String index, final DriftFilters filters, final int size) {
-        throw new UnsupportedOperationException("not implemented yet");
+        final SearchResponse<Void> response = search(
+                DriftOpenSearchRequests.orphanPage(index, filters, size, cancelAfter.get()));
+        final List<Orphan> orphans = new ArrayList<>(response.hits().hits().size());
+        for (final Hit<Void> hit : response.hits().hits()) {
+            orphans.add(new Orphan(hit.id(), inodeOf(hit)));
+        }
+        return orphans;
+    }
+
+    /** Runs a search and rejects a partial answer. */
+    private SearchResponse<Void> search(final SearchRequest request) {
+        final SearchResponse<Void> response;
+        try {
+            response = client.search(request, Void.class);
+        } catch (Exception e) {
+            throw unavailable(e);
+        }
+        DriftOpenSearchRequests.checkComplete(Boolean.TRUE.equals(response.timedOut()),
+                response.shards().failed());
+        return response;
+    }
+
+    /** The {@code inode_dotraw} doc value of a hit, or null when the document has none. */
+    private static String inodeOf(final Hit<Void> hit) {
+        final JsonData field = hit.fields().get(DriftOpenSearchRequests.INODE_FIELD);
+        if (field == null) {
+            return null;
+        }
+        JsonValue value = field.toJson();
+        if (value instanceof JsonArray array) {
+            value = array.isEmpty() ? null : array.get(0);
+        }
+        return value instanceof JsonString text ? text.getString() : null;
+    }
+
+    private static DriftException unavailable(final Exception e) {
+        Logger.warn(OpenSearchDriftIndex.class,
+                "A drift request to OpenSearch failed: " + e.getMessage(), e);
+        return new DriftException(DriftException.Kind.UNAVAILABLE,
+                "OpenSearch could not answer the drift request; try again later.", e);
     }
 }

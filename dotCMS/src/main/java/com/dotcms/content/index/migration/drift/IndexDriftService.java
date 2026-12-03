@@ -1,7 +1,13 @@
 package com.dotcms.content.index.migration.drift;
 
 import com.dotcms.content.index.IndexConfigHelper.MigrationPhase;
+import com.dotcms.content.index.migration.drift.DriftCursor.DbKey;
+import com.dotcms.content.index.migration.drift.DriftCursor.OsKey;
+import com.dotcms.content.index.migration.drift.DriftCursor.Step;
+import com.dotcms.content.index.migration.drift.DriftException.Kind;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
@@ -95,6 +101,108 @@ public class IndexDriftService {
      * @throws DriftException when the call cannot answer; its kind decides the HTTP status
      */
     public IndexDriftPage run(final Request request) {
-        throw new UnsupportedOperationException("not implemented yet");
+        final DriftCursor resume = request.cursor() == null ? null
+                : DriftCursor.decode(request.cursor(), request.slot());
+        final MigrationPhase current = phase.get();
+        if (current.isMigrationNotStarted()) {
+            throw new DriftException(Kind.CONFLICT,
+                    "The migration has not started, so there is no OpenSearch index to compare.");
+        }
+        final String osIndex = activeOsIndex.apply(request.slot()).orElseThrow(() ->
+                new DriftException(Kind.CONFLICT, "No OpenSearch index is recorded for the "
+                        + request.slot().wireName() + " slot."));
+        if (!indexExists.test(osIndex)) {
+            throw new DriftException(Kind.CONFLICT, "The " + request.slot().wireName()
+                    + " slot points to " + osIndex + ", which does not exist in OpenSearch.");
+        }
+        if (resume != null && !resume.index().equals(osIndex)) {
+            throw new DriftException(Kind.CONFLICT, "The " + request.slot().wireName()
+                    + " slot now points to another index; start a new walk without a cursor.");
+        }
+        final DriftCursor start = resume != null ? resume : DriftCursor.start(request.slot(), osIndex);
+        return guard.run(limits -> walk(request, current, start,
+                clock.instant().plus(limits.deadline())));
+    }
+
+    /** Repeats iterations from {@code start} until the limit, the end of the walk or the deadline. */
+    private IndexDriftPage walk(final Request request, final MigrationPhase current,
+            final DriftCursor start, final Instant deadline) {
+        final DriftSlot slot = request.slot();
+        final String osIndex = start.index();
+        final DriftFilters filters = request.filters();
+        final List<IndexDriftRow> rows = new ArrayList<>();
+
+        Step step = start.step();
+        DbKey db = start.db();
+        OsKey os = start.os();
+        boolean orphansDone = start.orphansDone();
+        Long orphanTotal = null;
+        int orphanRows = 0;
+        boolean complete = false;
+        boolean stoppedOnDeadline = false;
+
+        while (true) {
+            if (step == Step.PAGE) {
+                final DriftPageStep.Iteration it =
+                        pageStep.next(slot, osIndex, db, filters, request.limit() - rows.size());
+                rows.addAll(annotator.apply(it.rows()));
+                db = it.resumeAfter();
+                if (it.exhausted()) {
+                    step = Step.REVERSE;
+                    os = null;
+                    orphansDone = false;
+                    // EXTRA documents have no version timestamp, so 'since' ends the walk here.
+                    complete = filters.hasSince();
+                }
+            } else if (filters.hasSince()) {
+                complete = true;
+            } else {
+                if (!orphansDone) {
+                    final DriftReverseStep.Orphans orphans =
+                            reverseStep.orphans(osIndex, filters, request.limit() - rows.size());
+                    rows.addAll(annotator.apply(orphans.rows()));
+                    orphanRows = orphans.rows().size();
+                    orphanTotal = orphans.total();
+                    orphansDone = true;
+                }
+                if (rows.size() < request.limit()) {
+                    final DriftReverseStep.Iteration it =
+                            reverseStep.next(slot, osIndex, os, filters, request.limit() - rows.size());
+                    rows.addAll(annotator.apply(it.rows()));
+                    os = it.resumeAfter();
+                    complete = it.exhausted();
+                }
+            }
+            if (complete || rows.size() >= request.limit()) {
+                break;
+            }
+            if (!clock.instant().isBefore(deadline)) {
+                stoppedOnDeadline = true;
+                break;
+            }
+        }
+
+        final String cursor = complete ? null
+                : new DriftCursor(DriftCursor.VERSION, slot, osIndex, step, db, os, orphansDone)
+                        .encode();
+        return new IndexDriftPage(slot.wireName(), IndexDriftPage.ENGINE, osIndex,
+                new IndexDriftPage.Phase(current.ordinal(), current.name()), notices(filters),
+                orphanTotal != null && orphanTotal > orphanRows ? orphanTotal : null,
+                List.copyOf(rows), stoppedOnDeadline, cursor);
+    }
+
+    private List<String> notices(final DriftFilters filters) {
+        final List<String> notices = new ArrayList<>(4);
+        notices.add(NOTICE_POINT_IN_TIME);
+        if (fullReindexInProgress.getAsBoolean()) {
+            notices.add(NOTICE_FULL_REINDEX);
+        }
+        if (filters.hasContentType()) {
+            notices.add(NOTICE_CONTENT_TYPE_EXTRA);
+        }
+        if (filters.hasSince()) {
+            notices.add(NOTICE_SINCE_NO_EXTRA);
+        }
+        return notices;
     }
 }

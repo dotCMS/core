@@ -41,6 +41,26 @@ public final class ReversePageAssembler {
      *                        holds more than {@code WINDOW} documents
      */
     public static Page assemble(final List<OsHit> hits) {
-        throw new UnsupportedOperationException("not implemented yet");
+        if (hits.size() <= WINDOW) {
+            return new Page(List.copyOf(hits), lastKey(hits), true);
+        }
+        final OsKey extra = hits.get(WINDOW).key();
+        int end = WINDOW;
+        while (end > 0 && hits.get(end - 1).key().equals(extra)) {
+            end--;
+        }
+        if (end == 0) {
+            throw new DriftException(DriftException.Kind.UNAVAILABLE,
+                    "More than " + WINDOW + " documents share the sort values (identifier "
+                    + extra.identifier() + ", language " + extra.languageId() + ", variant "
+                    + extra.variant() + ", inode " + extra.inode()
+                    + "), so the index cannot be walked past them.");
+        }
+        final List<OsHit> page = List.copyOf(hits.subList(0, end));
+        return new Page(page, lastKey(page), false);
+    }
+
+    private static OsKey lastKey(final List<OsHit> hits) {
+        return hits.isEmpty() ? null : hits.get(hits.size() - 1).key();
     }
 }

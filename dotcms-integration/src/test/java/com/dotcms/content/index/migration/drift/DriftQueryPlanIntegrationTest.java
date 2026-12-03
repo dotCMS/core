@@ -38,7 +38,11 @@ public class DriftQueryPlanIntegrationTest extends IntegrationTestBase {
                 dc.addObject(p);
             }
             final List<Map<String, Object>> plan = dc.loadObjectResults();
-            return plan.stream().map(r -> String.valueOf(r.values().iterator().next()))
+            // DotConnect adds its own keys (rownumber, oddoreven) to every row: keep only the plan line.
+            return plan.stream().map(r -> r.entrySet().stream()
+                            .filter(e -> !"rownumber".equals(e.getKey()) && !"oddoreven".equals(e.getKey()))
+                            .map(e -> String.valueOf(e.getValue()))
+                            .collect(Collectors.joining(" ")))
                     .collect(Collectors.joining("\n"));
         });
     }
