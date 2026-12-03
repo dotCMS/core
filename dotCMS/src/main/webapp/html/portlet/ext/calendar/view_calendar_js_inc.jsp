@@ -402,14 +402,23 @@
 	//Tags filter functions
 
 	//Lists the tags of the current site and the global ones whose name contains the keyword (all of them if it is empty).
-	//Asks for one more than the 50 shown, so the callback knows when to add "...".
+	//A name can exist on the site and globally, so each name is listed once. Up to 102 rows are asked for:
+	//with at most two rows per name that still leaves more than 50 names when there are more, so the callback can add "...".
 	function loadTagsFilter(keyword) {
 		dojo.xhrGet({
-			url: '/api/v2/tags?global=true&per_page=51&filter=' + encodeURIComponent(keyword),
+			url: '/api/v2/tags?global=true&per_page=102&filter=' + encodeURIComponent(keyword),
 			handleAs: 'json',
 			load: function (data) {
 				var tags = (data && data.entity) ? data.entity : [];
-				loadTagsFilterCallback(tags.map(function (tag) { return { tagName: tag.label }; }));
+				var seen = {};
+				var unique = [];
+				for (var i = 0; i < tags.length; i++) {
+					if (!seen[tags[i].label]) {
+						seen[tags[i].label] = true;
+						unique.push({ tagName: tags[i].label });
+					}
+				}
+				loadTagsFilterCallback(unique);
 			},
 			error: function (error) {
 				console.error(error);
