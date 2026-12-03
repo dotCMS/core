@@ -218,6 +218,33 @@ public class BundleAPIImpl implements BundleAPI {
 		}
 	}
 
+	/**
+	 * {@inheritDoc}
+	 */
+	@CloseDBIfOpened
+	@Override
+	public void checkCanAccessBundle(final Bundle bundle, final User user)
+			throws DotDataException, DotSecurityException {
+
+		if (null == bundle || !bundleFactory.isListedAsPublishingJob(bundle.getId())) {
+			checkCanModifyBundle(bundle, user);
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 */
+	@CloseDBIfOpened
+	@Override
+	public void checkCanUploadBundle(final String bundleId, final User user)
+			throws DotDataException, DotSecurityException {
+
+		final Bundle existing = bundleFactory.getBundleById(bundleId);
+		if (null != existing) {
+			checkCanAccessBundle(existing, user);
+		}
+	}
+
 	// no mark as a wrap in transaction, it is one trax per bundle to delete.
 	@Override
 	public BundleDeleteResult deleteBundleAndDependenciesOlderThan(final Date olderThan, final User user) throws DotDataException {
