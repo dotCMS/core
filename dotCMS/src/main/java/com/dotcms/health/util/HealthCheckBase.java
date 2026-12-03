@@ -344,7 +344,7 @@ public abstract class HealthCheckBase implements HealthCheck {
         if (eventManager != null) {
             HealthCheckResult cachedResult = eventManager.getLastResult();
             if (cachedResult != null) {
-                Logger.debug(this, String.format(
+                Logger.debug(this, () -> String.format(
                     "Using cached result from event manager for '%s': %s", 
                     getName(), cachedResult.status()
                 ));

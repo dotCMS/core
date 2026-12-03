@@ -35,7 +35,7 @@ import { DotContentDriveStore } from '../../../store/dot-content-drive.store';
     ],
     templateUrl: './dot-content-drive-dialog-content-type-selector.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'flex flex-col h-[min(80vh,46rem)]' }
+    host: { class: 'flex min-h-0 flex-1 flex-col' }
 })
 export class DotContentDriveDialogContentTypeSelectorComponent {
     readonly #store = inject(DotContentDriveStore);

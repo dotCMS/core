@@ -321,7 +321,7 @@ public class LinkCheckerAPIImpl implements LinkCheckerAPI {
         final Optional<Integer> status = getExternalLinkStatus(client, url, queryString,
                 LinkCheckerAPIImpl::isHostAllowed, LinkCheckerAPIImpl::isAddressAllowed);
         if (status.isEmpty()) {
-            Logger.debug(LinkCheckerAPIImpl.class, "Skipping link to a host that is not allowed: " + url);
+            Logger.debug(LinkCheckerAPIImpl.class, () -> "Skipping link to a host that is not allowed: " + url);
             return;
         }
         final int statusCode = status.get();

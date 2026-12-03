@@ -72,7 +72,7 @@ public class Task04380AddSubActionToWorkflowActions implements StartupTask {
         dc.addParam(actionId);
 
         Logger.debug(this,
-                "Updating to workflow_action_class Actiontlets order for the Action: "
+                () -> "Updating to workflow_action_class Actiontlets order for the Action: "
                         + actionId);
 
         try {
@@ -102,7 +102,7 @@ public class Task04380AddSubActionToWorkflowActions implements StartupTask {
         dc.addParam("com.dotmarketing.portlets.workflows.actionlet.SaveContentActionlet");
 
         Logger.debug(this,
-                "Adding to workflow_action_class the Save Content Actiontlet for the Action: "
+                () -> "Adding to workflow_action_class the Save Content Actiontlet for the Action: "
                         + actionId);
 
         try {

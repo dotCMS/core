@@ -195,7 +195,7 @@ public class RedisCache extends CacheProvider {
             return this.extractObject(this.getClient().get(cacheKey));
         } catch (Exception e) {
 
-            Logger.debug(this, "Timeout error on getting Redis cache for group: "
+            Logger.debug(this, () -> "Timeout error on getting Redis cache for group: "
                     + group + "key" + key + " msg: " + e.getMessage());
             return null;
         }

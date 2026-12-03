@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.db.DotDatabaseMetaData;
 import com.dotmarketing.db.DbConnectionFactory;
@@ -13,15 +15,75 @@ import com.dotmarketing.util.Logger;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+/**
+ * Integration tests for {@link Task251212AddVersionColumnIndicesTable}.
+ *
+ * <p>To exercise the task from scratch, the tests drop the {@code index_version} column of the
+ * {@code indicies} table. Dropping a column also drops its values, so the OpenSearch pointer rows
+ * (tagged {@code OPENSEARCH_3X}) come back with a NULL version and look like legacy Elasticsearch
+ * rows. Under OpenSearch Phase 3 that leaves the JVM with no active content index, and every later
+ * test in the same suite that indexes or deletes content fails (issue #37432). The rows are
+ * therefore saved before each test and written back, with their versions, after it.</p>
+ */
 public class Task251212AddVersionColumnIndicesTableTest {
+
+    /** The {@code indicies} rows as they were before the current test touched the table. */
+    private List<Map<String, Object>> savedIndicies;
 
     @BeforeClass
     public static void prepare() throws Exception {
         // Setting web app environment
         IntegrationTestInitService.getInstance().init();
+    }
+
+    /**
+     * Saves every {@code indicies} row, version included, before the test drops the column.
+     *
+     * @throws DotDataException if the rows cannot be read
+     */
+    @Before
+    public void saveIndicies() throws DotDataException {
+        savedIndicies = new DotConnect()
+                .setSQL("SELECT index_name, index_type, index_version FROM indicies")
+                .loadObjectResults();
+    }
+
+    /**
+     * Puts back the {@code indicies} rows saved by {@link #saveIndicies()} and flushes the caches
+     * that hold index pointers, so the next test resolves the same active indices as before.
+     * The upgrade task runs first because it is idempotent and guarantees the column and the
+     * {@code (index_type, index_version)} constraint exist, whatever state the test left them in.
+     * Does nothing when {@link #saveIndicies()} failed, so the table is never emptied without
+     * its rows to put back.
+     *
+     * @throws Exception if the table cannot be restored
+     */
+    @After
+    public void restoreIndicies() throws Exception {
+        // JUnit 4 runs @After even when @Before threw; with nothing saved, deleting the rows
+        // would leave the table empty, which is the very state this teardown exists to prevent.
+        if (savedIndicies == null) {
+            return;
+        }
+        DbConnectionFactory.getConnection().setAutoCommit(true);
+        new Task251212AddVersionColumnIndicesTable().executeUpgrade();
+        new DotConnect().setSQL("DELETE FROM indicies").loadResult();
+        for (final Map<String, Object> row : savedIndicies) {
+            new DotConnect()
+                    .setSQL("INSERT INTO indicies (index_name, index_type, index_version)"
+                            + " VALUES (?, ?, ?)")
+                    .addParam(row.get("index_name"))
+                    .addParam(row.get("index_type"))
+                    .addParam(row.get("index_version"))
+                    .loadResult();
+        }
+        APILocator.getVersionedIndicesAPI().clearCache();
+        CacheLocator.getIndiciesCache().clearCache();
     }
 
     private void dropColumn(final DotConnect dotConnect) {

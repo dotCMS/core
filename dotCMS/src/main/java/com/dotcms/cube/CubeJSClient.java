@@ -186,7 +186,7 @@ public class CubeJSClient implements EventSubscriber<SystemTableUpdatedKeyEvent>
                                                final String cubeJsUrl,
                                                final String queryAsString) {
         final TimeMetric timeMetric = TimeMetric.mark(getClass().getSimpleName());
-        Logger.debug(this, String.format("Getting results from CubeJs [%s] with query [%s]", cubeJsUrl, queryAsString));
+        Logger.debug(this, () -> String.format("Getting results from CubeJs [%s] with query [%s]", cubeJsUrl, queryAsString));
         final Response<String> response = cubeJSClient.doResponse();
         timeMetric.stop();
         if (cubeJSClient.isError()) {

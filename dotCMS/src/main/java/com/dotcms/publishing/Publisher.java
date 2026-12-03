@@ -400,9 +400,9 @@ public abstract class Publisher implements IPublisher {
                                 configMap.put(customDateVariableName,
                                         customDateFormat.format(bucketDate));
                             } catch (IllegalArgumentException e) {
-                                Logger.debug(this.getClass(), "Could not parse date-pattern '"
+                                Logger.debug(this.getClass(), e, () -> "Could not parse date-pattern '"
                                         + customDateVariableName + "' in bucketId (" + e
-                                        .getMessage() + ")", e);
+                                        .getMessage() + ")");
                             }
                         }
                     }

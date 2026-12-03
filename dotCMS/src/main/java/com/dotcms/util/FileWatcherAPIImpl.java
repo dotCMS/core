@@ -110,14 +110,14 @@ public class FileWatcherAPIImpl implements FileWatcherAPI, Closeable {
         final FileModifiedWatcher fileModifiedWatcher =
                 this.pathModFileWatcherMap.get(path);
 
-        Logger.debug(this, "The path: " + path + " has changed");
+        Logger.debug(this, () -> "The path: " + path + " has changed");
 
         if (null != fileModifiedWatcher) {
 
             fileModifiedWatcher.onModified();
         } else {
 
-            Logger.debug(this, "Not FileModifiedWatcher associated to the path: " + path);
+            Logger.debug(this, () -> "Not FileModifiedWatcher associated to the path: " + path);
         }
     } // processModifyEvent.
 
@@ -144,7 +144,7 @@ public class FileWatcherAPIImpl implements FileWatcherAPI, Closeable {
             this.addFileModifiedWatcher (file, fileWatcher);
         } else {
 
-            Logger.debug(this, "The file: " + file + ", is not a valid parameter to watch");
+            Logger.debug(this, () -> "The file: " + file + ", is not a valid parameter to watch");
             throw new IllegalArgumentException(
                     "File parameter is not valid, could be null, does not exists or can not be read");
         }
