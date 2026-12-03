@@ -30,6 +30,9 @@ import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 import org.apache.velocity.util.MapFactory;
 
+import com.dotcms.rendering.velocity.services.VelocityType;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+
 /**
  * Manages VMs in namespaces.  Currently, two namespace modes are
  * supported:
@@ -462,6 +465,17 @@ public class VelocimacroManager
         private boolean fromLibrary = false;
         private VelocimacroProxy vp;
 
+        /**
+         * Builds the entry and the proxy that renders the macro. The proxy runs the body with nothing editable when
+         * the macro was defined while nothing was editable or in a field's resource (see
+         * {@link VelocimacroProxy#setNothingEditable(boolean)}).
+         *
+         * @param vmName the macro's name
+         * @param macro the macro's body
+         * @param argArray the macro's name followed by its parameters
+         * @param sourceTemplate the template or resource that defined the macro
+         * @param rsvc the runtime the proxy is initialised with
+         */
         private MacroEntry(final String vmName, final Node macro,
                    final String argArray[], final String sourceTemplate,
                    RuntimeServices rsvc)
@@ -476,6 +490,11 @@ public class VelocimacroManager
             vp.setArgArray(this.argArray);
             vp.setNodeTree(this.nodeTree);
             vp.setLocation(macro.getLine(), macro.getColumn(), macro.getTemplateName());
+            // Defined by Velocity running with nothing editable (text run through #evaluate, a field's value) or in a
+            // field's resource, which may be parsed before any scope is open: its body keeps running that way
+            vp.setNothingEditable(TemplateEditableObject.isNothingEditable()
+                    || (sourceTemplate != null
+                            && VelocityType.resolveVelocityType(sourceTemplate) == VelocityType.FIELD));
             vp.init(rsvc);
         }
         

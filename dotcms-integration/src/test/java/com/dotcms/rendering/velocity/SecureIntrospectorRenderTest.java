@@ -39,7 +39,14 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.portlets.workflows.actionlet.BatchAction;
+import com.dotmarketing.portlets.workflows.actionlet.SaveContentActionlet;
 import com.dotmarketing.portlets.workflows.actionlet.WorkFlowActionlet;
+import com.dotmarketing.util.json.JSONArray;
+import com.dotmarketing.util.json.JSONObject;
+import com.dotcms.contenttype.model.field.JSONField;
+import com.dotcms.datagen.FieldVariableDataGen;
+import java.util.concurrent.ConcurrentMap;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
@@ -844,6 +851,70 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
+     * The batch steps of an actionlet that runs in a batch, such as Push Publish, and the checkout the Save Content
+     * actionlet offers do work like running the actionlet, so Velocity that runs with nothing editable, such as a
+     * field's value read during a workflow action, cannot call them. A workflow script, which runs with the processed
+     * content editable, still can.
+     */
+    @Test
+    public void actionlet_batch_steps_and_checkout_cannot_be_run_while_nothing_is_editable() throws Exception {
+        final RecordingBatchActionlet batch = new RecordingBatchActionlet();
+        final RecordingSaveActionlet save = new RecordingSaveActionlet();
+        final Contentlet content = newContent();
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("batch", batch);
+        ctx.put("save", save);
+        ctx.put("content", content);
+        final String run = "$batch.preBatchAction($noProcessor, $noActionClass, {})"
+                + "$batch.executeBatchAction($noUser, $noMap, $noActionClass, {})$save.checkout($content, $noUser)";
+
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            VelocityUtil.eval(run, ctx);
+        }
+        assertEquals("batch steps run with nothing editable", 0, batch.runs.get());
+        assertEquals("checkouts run with nothing editable", 0, save.checkouts.get());
+
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(content)) {
+            VelocityUtil.eval(run, ctx);
+        }
+        assertEquals("batch steps run by a workflow script", 2, batch.runs.get());
+        assertEquals("checkouts run by a workflow script", 1, save.checkouts.get());
+    }
+
+    /**
+     * JSON values a template reads from a content object or the content map render as JSON text, as they did before
+     * reads were copied: a field's variables as JSON, a JSON field's value, and a JSON object holding a JSON array that
+     * the content's map holds. The copies are still independent of the originals.
+     */
+    @Test
+    public void json_values_read_from_content_still_render_as_json() throws Exception {
+        final Field title = new FieldDataGen().name("title").velocityVarName("title").next();
+        final Field data = new FieldDataGen().defaultValue(null).type(JSONField.class).name("data")
+                .velocityVarName("data").next();
+        final ContentType type = new ContentTypeDataGen().fields(List.of(title, data)).nextPersisted();
+        new FieldVariableDataGen().field(type.fieldMap().get("title")).key("hint").value("shown").nextPersisted();
+        final Contentlet content = findContent(new ContentletDataGen(type).setProperty("title", "Original title")
+                .setProperty("data", "{\"a\":[1,2]}").nextPersisted().getInode());
+        final JSONObject note = new JSONObject();
+        note.put("list", new JSONArray(List.of("x", "y")));
+        content.getMap().put("note", note);
+        final Context ctx = VelocityContextFactory.getMockContext(content);
+        ctx.put("content", content);
+        final ContentMap map = (ContentMap) ctx.get("dotContentMap");
+        final String variables = map.getFieldVariablesJson("title").toString();
+        final String json = map.get("data").toString();
+        assertTrue("the field variable is set up: " + variables, variables.contains("\"hint\""));
+        assertTrue("the JSON field is set up: " + json, json.contains("a"));
+
+        final String rendered = VelocityUtil.eval("[$dotContentMap.getFieldVariablesJson('title')]"
+                + "[$dotContentMap.data][$content.map.note]#set($ignored = $content.map.note.getJSONArray('list').put('z'))",
+                ctx);
+
+        assertEquals("[" + variables + "][" + json + "][" + note + "]", rendered.trim());
+        assertEquals("the original JSON array is unchanged", 2, note.getJSONArray("list").length());
+    }
+
+    /**
      * A template that asks a content object for the binary under a name whose value is not a file leaves that value in
      * place, even when the assets folder holds a file under that name for the content. The stored file is still
      * returned, as checkin relies on it.
@@ -1004,6 +1075,26 @@ public class SecureIntrospectorRenderTest {
                 final Map<String, WorkflowActionClassParameter> params) { runs.incrementAndGet(); }
         @Override public void executeAction(final WorkflowProcessor processor,
                 final Map<String, WorkflowActionClassParameter> params) { runs.incrementAndGet(); }
+    }
+
+    /** An actionlet that runs in a batch and counts how often its batch steps run. */
+    public static class RecordingBatchActionlet extends RecordingActionlet implements BatchAction<Object> {
+        @Override public void preBatchAction(final WorkflowProcessor processor, final WorkflowActionClass actionClass,
+                final Map<String, WorkflowActionClassParameter> params) { runs.incrementAndGet(); }
+        @Override public void executeBatchAction(final User user, final ConcurrentMap<String, Object> actionsContext,
+                final WorkflowActionClass actionClass, final Map<String, WorkflowActionClassParameter> params) {
+            runs.incrementAndGet();
+        }
+    }
+
+    /** A Save Content actionlet that counts checkouts instead of checking content out. */
+    public static class RecordingSaveActionlet extends SaveContentActionlet {
+        final AtomicInteger checkouts = new AtomicInteger();
+
+        @Override public Contentlet checkout(final Contentlet contentlet, final User user) {
+            checkouts.incrementAndGet();
+            return contentlet;
+        }
     }
 
     /** An uploaded part that counts write and delete calls instead of touching the file system. */

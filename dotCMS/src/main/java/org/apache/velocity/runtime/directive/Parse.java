@@ -38,6 +38,8 @@ import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
+import com.dotcms.rendering.velocity.services.VelocityType;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import javax.servlet.http.HttpServletRequest;
 import com.dotmarketing.util.Logger;
@@ -118,6 +120,10 @@ public class Parse extends InputBase
      *  iterates through the argument list and renders every
      *  argument that is appropriate.  Any non appropriate
      *  arguments are logged, but render() continues.
+     *
+     * <p>A field's resource runs with nothing editable (see {@link TemplateEditableObject}): inside a workflow
+     * action its Velocity cannot change the content being processed.</p>
+     *
      * @param context
      * @param writer
      * @param node
@@ -266,6 +272,11 @@ public class Parse extends InputBase
         final HttpServletRequest dotRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
         final Object dotPreviousAuthor =
                 RestrictedViewToolAccess.announceRenderingAuthorOf(dotRequest, arg);
+        // A field's resource holds Velocity written by whoever edited that content, so it runs with nothing
+        // editable, as it does through $velutil.mergeTemplate: inside a workflow action it cannot change the
+        // content being processed. Other resources, such as a .vtl file the script names, keep the caller's scope.
+        final TemplateEditableObject dotFieldScope = VelocityType.resolveVelocityType(arg) == VelocityType.FIELD
+                ? TemplateEditableObject.open(null) : null;
         try
         {
             preRender(context);
@@ -304,6 +315,10 @@ public class Parse extends InputBase
         }
         finally
         {
+            if (dotFieldScope != null)
+            {
+                dotFieldScope.close();
+            }
             RestrictedViewToolAccess.restoreRenderingAuthor(dotRequest, dotPreviousAuthor);
             context.popCurrentTemplateName();
             postRender(context);

@@ -110,11 +110,21 @@ public class VelocityUtil {
 	}
 
 
+	/**
+	 * Evaluates stored Velocity, such as a container's code for a content type that
+	 * {@code $containerAPI.getStructureCode} renders, with the given context. The code cannot change any content,
+	 * site, container or template object, nor a workflow's state, even inside a workflow action's editing scope (see
+	 * {@link TemplateEditableObject}): it was written by whoever saved it, not by the workflow.
+	 *
+	 * @param velocityCode the Velocity to evaluate
+	 * @param ctx the context to evaluate it with
+	 * @return the rendered text; what was rendered before an error, which is logged
+	 */
     @RequestCost(Price.VELOCITY_PARSE)
 	public String parseVelocity(String velocityCode, Context ctx){
 		VelocityEngine ve = VelocityUtil.getEngine();
 		StringWriter stringWriter = new StringWriter();
-		try {
+		try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
 		   ve.evaluate(ctx, stringWriter, "VelocityUtil:parseVelocity", velocityCode);
 		}catch (Exception e) {
 		Logger.error(this,e.getMessage(),e);

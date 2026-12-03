@@ -63,6 +63,8 @@ import com.dotmarketing.portlets.workflows.model.WorkflowTask;
 import com.liferay.portal.model.User;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.json.JSONArray;
+import com.dotmarketing.util.json.JSONObject;
 
 /**
  * Use a custom introspector that prevents classloader related method 
@@ -229,11 +231,13 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     /**
      * Methods on the {@link #WORKFLOW_TYPES} that change something although their name does not start with
      * {@code set}: {@code abortProcessor} stops the actionlets that follow, {@code reorderRecords} sorts a
-     * relationship's records in place, {@code protect} clears a user's sensitive values, and
-     * {@code executePreAction} and {@code executeAction} run an actionlet.
+     * relationship's records in place, {@code protect} clears a user's sensitive values,
+     * {@code executePreAction} and {@code executeAction} run an actionlet, {@code preBatchAction} and
+     * {@code executeBatchAction} run the batch steps of an actionlet that runs in a batch (such as Push Publish), and
+     * {@code checkout} checks content out for the Save Content actionlet.
      */
     private static final Set<String> WORKFLOW_CHANGES = Set.of("abortProcessor", "reorderRecords", "protect",
-            "executePreAction", "executeAction");
+            "executePreAction", "executeAction", "preBatchAction", "executeBatchAction", "checkout");
 
     /**
      * Tells whether the class is one of the {@link #WORKFLOW_TYPES} or a subclass of one.
@@ -642,13 +646,23 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
 
     /**
      * Clones a map or collection of a JDK class that has a public {@code clone}, which keeps its class, and for a
-     * sorted map or set its comparator. The clone is shallow: {@link #copyOf(Object, Map)} then copies what it holds.
+     * sorted map or set its comparator. A {@link JSONObject} or {@link JSONArray}, such as what a content map's
+     * {@code getFieldVariablesJson} returns, is copied into a new one, so it still renders as JSON text. The clone is
+     * shallow: {@link #copyOf(Object, Map)} then copies what it holds.
      *
      * @param value a map or collection
      * @return the clone, or {@code null} if the value is of another class
      */
     private static Object cloneOf(final Object value)
     {
+        if (value instanceof JSONObject)
+        {
+            return new JSONObject((Map<?, ?>) value);
+        }
+        if (value instanceof JSONArray)
+        {
+            return new JSONArray((Collection<?>) value);
+        }
         if (value instanceof HashMap)
         {
             // Includes subclasses that render their own text, such as the map a key/value field returns

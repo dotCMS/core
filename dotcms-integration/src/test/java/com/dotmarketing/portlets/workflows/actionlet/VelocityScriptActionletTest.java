@@ -11,6 +11,7 @@ import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.model.type.ContentTypeBuilder;
 import com.dotcms.contenttype.transform.contenttype.StructureTransformer;
+import com.dotcms.datagen.ContainerDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.datagen.FolderDataGen;
@@ -31,6 +32,7 @@ import com.dotmarketing.exception.AlreadyExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.categories.model.Category;
+import com.dotmarketing.portlets.containers.model.Container;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
@@ -524,6 +526,78 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
 
         Assert.assertEquals("field-ran", readFromResult(outcome[0]));
         Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * A container's code for a content type, which {@code $containerAPI.getStructureCode} evaluates in the script's
+     * context, cannot change the content the action is processing: it was written by whoever edited the container,
+     * not by the workflow.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Container_Code_Cannot_Change_Processed_Content() throws Exception {
+
+        final Container[] container = new Container[1];
+        try {
+            final Contentlet[] outcome = fireWithOtherContent(otherInode -> {
+                final ContentType type = Try.of(() -> contentletAPI.find(otherInode, APILocator.systemUser(), false))
+                        .get().getContentType();
+                container[0] = new ContainerDataGen().withContentType(type,
+                        "field-ran$!content.setProperty(\"title\", \"changed by a container\")").nextPersisted();
+                return "$dotJSON.put(\"read\", $containerAPI.getStructureCode(\"" + container[0].getIdentifier()
+                        + "\", \"" + type.id() + "\"))\n";
+            }, null, null, null, null);
+
+            Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+            Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        } finally {
+            if (null != container[0]) {
+                ContainerDataGen.remove(container[0]);
+            }
+        }
+    }
+
+    /**
+     * A script that renders a field's resource with {@code #parse} runs the field's Velocity with nothing editable, as
+     * {@code $velutil.mergeTemplate} does, so it cannot change the content the action is processing.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Parsed_Field_Resource_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#set($read = \"#parse('" + previewFieldPath(otherInode, "txt") + "')\")\n"
+                + "$dotJSON.put(\"read\", $read)\n",
+                null, null, FIELD_VELOCITY, null);
+
+        Assert.assertEquals("field-ran", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+    }
+
+    /**
+     * A macro defined by field text that the script runs through {@code #evaluate} keeps running with nothing editable
+     * when the script calls it later, even when it replaced a macro of the script's own: its body was written by
+     * whoever edited the field. A macro the script defines itself still changes the processed content.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Macro_Defined_By_Evaluated_Field_Text_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String stamp = "fieldStamp" + System.nanoTime();
+        final String own = "scriptStamp" + System.nanoTime();
+        final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                "#macro(" + stamp + ")#end\n"
+                + "#macro(" + own + ")$!content.setProperty(\"txt\", \"set by the script's macro\")#end\n"
+                + "#set($raw = $dotcontent.find(\"" + otherInode + "\").getRaw(\"txt\"))\n"
+                + "#evaluate($raw)\n"
+                + "#" + stamp + "()\n"
+                + "#" + own + "()\n"
+                + "$dotJSON.put(\"read\", \"done\")\n",
+                null, null, "#macro(" + stamp + ")$!content.setProperty(\"title\", \"changed by a macro\")#end",
+                null);
+
+        Assert.assertEquals("done", readFromResult(outcome[0]));
+        Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        Assert.assertEquals("set by the script's macro", outcome[0].getStringProperty("txt"));
     }
 
     /**
