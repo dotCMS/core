@@ -92,7 +92,7 @@ public class OSGIHandler implements IHandler {
             for ( final File wrapperDescriptor : bundles ) {
 
                 if (wrapperDescriptor.isDirectory()) {
-                    Logger.debug(this, String.format("Skipping directory bundle %s", wrapperDescriptor.getName()));
+                    Logger.debug(this, () -> String.format("Skipping directory bundle %s", wrapperDescriptor.getName()));
                     continue;
                 }
 

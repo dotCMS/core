@@ -265,7 +265,7 @@ public class SecurityUtils {
         final long sleepTime = (long) Math.pow(seed, 2);
         try {
 
-          Logger.debug(SecurityUtils.class, "Sleeping " + sleepTime + " seconds");
+          Logger.debug(SecurityUtils.class, () -> "Sleeping " + sleepTime + " seconds");
           TimeUnit.SECONDS.sleep(sleepTime);
         } catch (InterruptedException e) {
           // Sleep was interrupted, just ignore it

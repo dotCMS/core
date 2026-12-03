@@ -83,7 +83,7 @@ public class ExperimentsFactoryImpl implements
                     .addParam(id)
                     .loadObjectResults();
             if (results.isEmpty()) {
-                Logger.debug(this, "Experiment with id: " + id + " not found");
+                Logger.debug(this, () -> "Experiment with id: " + id + " not found");
                 return Optional.empty();
             }
 

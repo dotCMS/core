@@ -122,18 +122,18 @@ public class DependencyManager {
 		}
 
 		Logger.debug(DependencyManager.class,
-				"publisherFilter.isDependencies() " + publisherFilter.isDependencies());
+				() -> "publisherFilter.isDependencies() " + publisherFilter.isDependencies());
 
 		this.config.setDependencyProcessor(
 				new PushPublishigDependencyProcesor(user, config, publisherFilter));
 
 		List<PublishQueueElement> assets = config.getAssets();
 
-		Logger.debug(this, publisherFilter.toString());
+		Logger.debug(this, () -> publisherFilter.toString());
 		for (PublishQueueElement asset : assets) {
 			//Check if the asset.Type is in the excludeClasses filter, if it is, the asset is not added to the bundle
 			if (publisherFilter.doesExcludeClassesContainsType(asset.getType())) {
-				Logger.debug(getClass(), "Asset Id: " + asset.getAsset()
+				Logger.debug(getClass(), () -> "Asset Id: " + asset.getAsset()
 						+ " will not be added to the bundle since it's type: " + asset.getType()
 						+ " must be excluded according to the filter");
 				continue;
@@ -176,7 +176,7 @@ public class DependencyManager {
 					} else {
 						if (template instanceof FileAssetTemplate) {
 							Logger.debug(getClass(),
-									"FileAssetTemplate id: " + (asset.getAsset() != null ? asset
+									() -> "FileAssetTemplate id: " + (asset.getAsset() != null ? asset
 											.getAsset() : "N/A") + " will be ignored");
 						} else {
 							add(template, PusheableAsset.TEMPLATE);
