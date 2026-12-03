@@ -109,4 +109,47 @@ class DriftBudgetTest {
         clock.advance(Duration.ofSeconds(9));
         assertDoesNotThrow(budget::beforeWork);
     }
+
+    /**
+     * Less time left than a useful search needs: the request is refused instead of being sent with a
+     * cancel interval OpenSearch fires before any real search can finish. Seen on a 300,000-row walk,
+     * where requests sent with 1 ms and then 7 ms of cancel failed the call with 503 instead of
+     * returning the rows already found.
+     */
+    @Test
+    void afterProgress_lessThanUsefulCancelLeft_refused() {
+        budget.start(LIMITS);
+        budget.progressMade();
+        clock.advance(Duration.ofSeconds(10).minus(DriftLimits.OS_CANCEL_MARGIN.dividedBy(2)));
+        assertThrows(DriftDeadlineReached.class, budget::osCancel);
+    }
+
+    /** 1.05 s left leaves 950 ms of cancel interval, under the useful minimum: refused. */
+    @Test
+    void afterProgress_justUnderUsefulCancel_refused() {
+        budget.start(LIMITS);
+        budget.progressMade();
+        clock.advance(Duration.ofMillis(8_950));
+        assertThrows(DriftDeadlineReached.class, budget::osCancel);
+    }
+
+    /** 1.2 s left leaves 1.1 s of cancel interval, at least the useful minimum: sent. */
+    @Test
+    void afterProgress_atLeastUsefulCancel_sent() {
+        budget.start(LIMITS);
+        budget.progressMade();
+        clock.advance(Duration.ofMillis(8_800));
+        assertEquals(Duration.ofMillis(1_100), budget.osCancel());
+    }
+
+    /** A configured cancel interval below the useful minimum is honoured as long as it fits. */
+    @Test
+    void afterProgress_shortConfiguredCancel_sentWhileItFits() {
+        final DriftLimits shortCancel =
+                new DriftLimits(Duration.ofSeconds(10), Duration.ofSeconds(5), Duration.ofMillis(300));
+        budget.start(shortCancel);
+        budget.progressMade();
+        clock.advance(Duration.ofMillis(9_500));
+        assertEquals(Duration.ofMillis(300), budget.osCancel());
+    }
 }

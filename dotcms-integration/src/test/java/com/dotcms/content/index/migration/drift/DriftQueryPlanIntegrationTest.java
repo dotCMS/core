@@ -54,17 +54,34 @@ public class DriftQueryPlanIntegrationTest extends IntegrationTestBase {
                 plan.contains("contentlet_version_info"));
     }
 
+    /**
+     * A window reads {@code identifier} once per row it returns, never by walking the identifier
+     * index alongside it. A merge join walks that index from its start up to the window's key, so its
+     * cost grows with the cursor's position: on 300,000 rows a window took 31 ms at the start and
+     * 1,650 ms near the end.
+     */
+    private static void assertPerRowIdentifierLookup(final String plan) {
+        assertFalse("a merge join makes the window's cost grow with the cursor's position:\n" + plan,
+                plan.contains("Merge"));
+        assertTrue("identifier must be read once per window row:\n" + plan,
+                plan.contains("SubPlan"));
+    }
+
     /** The first window of a walk reads the table in primary key order through its index. */
     @Test
     public void firstWindow_usesPrimaryKey() throws Exception {
-        assertNoFullScan(explain(PostgresDriftDatabase.WINDOW_FROM_START_SQL, DriftPageStep.WINDOW));
+        final String plan = explain(PostgresDriftDatabase.WINDOW_FROM_START_SQL, DriftPageStep.WINDOW);
+        assertNoFullScan(plan);
+        assertPerRowIdentifierLookup(plan);
     }
 
     /** A later window starts from the cursor's key through the primary key index. */
     @Test
     public void nextWindow_usesPrimaryKey() throws Exception {
-        assertNoFullScan(explain(PostgresDriftDatabase.WINDOW_AFTER_SQL,
-                "SYSTEM_HOST", 1L, "DEFAULT", DriftPageStep.WINDOW));
+        final String plan = explain(PostgresDriftDatabase.WINDOW_AFTER_SQL,
+                "SYSTEM_HOST", 1L, "DEFAULT", DriftPageStep.WINDOW);
+        assertNoFullScan(plan);
+        assertPerRowIdentifierLookup(plan);
     }
 
     /** The reverse lookup finds rows by primary key. */

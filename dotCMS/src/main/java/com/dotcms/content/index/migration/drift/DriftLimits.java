@@ -56,6 +56,12 @@ public record DriftLimits(Duration deadline, Duration statementTimeout, Duration
     /** Margin kept between the OpenSearch cancel interval and the time the call has left. */
     public static final Duration OS_CANCEL_MARGIN = Duration.ofMillis(100);
 
+    /**
+     * The shortest cancel interval worth sending once the call has made progress: a search over a large
+     * index cannot finish in less, so a shorter one only turns the call into an error.
+     */
+    public static final Duration MIN_USEFUL_OS_CANCEL = Duration.ofSeconds(1);
+
     /** Margin kept between the OpenSearch cancel interval and the client's socket timeout. */
     public static final Duration SOCKET_MARGIN = Duration.ofSeconds(1);
 
@@ -130,6 +136,16 @@ public record DriftLimits(Duration deadline, Duration statementTimeout, Duration
      */
     public Duration osCancelWithin(final Duration remaining) {
         return max(min(osCancel, remaining.minus(OS_CANCEL_MARGIN)), Duration.ofMillis(1));
+    }
+
+    /**
+     * The shortest cancel interval worth sending: {@link #MIN_USEFUL_OS_CANCEL}, or the configured
+     * interval when that is shorter.
+     *
+     * @return the interval
+     */
+    public Duration minUsefulOsCancel() {
+        return min(osCancel, MIN_USEFUL_OS_CANCEL);
     }
 
     private static Duration min(final Duration a, final Duration b) {

@@ -11,7 +11,8 @@ import java.time.Instant;
  * <p>Until the call has finished one step it is never stopped: every call moves the walk forward, and
  * its overrun is bounded by one statement limit or one OpenSearch cancel interval. After that, work
  * asked for past the deadline is refused with {@link DriftDeadlineReached}, and each OpenSearch request
- * gets a cancel interval strictly shorter than the time left.</p>
+ * gets a cancel interval strictly shorter than the time left. A request whose interval would be too
+ * short for a search to finish is refused as well, since OpenSearch would only cancel it.</p>
  */
 public class DriftBudget {
 
@@ -62,7 +63,8 @@ public class DriftBudget {
      * The cancel interval for the next OpenSearch request.
      *
      * @return the interval
-     * @throws DriftDeadlineReached when the deadline has passed and the call has made progress
+     * @throws DriftDeadlineReached when the call has made progress and the interval that fits in the
+     *                              time left is shorter than {@link DriftLimits#minUsefulOsCancel()}
      */
     public Duration osCancel() {
         beforeWork();
@@ -70,6 +72,12 @@ public class DriftBudget {
             // The first step always runs; its overrun is bounded by one cancel interval.
             return limits.osCancel();
         }
-        return limits.osCancelWithin(Duration.between(clock.instant(), deadline));
+        final Duration left = Duration.between(clock.instant(), deadline);
+        if (left.minus(DriftLimits.OS_CANCEL_MARGIN).compareTo(limits.minUsefulOsCancel()) < 0) {
+            // No interval both fits and lets the search run: refuse rather than send one that
+            // OpenSearch would cancel before the search could finish.
+            throw new DriftDeadlineReached();
+        }
+        return limits.osCancelWithin(left);
     }
 }

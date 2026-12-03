@@ -39,21 +39,27 @@ public class PostgresDriftDatabase implements DriftDatabase {
         this.beforeStatement = beforeStatement;
     }
 
+    /**
+     * The row's {@code asset_subtype}, read by primary key once per window row. A join would let the
+     * planner walk the identifier index from its start up to the window's key (a merge join), a cost
+     * that grows with the cursor's position.
+     */
+    private static final String ASSET_SUBTYPE_PER_ROW =
+            "(SELECT i.asset_subtype FROM identifier i WHERE i.id = cvi.identifier) AS asset_subtype";
+
     /** The first window of a walk, in primary key order. */
     public static final String WINDOW_FROM_START_SQL =
             "SELECT cvi.identifier, cvi.lang, cvi.variant_id, cvi.working_inode, cvi.live_inode,"
-            + " cvi.version_ts, i.asset_subtype"
+            + " cvi.version_ts, " + ASSET_SUBTYPE_PER_ROW
             + " FROM contentlet_version_info cvi"
-            + " LEFT JOIN identifier i ON i.id = cvi.identifier"
             + " ORDER BY cvi.identifier, cvi.lang, cvi.variant_id"
             + " LIMIT ?";
 
     /** The next window after a key, in primary key order. */
     public static final String WINDOW_AFTER_SQL =
             "SELECT cvi.identifier, cvi.lang, cvi.variant_id, cvi.working_inode, cvi.live_inode,"
-            + " cvi.version_ts, i.asset_subtype"
+            + " cvi.version_ts, " + ASSET_SUBTYPE_PER_ROW
             + " FROM contentlet_version_info cvi"
-            + " LEFT JOIN identifier i ON i.id = cvi.identifier"
             + " WHERE (cvi.identifier, cvi.lang, cvi.variant_id) > (?, ?, ?)"
             + " ORDER BY cvi.identifier, cvi.lang, cvi.variant_id"
             + " LIMIT ?";
