@@ -143,9 +143,10 @@ confirm every other object is published while the edited one is reported and sta
 5. **Given** a run that rewrote a container whose draft author is not the operator, **When** the
    operator publishes the run, **Then** the published container's last editor is still that
    author, never the operator.
-6. **Given** a run that rewrote a template using a container that was never published and is not
-   in the run, **When** the operator publishes the run, **Then** the template is not published
-   and is returned as "publish manually", naming that container.
+6. **Given** a run that rewrote a template using a never-published container that is either not
+   in the run or was edited after the apply, **When** the operator publishes the run, **Then**
+   neither that container nor the template is published, and the template is returned as "publish
+   manually", naming that container.
 
 ---
 
@@ -229,7 +230,7 @@ admin without the role, and an admin with the role.
 - An `esSearch` result variable is reassigned or reused under the same name for another value in
   the same file: the rewrite of `.map.` uses cannot be attributed safely, so the finding is
   report-only.
-- An object is locked by another user when the rewrite is applied: it is skipped and reported as
+- An object is locked by anyone, including its own last editor, when the rewrite is applied: it is skipped and reported as
   not written, with who holds the lock and since when, and the run continues with the others. It
   is only unlocked and rewritten when the request names it in the explicit unlock list (FR-029).
 - An object becomes locked between the dry run and the apply: it is skipped exactly as above.
@@ -307,8 +308,12 @@ admin without the role, and an admin with the role.
   operator. No old member may be left unclassified. A replacement counts as an equivalent only if
   it returns the same value, renders the same text, behaves the same for every member and
   operation the template applies to it (comparison, arithmetic, further calls), and has the same
-  evaluation behavior — for example a `long` and an `int` holding the same count are equivalent
-  in Velocity; a replacement that is merely close (same idea, different result in some case) is "no equivalent". Known
+  evaluation behavior; a replacement that is merely close (same idea, different result in some
+  case) is "no equivalent". Equivalence can depend on what the template does with the value, so a
+  member is classified per use: a `long` and an `int` holding the same count print, compare and
+  add up the same in Velocity, but a method called on the value can differ (`$r.count.equals(5)`
+  is false for the `long` and true for the `int`), so such a use, or passing the value to a macro
+  or tool, is manual. Known
   equivalents include `$estool.esRaw(` → `$estool.raw(`, `$estool.esSearch(` →
   `$estool.search(`, `took` → `took` unchanged (see below), `hits.getAt(n)` → `hits.hits.get(n)`, `count` →
   `hits.hits.size()` (the number of index hits — not `size()`, which counts only the items that
@@ -433,9 +438,12 @@ admin without the role, and an admin with the role.
   is returned as "publish manually" with the reason. The security log records the operator and
   the user used, as for apply.
 - **FR-019b**: Publishing a template also publishes those of its containers that have never been
-  published. A template MUST NOT be published by the run when that would publish containers that
-  are not part of the run; it is returned as "publish manually", naming those containers, so a
-  bulk publish never pushes code the run did not write.
+  published. A template MUST be published by the run only when every container that would go out
+  with it is part of the run and has itself passed the FR-019 and FR-019a checks. Otherwise —
+  a container outside the run, or one in the run that was edited after the apply, skipped, or
+  could not be published by its own author — the template is returned as "publish manually",
+  naming those containers. Otherwise the template publish would push a container past its own
+  checks, and as the template's author instead of the container's.
 - **FR-020**: Publishing a reverted run MUST be refused without changes. Publishing a partially
   applied run is allowed and publishes only the objects the run actually wrote.
 
@@ -475,8 +483,10 @@ admin without the role, and an admin with the role.
 
 **Locks**
 
-- **FR-027**: Apply MUST NOT write an object that another user holds locked; it skips it and
-  returns it with the lock owner and lock date.
+- **FR-027**: Apply MUST NOT write an object that is locked by anyone — including the user it
+  would save as (FR-012a), who is often the one holding the lock while editing; it skips it and
+  returns it with the lock owner and lock date. The only exception is an object named in the
+  unlock list (FR-029).
 - **FR-028**: A later apply MUST pick up objects skipped for a lock once the lock is released,
   without touching objects already converted (follows from FR-014).
 - **FR-029**: Apply MUST accept an explicit list of object ids whose lock it may remove in order to
@@ -517,7 +527,7 @@ admin without the role, and an admin with the role.
   migration role are refused, across every operation.
 - **SC-008**: An operator who lost the run id can find and revert the run without database access.
 - **SC-009**: Before applying, the operator can see 100% of the objects that will be skipped for a
-  lock, with the lock owner; no object locked by another user is written unless it was named in
+  lock, with the lock owner; no locked object is written, whoever holds the lock, unless it was named in
   the unlock list.
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
