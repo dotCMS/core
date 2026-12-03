@@ -164,7 +164,8 @@ public class VanityUrlFilterTest {
         final byte[] page = ("<html><body>" + marker + "</body></html>").getBytes(StandardCharsets.UTF_8);
         final List<String> receivedPaths = new CopyOnWriteArrayList<>();
 
-        final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        // Bound to the same literal address the vanity URL forwards to: the loopback address can resolve to IPv6
+        final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
         server.createContext("/", exchange -> {
             receivedPaths.add(exchange.getRequestURI().getPath());
             exchange.getResponseHeaders().add("Content-Type", "text/html; charset=UTF-8");
