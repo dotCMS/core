@@ -528,10 +528,12 @@ public class QuartzUtils {
 		final Date startDate = job.getStartDate();
 		final Date endDate = job.getEndDate();
 
-		if (mode == SaveMode.CREATE_ONLY || (jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
-			if (mode == SaveMode.UPDATE_ONLY) {
-				throw new JobNotFoundException(jobName, jobGroup);
-			}
+		if (mode == SaveMode.UPDATE_ONLY) {
+			// Not read from the store first: that loads the stored class, which no longer exists for a
+			// broken job, and the new settings replace everything it holds. The store's UPDATE finds
+			// no row when the job is missing.
+			jobDetail = new JobDetail(jobName, jobGroup, Class.forName(job.getJavaClassName()));
+		} else if (mode == SaveMode.CREATE_ONLY || (jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
 			jobDetail = new JobDetail(jobName, jobGroup, Class.forName(job.getJavaClassName()));
 			isNew = true;
 		} else {

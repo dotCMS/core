@@ -301,7 +301,14 @@ public class SchedulerJobResource {
             @QueryParam("jobName") final String jobName) throws DotDataException {
 
         final User user = init(request, response);
-        final String javaClass = UtilMethods.isSet(jobName) ? storedJavaClass(jobName) : null;
+        final String javaClass;
+        try {
+            javaClass = UtilMethods.isSet(jobName) ? storedJavaClass(jobName) : null;
+        } catch (final DotDataException e) {
+            // The cause can carry database details, so it goes to the log and not the response
+            Logger.error(SchedulerJobResource.class, "Unable to look up the job " + jobName + " for deletion", e);
+            throw refused(Response.Status.INTERNAL_SERVER_ERROR, user, "message.Scheduler.deleteFailed");
+        }
         if (javaClass == null) {
             throw refused(Response.Status.NOT_FOUND, user, "message.Scheduler.jobNotFound");
         }
@@ -371,8 +378,10 @@ public class SchedulerJobResource {
 
     /**
      * Tells whether the User Job group has a job record with this name. A record that lost its
-     * trigger still counts, so it can be saved again with PUT and is not overwritten by POST.
-     * A scheduler storage failure answers with a generic message; the details go to the log only.
+     * trigger still counts, so it can be saved again with PUT and is not overwritten by POST, and
+     * so does one whose class no longer exists: the record is read from the job table without
+     * loading the class, which Quartz's own lookup would do.
+     * A storage failure answers with a generic message; the details go to the log only.
      *
      * @param jobName the job name to look up
      * @param user the caller, whose language the error message uses
@@ -380,8 +389,8 @@ public class SchedulerJobResource {
      */
     private static boolean exists(final String jobName, final User user) {
         try {
-            return QuartzUtils.isJobScheduled(jobName, USER_JOB_GROUP);
-        } catch (final SchedulerException e) {
+            return storedJavaClass(jobName) != null;
+        } catch (final DotDataException e) {
             Logger.error(SchedulerJobResource.class, "Unable to read the job " + jobName, e);
             throw refused(Response.Status.INTERNAL_SERVER_ERROR, user, "message.Scheduler.saveFailed");
         }

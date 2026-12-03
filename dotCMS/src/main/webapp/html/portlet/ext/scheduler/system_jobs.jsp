@@ -125,7 +125,7 @@ function deleteJobWithError(name, group) {
 		</tr>
 		<%}catch(Exception e){%>
 		<tr><td><%=t%></td><td colspan="4" class="red"><%=LanguageUtil.get(pageContext, "an-unexpected-error-occurred")+"<br/>"+e.getMessage() %></td>
-		<td colspan="2"><% if (canDeleteSystemJobs) { %><button dojoType="dijit.form.Button" data-job-name="<%= Xss.encodeForHTMLAttribute(t) %>" data-job-group="<%= Xss.encodeForHTMLAttribute(myGroup) %>" onclick="deleteJobWithError(this.dataset.jobName, this.dataset.jobGroup)" iconClass="deleteIcon">
+		<td colspan="2"><% if (canDeleteSystemJobs) { %><button type="button" data-job-name="<%= Xss.encodeForHTMLAttribute(t) %>" data-job-group="<%= Xss.encodeForHTMLAttribute(myGroup) %>" onclick="deleteJobWithError(this.dataset.jobName, this.dataset.jobGroup)">
 			<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Delete")) %>
 						</button><% } %>
 		</td></tr>

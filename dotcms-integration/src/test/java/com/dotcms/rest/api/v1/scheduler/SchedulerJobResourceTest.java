@@ -395,6 +395,52 @@ public class SchedulerJobResourceTest {
     }
 
     /**
+     * Method to test: {@link SchedulerJobResource#createJob}
+     * Given: a job name that is taken by a job whose class no longer exists
+     * Expected: 409 and the stored job is left as it was (Quartz's own lookup loads the class, so
+     * the name check must not use it)
+     */
+    @Test
+    public void test_createJob_nameTakenByJobWithMissingClass_shouldBeRefused() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(jobName, LISTED));
+            storeMissingClass(jobName, SchedulerJobResource.USER_JOB_GROUP);
+            final int rows = storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP);
+
+            assertStatus(Response.Status.CONFLICT, () -> resource.createJob(requestFor(admin),
+                    new MockHttpResponse().response(), form(jobName, LISTED)));
+
+            assertEquals(rows, storedRows(jobName, SchedulerJobResource.USER_JOB_GROUP));
+            assertEquals(MISSING_CLASS, SchedulerJobResource.storedJavaClass(jobName));
+        } finally {
+            purge(jobName, SchedulerJobResource.USER_JOB_GROUP);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#updateJob}
+     * Given: a job whose class no longer exists, and a CMS Administrator who saves it with a class
+     * that exists
+     * Expected: the job is saved with the new class, so a broken job can be repaired
+     */
+    @Test
+    public void test_updateJob_jobWithMissingClass_shouldBeRepairedByAdmin() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(jobName, LISTED));
+            storeMissingClass(jobName, SchedulerJobResource.USER_JOB_GROUP);
+
+            resource.updateJob(requestFor(admin), new MockHttpResponse().response(), jobName,
+                    form(jobName, LISTED));
+
+            assertEquals(LISTED, SchedulerJobResource.storedJavaClass(jobName));
+        } finally {
+            purge(jobName, SchedulerJobResource.USER_JOB_GROUP);
+        }
+    }
+
+    /**
      * Method to test: {@link SchedulerJobResource#save} in create-only mode, the step
      * {@link SchedulerJobResource#createJob} takes after checking that the name is free
      * Given: a job stored under the name after that check, as a second create of the same name
