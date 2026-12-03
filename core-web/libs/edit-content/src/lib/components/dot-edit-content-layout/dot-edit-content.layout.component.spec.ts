@@ -154,6 +154,7 @@ describe('EditContentLayoutComponent', () => {
             {
                 provide: DotCurrentUserService,
                 useValue: {
+                    hasAccessToPortlet: () => of(false),
                     getCurrentUser: () =>
                         of({
                             userId: '123',
@@ -377,16 +378,6 @@ describe('EditContentLayoutComponent', () => {
     });
 
     describe('Component Methods', () => {
-        describe('selectWorkflow()', () => {
-            it('should set $showDialog to true when selectWorkflow is called', () => {
-                expect(spectator.component.$showDialog()).toBe(false);
-
-                spectator.component.selectWorkflow();
-
-                expect(spectator.component.$showDialog()).toBe(true);
-            });
-        });
-
         describe('onFormChange()', () => {
             it('should call store.onFormChange with provided form values', () => {
                 const onFormChangeSpy = vi.spyOn(store, 'onFormChange');
@@ -696,8 +687,9 @@ describe('EditContentLayoutComponent', () => {
             dotEditContentService.getContentById.mockReturnValue(of(MOCK_CONTENTLET_1_TAB));
         });
 
-        it('should show workflow warning message when multiple schemes are available for new content', fakeAsync(() => {
-            // Multiple schemes trigger the warning message
+        // The workflow is picked in the sidebar's Actions tab now (#38648): no banner, no
+        // link to a dialog, and no line drawn under the top bar for it.
+        it('should not show a select-workflow banner when new content has several schemes and none is picked', fakeAsync(() => {
             workflowActionsService.getDefaultActions.mockReturnValue(
                 of(MOCK_MULTIPLE_WORKFLOW_ACTIONS)
             );
@@ -705,44 +697,17 @@ describe('EditContentLayoutComponent', () => {
             store.initializeNewContent('contentTypeName');
             spectator.detectChanges();
             tick();
-
-            const warningMessage = spectator.query(
-                byTestId('edit-content-layout__select-workflow-warning')
-            );
-            expect(store.showSelectWorkflowWarning()).toBe(true);
-            expect(warningMessage).toBeTruthy();
-        }));
-
-        it('should not show workflow warning message when only one scheme is available', fakeAsync(() => {
-            // Set up single workflow scheme
-            workflowActionsService.getWorkFlowActions.mockReturnValue(
-                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
-            );
-
-            store.initializeNewContent('contentTypeName');
+            spectator.component.closeMessage('betaMessage');
             spectator.detectChanges();
-            tick();
 
-            const warningMessage = spectator.query(
-                byTestId('edit-content-layout__select-workflow-warning')
+            expect(store.currentSchemeId()).toBeNull();
+            expect(
+                spectator.query(byTestId('edit-content-layout__select-workflow-warning'))
+            ).toBeNull();
+            expect(spectator.query(byTestId('select-workflow-link'))).toBeNull();
+            expect(spectator.query(byTestId('edit-content-layout__topBar'))).not.toHaveClass(
+                'border-b'
             );
-            expect(warningMessage).toBeFalsy();
-        }));
-
-        it('should not show workflow warning message for existing content', fakeAsync(() => {
-            // Even with multiple schemes, existing content shouldn't show warning
-            workflowActionsService.getWorkFlowActions.mockReturnValue(
-                of(MOCK_MULTIPLE_WORKFLOW_ACTIONS)
-            );
-
-            store.initializeExistingContent('123');
-            spectator.detectChanges();
-            tick();
-
-            const warningMessage = spectator.query(
-                byTestId('edit-content-layout__select-workflow-warning')
-            );
-            expect(warningMessage).toBeFalsy();
         }));
 
         describe('Warning Messages', () => {
@@ -1184,7 +1149,11 @@ describe('EditContentLayoutComponent - In-place (dialog) host', () => {
             GlobalStore,
             {
                 provide: DotCurrentUserService,
-                useValue: { getCurrentUser: () => of({ userId: '123', userName: 'John Doe' }) }
+                useValue: {
+                    getCurrentUser: () => of({ userId: '123', userName: 'John Doe' }),
+                    // Asked by the store when the workflow area is in the no-actions state.
+                    hasAccessToPortlet: () => of(false)
+                }
             },
             { provide: ActivatedRoute, useValue: { snapshot: { params: {} } } },
             mockProvider(Router, { navigate: vi.fn(), url: '/test-url', events: of() }),
@@ -1410,7 +1379,11 @@ describe('EditContentLayoutComponent - navigation override from an ancestor', ()
             GlobalStore,
             {
                 provide: DotCurrentUserService,
-                useValue: { getCurrentUser: () => of({ userId: '123', userName: 'John Doe' }) }
+                useValue: {
+                    getCurrentUser: () => of({ userId: '123', userName: 'John Doe' }),
+                    // Asked by the store when the workflow area is in the no-actions state.
+                    hasAccessToPortlet: () => of(false)
+                }
             },
             { provide: ActivatedRoute, useValue: { snapshot: { params: {} } } },
             mockProvider(Router, { navigate: vi.fn(), url: '/test-url', events: of() }),
@@ -1532,7 +1505,11 @@ describe.each([
                 GlobalStore,
                 {
                     provide: DotCurrentUserService,
-                    useValue: { getCurrentUser: () => of({ userId: '123', userName: 'John Doe' }) }
+                    useValue: {
+                        getCurrentUser: () => of({ userId: '123', userName: 'John Doe' }),
+                        // Asked by the store when the workflow area is in the no-actions state.
+                        hasAccessToPortlet: () => of(false)
+                    }
                 },
                 {
                     provide: ActivatedRoute,
