@@ -14,7 +14,8 @@ public class InvalidationForm {
     private final String hostId;
 
     private InvalidationForm(Builder builder) {
-        urls = Collections.unmodifiableList(new ArrayList<>(builder.urls));
+        urls = builder.urls == null ? Collections.emptyList()
+                : Collections.unmodifiableList(new ArrayList<>(builder.urls));
         invalidateAll = builder.invalidateAll;
         hostId = builder.hostId;
     }

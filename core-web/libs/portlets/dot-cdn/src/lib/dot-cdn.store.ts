@@ -24,12 +24,6 @@ import {
 } from './dot-cdn.models';
 import { DotCDNService, StatsRequest } from './dot-cdn.service';
 
-const DEFAULT_FILTER: CdnDateFilter = {
-    dateFrom: format(subDays(new Date(), 30), 'yyyy-MM-dd'),
-    dateTo: format(new Date(), 'yyyy-MM-dd'),
-    hourly: false
-};
-
 @Injectable()
 export class DotCDNStore extends ComponentStore<DotCDNState> {
     private readonly dotCdnService = inject(DotCDNService);
@@ -56,7 +50,12 @@ export class DotCDNStore extends ComponentStore<DotCDNState> {
             isPurgeUrlsLoading: false,
             isPurgeZoneLoading: false
         });
-        this.loadStats(DEFAULT_FILTER);
+        const today = new Date();
+        this.loadStats({
+            dateFrom: format(subDays(today, 30), 'yyyy-MM-dd'),
+            dateTo: format(today, 'yyyy-MM-dd'),
+            hourly: false
+        });
     }
 
     readonly vm$ = this.select(
@@ -110,6 +109,15 @@ export class DotCDNStore extends ComponentStore<DotCDNState> {
     loadStats = this.effect((filter$: Observable<CdnDateFilter>): Observable<DotCDNStats> => {
         return combineLatest([filter$, this.hostId$]).pipe(
             switchMap(([filter, hostId]: [CdnDateFilter, string]) => {
+                // Clear the previous result so failed requests cannot show stale site or filter data.
+                this.updateChartState({
+                    chartBandwidthData: { labels: [], datasets: [] },
+                    chartRequestsData: { labels: [], datasets: [] },
+                    chartCacheHitRateData: { labels: [], datasets: [] },
+                    chartErrorData: { labels: [], datasets: [] },
+                    cdnDomain: '',
+                    statsData: []
+                });
                 this.dispatchLoading({
                     loadingState: LoadingState.LOADING,
                     loader: Loader.CHART

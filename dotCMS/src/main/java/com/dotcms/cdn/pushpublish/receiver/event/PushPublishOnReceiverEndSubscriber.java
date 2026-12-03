@@ -88,11 +88,13 @@ public class PushPublishOnReceiverEndSubscriber {
                 continue;
             }
 
-            final DotCDNAPI cdnApi =
-                    dotCDNAPIMap.computeIfAbsent(hostId, k -> DotCDNAPI.api(site));
             Logger.debug(this, () -> "Invalidating contentlet: "
                     + contentlet.getIdentifier());
-            Try.of(() -> cdnApi.invalidateContentlet(contentlet))
+            Try.of(() -> {
+                final DotCDNAPI cdnApi =
+                        dotCDNAPIMap.computeIfAbsent(hostId, k -> DotCDNAPI.api(site));
+                return cdnApi.invalidateContentlet(contentlet);
+            })
                     .onSuccess(purged -> {
                         if (!purged) {
                             Logger.warn(this, "CDN purge was incomplete for contentlet: "
@@ -150,9 +152,8 @@ public class PushPublishOnReceiverEndSubscriber {
                 continue;
             }
 
-            final DotCDNAPI cdnApi = DotCDNAPI.api(site);
             Logger.info(this, "Purging all CDN, host: " + site.getHostname());
-            Try.of(cdnApi::invalidateAll)
+            Try.of(() -> DotCDNAPI.api(site).invalidateAll())
                     .onSuccess(resultInvalidate -> Logger.info(this, "Purge result: "
                             + resultInvalidate + " host: " + site.getHostname()))
                     .onFailure(e -> Logger.warn(this, "Unable to purge all CDN, host: "
