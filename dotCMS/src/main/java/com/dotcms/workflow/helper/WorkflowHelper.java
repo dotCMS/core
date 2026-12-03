@@ -1212,7 +1212,7 @@ public class WorkflowHelper {
         }
 
         WorkflowStep workflowStep = null;
-        Logger.debug(this, "Looking for the stepId: " + stepId);
+        Logger.debug(this, () -> "Looking for the stepId: " + stepId);
         try {
             workflowStep = this.workflowAPI.findStep(stepId);
         } catch (IndexOutOfBoundsException e) {
@@ -1220,7 +1220,7 @@ public class WorkflowHelper {
         }
         if (null != workflowStep) {
             try {
-                Logger.debug(this, "deleting step: " + stepId);
+                Logger.debug(this, () -> "deleting step: " + stepId);
                 return this.workflowAPI.deleteStep(workflowStep, user);
             } catch (DotDataException e) {
                 Logger.error(this, e.getMessage());
@@ -1909,7 +1909,7 @@ public class WorkflowHelper {
         final ImmutableList.Builder<WorkflowScheme> schemes = new ImmutableList.Builder<>();
         try {
             Logger.debug(this,
-                    "Getting the available default workflow actions for schemeIds: " + schemeIds);
+                    () -> "Getting the available default workflow actions for schemeIds: " + schemeIds);
 
             //If no valid license is found we simply return the system wf.
             if (!workflowAPI.hasValidLicense()) {
@@ -1951,7 +1951,7 @@ public class WorkflowHelper {
 
         final ContentTypeAPI contentTypeAPI = APILocator.getContentTypeAPI(user);
         try {
-            Logger.debug(this, "Asking for the initial available actions for the content type Id: " + contentTypeId);
+            Logger.debug(this, () -> "Asking for the initial available actions for the content type Id: " + contentTypeId);
             final ContentType contentType = contentTypeAPI.find(contentTypeId);
             checkNotNull(contentType, DoesNotExistException.class, "Workflow-does-not-exists-content-type");
 
@@ -1977,7 +1977,7 @@ public class WorkflowHelper {
 
         final ContentTypeAPI contentTypeAPI = APILocator.getContentTypeAPI(user);
         try {
-            Logger.debug(this, "Asking for the initial available actions for the content type Id: " + contentTypeId);
+            Logger.debug(this, () -> "Asking for the initial available actions for the content type Id: " + contentTypeId);
             final ContentType contentType = contentTypeAPI.find(contentTypeId);
             checkNotNull(contentType, DoesNotExistException.class, "Workflow-does-not-exists-content-type");
 

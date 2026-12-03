@@ -13,7 +13,6 @@
     $store.isReloading()
 ) {
     @let showSidebar = $store.isSidebarOpen();
-    @let showSelectWorkflowWarning = $store.showSelectWorkflowWarning();
     @let lockedByOther = $store.isLockedByAnotherUser();
     @let isReadOnly = $store.isReadOnly();
     @let showBetaMessage = $store.isBetaMessageVisible();
@@ -24,7 +23,6 @@
     @let topBarHasMessages =
         (isEnabledNewContentEditor && showBetaMessage) ||
         (isReadOnly && !lockedByOther) ||
-        showSelectWorkflowWarning ||
         relatingTrail.length >= 2;
     <div
         class="edit-content-layout__topBar flex flex-col divide-y! divide-surface-200! [grid-area:topBar]"
@@ -113,37 +111,6 @@
                 </ng-template>
             </p-message>
         }
-
-        @if (showSelectWorkflowWarning) {
-            <p-message
-                [dt]="bannerTokens"
-                [style.animation]="'slideIn 0.15s ease-out'"
-                severity="warn"
-                data-testId="edit-content-layout__select-workflow-warning">
-                <ng-template #container>
-                    <div class="flex w-full items-center gap-3">
-                        <i class="pi pi-info-circle size-4 shrink-0"></i>
-                        <div class="mr-auto flex items-center gap-1">
-                            <span
-                                [innerHTML]="
-                                    ('edit.content.layout.select.workflow.warning' | dm) + ' '
-                                "></span>
-                            <a
-                                href="#"
-                                data-testId="select-workflow-link"
-                                (click)="$event.preventDefault(); selectWorkflow()">
-                                {{ 'edit.content.layout.select.workflow.warning.switch' | dm }}
-                            </a>
-                            <span
-                                [innerHTML]="
-                                    ('edit.content.layout.select.workflow.warning.subtitle' | dm) +
-                                    ' '
-                                "></span>
-                        </div>
-                    </div>
-                </ng-template>
-            </p-message>
-        }
     </div>
 
     @if (view === 'form') {
@@ -171,7 +138,6 @@
     }
 
     <dot-edit-content-sidebar
-        [(showDialog)]="$showDialog"
         [attr.inert]="!showSidebar ? '' : null"
         [attr.aria-hidden]="!showSidebar"
         (workflowActionFired)="onWorkflowActionFired($event)"

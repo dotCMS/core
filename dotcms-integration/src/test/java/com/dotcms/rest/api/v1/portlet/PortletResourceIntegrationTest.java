@@ -8,7 +8,6 @@ import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.SiteDataGen;
-import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
@@ -24,7 +23,6 @@ import com.dotmarketing.business.Layout;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.business.portal.PortletAPI;
-import com.dotmarketing.util.Config;
 import com.dotmarketing.util.PortletID;
 import com.liferay.portal.ejb.UserTestUtil;
 import com.liferay.portal.model.Portlet;
@@ -338,22 +336,18 @@ public class PortletResourceIntegrationTest {
     }
 
     /**
-     * Given Scenario: the configuration that hides the old Languages tool is on, then turned off.
-     * Expected Result: the old Languages tool is absent, then present.
+     * Given Scenario: the old Languages screen has been removed; the Locales tool replaces it.
+     * Expected Result: no {@code languages} portlet is registered and the catalog does not offer
+     * it, while the Locales tool is offered.
      */
     @Test
-    public void catalog_languagesFlag() {
-        final String languages = PortletID.LANGUAGES.toString();
-        assertNotNull("precondition: the languages portlet is registered", portletAPI.findPortlet(languages));
-        try {
-            Config.setProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true);
-            assertFalse(row(catalogFor(adminRequest()), languages).isPresent());
+    public void catalog_offersLocalesAndNotTheRemovedLanguagesTool() {
+        final String languages = "languages";
+        assertNull("the languages portlet is no longer registered", portletAPI.findPortlet(languages));
 
-            Config.setProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, false);
-            assertTrue(row(catalogFor(adminRequest()), languages).isPresent());
-        } finally {
-            Config.setProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true);
-        }
+        final List<ToolCatalogEntryView> catalog = catalogFor(adminRequest());
+        assertFalse(row(catalog, languages).isPresent());
+        assertTrue(row(catalog, PortletID.LOCALES.toString()).isPresent());
     }
 
     /**
