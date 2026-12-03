@@ -96,7 +96,6 @@ narrow:
     - "core-web/libs/portlets/dot-tools/**"                          # Tools and Maintenance
     - "dotCMS/src/main/webapp/html/portlet/ext/cmsmaintenance/**"
     - "core-web/libs/portlets/dot-locales/**"                        # Locales
-    - "dotCMS/src/main/webapp/html/portlet/ext/languagesmanager/**"
     - "core-web/libs/dot-rules/**"                                   # Rules
     - "dotCMS/src/main/webapp/WEB-INF/jsp/rules/**"
     - "core-web/apps/dotcms-ui/src/app/portlets/dot-containers/**"   # Containers

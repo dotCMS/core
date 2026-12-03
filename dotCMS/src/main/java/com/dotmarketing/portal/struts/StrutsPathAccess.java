@@ -14,7 +14,7 @@ import java.util.Set;
  * Restricts the administrative legacy Struts action directories to the portlets that own them.
  *
  * <p>{@link #RESTRICTED_DIRECTORIES} names the action directories whose screens administer the
- * instance itself — scheduled jobs, maintenance, sites, user filters and languages — together with
+ * instance itself — scheduled jobs, maintenance, sites and user filters — together with
  * the portlets that may reach them. CMS administrators may reach all of them.</p>
  *
  * <p>Anything not named here is left as it was. That is deliberate: the legacy screens link to each
@@ -34,9 +34,7 @@ public final class StrutsPathAccess {
             "ext/scheduler", Set.of(PortletID.JOBS.toString()),
             "ext/cmsmaintenance", Set.of(PortletID.MAINTENANCE.toString()),
             "ext/hostadmin", Set.of(PortletID.SITES.toString()),
-            "ext/userfilter", Set.of(PortletID.USERS.toString()),
-            "ext/languages_manager", Set.of(PortletID.LANGUAGES.toString(),
-                    PortletID.LOCALES.toString()));
+            "ext/userfilter", Set.of(PortletID.USERS.toString()));
 
     private StrutsPathAccess() {
         throw new AssertionError("StrutsPathAccess is a utility class");
