@@ -38,3 +38,11 @@ Receiver-side identity remapping has the same event-contract limitation: unique-
 matching can save incoming content under a different identifier and a new inode,
 while the end event retains sender metadata. The follow-up must carry authoritative
 receiver purge targets for remapped content as well as deleted content.
+
+## Cross-site related content
+
+Invalidation retains the legacy plugin's configured-site scope: related content
+and pages are purged using the originating site's CDN configuration. A related page
+on another site's independent pull zone is not purged in that zone. Cross-site
+routing needs a separate change that groups targets by site and defines how shared
+pull zones and additional URLs are handled; tag support does not add that routing.

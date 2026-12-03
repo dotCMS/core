@@ -148,6 +148,7 @@
                                                 : 'Purge URLs'
                                         "
                                         [disabled]="
+                                            !currentSiteId() ||
                                             VMPurgeLoaders.isPurgeUrlsLoading ||
                                             VMPurgeLoaders.isPurgeZoneLoading ||
                                             purgeZoneForm.get('purgeUrlsTextArea').value.length ===
@@ -168,6 +169,7 @@
                                 <button
                                     (click)="purgePullZone()"
                                     [disabled]="
+                                        !currentSiteId() ||
                                         VMPurgeLoaders.isPurgeUrlsLoading ||
                                         VMPurgeLoaders.isPurgeZoneLoading
                                     "

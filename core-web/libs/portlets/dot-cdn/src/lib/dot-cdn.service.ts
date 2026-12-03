@@ -1,6 +1,6 @@
-import { defer, Observable } from 'rxjs';
+import { defer, Observable, throwError } from 'rxjs';
 
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { map } from 'rxjs/operators';
@@ -71,6 +71,16 @@ export class DotCDNService {
         invalidateAll,
         hostId
     }: PurgeUrlOptions): Observable<DotCMSResponse<PurgeReturnData>> {
+        if (!hostId) {
+            return throwError(
+                () =>
+                    new HttpErrorResponse({
+                        status: HttpStatusCode.BadRequest,
+                        error: { message: 'Select a site before purging' }
+                    })
+            );
+        }
+
         return this.http.request<DotCMSResponse<PurgeReturnData>>('DELETE', '/api/v1/dotcdn', {
             body: {
                 urls,

@@ -39,7 +39,7 @@ export interface DotChartStats {
 }
 
 export interface PurgeUrlOptions {
-    /** The site to purge; null before a site is loaded, and the server then uses the session's site. */
+    /** The selected site; the service rejects purges while no site is loaded. */
     hostId: string | null;
     invalidateAll: boolean;
     urls?: string[];

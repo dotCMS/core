@@ -18,6 +18,7 @@ import { TextareaModule } from 'primeng/textarea';
 
 import { take } from 'rxjs/operators';
 
+import { GlobalStore } from '@dotcms/store';
 import { DotIconComponent, DotSpinnerComponent } from '@dotcms/ui';
 
 import { CdnDateFilter, DotCdnFiltersComponent } from './dot-cdn-filters/dot-cdn-filters.component';
@@ -48,6 +49,8 @@ import { DotCDNStore } from './dot-cdn.store';
 export class DotCDNComponent {
     private fb = inject(UntypedFormBuilder);
     private dotCdnStore = inject(DotCDNStore);
+
+    protected readonly currentSiteId = inject(GlobalStore).currentSiteId;
 
     purgeZoneForm: UntypedFormGroup = this.fb.group({
         purgeUrlsTextArea: ''
