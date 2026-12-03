@@ -39,6 +39,10 @@ default false).
   } ]
 }
 ```
+
+`classification` is one of `AUTO_REWRITABLE`, `MANUAL`, `INFORMATIONAL` (only with
+`includeInformational=true`) or `UNRESOLVED_INCLUDE` (an include whose path is computed at render
+time; always returned, counted in `totals.unresolvableIncludes` and in no other total).
 `status` is `OPEN` or `CONVERTED_PUBLISH_PENDING` (FR-003a). Code is never included in the audit
 report, only locations.
 

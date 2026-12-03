@@ -32,8 +32,8 @@ judged per piece (spec Assumptions).
 |---|---|---|
 | `piece` | ref to `CodePiece` (identity fields only, no code) | |
 | `line`, `column` | int | from token positions (research R9) |
-| `rule` | String | id of the `EquivalenceEntry` or of a fixed manual rule (`TO_STRING_AS_JSON`, `SUGGESTIONS`, `ESCAPES_FILE`, `REASSIGNED_VARIABLE`, `NOT_PARSEABLE`, `INCLUDE_NOT_RESOLVABLE`, `IN_COMMENT`) |
-| `classification` | enum | `AUTO_REWRITABLE`, `MANUAL`, `INFORMATIONAL` |
+| `rule` | String | id of the `EquivalenceEntry` or of a fixed manual rule (`TO_STRING_AS_JSON`, `SUGGESTIONS`, `ESCAPES_FILE`, `REASSIGNED_VARIABLE`, `NOT_PARSEABLE`, `IN_COMMENT`) or `INCLUDE_NOT_RESOLVABLE` |
+| `classification` | enum | `AUTO_REWRITABLE`, `MANUAL`, `INFORMATIONAL`, `UNRESOLVED_INCLUDE` (an include whose path is computed at render time: always reported, counted only in the unresolvable-includes total, never as manual work) |
 | `reason` | String, nullable | for manual: the member and why it has no equivalent |
 | `severity` | enum | `HIGHEST` for `toString()` as JSON (FR-007), else `NORMAL` |
 | `affects` | enum | `WORKING`, `LIVE`, `BOTH`; `CONVERTED_PUBLISH_PENDING` derived when only `LIVE` (FR-003a) |

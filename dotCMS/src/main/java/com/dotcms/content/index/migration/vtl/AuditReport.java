@@ -25,7 +25,8 @@ public record AuditReport(
      * @param informational            findings reported for completeness only
      * @param convertedPublishPending  findings converted in the draft but still in the published version
      * @param lockedObjects            distinct objects that are locked and would be skipped by a rewrite
-     * @param unresolvableIncludes     includes whose path is computed at render time
+     * @param unresolvableIncludes     includes whose path is computed at render time; counted here and
+     *                                 in no other classification
      */
     public record Totals(
             int findings,

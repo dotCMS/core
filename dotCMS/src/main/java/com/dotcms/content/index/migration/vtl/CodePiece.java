@@ -1,6 +1,7 @@
 package com.dotcms.content.index.migration.vtl;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import org.apache.commons.codec.digest.DigestUtils;
 
 /**
  * One unit of Velocity code that the audit analyses on its own: one part of one version of one
@@ -48,6 +49,25 @@ public record CodePiece(
      *
      * @return a description of the piece without its code
      */
+    /**
+     * Builds a piece and fingerprints its code, so equal code is analysed once and a later
+     * rewrite can tell whether the object changed in the meantime (research R6).
+     *
+     * @param object  the object the code belongs to
+     * @param part    the column, field or parameter holding the code
+     * @param version which version was read
+     * @param inode   the inode of that version, or {@code null} for unversioned stores
+     * @param author  the user who last saved that version, or {@code null}
+     * @param code    the code
+     * @param lock    who holds the object's lock, or {@code null}
+     * @return the piece
+     */
+    public static CodePiece of(final ObjectRef object, final String part, final Version version,
+            final String inode, final String author, final String code, final LockInfo lock) {
+        return new CodePiece(object, part, version, inode, author,
+                DigestUtils.sha256Hex(code == null ? "" : code), code, lock);
+    }
+
     @Override
     public String toString() {
         return "CodePiece[object=" + object + ", part=" + part + ", version=" + version

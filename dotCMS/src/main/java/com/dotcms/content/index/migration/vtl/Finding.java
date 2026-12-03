@@ -54,7 +54,12 @@ public record Finding(
         /** A person must change it; {@code reason} says why. */
         MANUAL,
         /** Reported for completeness only, e.g. a call inside a Velocity comment. */
-        INFORMATIONAL
+        INFORMATIONAL,
+        /**
+         * An include whose path is computed at render time: the files it reaches cannot be
+         * attributed to the includer. Always reported, counted apart from the manual work.
+         */
+        UNRESOLVED_INCLUDE
     }
 
     /** How urgent a finding is. */
