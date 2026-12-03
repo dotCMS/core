@@ -16,6 +16,7 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UUIDUtil;
 import com.dotmarketing.util.UtilMethods;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableMap;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -59,8 +60,12 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
     /**
      * Each retired id and the promoted id that replaces it: the beta portlets the Angular screens
      * were trialled under, and the legacy screens removed after they took over.
+     * <p>
+     * The order is fixed on purpose. Run-always tasks are not serialized across nodes, so two nodes
+     * can convert at the same time; walking the ids in the same order makes them lock the rows in
+     * the same order, and the second node waits for the first instead of deadlocking.
      */
-    private static final Map<String, String> RETIRED_TO_PROMOTED = Map.of(
+    private static final Map<String, String> RETIRED_TO_PROMOTED = ImmutableMap.of(
             "users-beta", USERS.toString(),
             "roles-beta", ROLES.toString(),
             "tools-beta", TOOLS.toString(),
@@ -185,7 +190,8 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
 
     /**
      * Inserts Tools right after Roles in every layout that has Roles but no Tools, moving the rows
-     * below Roles down one place. Each layout is changed in its own transaction.
+     * below Roles down one place. Layouts are visited in {@code layout_id} order, so nodes that
+     * start at the same time lock them in the same order.
      *
      * @return how many layouts received Tools
      * @throws DotDataException if a layout cannot be read or written
@@ -213,8 +219,9 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
     }
 
     /**
-     * Inserts Tools right after Roles in one layout, moving the rows below Roles down one place,
-     * in its own transaction.
+     * Inserts Tools right after Roles in one layout, moving the rows below Roles down one place.
+     * Called on its own it uses its own transaction; at startup it joins the startup executor's
+     * transaction, so every layout commits together when the task ends.
      * <p>
      * Run-always tasks are not serialized across nodes, so another node starting at the same time
      * may add Tools to this layout after it was read. The insert then does nothing and the other
