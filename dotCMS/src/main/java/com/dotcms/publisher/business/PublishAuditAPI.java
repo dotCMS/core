@@ -79,6 +79,18 @@ public abstract class PublishAuditAPI {
 	//Select
 	public abstract PublishAuditStatus getPublishAuditStatus(String bundleId) throws DotPublisherException;
 
+	/**
+	 * Reads a bundle's audit row and locks it until the caller's transaction ends, so a caller that
+	 * changes part of the row and saves it whole does not overwrite a change another writer saved in
+	 * between. It must be called inside a transaction, and that transaction should not wait on
+	 * remote calls while it holds the lock.
+	 *
+	 * @param bundleId the bundle whose audit row is read
+	 * @return the audit row, or {@code null} if the bundle has none
+	 * @throws DotPublisherException the row could not be read, or there is no transaction to hold the lock
+	 */
+	public abstract PublishAuditStatus getPublishAuditStatusForUpdate(String bundleId) throws DotPublisherException;
+
 	public abstract List<PublishAuditStatus>  getPublishAuditStatuses(List<String> bundleId)
 			throws DotPublisherException;
 

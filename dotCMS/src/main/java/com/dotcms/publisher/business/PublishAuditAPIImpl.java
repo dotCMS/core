@@ -7,6 +7,7 @@ import com.dotcms.publisher.mapper.PublishAuditStatusMapper;
 import com.dotcms.publisher.util.PublisherUtil;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.util.SQLUtil;
+import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotHibernateException;
@@ -45,6 +46,7 @@ public class PublishAuditAPIImpl extends PublishAuditAPI {
 	private static final String UPDATE_ALL_BY_BUNDLEID ="update publishing_queue_audit set status = ?, status_pojo = ?, create_date = ?, status_updated = ? where bundle_id = ? ";
 	private static final String DELETE_BY_BUNDLEID ="delete from publishing_queue_audit where bundle_id = ? ";
 	private static final String SELECT_ALL_BY_BUNDLEID = "select * from publishing_queue_audit where bundle_id = ? ";
+	private static final String SELECT_ALL_BY_BUNDLEID_FOR_UPDATE = SELECT_ALL_BY_BUNDLEID + "for update";
 	private static final String SELECT_ALL_BY_BUNDLES_IDS = "select * from publishing_queue_audit where bundle_id in (%s) ";
 	private static final String SELECT_ALL_ORDER_BY_STATUSUPDATED_DESC = "SELECT * FROM publishing_queue_audit order by status_updated desc";
 	private static final String SELECT_ALL_BY_BUNDLE_ID_QUERY = "SELECT * FROM publishing_queue_audit WHERE LOWER(bundle_id) LIKE ? ORDER BY status_updated DESC";
@@ -252,10 +254,33 @@ public class PublishAuditAPIImpl extends PublishAuditAPI {
 
 	}
 
+	@Override
+	public PublishAuditStatus getPublishAuditStatusForUpdate(final String bundleId) throws DotPublisherException {
+		if (!DbConnectionFactory.inTransaction()) {
+			throw new DotPublisherException("Locking the audit row of bundle " + bundleId
+					+ " needs a transaction to hold the lock");
+		}
+		return getPublishAuditStatus(SELECT_ALL_BY_BUNDLEID_FOR_UPDATE, bundleId, NO_LIMIT_ASSETS);
+	}
+
 	public PublishAuditStatus getPublishAuditStatus(String bundleId, int assetsLimit) throws DotPublisherException {
+		return getPublishAuditStatus(SELECT_ALL_BY_BUNDLEID, bundleId, assetsLimit);
+	}
+
+	/**
+	 * Reads one bundle's audit row with the given query.
+	 *
+	 * @param sql         a query on {@code publishing_queue_audit} that takes the bundle id as its only parameter
+	 * @param bundleId    the bundle whose audit row is read
+	 * @param assetsLimit the most assets to keep in the returned history, or {@link #NO_LIMIT_ASSETS}
+	 * @return the audit row, or {@code null} if the bundle has none
+	 * @throws DotPublisherException the row could not be read, or the bundle has more than one
+	 */
+	private PublishAuditStatus getPublishAuditStatus(final String sql, final String bundleId,
+			final int assetsLimit) throws DotPublisherException {
 		try{
 			DotConnect dc = new DotConnect();
-			dc.setSQL(SELECT_ALL_BY_BUNDLEID);
+			dc.setSQL(sql);
 
 			dc.addParam(bundleId);
 

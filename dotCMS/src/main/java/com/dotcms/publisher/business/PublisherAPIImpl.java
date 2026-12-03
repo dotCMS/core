@@ -753,6 +753,14 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}
 	}
 
+	/**
+	 * Bundle statuses the publishing queue job does not send: the bundle is on its way to a
+	 * receiver, being installed there, waiting for a result, or failed its integrity check.
+	 * {@link #SQLGETBUNDLESTOPROCESS} has one placeholder for each of them.
+	 */
+	static final List<Status> STATUSES_NOT_TO_PROCESS = List.of(Status.BUNDLE_SENT_SUCCESSFULLY,
+			Status.PUBLISHING_BUNDLE, Status.WAITING_FOR_PUBLISHING, Status.FAILED_INTEGRITY_CHECK);
+
 	private String SQLGETBUNDLESTOPROCESS =
 			"select distinct(p.bundle_id) as bundle_id, " +
 			"publish_date, operation, a.status "+
@@ -764,16 +772,20 @@ public class PublisherAPIImpl extends PublisherAPI{
 			"and p.publish_date is not null and p.publish_date <= ? "+
 			"order by publish_date ASC,operation ASC";
 
+	/**
+	 * Returns the queued bundles that are due and whose audit status is not one of
+	 * {@link #STATUSES_NOT_TO_PROCESS}, oldest publish date first.
+	 *
+	 * @return one row per bundle, with its id, publish date, operation and audit status
+	 * @throws DotPublisherException the queue could not be read
+	 */
 	@Override
 	@CloseDBIfOpened
 	public List<Map<String, Object>> getQueueBundleIdsToProcess() throws DotPublisherException {
 		try{
 			DotConnect dc = new DotConnect();
 			dc.setSQL(SQLGETBUNDLESTOPROCESS);
-			dc.addParam(Status.BUNDLE_SENT_SUCCESSFULLY.getCode());
-			dc.addParam(Status.PUBLISHING_BUNDLE.getCode());
-			dc.addParam(Status.WAITING_FOR_PUBLISHING.getCode());
-			dc.addParam(Status.FAILED_INTEGRITY_CHECK.getCode());
+			STATUSES_NOT_TO_PROCESS.forEach(status -> dc.addParam(status.getCode()));
 			dc.addParam(new Date());
 			return dc.loadObjectResults();
 		}catch(Exception e){
@@ -1015,6 +1027,33 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}
 	}
 
+	private static final String DELETE_DATED_ELEMENTS_FROM_QUEUE_SQL =
+			"DELETE FROM publishing_queue WHERE bundle_id = ? AND publish_date IS NOT NULL";
+
+	private static final String DELETE_ELEMENTS_DATED_UP_TO_FROM_QUEUE_SQL =
+			"DELETE FROM publishing_queue WHERE bundle_id = ? AND publish_date IS NOT NULL AND publish_date <= ?";
+
+	@WrapInTransaction
+	@Override
+	public void deleteSentElementsFromPublishQueueTable(final String bundleId, final Date sendStart)
+			throws DotPublisherException {
+		try {
+			final DotConnect dc = new DotConnect();
+			if (sendStart == null) {
+				dc.setSQL(DELETE_DATED_ELEMENTS_FROM_QUEUE_SQL).addParam(bundleId);
+			} else {
+				dc.setSQL(DELETE_ELEMENTS_DATED_UP_TO_FROM_QUEUE_SQL)
+						.addParam(bundleId)
+						.addParam(sendStart);
+			}
+			dc.loadResult();
+		} catch (final Exception e) {
+			Logger.error(PublisherUtil.class, e.getMessage(), e);
+			throw new DotPublisherException("Unable to delete the sent element(s) of bundle " + bundleId
+					+ " :" + e.getMessage(), e);
+		}
+	}
+
 	private static final String DELETEALLELEMENTFROMQUEUESQL="DELETE FROM publishing_queue";
 
 	@WrapInTransaction
@@ -1091,10 +1130,36 @@ public class PublisherAPIImpl extends PublisherAPI{
 		return res;
 	}
 
+	/**
+	 * Starts the bundle's attempts again from zero when its push is scheduled again. Without it, a
+	 * bundle that had used up its attempts before being pushed again would be given up by the audit
+	 * pass as soon as its rows came due, and the new push would never be sent. A bundle with no audit
+	 * row yet has nothing to reset. The row is locked from the read until the caller's transaction
+	 * ends, so a status the queue job saves meanwhile is neither overwritten by this write nor
+	 * written over it; the job reads the attempts again under the same lock before it saves.
+	 * Call it before changing the bundle's queue rows: the audit pass holds the audit row while it
+	 * removes queue rows, so taking the two in the opposite order could deadlock.
+	 *
+	 * @param bundleId the bundle whose push was scheduled again
+	 * @throws DotPublisherException the audit row could not be read or saved
+	 */
+	private void resetAttempts(final String bundleId) throws DotPublisherException {
+		final PublishAuditAPI publishAuditAPI = APILocator.getPublishAuditAPI();
+		final PublishAuditStatus audit = publishAuditAPI.getPublishAuditStatusForUpdate(bundleId);
+		if (audit != null && audit.getStatus() != null && audit.getStatusPojo() != null
+				&& audit.getStatusPojo().getNumTries() > 0) {
+			audit.getStatusPojo().setNumTries(0);
+			publishAuditAPI.updatePublishAuditStatus(bundleId, audit.getStatus(), audit.getStatusPojo());
+		}
+	}
+
 	@WrapInTransaction
 	@Override
 	public void publishBundleAssets(final String bundleId, final Date publishDate)
 			throws DotPublisherException {
+
+		// The audit row is locked before the queue rows, the order the queue job's audit pass uses
+		resetAttempts(bundleId);
 
 		// update the already existing assets in the queue list with the publish operation and publish date
 
@@ -1116,6 +1181,9 @@ public class PublisherAPIImpl extends PublisherAPI{
 	@Override
 	public void unpublishBundleAssets(final String bundleId, final Date expireDate)
 			throws DotPublisherException {
+
+		// The audit row is locked before the queue rows, the order the queue job's audit pass uses
+		resetAttempts(bundleId);
 
 		// update the already existing assets in the queue list with the unpublish operation and expiration date
 
