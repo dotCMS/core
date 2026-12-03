@@ -299,6 +299,75 @@ describe('withSystem session loading', () => {
         expect(spectator.inject(DotSystemConfigService).getSystemConfig).toHaveBeenCalledTimes(2);
     });
 
+    describe('when translations are not available within 2.5 s (#37993 AC-005)', () => {
+        beforeEach(() => vi.useFakeTimers());
+        afterEach(() => vi.useRealTimers());
+
+        it('lets the UI render after 2.5 s while translations are still downloading, and logs the timeout', () => {
+            spectator.inject(DotMessageService).init.mockReturnValue(new Subject<void>());
+            emitAuth(authFor());
+            const activated = vi.fn();
+            spectator.service.waitForSessionReady().subscribe(activated);
+            spectator.flushEffects();
+
+            vi.advanceTimersByTime(2499);
+            expect(activated).not.toHaveBeenCalled();
+
+            vi.advanceTimersByTime(1);
+            expect(activated).toHaveBeenCalledOnce();
+            expect(console.warn).toHaveBeenCalledWith(
+                'Translations not available within 2500 ms; rendering with available messages.'
+            );
+        });
+
+        it('counts the 2.5 s from when the configuration request is sent, not from each navigation', () => {
+            spectator
+                .inject(DotSystemConfigService)
+                .getSystemConfig.mockReturnValue(new Subject<DotSystemConfig>());
+            emitAuth(authFor());
+
+            vi.advanceTimersByTime(2000);
+            const activated = vi.fn();
+            spectator.service.waitForSessionReady().subscribe(activated);
+            spectator.flushEffects();
+
+            vi.advanceTimersByTime(500);
+            expect(activated).toHaveBeenCalledOnce();
+        });
+
+        it('does not restart the configuration request for a navigation after the timeout', () => {
+            spectator.inject(DotMessageService).init.mockReturnValue(new Subject<void>());
+            emitAuth(authFor());
+            vi.advanceTimersByTime(2500);
+
+            const activated = vi.fn();
+            spectator.service.waitForSessionReady().subscribe(activated);
+            spectator.flushEffects();
+
+            expect(activated).toHaveBeenCalledOnce();
+            expect(spectator.inject(DotSystemConfigService).getSystemConfig).toHaveBeenCalledOnce();
+            expect(spectator.inject(DotMessageService).init).toHaveBeenCalledOnce();
+        });
+
+        it('does not log a timeout when translations arrive in time', () => {
+            const loaded$ = new Subject<void>();
+            spectator.inject(DotMessageService).init.mockReturnValue(loaded$);
+            emitAuth(authFor());
+            const activated = vi.fn();
+            spectator.service.waitForSessionReady().subscribe(activated);
+            spectator.flushEffects();
+
+            vi.advanceTimersByTime(1000);
+            loaded$.next();
+            loaded$.complete();
+            spectator.flushEffects();
+            vi.advanceTimersByTime(5000);
+
+            expect(activated).toHaveBeenCalledOnce();
+            expect(console.warn).not.toHaveBeenCalled();
+        });
+    });
+
     it('supports explicit configuration refreshes used by the configuration portlet', async () => {
         emitAuth(authFor());
         await ready();

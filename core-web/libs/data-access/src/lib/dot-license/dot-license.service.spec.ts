@@ -169,6 +169,53 @@ describe('DotLicenseService', () => {
         });
     });
 
+    describe('when the configuration request fails (#37993 AC-004)', () => {
+        beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => undefined));
+        afterEach(() => vi.restoreAllMocks());
+
+        const failConfiguration = () =>
+            httpMock
+                .expectOne('/api/v1/appconfiguration')
+                .flush({ errors: [] }, { status: 500, statusText: 'Server Error' });
+
+        it('answers not enterprise instead of erroring, so route resolvers do not cancel navigation', () => {
+            const next = vi.fn();
+            const error = vi.fn();
+            dotLicenseService.isEnterprise().subscribe({ next, error });
+
+            failConfiguration();
+
+            expect(next).toHaveBeenCalledWith(false);
+            expect(error).not.toHaveBeenCalled();
+            expect(console.warn).toHaveBeenCalledWith(
+                'Unable to read the license; treating it as not enterprise.',
+                expect.anything()
+            );
+        });
+
+        it('lets a non-enterprise portlet open', () => {
+            const next = vi.fn();
+            dotLicenseService.canAccessEnterprisePortlet('/c/site-browser').subscribe(next);
+
+            failConfiguration();
+
+            expect(next).toHaveBeenCalledWith(true);
+        });
+
+        it('does not cache the failure, so the next check asks again', () => {
+            dotLicenseService.isEnterprise().subscribe();
+            failConfiguration();
+
+            const next = vi.fn();
+            dotLicenseService.isEnterprise().subscribe(next);
+            httpMock
+                .expectOne('/api/v1/appconfiguration')
+                .flush({ entity: { config: { license: { level: 400 } } } });
+
+            expect(next).toHaveBeenCalledWith(true);
+        });
+    });
+
     afterEach(() => {
         httpMock.verify();
     });

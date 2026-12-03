@@ -3,7 +3,7 @@ import { Observable, Subject, BehaviorSubject, of } from 'rxjs';
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
-import { map, take, tap } from 'rxjs/operators';
+import { catchError, map, take, tap } from 'rxjs/operators';
 
 import { ResponseView } from '@dotcms/dotcms-js';
 import { DotLicense } from '@dotcms/dotcms-models';
@@ -90,13 +90,24 @@ export class DotLicenseService {
 
     private license?: DotLicense;
     /**
-     * Gets if current user has an enterprise license
+     * Gets if current user has an enterprise license.
+     *
+     * When the license cannot be read (the configuration request failed), answers `false` rather
+     * than erroring: the route resolvers that call this would otherwise cancel the navigation and
+     * leave the admin UI blank (#37993). The failure is not cached, so the next check asks again.
      *
      * @returns Observable<boolean>
      * @memberof DotLicenseService
      */
     isEnterprise(): Observable<boolean> {
-        return this.getLicense().pipe(map((license) => license['level'] >= 200));
+        return this.getLicense().pipe(
+            map((license) => license['level'] >= 200),
+            catchError((error) => {
+                console.warn('Unable to read the license; treating it as not enterprise.', error);
+
+                return of(false);
+            })
+        );
     }
 
     /**
