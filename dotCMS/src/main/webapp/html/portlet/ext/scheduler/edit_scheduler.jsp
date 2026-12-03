@@ -62,6 +62,11 @@ function submitfm(form) {
 				: valueField.value === valueField.defaultValue ? savedValue(valueField) : valueField.value;
 		}
 	}
+	// The end date's hidden field is filled only when the date or time changes, so a saved end
+	// date left as it was would otherwise be sent as empty and dropped
+	if (checked('haveEndDate')) {
+		updateDate('endDate');
+	}
 	const jobName = valueOf('jobName');
 	const editMode = valueOf('editMode') === 'true';
 	const job = {
