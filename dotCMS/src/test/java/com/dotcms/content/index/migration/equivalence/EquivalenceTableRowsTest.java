@@ -8,6 +8,7 @@ import com.dotcms.content.elasticsearch.business.ESSearchResults;
 import com.dotcms.content.index.migration.equivalence.Outcome.Equivalent;
 import com.dotcms.content.index.migration.equivalence.Outcome.NoEquivalent;
 import java.util.EnumSet;
+import org.apache.lucene.search.TotalHits;
 import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.search.SearchHits;
 import org.junit.Test;
@@ -71,16 +72,17 @@ public class EquivalenceTableRowsTest {
 
     /**
      * Method to test: {@link EquivalenceTable#find(String, String)}
-     * Given Scenario: {@code $r.hits.totalHits} prints {@code 12 hits} on the old type; the neutral
-     * {@code TotalHits} record prints differently
-     * ExpectedResult: equivalent only for reading a member of it, never for rendering it directly
+     * Given Scenario: the old {@code $r.hits.totalHits} printed {@code 12 hits}, and its
+     * {@code value} is a public field the in-tree Velocity never reads, so
+     * {@code $r.hits.totalHits.value} always printed as literal text (proven by rendering)
+     * ExpectedResult: neither the total nor its fields have an equivalent; rewriting them would
+     * change what the page prints
      */
     @Test
-    public void testFind_WhenTotalHits_ShouldNotAllowRenderingTheValueDirectly() {
-        final Equivalent outcome = equivalent(SearchHits.class, "getTotalHits");
-
-        assertFalse(outcome.allowedUses().contains(ValueUse.RENDER));
-        assertTrue(outcome.allowedUses().contains(ValueUse.MEMBER_ACCESS));
+    public void testFind_WhenTotalHits_ShouldHaveNoEquivalent() {
+        assertNoEquivalent(SearchHits.class, "getTotalHits");
+        assertNoEquivalent(TotalHits.class, "value");
+        assertNoEquivalent(TotalHits.class, "relation");
     }
 
     /**
