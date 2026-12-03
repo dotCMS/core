@@ -1662,11 +1662,10 @@ public class UserResource implements Serializable {
     } // deactivate.
 
     /**
-     * Writes the audit trail for a change of a user's account status, the way the legacy Users
-     * portlet does it (DWR {@code UserAjax#saveUserAdditionalInfo}), so that enabling or disabling
-     * an account through the REST API leaves the same trace and the existing log readers keep
-     * working. Unlike the legacy entry, this one names the user whose status changed as well as the
-     * user who changed it.
+     * Writes the audit trail for a change of a user's account status, in the format the removed
+     * legacy Users screen used, so that enabling or disabling an account through the REST API
+     * leaves the same trace and the existing log readers keep working. Unlike the legacy entry,
+     * this one names the user whose status changed as well as the user who changed it.
      *
      * On the update path this runs from a commit listener, so it must not throw: an exception
      * escaping a sync listener reaches the caller as a failure for a change that is already
@@ -1744,8 +1743,8 @@ public class UserResource implements Serializable {
 
 		final User userToSave = (User)userRecovery.clone();
 
-		// Refusing to let a caller switch their own account off is what the legacy Users portlet
-		// does (UserAjax#saveUserAdditionalInfo). Deactivating takes the caller's own login tokens
+		// Refusing to let a caller switch their own account off is what the removed legacy Users
+		// screen did. Deactivating takes the caller's own login tokens
 		// and session away, so on an instance with a single administrator nobody is left who could
 		// undo it. Checked before anything is written, so a refused request changes nothing.
 		if (Boolean.FALSE.equals(updateUserForm.getActive())
@@ -1869,7 +1868,7 @@ public class UserResource implements Serializable {
 
     /**
      * Works out how the {@code roles} list sent in the payload changes the user's role memberships,
-     * mirroring the legacy Users portlet behavior (DWR {@code UserAjax#updateUserRoles}): only
+     * keeping the behavior of the removed legacy Users screen: only
      * user-assignable roles ({@code editUsers = true}) are added or removed. System-managed
      * memberships — the user's individual role, the default role — are never touched. Nothing is
      * written here; see {@link #applyRoleChanges(RoleChanges, User)}.

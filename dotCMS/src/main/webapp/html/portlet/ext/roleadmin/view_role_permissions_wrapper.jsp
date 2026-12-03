@@ -112,6 +112,13 @@
     // fine at this level; no incremental state is preserved intentionally
     // so the JSP stays a thin, replaceable wrapper.
     dojo.addOnLoad(function () {
+        // Show DWR failures on the page instead of only in the console, as the Roles screen did
+        // before this page stopped loading its script. This runs after top_inc.jsp's handler, so
+        // it replaces it.
+        dwr.engine.setErrorHandler(function (message, error) {
+            console.log('Error ', message, error);
+            showDotCMSErrorMessage("A system error has occurred: " + message);
+        });
         <% if (roleId != null) { %>
         // `roleId` is validated against a UUID pattern above, so it's safe
         // to interpolate directly into this inline script.

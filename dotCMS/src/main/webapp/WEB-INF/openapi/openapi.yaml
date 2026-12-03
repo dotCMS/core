@@ -15891,12 +15891,11 @@ paths:
       - Portlets
   /v1/portlet/_catalog:
     get:
-      description: "Every portlet that can be added to a section, with the same inclusion\
-        \ rules as the legacy Roles & Tools tool picker: portlets excluded from layouts\
-        \ are omitted. Sorted by title ignoring letter case. Each row carries the\
-        \ id, the localized title and an isCustom flag that is true only for tools\
-        \ an admin created through New Tool. Requires an authenticated back-end user\
-        \ with access to the tools portlet, or the CMS Administrator role."
+      description: "Every portlet that can be added to a section: portlets excluded\
+        \ from layouts are omitted. Sorted by title ignoring letter case. Each row\
+        \ carries the id, the localized title and an isCustom flag that is true only\
+        \ for tools an admin created through New Tool. Requires an authenticated back-end\
+        \ user with access to the tools portlet, or the CMS Administrator role."
       operationId: getToolsCatalog
       responses:
         "200":

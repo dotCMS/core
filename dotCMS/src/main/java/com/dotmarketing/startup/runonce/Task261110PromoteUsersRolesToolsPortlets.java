@@ -16,6 +16,7 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UUIDUtil;
 import com.dotmarketing.util.UtilMethods;
 import com.google.common.annotations.VisibleForTesting;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,10 +24,14 @@ import java.util.Objects;
 /**
  * Moves the admin menu onto the promoted Angular Users, Roles and Tools portlets.
  * <ol>
- *     <li>Rows that still point at the retired {@code users-beta}, {@code roles-beta} or
- *     {@code tools-beta} ids become {@code users}, {@code roles} and {@code tools}, keeping their
- *     position. Where the layout already holds the promoted id, the beta row is deleted instead,
- *     since {@code cms_layouts_portlets} allows a portlet only once per layout.</li>
+ *     <li>Rows that still point at a retired id become the portlet that replaced it, keeping
+ *     their position: the {@code users-beta}, {@code roles-beta} and {@code tools-beta} beta
+ *     portlets, and the removed {@code users-legacy} and {@code roles-legacy} screens, become
+ *     {@code users}, {@code roles} and {@code tools}. Where the layout already holds the
+ *     replacement, the retired row is deleted instead, since {@code cms_layouts_portlets} allows a
+ *     portlet only once per layout. A layout whose {@code roles-legacy} row became {@code roles}
+ *     then gets Tools after it in the next step, as the old Roles &amp; Tools screen had a Tools
+ *     tab; a layout with only {@code users-legacy} gets {@code users} and no Tools.</li>
  *     <li>Every layout that has Roles but no Tools gets Tools right after Roles; the rows below
  *     Roles move down one place. Legacy Tools was a tab inside Roles, so no layout has a Tools row
  *     until this task adds it.</li>
@@ -37,26 +42,34 @@ import java.util.Objects;
  * This is registered as a <b>run-always</b> task, not a version-gated run-once upgrade, for the
  * same reason as {@link Task260420AddDotAuthPortletToMenu}: the bundled starter records a
  * {@code db_version} newer than this task while its layouts have no Tools row, so a run-once task
- * would never fire on a fresh install. {@link #forceRun()} is two cheap counts that return
+ * would never fire on a fresh install. The same holds for a custom starter exported from an
+ * instance whose menu still listed a retired id. {@link #forceRun()} is two cheap counts that return
  * {@code false} once everything is reconciled. It also means that removing Tools from a section
  * that still has Roles re-adds it on the next restart.
  * <p>
  * Rollback: the Tools insert is additive and older versions skip portlet ids they do not know.
- * The beta-row conversion is one-way: after a rollback, a section that had opted into a beta
- * portlet keeps {@code users} / {@code roles}, which older versions render as the old screens.
+ * The conversion of retired rows is one-way: after a rollback, a section that had opted into a
+ * beta portlet or a legacy screen keeps {@code users} / {@code roles}, which older versions
+ * still declare.
  *
  * @since Nov 10th, 2026
  */
 public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
 
-    /** Each retired beta id and the promoted id that replaces it. */
-    private static final Map<String, String> BETA_TO_PROMOTED = Map.of(
+    /**
+     * Each retired id and the promoted id that replaces it: the beta portlets the Angular screens
+     * were trialled under, and the legacy screens removed after they took over.
+     */
+    private static final Map<String, String> RETIRED_TO_PROMOTED = Map.of(
             "users-beta", USERS.toString(),
             "roles-beta", ROLES.toString(),
-            "tools-beta", TOOLS.toString());
+            "tools-beta", TOOLS.toString(),
+            "users-legacy", USERS.toString(),
+            "roles-legacy", ROLES.toString());
 
-    private static final String SQL_COUNT_BETA_ROWS =
-            "SELECT COUNT(*) AS count FROM cms_layouts_portlets WHERE portlet_id IN (?, ?, ?)";
+    private static final String SQL_COUNT_RETIRED_ROWS =
+            "SELECT COUNT(*) AS count FROM cms_layouts_portlets WHERE portlet_id IN ("
+            + String.join(", ", Collections.nCopies(RETIRED_TO_PROMOTED.size(), "?")) + ")";
 
     private static final String SQL_COUNT_ROLES_WITHOUT_TOOLS =
             "SELECT COUNT(DISTINCT roles.layout_id) AS count "
@@ -67,13 +80,13 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
             + "  WHERE existing.layout_id = roles.layout_id"
             + "  AND existing.portlet_id = ?)";
 
-    private static final String SQL_RENAME_BETA =
+    private static final String SQL_RENAME_RETIRED =
             "UPDATE cms_layouts_portlets SET portlet_id = ? "
             + "WHERE portlet_id = ? "
             + "AND layout_id NOT IN ("
             + "  SELECT layout_id FROM cms_layouts_portlets WHERE portlet_id = ?)";
 
-    private static final String SQL_DELETE_BETA =
+    private static final String SQL_DELETE_RETIRED =
             "DELETE FROM cms_layouts_portlets WHERE portlet_id = ?";
 
     private static final String SQL_FIND_ROLES_WITHOUT_TOOLS =
@@ -97,7 +110,7 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
             + "VALUES (?, ?, ?, ?) ON CONFLICT (layout_id, portlet_id) DO NOTHING";
 
     /**
-     * Tells whether a beta row is left anywhere, or a layout has Roles but no Tools.
+     * Tells whether a retired row is left anywhere, or a layout has Roles but no Tools.
      *
      * @return {@code true} when there is something to convert or insert
      * @throws DotRuntimeException if the counts cannot be read; swallowing the error would record
@@ -106,13 +119,9 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
     @Override
     public boolean forceRun() {
         try {
-            final int betaRows = new DotConnect()
-                    .setSQL(SQL_COUNT_BETA_ROWS)
-                    .addParam("users-beta")
-                    .addParam("roles-beta")
-                    .addParam("tools-beta")
-                    .getInt("count");
-            if (betaRows > 0) {
+            final DotConnect countRetired = new DotConnect().setSQL(SQL_COUNT_RETIRED_ROWS);
+            RETIRED_TO_PROMOTED.keySet().forEach(countRetired::addParam);
+            if (countRetired.getInt("count") > 0) {
                 return true;
             }
             final int rolesWithoutTools = new DotConnect()
@@ -129,7 +138,7 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
     }
 
     /**
-     * Converts the beta rows, then inserts Tools after Roles where it is missing, and clears the
+     * Converts the retired rows, then inserts Tools after Roles where it is missing, and clears the
      * layout cache so open sessions pick up the new menu.
      *
      * @throws DotDataException if a row cannot be read or written
@@ -137,7 +146,7 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
     @Override
     public void executeUpgrade() throws DotDataException {
         Logger.info(this, "Moving the admin menu onto the promoted Users, Roles and Tools portlets");
-        convertBetaRows();
+        convertRetiredRows();
         final int inserted = insertToolsAfterRoles();
         CacheLocator.getLayoutCache().clearCache();
         Logger.info(this, String.format(
@@ -145,27 +154,27 @@ public class Task261110PromoteUsersRolesToolsPortlets implements StartupTask {
     }
 
     /**
-     * Turns every beta row into its promoted id, or deletes it where the layout already holds that
+     * Turns every retired row into its promoted id, or deletes it where the layout already holds that
      * id. Runs in one transaction, so a failure leaves no half-converted menu.
      *
      * @throws DotDataException if the rows cannot be written
      */
-    private void convertBetaRows() throws DotDataException {
+    private void convertRetiredRows() throws DotDataException {
         try {
             LocalTransaction.wrap(() -> {
-                for (final Map.Entry<String, String> entry : BETA_TO_PROMOTED.entrySet()) {
-                    final String betaId = entry.getKey();
+                for (final Map.Entry<String, String> entry : RETIRED_TO_PROMOTED.entrySet()) {
+                    final String retiredId = entry.getKey();
                     final String promotedId = entry.getValue();
                     new DotConnect()
-                            .setSQL(SQL_RENAME_BETA)
+                            .setSQL(SQL_RENAME_RETIRED)
                             .addParam(promotedId)
-                            .addParam(betaId)
+                            .addParam(retiredId)
                             .addParam(promotedId)
                             .loadResult();
                     // what is left sits in a layout that already holds the promoted id
                     new DotConnect()
-                            .setSQL(SQL_DELETE_BETA)
-                            .addParam(betaId)
+                            .setSQL(SQL_DELETE_RETIRED)
+                            .addParam(retiredId)
                             .loadResult();
                 }
             });

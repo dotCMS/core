@@ -116,8 +116,8 @@ public class PortletResource implements Serializable {
 
     /**
      * Lists every tool that can be placed in a navigation section, for the Tools portlet's
-     * Available Tools panel. Applies the same inclusion rules as the legacy Roles &amp; Tools
-     * picker and sorts by title ignoring letter case. Requires an authenticated back-end user
+     * Available Tools panel. Leaves out the portlets that cannot be placed in a layout and sorts
+     * by title ignoring letter case. Requires an authenticated back-end user
      * with access to the {@code tools} portlet, or the CMS Administrator
      * role; anyone else gets 401.
      *
@@ -128,8 +128,7 @@ public class PortletResource implements Serializable {
     @Operation(
             operationId = "getToolsCatalog",
             summary = "List the tools that can be placed in a navigation section",
-            description = "Every portlet that can be added to a section, with the same inclusion rules as the "
-                    + "legacy Roles & Tools tool picker: portlets excluded from layouts are omitted. "
+            description = "Every portlet that can be added to a section: portlets excluded from layouts are omitted. "
                     + "Sorted by title ignoring letter case. Each row carries the id, the localized title and "
                     + "an isCustom flag that is true only for tools an admin created through New Tool. "
                     + "Requires an authenticated back-end user with access to the tools portlet, "

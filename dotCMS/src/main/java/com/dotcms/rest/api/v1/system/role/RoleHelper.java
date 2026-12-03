@@ -317,8 +317,8 @@ public class RoleHelper {
     }
 
     /**
-     * Grants a role to a user. Legacy parity with the DWR {@code RoleAjax#addUserToRole} path
-     * ({@code RoleAPIImpl.addRoleToUser}), whose two behaviors this endpoint keeps (see #36937):
+     * Grants a role to a user, keeping the two behaviors of the removed legacy Roles screen's grant
+     * ({@code RoleAPIImpl.addRoleToUser}, see #36937):
      * <ul>
      *   <li>the grant is IDEMPOTENT — when the user already holds the role, directly or
      *       inherited through the role hierarchy, the API silently no-ops and this method still

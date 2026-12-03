@@ -228,7 +228,7 @@ public class UserPaginator implements PaginatorOrdered<Map<String, Object>> {
     /**
      * Returns the Roles the given User holds <b>directly</b> -- i.e., rows in {@code users_cms_roles} -- as minimal
      * {@link SmallRoleView}s. Roles reached through the hierarchy (children of a held Role) are excluded, and so is
-     * the User's own personal Role, mirroring the legacy Users portlet Roles tab ({@code UserAjax#getUserRoles}).
+     * the User's own personal Role, as the removed legacy Users screen's Roles tab did.
      * <p>Personal Roles are recognized the way the legacy code did -- their ID-based {@code DBFQN} hangs under the
      * {@code cms_users} root Role -- rather than through {@link Role#isUser()}, whose name-based {@code FQN} check
      * would also swallow any ordinary root Role whose name happens to start with {@code "User"}.</p>

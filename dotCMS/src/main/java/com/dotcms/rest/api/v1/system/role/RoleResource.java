@@ -612,8 +612,8 @@ public class RoleResource implements Serializable {
 	}
 
 	/**
-	 * Grants a role to a user. Idempotent, mirroring the legacy DWR
-	 * {@code RoleAjax#addUserToRole} path: granting a role the user already holds — directly
+	 * Grants a role to a user. Idempotent, like the removed legacy Roles screen's grant: granting
+	 * a role the user already holds — directly
 	 * or inherited through the role hierarchy — returns 200 and changes nothing. The only
 	 * grant gate is the role's {@code editUsers} flag (403). The caller must be a backend
 	 * user with access to the Roles portlet and the CMS Administrator role.
