@@ -27300,8 +27300,8 @@ components:
           type: string
           description: JSON object naming the target. baseType is DOTASSET or FILEASSET.
             Set exactly one of folderId or siteId.
-          example: "{\"baseType\":\"FILEASSET\",\"folderId\":\"SYSTEM_FOLDER\",\"\
-            totalSizeBytes\":1024}"
+          example: "{\"baseType\":\"FILEASSET\",\"siteId\":\"8a7d5e23-da1e-420a-b4f0-471e7da8ea2d\"\
+            ,\"totalSizeBytes\":1024}"
       required:
       - files
       - form

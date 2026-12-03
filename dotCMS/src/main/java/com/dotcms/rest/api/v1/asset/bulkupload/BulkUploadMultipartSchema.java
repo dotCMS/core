@@ -26,7 +26,7 @@ public class BulkUploadMultipartSchema {
             description = "JSON object naming the target. baseType is DOTASSET or FILEASSET. "
                     + "Set exactly one of folderId or siteId.",
             required = true,
-            example = "{\n  \"baseType\": \"FILEASSET\",\n  \"folderId\": \"SYSTEM_FOLDER\",\n  \"totalSizeBytes\": 1024\n}")
+            example = "{\n  \"baseType\": \"FILEASSET\",\n  \"siteId\": \"8a7d5e23-da1e-420a-b4f0-471e7da8ea2d\",\n  \"totalSizeBytes\": 1024\n}")
     public String form;
 
     @FormParam("files")
