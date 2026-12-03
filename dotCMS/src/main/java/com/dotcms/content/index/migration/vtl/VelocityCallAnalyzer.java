@@ -1,23 +1,126 @@
 package com.dotcms.content.index.migration.vtl;
 
+import com.dotcms.content.index.migration.equivalence.EquivalenceEntry;
 import com.dotcms.content.index.migration.equivalence.EquivalenceTable;
+import com.dotcms.content.index.migration.equivalence.Outcome.Equivalent;
+import com.dotcms.content.index.migration.equivalence.Outcome.NoEquivalent;
+import com.dotcms.content.index.migration.equivalence.ValueUse;
+import com.dotcms.content.index.migration.vtl.Finding.Affects;
+import com.dotcms.content.index.migration.vtl.Finding.Classification;
+import com.dotcms.content.index.migration.vtl.Finding.Severity;
+import com.dotcms.content.index.migration.vtl.Finding.Status;
+import com.dotcms.rendering.velocity.util.VelocityUtil;
+import com.dotmarketing.util.Logger;
+import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.apache.velocity.runtime.RuntimeServices;
+import org.apache.velocity.runtime.parser.ParseException;
+import org.apache.velocity.runtime.parser.Token;
+import org.apache.velocity.runtime.parser.TokenMgrError;
+import org.apache.velocity.runtime.parser.node.ASTAddNode;
+import org.apache.velocity.runtime.parser.node.ASTAndNode;
+import org.apache.velocity.runtime.parser.node.ASTBlock;
+import org.apache.velocity.runtime.parser.node.ASTDirective;
+import org.apache.velocity.runtime.parser.node.ASTDivNode;
+import org.apache.velocity.runtime.parser.node.ASTEQNode;
+import org.apache.velocity.runtime.parser.node.ASTElseIfStatement;
+import org.apache.velocity.runtime.parser.node.ASTExpression;
+import org.apache.velocity.runtime.parser.node.ASTGENode;
+import org.apache.velocity.runtime.parser.node.ASTGTNode;
+import org.apache.velocity.runtime.parser.node.ASTIdentifier;
+import org.apache.velocity.runtime.parser.node.ASTIfStatement;
+import org.apache.velocity.runtime.parser.node.ASTIndex;
+import org.apache.velocity.runtime.parser.node.ASTLENode;
+import org.apache.velocity.runtime.parser.node.ASTLTNode;
+import org.apache.velocity.runtime.parser.node.ASTMethod;
+import org.apache.velocity.runtime.parser.node.ASTModNode;
+import org.apache.velocity.runtime.parser.node.ASTMulNode;
+import org.apache.velocity.runtime.parser.node.ASTNENode;
+import org.apache.velocity.runtime.parser.node.ASTNotNode;
+import org.apache.velocity.runtime.parser.node.ASTOrNode;
+import org.apache.velocity.runtime.parser.node.ASTReference;
+import org.apache.velocity.runtime.parser.node.ASTSetDirective;
+import org.apache.velocity.runtime.parser.node.ASTStringLiteral;
+import org.apache.velocity.runtime.parser.node.ASTSubtractNode;
+import org.apache.velocity.runtime.parser.node.ASTprocess;
+import org.apache.velocity.runtime.parser.node.Node;
+import org.apache.velocity.runtime.parser.node.SimpleNode;
 
 /**
  * Finds the deprecated {@code $estool.esSearch}/{@code $estool.esRaw} calls in one piece of
  * Velocity code and every member read from their results, and classifies each through the
  * {@link EquivalenceTable}. It parses the code without rendering it, so it never runs customer code
  * and never registers or clears macros.
+ *
+ * <p>The tree is read before {@code init()}, so names and positions come from the tokens (research
+ * R9). Results are followed through {@code #set} variables, {@code #foreach} loop variables and
+ * member chains; anything the analyzer cannot follow safely makes the call manual.
  */
 public class VelocityCallAnalyzer {
 
+    private static final String TOOL = "estool";
+    private static final String ES_RAW = "esRaw";
+    private static final String ES_SEARCH = "esSearch";
+
+    private static final String ES_SEARCH_RESULTS = "com.dotcms.content.elasticsearch.business.ESSearchResults";
+    private static final String SEARCH_RESPONSE = "org.elasticsearch.action.search.SearchResponse";
+    private static final String SEARCH_HITS = "org.elasticsearch.search.SearchHits";
+    private static final String SEARCH_HIT = "org.elasticsearch.search.SearchHit";
+    private static final String TOTAL_HITS = "org.apache.lucene.search.TotalHits";
+    private static final String AGGREGATIONS = "org.elasticsearch.search.aggregations.Aggregations";
+    private static final String TIME_VALUE = "org.elasticsearch.common.unit.TimeValue";
+    private static final String CONTENTLET = "com.dotmarketing.portlets.contentlet.model.Contentlet";
+    /** Not a Java type: the array returned by {@code SearchHits.getHits()}. */
+    private static final String HIT_ARRAY = "SearchHit[]";
+
+    /** The old types each followed member returns, so the chain can go on. */
+    private static final Map<String, String> RETURNS = Map.ofEntries(
+            Map.entry(ES_SEARCH_RESULTS + "#getHits", SEARCH_HITS),
+            Map.entry(ES_SEARCH_RESULTS + "#get", CONTENTLET),
+            Map.entry(ES_SEARCH_RESULTS + "#getResponse", SEARCH_RESPONSE),
+            Map.entry(ES_SEARCH_RESULTS + "#getAggregations", AGGREGATIONS),
+            Map.entry(SEARCH_RESPONSE + "#getHits", SEARCH_HITS),
+            Map.entry(SEARCH_RESPONSE + "#getTook", TIME_VALUE),
+            Map.entry(SEARCH_RESPONSE + "#getAggregations", AGGREGATIONS),
+            Map.entry(SEARCH_HITS + "#getAt", SEARCH_HIT),
+            Map.entry(SEARCH_HITS + "#getHits", HIT_ARRAY),
+            Map.entry(SEARCH_HITS + "#getTotalHits", TOTAL_HITS));
+
+    /** Members whose fixed rule replaces the member finding, because their shape changed. */
+    private static final Set<String> SUGGESTION_MEMBERS =
+            Set.of(ES_SEARCH_RESULTS + "#getSuggestions", SEARCH_RESPONSE + "#getSuggest");
+
+    private static final Pattern CALL_TEXT = Pattern.compile("\\$!?\\{?estool}?\\.(esSearch|esRaw)\\b");
+    /** Unparsed blocks first, so a comment marker inside one is not taken as a comment. */
+    private static final Pattern COMMENT = Pattern.compile("(?s)#\\[\\[.*?]]#|#\\*.*?\\*#|##[^\\n]*");
+    private static final Pattern MENTIONS_CALL = Pattern.compile("es(Search|Raw)");
+
     private final EquivalenceTable table;
+    private final Map<String, Map<String, EquivalenceEntry>> entriesByForm = new HashMap<>();
 
     /**
      * @param table the equivalence table used to classify every member read from a result
      */
     public VelocityCallAnalyzer(final EquivalenceTable table) {
         this.table = table;
+        for (final EquivalenceEntry entry : table.entries()) {
+            final Map<String, EquivalenceEntry> forms =
+                    entriesByForm.computeIfAbsent(entry.oldType(), type -> new HashMap<>());
+            forms.putIfAbsent(entry.member(), entry);
+            entry.velocityForms().stream()
+                    .filter(form -> !form.endsWith("()"))
+                    .forEach(form -> forms.putIfAbsent(form, entry));
+        }
     }
 
     /**
@@ -28,6 +131,517 @@ public class VelocityCallAnalyzer {
      * @return every finding in the piece, in source order
      */
     public List<Finding> analyze(final CodePiece piece) {
-        throw new UnsupportedOperationException("Not implemented yet (#37520 T017)");
+        final String code = piece.code();
+        if (code == null || !MENTIONS_CALL.matcher(code).find()) {
+            return List.of();
+        }
+        final Walk walk = new Walk(piece);
+        final SimpleNode root;
+        try {
+            root = parse(code);
+        } catch (final ParseException | TokenMgrError e) {
+            // a template that does not parse is an expected condition: report it, never its code
+            Logger.debug(VelocityCallAnalyzer.class, () -> "VTL audit: cannot parse " + piece
+                    + ": " + e.getClass().getSimpleName());
+            return List.of(walk.finding(1, 1, VtlRules.NOT_PARSEABLE, Classification.MANUAL,
+                    Severity.NORMAL, "The code does not parse as Velocity; review it by hand."));
+        }
+        walk.walk(root, 0, 0);
+        walk.comments(code);
+        return walk.result();
+    }
+
+    /**
+     * Parses code without registering or clearing any macro: a unique template name and
+     * {@code dumpNamespace=false} (research R9).
+     */
+    private static SimpleNode parse(final String code) throws ParseException {
+        final RuntimeServices services = VelocityUtil.getEngine().getRuntimeServices();
+        return services.parse(new StringReader(code), "vtl-audit-" + UUID.randomUUID(), false);
+    }
+
+    /** One deprecated call and everything that makes it manual. */
+    private static final class Call {
+
+        private final String rule;
+        private final int line;
+        private final int column;
+        private final Set<String> issues = new LinkedHashSet<>();
+
+        private Call(final String rule, final int line, final int column) {
+            this.rule = rule;
+            this.line = line;
+            this.column = column;
+        }
+    }
+
+    /**
+     * What a reference resolves to.
+     *
+     * @param type the old type of its value, or {@code null} when it is not followed
+     * @param call the call it comes from, or {@code null}
+     */
+    private record Resolved(String type, Call call) {
+
+        private static final Resolved NONE = new Resolved(null, null);
+    }
+
+    /** One walk over one piece: variable bindings, calls and findings. */
+    private final class Walk {
+
+        private final CodePiece piece;
+        private final Map<String, Resolved> bindings = new HashMap<>();
+        private final List<Call> calls = new ArrayList<>();
+        private final List<Finding> findings = new ArrayList<>();
+
+        private Walk(final CodePiece piece) {
+            this.piece = piece;
+        }
+
+        /**
+         * Visits a node and its children in source order.
+         *
+         * @param node       the node
+         * @param lineOffset lines to add to token positions, for code inside a string literal
+         * @param colOffset  columns to add on the first line, for code inside a string literal
+         */
+        private void walk(final Node node, final int lineOffset, final int colOffset) {
+            if (node instanceof ASTReference reference) {
+                reference(reference, useOf(reference), lineOffset, colOffset);
+            } else if (node instanceof ASTSetDirective set) {
+                set(set, lineOffset, colOffset);
+            } else if (node instanceof ASTDirective directive) {
+                directive(directive, lineOffset, colOffset);
+            } else if (node instanceof ASTStringLiteral literal) {
+                stringLiteral(literal, lineOffset, colOffset);
+            } else {
+                children(node, lineOffset, colOffset);
+            }
+        }
+
+        private void children(final Node node, final int lineOffset, final int colOffset) {
+            for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                walk(node.jjtGetChild(i), lineOffset, colOffset);
+            }
+        }
+
+        /**
+         * Follows one reference: the call it makes or the variable it reads, then every member of
+         * the chain, classified by how its value is used.
+         */
+        private Resolved reference(final ASTReference reference, final ValueUse use,
+                final int lineOffset, final int colOffset) {
+            final Token first = reference.getFirstToken();
+            final String root = rootOf(first);
+            final List<Node> segments = new ArrayList<>();
+            for (int i = 0; i < reference.jjtGetNumChildren(); i++) {
+                segments.add(reference.jjtGetChild(i));
+            }
+            // arguments and indexes are references of their own
+            for (final Node segment : segments) {
+                final int from = segment instanceof ASTMethod ? 1 : 0;
+                for (int i = from; i < segment.jjtGetNumChildren(); i++) {
+                    walk(segment.jjtGetChild(i), lineOffset, colOffset);
+                }
+            }
+            if (root == null) {
+                return Resolved.NONE;
+            }
+
+            String type;
+            Call call;
+            int next = 0;
+            if (TOOL.equals(root) && !segments.isEmpty() && segments.get(0) instanceof ASTMethod method
+                    && (ES_RAW.equals(name(method)) || ES_SEARCH.equals(name(method)))) {
+                final boolean raw = ES_RAW.equals(name(method));
+                call = new Call(raw ? VtlRules.ES_RAW_CALL : VtlRules.ES_SEARCH_CALL,
+                        line(first, lineOffset), column(first, lineOffset, colOffset));
+                calls.add(call);
+                type = raw ? SEARCH_RESPONSE : ES_SEARCH_RESULTS;
+                next = 1;
+            } else if (bindings.containsKey(root)) {
+                type = bindings.get(root).type();
+                call = bindings.get(root).call();
+            } else {
+                return Resolved.NONE;
+            }
+
+            if (next == segments.size()) {
+                if (use == ValueUse.RENDER && (SEARCH_RESPONSE.equals(type) || ES_SEARCH_RESULTS.equals(type))) {
+                    asJson(call, first, lineOffset, colOffset);
+                    return new Resolved(null, call);
+                }
+                return new Resolved(type, call);
+            }
+
+            for (int i = next; i < segments.size() && type != null; i++) {
+                final Node segment = segments.get(i);
+                final boolean last = i == segments.size() - 1;
+                final ValueUse segmentUse = last ? use : ValueUse.MEMBER_ACCESS;
+                final boolean isMethod = segment instanceof ASTMethod;
+                final String written = segment instanceof ASTIndex ? "get" : name(segment);
+                final Token token = ((SimpleNode) segment).getFirstToken();
+
+                if (CONTENTLET.equals(type)) {
+                    // the structural item rule covers every member of an item
+                    member(call, CONTENTLET, written, table.find(CONTENTLET, "*").orElseThrow(),
+                            written, segmentUse, token, lineOffset, colOffset);
+                    type = null;
+                    continue;
+                }
+                if (HIT_ARRAY.equals(type)) {
+                    type = "get".equals(written) ? SEARCH_HIT : null;
+                    continue;
+                }
+                if ("toString".equals(written) && isMethod
+                        && (SEARCH_RESPONSE.equals(type) || ES_SEARCH_RESULTS.equals(type))) {
+                    asJson(call, token, lineOffset, colOffset);
+                    type = null;
+                    continue;
+                }
+                final EquivalenceEntry entry = lookup(type, written);
+                if (entry == null) {
+                    type = null;
+                    continue;
+                }
+                if (SUGGESTION_MEMBERS.contains(type + "#" + entry.member())) {
+                    call.issues.add(written + ": suggestions changed shape");
+                    findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
+                            VtlRules.SUGGESTIONS, Classification.MANUAL, Severity.NORMAL,
+                            reasonOf(entry)));
+                    type = null;
+                    continue;
+                }
+                member(call, type, entry.member(), entry, written, segmentUse, token, lineOffset, colOffset);
+                type = RETURNS.get(type + "#" + entry.member());
+            }
+            return new Resolved(type, call);
+        }
+
+        /** Reports one member read and makes the call manual when the use is not equivalent. */
+        private void member(final Call call, final String type, final String member,
+                final EquivalenceEntry entry, final String written, final ValueUse use,
+                final Token token, final int lineOffset, final int colOffset) {
+            final boolean equivalent = entry.outcome() instanceof Equivalent eq
+                    && eq.allowedUses().contains(use);
+            String reason = null;
+            if (!equivalent) {
+                reason = entry.outcome() instanceof NoEquivalent
+                        ? written + ": " + reasonOf(entry)
+                        : written + ": the replacement is not the same object when its value is used as "
+                                + use.name().toLowerCase().replace('_', ' ');
+                call.issues.add(reason);
+            }
+            findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
+                    VtlRules.member(simpleName(type), member),
+                    equivalent ? Classification.AUTO_REWRITABLE : Classification.MANUAL,
+                    Severity.NORMAL, reason));
+        }
+
+        /** The result itself is printed or turned into a string: silent and the riskiest case. */
+        private void asJson(final Call call, final Token token, final int lineOffset, final int colOffset) {
+            call.issues.add("the result is printed as a string, which templates use as JSON");
+            findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
+                    VtlRules.TO_STRING_AS_JSON, Classification.MANUAL, Severity.HIGHEST,
+                    "The old result printed Elasticsearch JSON; the new one prints something else, "
+                            + "so this breaks silently."));
+        }
+
+        /**
+         * {@code #set}: binds the variable to a call or to a followed value; assigning anything else
+         * to a variable that holds a result makes that result manual.
+         */
+        private void set(final ASTSetDirective set, final int lineOffset, final int colOffset) {
+            final Node target = set.jjtGetChild(0);
+            final Node value = set.jjtGetNumChildren() > 1 ? set.jjtGetChild(1) : null;
+            Resolved resolved = Resolved.NONE;
+            if (value instanceof ASTExpression expression && expression.jjtGetNumChildren() == 1
+                    && expression.jjtGetChild(0) instanceof ASTReference reference) {
+                resolved = reference(reference, ValueUse.ASSIGN, lineOffset, colOffset);
+            } else if (value != null) {
+                walk(value, lineOffset, colOffset);
+            }
+            if (!(target instanceof ASTReference reference) || reference.jjtGetNumChildren() > 0) {
+                return;
+            }
+            final String variable = rootOf(reference.getFirstToken());
+            if (variable == null) {
+                return;
+            }
+            final Resolved previous = bindings.remove(variable);
+            if (previous != null && previous.call() != null && previous.call() != resolved.call()) {
+                final Token token = reference.getFirstToken();
+                previous.call().issues.add("$" + variable + " is assigned again, so its uses cannot be followed");
+                findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
+                        VtlRules.REASSIGNED_VARIABLE, Classification.MANUAL, Severity.NORMAL,
+                        "$" + variable + " holds a search result and is assigned again."));
+            }
+            if (resolved.call() != null) {
+                bindings.put(variable, resolved);
+            }
+        }
+
+        /** {@code #foreach}, includes and macro calls. */
+        private void directive(final ASTDirective directive, final int lineOffset, final int colOffset) {
+            final String name = directive.getDirectiveName();
+            if ("foreach".equals(name) && directive.jjtGetNumChildren() >= 3
+                    && directive.jjtGetChild(0) instanceof ASTReference variable) {
+                foreach(directive, rootOf(variable.getFirstToken()), lineOffset, colOffset);
+                return;
+            }
+            if ("parse".equals(name) || "dotParse".equals(name)) {
+                // the included code shares the context, so every result in scope can be read there
+                final Token token = directive.getFirstToken();
+                bindings.values().stream().map(Resolved::call).distinct().forEach(call -> escape(call,
+                        "the result is visible to code included with #" + name, token, lineOffset, colOffset));
+                children(directive, lineOffset, colOffset);
+                return;
+            }
+            if (isMacroCall(name)) {
+                for (int i = 0; i < directive.jjtGetNumChildren(); i++) {
+                    final Node argument = directive.jjtGetChild(i);
+                    if (argument instanceof ASTReference reference) {
+                        final Resolved resolved = reference(reference, ValueUse.ARGUMENT, lineOffset, colOffset);
+                        if (resolved.call() != null) {
+                            escape(resolved.call(), "the result is passed to macro #" + name,
+                                    reference.getFirstToken(), lineOffset, colOffset);
+                        }
+                    } else {
+                        walk(argument, lineOffset, colOffset);
+                    }
+                }
+                return;
+            }
+            children(directive, lineOffset, colOffset);
+        }
+
+        private void foreach(final ASTDirective directive, final String variable,
+                final int lineOffset, final int colOffset) {
+            Resolved collection = Resolved.NONE;
+            final Node source = directive.jjtGetChild(2);
+            if (source instanceof ASTReference reference) {
+                collection = reference(reference, ValueUse.ITERATE, lineOffset, colOffset);
+            } else {
+                walk(source, lineOffset, colOffset);
+            }
+            String itemType = null;
+            if (ES_SEARCH_RESULTS.equals(collection.type())) {
+                itemType = CONTENTLET;
+            } else if (HIT_ARRAY.equals(collection.type())) {
+                itemType = SEARCH_HIT;
+            } else if (SEARCH_HITS.equals(collection.type())) {
+                final EquivalenceEntry iterator = lookup(SEARCH_HITS, "iterator");
+                final Token token = ((SimpleNode) source).getFirstToken();
+                member(collection.call(), SEARCH_HITS, "iterator", iterator, "#foreach over hits",
+                        ValueUse.ITERATE, token, lineOffset, colOffset);
+                itemType = SEARCH_HIT;
+            }
+            final Resolved previous = variable == null ? null : bindings.get(variable);
+            if (variable != null && itemType != null) {
+                bindings.put(variable, new Resolved(itemType, collection.call()));
+            }
+            for (int i = 3; i < directive.jjtGetNumChildren(); i++) {
+                walk(directive.jjtGetChild(i), lineOffset, colOffset);
+            }
+            if (variable != null && itemType != null) {
+                // the loop variable goes out of scope with the loop
+                if (previous == null) {
+                    bindings.remove(variable);
+                } else {
+                    bindings.put(variable, previous);
+                }
+            }
+        }
+
+        private void escape(final Call call, final String why, final Token token,
+                final int lineOffset, final int colOffset) {
+            call.issues.add(why);
+            findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
+                    VtlRules.ESCAPES_FILE, Classification.MANUAL, Severity.NORMAL,
+                    "The result leaves this code (" + why + "), so its uses elsewhere cannot be checked."));
+        }
+
+        /**
+         * A call only mentioned in a comment is informational. The lexer discards the text of a
+         * comment, so comments are found in the source; a match that is also a real call (for
+         * example {@code ##} inside a string) is not a comment.
+         */
+        private void comments(final String code) {
+            final Set<String> realCalls = new HashSet<>();
+            calls.forEach(call -> realCalls.add(call.line + ":" + call.column));
+            final Matcher region = COMMENT.matcher(code);
+            while (region.find()) {
+                if (region.group().startsWith("#[[")) {
+                    continue;
+                }
+                final Matcher call = CALL_TEXT.matcher(region.group());
+                while (call.find()) {
+                    final int offset = region.start() + call.start();
+                    final String before = code.substring(0, offset);
+                    final int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
+                    final int column = offset - before.lastIndexOf('\n');
+                    if (!realCalls.contains(line + ":" + column)) {
+                        findings.add(finding(line, column, VtlRules.IN_COMMENT,
+                                Classification.INFORMATIONAL, Severity.NORMAL,
+                                "Inside a comment; it never runs."));
+                    }
+                }
+            }
+        }
+
+        /**
+         * An interpolated string is parsed only at render time, so its content is parsed here as
+         * code of its own, sharing the variables in scope and keeping its positions.
+         */
+        private void stringLiteral(final ASTStringLiteral literal, final int lineOffset, final int colOffset) {
+            final Token token = literal.getFirstToken();
+            final String image = token == null ? null : token.image;
+            if (image == null || image.length() < 2 || !image.startsWith("\"") || image.indexOf('$') < 0) {
+                return;
+            }
+            final String inner = image.substring(1, image.length() - 1);
+            final int innerLineOffset = line(token, lineOffset) - 1;
+            // the first line of the content starts one column after the opening quote
+            final int innerColOffset = column(token, lineOffset, colOffset);
+            final SimpleNode content;
+            try {
+                content = parse(inner);
+            } catch (final ParseException | TokenMgrError e) {
+                // the text of a string is not always code; leave it alone
+                return;
+            }
+            walk(content, innerLineOffset, innerColOffset);
+        }
+
+        private int line(final Token token, final int lineOffset) {
+            return token.beginLine + lineOffset;
+        }
+
+        private int column(final Token token, final int lineOffset, final int colOffset) {
+            // the column offset only applies to the first line of a string literal's content
+            return token.beginLine == 1 ? token.beginColumn + colOffset : token.beginColumn;
+        }
+
+        private Finding finding(final int line, final int column, final String rule,
+                final Classification classification, final Severity severity, final String reason) {
+            return new Finding(piece.object().store(), piece.object().objectType(),
+                    piece.object().objectId(), piece.object().language(), piece.object().name(),
+                    piece.part(), line, column, rule, classification, severity, affects(), Status.OPEN,
+                    reason, piece.lock(), List.of(), null);
+        }
+
+        private Affects affects() {
+            return switch (piece.version()) {
+                case WORKING -> Affects.WORKING;
+                case LIVE -> Affects.LIVE;
+                case NONE -> Affects.BOTH;
+            };
+        }
+
+        /** Member findings plus one finding per call, manual when anything above made it so. */
+        private List<Finding> result() {
+            final List<Finding> all = new ArrayList<>(findings);
+            for (final Call call : calls) {
+                final boolean manual = !call.issues.isEmpty();
+                all.add(finding(call.line, call.column, call.rule,
+                        manual ? Classification.MANUAL : Classification.AUTO_REWRITABLE,
+                        Severity.NORMAL, manual ? String.join("; ", call.issues) : null));
+            }
+            all.sort(Comparator.comparingInt(Finding::line).thenComparingInt(Finding::column));
+            return List.copyOf(all);
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private EquivalenceEntry lookup(final String type, final String written) {
+        final Map<String, EquivalenceEntry> forms = entriesByForm.get(type);
+        if (forms == null) {
+            return null;
+        }
+        return forms.get(written);
+    }
+
+    private static String reasonOf(final EquivalenceEntry entry) {
+        return entry.outcome() instanceof NoEquivalent none ? none.reason() : null;
+    }
+
+    private static boolean isMacroCall(final String name) {
+        return name != null && (name.startsWith("@")
+                || VelocityUtil.getEngine().getRuntimeServices().getDirective(name) == null);
+    }
+
+    /**
+     * Where a reference's value goes, from its parent node: printed, compared, used in arithmetic,
+     * iterated, assigned or passed on.
+     */
+    private static ValueUse useOf(final Node reference) {
+        final Node parent = reference.jjtGetParent();
+        if (parent == null || parent instanceof ASTprocess || parent instanceof ASTBlock) {
+            return ValueUse.RENDER;
+        }
+        if (parent instanceof ASTEQNode || parent instanceof ASTNENode || parent instanceof ASTGTNode
+                || parent instanceof ASTLTNode || parent instanceof ASTGENode || parent instanceof ASTLENode
+                || parent instanceof ASTAndNode || parent instanceof ASTOrNode || parent instanceof ASTNotNode) {
+            return ValueUse.COMPARE;
+        }
+        if (parent instanceof ASTAddNode || parent instanceof ASTSubtractNode || parent instanceof ASTMulNode
+                || parent instanceof ASTDivNode || parent instanceof ASTModNode) {
+            return ValueUse.ARITHMETIC;
+        }
+        if (parent instanceof ASTExpression) {
+            final Node grandParent = parent.jjtGetParent();
+            if (grandParent instanceof ASTSetDirective) {
+                return ValueUse.ASSIGN;
+            }
+            if (grandParent instanceof ASTIfStatement || grandParent instanceof ASTElseIfStatement) {
+                return ValueUse.COMPARE;
+            }
+        }
+        return ValueUse.ARGUMENT;
+    }
+
+    /**
+     * The variable name of a reference, read from its first token the way
+     * {@code ASTReference.getRoot()} does, or {@code null} for an escaped reference.
+     */
+    private static String rootOf(final Token first) {
+        if (first == null || first.image == null) {
+            return null;
+        }
+        String image = first.image;
+        int slashes = 0;
+        while (slashes < image.length() && image.charAt(slashes) == '\\') {
+            slashes++;
+        }
+        if (slashes % 2 != 0) {
+            return null;
+        }
+        image = image.substring(slashes);
+        if (image.equals("${") || image.startsWith("$!{")) {
+            return first.next == null ? null : first.next.image;
+        }
+        if (image.startsWith("$!")) {
+            return image.substring(2);
+        }
+        if (image.startsWith("$")) {
+            return image.substring(1);
+        }
+        return null;
+    }
+
+    private static String name(final Node segment) {
+        if (segment instanceof ASTMethod method && method.jjtGetNumChildren() > 0) {
+            return ((SimpleNode) method.jjtGetChild(0)).getFirstToken().image;
+        }
+        if (segment instanceof ASTIdentifier identifier) {
+            return identifier.getFirstToken().image;
+        }
+        return ((SimpleNode) segment).getFirstToken().image;
+    }
+
+    private static String simpleName(final String type) {
+        final String afterPackage = type.substring(type.lastIndexOf('.') + 1);
+        return afterPackage.substring(afterPackage.lastIndexOf('$') + 1);
     }
 }
