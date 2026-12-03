@@ -986,6 +986,33 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * A container's code that defines a macro, first rendered outside any workflow as a page would render it, registers
+     * a macro that cannot change the processed content when a workflow script calls it later: the code was written by
+     * whoever edited the container.
+     */
+    @Test
+    public void Test_Velocity_Script_Actionlet_Macro_From_Container_Resource_Cannot_Change_Processed_Content()
+            throws Exception {
+
+        final String macro = "containerMacro" + System.nanoTime();
+        final Container container = publishedContainer("#macro(" + macro + ")macro-ran"
+                + "$!content.setProperty(\"title\", \"changed by a container macro\")#end");
+        try {
+            VelocityUtil.mergeTemplate(new VelocityResourceKey(container, Container.LEGACY_RELATION_TYPE,
+                    PageMode.PREVIEW_MODE).path, VelocityUtil.getBasicContext());
+            Assert.assertNotNull(VelocityUtil.getEngine().getRuntimeServices().getVelocimacro(macro, ""));
+
+            final Contentlet[] outcome = fireWithOtherContent(otherInode ->
+                    "#set($read = \"#" + macro + "()\")\n$dotJSON.put(\"read\", $read)\n", null, null);
+
+            Assert.assertEquals("macro-ran", readFromResult(outcome[0]));
+            Assert.assertEquals("Processed title", outcome[0].getStringProperty("title"));
+        } finally {
+            ContainerDataGen.remove(container);
+        }
+    }
+
+    /**
      * A {@code .vtl} file first loaded while nothing is editable, for example by field text, defines macros that keep
      * the caller's scope: a workflow script that calls one later can still change the processed content. Where a file
      * is first read does not change who wrote it.
