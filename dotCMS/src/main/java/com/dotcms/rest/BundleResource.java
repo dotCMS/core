@@ -518,7 +518,8 @@ public class BundleResource {
 
 	/**
 	 * Makes sure an upload may be stored under the given bundle id: a file named after a bundle
-	 * that exists here is only accepted from its owner or a CMS Administrator (see {@link BundleAPI#checkCanUploadBundle(String, User)}).
+	 * that exists here is only accepted from its owner or a CMS Administrator (see
+	 * {@link BundleAPI#checkCanUploadBundle(String, User)}).
 	 *
 	 * @param bundleId the id the upload would be stored under
 	 * @param user     the user uploading

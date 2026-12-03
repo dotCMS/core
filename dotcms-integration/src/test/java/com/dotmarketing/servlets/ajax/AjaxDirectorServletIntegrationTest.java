@@ -548,6 +548,10 @@ public class AjaxDirectorServletIntegrationTest {
             Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, false);
             APILocator.getPublishAuditAPI().deletePublishAuditStatus(bundleId);
             Files.deleteIfExists(archive.toPath());
+            // the queued import creates this folder if it runs; the quartz trigger it was queued
+            // with is named by a counter, not by the bundle, so it cannot be looked up here
+            org.apache.commons.io.FileUtils.deleteQuietly(
+                    new File(ConfigUtils.getBundlePath(), bundleId));
             removeUserAndLayouts(user);
         }
     }

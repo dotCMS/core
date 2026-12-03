@@ -328,6 +328,11 @@ public class BundlePublisher extends Publisher {
     /**
      * Tells whether an extracted entry stays inside the folder the bundle is extracted into. The
      * folder itself counts, so a directory entry for it is accepted.
+     *
+     * @param folder the folder the bundle is extracted into
+     * @param entry  the file or directory an archive entry resolves to
+     * @return {@code true} if the entry is the folder or below it, {@code false} if it is outside
+     * or cannot be resolved
      */
     private static boolean isInsideExtractionFolder(final File folder, final File entry) {
         try {
