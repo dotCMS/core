@@ -60,6 +60,13 @@ const NO_SEARCH: DotClusterSearchInfo = {
 
 const NO_ASSETS: DotClusterAssetsInfo = { path: null, canRead: null, canWrite: null };
 
+const BYTES_FORMAT = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+/** Locale-grouped whole number, so large byte counts stay readable; `null` becomes an em dash. */
+function bytes(value: number | null): string {
+    return value === null ? '—' : BYTES_FORMAT.format(value);
+}
+
 function text(value: string | number | boolean | null): string | null {
     return value === null ? null : String(value);
 }
@@ -116,7 +123,7 @@ export class DotNetworkNodeDetailComponent {
         const traffic =
             cache.receivedBytes === null && cache.sentBytes === null
                 ? null
-                : `${cache.receivedBytes ?? '—'} / ${cache.sentBytes ?? '—'}`;
+                : `${bytes(cache.receivedBytes)} / ${bytes(cache.sentBytes)}`;
         // On a node that answered, a missing address or port means the transport has none
         // (PubSub, Null). On a node that did not answer, the value is simply unknown.
         const notApplicable = responded
@@ -142,6 +149,17 @@ export class DotNetworkNodeDetailComponent {
         const engine = this.node().search?.engine;
 
         return engine ? this.#messageService.get(SEARCH_ENGINE_LABEL_KEYS[engine]) : null;
+    });
+
+    /**
+     * A node can answer while its own search check fails: the backend then sends every search
+     * value as `null`. Without a note the section would read like a node that did not answer.
+     */
+    protected readonly $searchNotice = computed(() => {
+        const { responded, search } = this.node();
+        const failed = responded && (!search || Object.values(search).every((v) => v === null));
+
+        return failed ? this.#messageService.get('network.search.unavailable') : null;
     });
 
     protected readonly $searchRows = computed<DotNetworkSectionRow[]>(() => {

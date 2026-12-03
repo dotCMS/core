@@ -118,7 +118,14 @@ export const DotNetworkStore = signalStore(
                                         status: ComponentStatus.LOADED
                                     }),
                                 error: (error: HttpErrorResponse) => {
-                                    httpErrorManager.handle(error);
+                                    // With nothing on screen the page's inline error state
+                                    // reports the failure; the shared handler would add a modal
+                                    // on top of it. A failed refresh keeps the data, so only the
+                                    // handler can tell the user (FR-041, FR-044).
+                                    if (store.nodes().length > 0) {
+                                        httpErrorManager.handle(error);
+                                    }
+
                                     patchState(store, { status: ComponentStatus.ERROR });
                                 }
                             })

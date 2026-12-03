@@ -12,6 +12,12 @@
         </div>
     </ng-template>
 
+    @if (notice()) {
+        <p-message severity="warn" styleClass="mb-2" data-testid="network-section-notice">
+            {{ notice() }}
+        </p-message>
+    }
+
     <dl class="m-0">
         @for (row of rows(); track row.labelKey) {
             <div

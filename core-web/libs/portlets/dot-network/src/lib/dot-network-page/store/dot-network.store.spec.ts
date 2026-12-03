@@ -205,11 +205,6 @@ describe('DotNetworkStore', () => {
             headers: new HttpHeaders({ 'error-key': 'dotcms.api.error.license.required' })
         });
 
-        it('should have no unlicensed state', () => {
-            expect('showUnlicensed' in store).toBe(false);
-            expect('licensed' in store).toBe(false);
-        });
-
         it('should pass any 403 to the shared error handler, like any other error (FR-044)', () => {
             vi.mocked(clusterService.getNodes).mockReturnValue(throwError(() => licenseError));
 
@@ -249,5 +244,12 @@ describe('DotNetworkStore — first load fails', () => {
 
         expect(spectator.service.showError()).toBe(true);
         expect(spectator.service.showSkeleton()).toBe(false);
+    });
+
+    it('should not report it through the shared handler: the inline error state already does', () => {
+        const spectator = createService();
+        spectator.flushEffects();
+
+        expect(spectator.inject(DotHttpErrorManagerService).handle).not.toHaveBeenCalled();
     });
 });

@@ -1,5 +1,6 @@
 import { Component, input } from '@angular/core';
 
+import { MessageModule } from 'primeng/message';
 import { PanelModule } from 'primeng/panel';
 
 import { DotMessagePipe } from '@dotcms/ui';
@@ -18,12 +19,14 @@ export interface DotNetworkSectionRow {
  */
 @Component({
     selector: 'dot-network-section',
-    imports: [PanelModule, DotMessagePipe],
+    imports: [MessageModule, PanelModule, DotMessagePipe],
     templateUrl: './dot-network-section.component.html',
     host: { class: 'block' }
 })
 export class DotNetworkSectionComponent {
     readonly titleKey = input.required<string>();
     readonly subtitle = input<string | null>(null);
+    /** Shown above the rows, e.g. to explain why every value is empty. */
+    readonly notice = input<string | null>(null);
     readonly rows = input.required<DotNetworkSectionRow[]>();
 }

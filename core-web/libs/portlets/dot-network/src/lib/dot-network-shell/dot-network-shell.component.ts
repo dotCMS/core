@@ -6,6 +6,6 @@ import { DotNetworkPageComponent } from '../dot-network-page/dot-network-page.co
     selector: 'dot-network-shell',
     imports: [DotNetworkPageComponent],
     template: '<dot-network-page />',
-    host: { class: 'flex flex-col h-full min-h-0 block' }
+    host: { class: 'flex flex-col h-full min-h-0' }
 })
 export class DotNetworkShellComponent {}

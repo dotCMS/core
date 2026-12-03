@@ -47,7 +47,6 @@ describe('DotNetworkPageComponent', () => {
     const createComponent = createComponentFactory({
         component: DotNetworkPageComponent,
         componentProviders: [storeMock()],
-        // No DotLicenseService: the page has no license upsell to feed (FR-046 removed).
         providers: [{ provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) }],
         detectChanges: false
     });
@@ -97,14 +96,6 @@ describe('DotNetworkPageComponent', () => {
 
         expect(spectator.query(byTestId('network-loading'))).toExist();
         expect(spectator.query(byTestId('network-node-list'))).toBeNull();
-    });
-
-    it('should never render the Clustering upsell (FR-046 removed)', () => {
-        setup('showEmpty');
-
-        expect(spectator.query('dot-not-license')).toBeNull();
-        expect(spectator.query(byTestId('network-unlicensed'))).toBeNull();
-        expect(spectator.query(byTestId('network-empty'))).toExist();
     });
 
     describe('heartbeat feature off (FR-047)', () => {

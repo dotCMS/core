@@ -14,6 +14,7 @@ const MESSAGES = {
     'network.status.down': 'Down',
     'network.node.this-node': 'This node',
     'network.node.not-responding': 'This node did not answer',
+    'network.search.unavailable': 'Search check failed',
     'network.value.not-applicable': 'N/A',
     'network.value.milliseconds': '{0} ms',
     'network.value.percent': '{0} pct',
@@ -139,7 +140,8 @@ describe('DotNetworkNodeDetailComponent', () => {
                 '3',
                 'true',
                 'N/A',
-                '181314 / 175002',
+                // Grouped with the user's locale, not raw byte counts.
+                `${new Intl.NumberFormat().format(181314)} / ${new Intl.NumberFormat().format(175002)}`,
                 'N/A'
             ]);
         });
@@ -154,6 +156,27 @@ describe('DotNetworkNodeDetailComponent', () => {
     });
 
     describe('Search Cluster', () => {
+        const notice = () =>
+            (spectator.query(byTestId('network-section-search')) as HTMLElement).querySelector(
+                '[data-testid="network-section-notice"]'
+            );
+
+        it('should explain an all-empty section when the node answered but its search check failed', () => {
+            const empty = Object.fromEntries(
+                Object.keys(createNode().search as DotClusterSearchInfo).map((k) => [k, null])
+            ) as unknown as DotClusterSearchInfo;
+            spectator.setInput('node', createNode({ search: empty }));
+
+            expect(notice()).toHaveText('Search check failed');
+        });
+
+        it('should not show that notice when the search values are there, or when the node did not answer', () => {
+            expect(notice()).toBeNull();
+
+            spectator.setInput('node', createDownNode());
+            expect(notice()).toBeNull();
+        });
+
         it('should bind Timed Out and Number of Data Nodes to their own values', () => {
             const values = sectionValues(spectator, 'network-section-search');
 
