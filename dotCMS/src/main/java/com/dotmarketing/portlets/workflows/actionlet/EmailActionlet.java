@@ -140,7 +140,7 @@ public class EmailActionlet extends WorkFlowActionlet {
             if(UtilMethods.isSet(condition)){
                 condition = VelocityUtil.eval(condition, ctx);
                 if(UtilMethods.isSet(condition) && condition.indexOf("false")>-1){
-                    Logger.debug(this.getClass(), processor.getAction().getName()  + " email condition contains false, skipping email send");
+                    Logger.debug(this.getClass(), () -> processor.getAction().getName()  + " email condition contains false, skipping email send");
                     return;
                 }
             }

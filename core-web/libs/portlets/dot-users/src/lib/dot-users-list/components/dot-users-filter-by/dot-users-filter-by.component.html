@@ -1,6 +1,6 @@
 @if ($canFilterByRole()) {
     <dot-chip-filter
-        [title]="'users.filter.by' | dm"
+        [title]="'users.filter.role' | dm"
         [selections]="$selections()"
         (clicked)="popover.toggle($event)"
         (removed)="onRemove()"

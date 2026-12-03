@@ -93,6 +93,13 @@ inputs:
   maven-args:
     description: 'Arguments for Maven build'
     required: true
+  maven-timeout-minutes:
+    description: >-
+      Kill the Maven run after this many minutes (Linux and macOS only), so a hang fails this
+      step and the report uploads below still run. A step-level timeout-minutes on the caller
+      would cancel the whole composite, including those uploads. Empty means unbounded.
+    required: false
+    default: ''
   generates-test-results:
     description: 'Generate test results artifacts'
     required: false
@@ -658,7 +665,12 @@ runs:
           .\mvnw.cmd $FINAL_ARGS --file pom.xml
         else
           echo "Building Maven with args $FINAL_ARGS"
-          ./mvnw $FINAL_ARGS --file pom.xml
+          if [[ -n "${{ inputs.maven-timeout-minutes }}" ]]; then
+            # GNU timeout exits 124 on a hang, which fails this step like any Maven failure.
+            timeout -k 30s "${{ inputs.maven-timeout-minutes }}m" ./mvnw $FINAL_ARGS --file pom.xml
+          else
+            ./mvnw $FINAL_ARGS --file pom.xml
+          fi
         fi
 
     # The artifact carries only what this build installed, not the whole repository:

@@ -17511,7 +17511,8 @@ paths:
     get:
       description: "Returns a paginated list of sites that the currently logged-in\
         \ user has access to. Supports filtering by name, archived status, live status,\
-        \ and system site inclusion."
+        \ and system site inclusion. Without archive or live, the list holds live\
+        \ sites only; send archive=false to include unpublished (stopped) sites."
       operationId: getSites
       parameters:
       - description: "Filter string for site names. Use '*' suffix for wildcard matching,\
@@ -17520,12 +17521,17 @@ paths:
         name: filter
         schema:
           type: string
-      - description: Include archived sites in the results
+      - description: "Filters by archive status; it does not add archived sites to\
+          \ the list. Omitted: live sites only. false: every site that is not archived,\
+          \ live and unpublished (stopped). true: archived sites only."
         in: query
         name: archive
         schema:
           type: boolean
-      - description: Filter to show only live sites
+      - description: "Filters by live status. true: live sites only. false: live and\
+          \ unpublished (stopped) sites, not unpublished sites alone. With archive=false\
+          \ it behaves the same; with archive=true, live=false returns archived sites\
+          \ and live=true returns none."
         in: query
         name: live
         schema:
@@ -17535,7 +17541,8 @@ paths:
         name: system
         schema:
           type: boolean
-      - description: Page number for pagination (zero-based)
+      - description: Page number for pagination. Pages start at 1; 0 is treated as
+          1.
         in: query
         name: page
         schema:
@@ -20311,7 +20318,9 @@ paths:
         \ holding any of the given roles through `roleKey` and/or `roleId`; filtering\
         \ by role requires that same privilege. The `admin` flag on each item is only\
         \ returned to callers with that same privilege; for anyone else it is left\
-        \ out."
+        \ out. Results can also be restricted by account status through `status` (`active`\
+        \ or `inactive`); filtering by status requires being a CMS Administrator or\
+        \ having the Users portlet."
       operationId: filterUsers
       parameters:
       - description: "Filter users by user ID, first name, last name, email address,\
@@ -20358,7 +20367,9 @@ paths:
         name: includedefault
         schema:
           type: boolean
-      - description: Asset inode for permission-based filtering
+      - description: "Asset inode for permission-based filtering: with `permission`,\
+          \ lists the users who hold that permission on the asset. Cannot be combined\
+          \ with `roleKey`, `roleId` or `status` (400)"
         in: query
         name: assetinode
         schema:
@@ -20398,6 +20409,17 @@ paths:
         schema:
           type: boolean
           default: false
+      - description: "Restrict results to users with this account status: `active`\
+          \ (can sign in) or `inactive` (deactivated), case-insensitive. Omit to include\
+          \ both. Requires CMS Administrator or Users portlet access (403 otherwise);\
+          \ any other value returns 400"
+        in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - active
+          - inactive
       responses:
         "200":
           content:
@@ -20408,8 +20430,9 @@ paths:
         "400":
           content:
             application/json: {}
-          description: Bad request - a provided roleKey or roleId does not match any
-            existing Role
+          description: "Bad request - a provided roleKey or roleId does not match\
+            \ any existing Role, or status is neither active nor inactive, or roleKey/roleId/status\
+            \ is combined with assetinode/permission"
         "401":
           content:
             application/json: {}
@@ -20419,7 +20442,8 @@ paths:
             application/json: {}
           description: "Forbidden - insufficient permissions, or includeRoles=true\
             \ / a role filter requested without CMS Administrator / Roles+Users portlet\
-            \ access"
+            \ access, or a status filter requested without CMS Administrator / Users\
+            \ portlet access"
       summary: Filter users
       tags:
       - Users

@@ -82,12 +82,12 @@ public class RemoteAnnouncementsLoaderImpl implements AnnouncementsLoader{
                 final JsonParser parser = factory.createParser(jsonString);
                 return mapper.readTree(parser);
             } else {
-                Logger.debug(AnnouncementsHelperImpl.class, String.format(" failed to get announcements from [%s] with status: [%d] and  entity: [%s] ", url, response.getStatus(), response.getEntity()));
+                Logger.debug(AnnouncementsHelperImpl.class, () -> String.format(" failed to get announcements from [%s] with status: [%d] and  entity: [%s] ", url, response.getStatus(), response.getEntity()));
                 throw new DotRuntimeException(String.format(" failed to get announcements from [%s] with status: [%d]", url, response.getStatus()));
             }
 
         } catch (Exception e) {
-            Logger.debug(AnnouncementsHelperImpl.class, String.format(" failed to get announcements from [%s] with message: [%s]", url, e.getMessage()));
+            Logger.debug(AnnouncementsHelperImpl.class, () -> String.format(" failed to get announcements from [%s] with message: [%s]", url, e.getMessage()));
             throw new DotRuntimeException(e);
         }
     }

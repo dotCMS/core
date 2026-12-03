@@ -244,25 +244,48 @@ describe('DotLegacyEditorSidePanelComponent', () => {
         it('pre-selects the folder by appending its inode to the create screen', () => {
             open(CREATE_REQUEST);
 
-            expect(getIframe()?.getAttribute('src')).toBe(`${CREATE_URL}&folder=f-1`);
+            expect(getIframe()?.getAttribute('src')).toBe(
+                `${CREATE_URL}&folder=f-1&angularCurrentPortlet=content-drive`
+            );
         });
 
         it('starts the query string when the create screen has none', () => {
             open(CREATE_REQUEST, '/c/portal/layout');
 
-            expect(getIframe()?.getAttribute('src')).toBe('/c/portal/layout?folder=f-1');
+            expect(getIframe()?.getAttribute('src')).toBe(
+                '/c/portal/layout?folder=f-1&angularCurrentPortlet=content-drive'
+            );
         });
 
         it('encodes the folder value', () => {
             open({ ...CREATE_REQUEST, folderInode: 'a b/c' });
 
-            expect(getIframe()?.getAttribute('src')).toBe(`${CREATE_URL}&folder=a%20b%2Fc`);
+            expect(getIframe()?.getAttribute('src')).toBe(
+                `${CREATE_URL}&folder=a%20b%2Fc&angularCurrentPortlet=content-drive`
+            );
         });
 
         it('adds no folder when the request names none', () => {
             open({ ...CREATE_REQUEST, folderInode: undefined });
 
-            expect(getIframe()?.getAttribute('src')).toBe(CREATE_URL);
+            expect(getIframe()?.getAttribute('src')).toBe(
+                `${CREATE_URL}&angularCurrentPortlet=content-drive`
+            );
+        });
+
+        // The legacy screen checks access against angularCurrentPortlet and, without it, against
+        // its own 'content' portlet: a user who holds the surface's portlet but not Content Search
+        // got the generic portlet error page instead of the create form.
+        it('names the portlet the request came from, as the edit URL does', () => {
+            open({ ...CREATE_REQUEST, portletId: 'pages' });
+
+            expect(searchParams()['angularCurrentPortlet']).toBe('pages');
+        });
+
+        it("defaults the portlet to 'content' when the request names none", () => {
+            open({ ...CREATE_REQUEST, portletId: undefined });
+
+            expect(searchParams()['angularCurrentPortlet']).toBe('content');
         });
 
         it('opens nothing for a create without a create screen', () => {
