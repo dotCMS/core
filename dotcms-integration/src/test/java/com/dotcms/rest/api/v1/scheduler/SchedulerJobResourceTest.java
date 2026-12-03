@@ -13,6 +13,7 @@ import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
+import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.util.IntegrationTestInitService;
@@ -56,6 +57,17 @@ public class SchedulerJobResourceTest {
 
     /** A class on the Scheduler form's list that takes no file paths. */
     private static final String LISTED = "com.dotmarketing.quartz.job.BinaryCleanupJob";
+
+    /**
+     * Classes on the Scheduler form's list that do their work as the system user (or, for the two
+     * permission jobs, would if they were given an asset), so only CMS Administrators may schedule them.
+     */
+    private static final List<String> SYSTEM_USER_CLASSES = List.of(
+            "com.dotmarketing.quartz.job.CascadePermissionsJob",
+            "com.dotmarketing.quartz.job.ContentFromEmailJob",
+            "com.dotmarketing.quartz.job.ResetPermissionsJob",
+            "com.dotmarketing.quartz.job.UsersToDeleteThread",
+            "com.dotcms.enterprise.linkchecker.LinkCheckerJob");
 
     private static SchedulerJobResource resource;
     private static User jobsPortletUser;
@@ -127,6 +139,74 @@ public class SchedulerJobResourceTest {
             assertEquals(admin.getUserId(), job.getProperties().get(ScheduledTask.SCHEDULED_BY_USER_ID));
         } finally {
             remove(jobName);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#createJob}
+     * Given: a Scheduler portlet user who is not a CMS Administrator, and each listed class that does
+     * its work as the system user rather than as the user who saved the job
+     * Expected: 403 with {@code message.Scheduler.javaClassNotAllowed}, and no job is created
+     */
+    @Test
+    public void test_createJob_systemUserClass_byNonAdmin_shouldBeRefused() {
+        for (final String javaClass : SYSTEM_USER_CLASSES) {
+            final String jobName = "scheduler-job-" + UUID.randomUUID();
+            try {
+                assertNotAllowed(javaClass, () -> resource.createJob(requestFor(jobsPortletUser),
+                        new MockHttpResponse().response(), form(jobName, javaClass)));
+                assertFalse(javaClass, exists(jobName));
+            } finally {
+                remove(jobName);
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#updateJob}
+     * Given: a job of an open class saved by a Scheduler portlet user who is not a CMS Administrator,
+     * saved again by that user with each listed class that does its work as the system user
+     * Expected: 403 with {@code message.Scheduler.javaClassNotAllowed}, and the job keeps its class
+     */
+    @Test
+    public void test_updateJob_systemUserClass_byNonAdmin_shouldBeRefused() throws Exception {
+        for (final String javaClass : SYSTEM_USER_CLASSES) {
+            final String jobName = "scheduler-job-" + UUID.randomUUID();
+            try {
+                resource.createJob(requestFor(jobsPortletUser), new MockHttpResponse().response(),
+                        form(jobName, LISTED));
+
+                assertNotAllowed(javaClass, () -> resource.updateJob(requestFor(jobsPortletUser),
+                        new MockHttpResponse().response(), jobName, form(jobName, javaClass)));
+                assertEquals(javaClass, LISTED, saved(jobName).getJavaClassName());
+            } finally {
+                remove(jobName);
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#createJob} and {@link SchedulerJobResource#updateJob}
+     * Given: a CMS Administrator and each listed class that does its work as the system user
+     * Expected: the job is created and saved again with that class
+     */
+    @Test
+    public void test_saveJob_systemUserClass_byAdmin_shouldBeScheduled() throws Exception {
+        for (final String javaClass : SYSTEM_USER_CLASSES) {
+            final String jobName = "scheduler-job-" + UUID.randomUUID();
+            try {
+                resource.createJob(requestFor(admin), new MockHttpResponse().response(),
+                        form(jobName, javaClass));
+                resource.updateJob(requestFor(admin), new MockHttpResponse().response(), jobName,
+                        SchedulerJobForm.builder().from(form(jobName, javaClass))
+                                .cronExpression("0 0 2 1 1 ? 2099").build());
+
+                final ScheduledTask job = saved(jobName);
+                assertEquals(javaClass, javaClass, job.getJavaClassName());
+                assertEquals(javaClass, "0 0 2 1 1 ? 2099", ((CronScheduledTask) job).getCronExpression());
+            } finally {
+                remove(jobName);
+            }
         }
     }
 
@@ -736,6 +816,21 @@ public class SchedulerJobResourceTest {
             assertEquals(status.getStatusCode(), e.getResponse().getStatus());
         } catch (final Exception e) {
             fail("expected " + status + " but got " + e);
+        }
+    }
+
+    /** Asserts the call is refused with 403 and the message that only an administrator may use the class. */
+    private static void assertNotAllowed(final String javaClass, final Call call) {
+        try {
+            call.run();
+            fail(javaClass + ": expected 403");
+        } catch (final WebApplicationException e) {
+            assertEquals(javaClass, Response.Status.FORBIDDEN.getStatusCode(), e.getResponse().getStatus());
+            final ResponseEntityView<?> entity = (ResponseEntityView<?>) e.getResponse().getEntity();
+            assertEquals(javaClass, "message.Scheduler.javaClassNotAllowed",
+                    entity.getErrors().get(0).getErrorCode());
+        } catch (final Exception e) {
+            fail(javaClass + ": expected 403 but got " + e);
         }
     }
 

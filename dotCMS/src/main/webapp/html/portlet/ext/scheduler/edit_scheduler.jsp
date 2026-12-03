@@ -2,6 +2,7 @@
 
 <%@ page import="com.dotmarketing.portlets.scheduler.struts.SchedulerForm" %>
 <%@ page import="com.dotmarketing.util.SchedulerJobLocator" %>
+<%@ page import="com.dotcms.rest.api.v1.scheduler.SchedulerJobResource" %>
 <%@ page import="com.dotmarketing.quartz.job.ContentImportThread" %>
 <%@ page import="java.util.List" %>
 <%@ page import="java.util.Iterator" %>
@@ -20,7 +21,11 @@
 
 	String referrer = com.dotmarketing.util.PortletURLUtil.getRenderURL(request, com.dotcms.repackage.javax.portlet.WindowState.MAXIMIZED.toString(), params);
 
-	List<String> listJobClasses = SchedulerJobLocator.getJobClassess();
+	// Only offer the classes the user may save: the REST endpoint refuses the admin-only ones
+	final boolean isCMSAdmin = com.dotmarketing.business.APILocator.getUserAPI().isCMSAdmin(user);
+	List<String> listJobClasses = SchedulerJobLocator.getJobClassess().stream()
+			.filter(c -> isCMSAdmin || !SchedulerJobResource.ADMIN_ONLY_CLASSES.contains(c))
+			.collect(java.util.stream.Collectors.toList());
 
 %>
 

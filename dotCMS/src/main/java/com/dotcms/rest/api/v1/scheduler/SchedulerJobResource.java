@@ -1,5 +1,6 @@
 package com.dotcms.rest.api.v1.scheduler;
 
+import com.dotcms.enterprise.linkchecker.LinkCheckerJob;
 import com.dotcms.rest.ErrorEntity;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
@@ -9,7 +10,11 @@ import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.quartz.CronScheduledTask;
 import com.dotmarketing.quartz.QuartzUtils;
 import com.dotmarketing.quartz.ScheduledTask;
+import com.dotmarketing.quartz.job.CascadePermissionsJob;
+import com.dotmarketing.quartz.job.ContentFromEmailJob;
 import com.dotmarketing.quartz.job.ContentImportThread;
+import com.dotmarketing.quartz.job.ResetPermissionsJob;
+import com.dotmarketing.quartz.job.UsersToDeleteThread;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.SchedulerJobLocator;
@@ -69,11 +74,34 @@ public class SchedulerJobResource {
     static final String USER_JOB_GROUP = "User Job";
 
     /**
-     * Classes on the Scheduler form's list whose parameters are file paths on the server, so only CMS
-     * Administrators may schedule them. {@link ContentImportThread} reads the files under {@code path},
-     * writes result files under {@code logpath}, and moves each imported file aside.
+     * Classes on the Scheduler form's list that only CMS Administrators may schedule, because they do
+     * their work with more access than the user who saves the job has:
+     * <ul>
+     *     <li>{@link ContentImportThread} takes file paths on the server as parameters: it reads the
+     *     files under {@code path}, writes result files under {@code logpath}, and moves each imported
+     *     file aside.</li>
+     *     <li>{@link ContentFromEmailJob} creates content from the configured mailboxes as the system
+     *     user.</li>
+     *     <li>{@link LinkCheckerJob} reads all content as the system user, records its broken links and
+     *     can email the content's last editors.</li>
+     *     <li>{@link UsersToDeleteThread} deactivates the users queued for deletion as the system
+     *     user.</li>
+     *     <li>{@link CascadePermissionsJob} and {@link ResetPermissionsJob} change permissions as the
+     *     system user. They take their asset from the internal job that queues them, so a copy saved
+     *     here does nothing today, but they are kept from Scheduler users in case that changes.</li>
+     * </ul>
+     * The other listed classes stay open: {@link com.dotmarketing.quartz.job.BinaryCleanupJob} acts for no
+     * user and only removes temporary and expired files past their configured age, as the copy dotCMS
+     * schedules itself already does; the rest cannot run (an abstract class, or classes that no longer
+     * exist), so saving them is refused with 400.
      */
-    static final Set<String> ADMIN_ONLY_CLASSES = Set.of(ContentImportThread.class.getName());
+    public static final Set<String> ADMIN_ONLY_CLASSES = Set.of(
+            ContentImportThread.class.getName(),
+            ContentFromEmailJob.class.getName(),
+            LinkCheckerJob.class.getName(),
+            UsersToDeleteThread.class.getName(),
+            CascadePermissionsJob.class.getName(),
+            ResetPermissionsJob.class.getName());
 
     /**
      * The whole value must match, and dates that do not exist (such as February 30) are refused. The
@@ -114,9 +142,12 @@ public class SchedulerJobResource {
             summary = "Schedule a job",
             description = "Schedules a new job in the Scheduler portlet's User Job group. The caller "
                     + "needs the Scheduler portlet. Users who are not CMS Administrators can only "
-                    + "schedule a class from the list the Scheduler form offers, and not the content "
-                    + "import job (ContentImportThread), whose parameters are file paths on the "
-                    + "server. The job runs as the user who saved it.",
+                    + "schedule a class from the list the Scheduler form offers, and not one of the "
+                    + "classes that work with more access than the saving user has: the content import "
+                    + "job (ContentImportThread), whose parameters are file paths on the server, and "
+                    + "ContentFromEmailJob, LinkCheckerJob, UsersToDeleteThread, CascadePermissionsJob "
+                    + "and ResetPermissionsJob, which act as the system user. The job records the user "
+                    + "who saved it, and the content import job runs as that user.",
             responses = {
                     @ApiResponse(responseCode = "200", description = "Job scheduled",
                             content = @Content(mediaType = "application/json",
@@ -130,7 +161,8 @@ public class SchedulerJobResource {
                             + "user, or the user lacks the Scheduler portlet",
                             content = @Content(mediaType = "application/json")),
                     @ApiResponse(responseCode = "403", description = "The caller is not a CMS "
-                            + "Administrator and chose a class outside the list, or the content import job",
+                            + "Administrator and chose a class outside the list, or one only CMS "
+                            + "Administrators may schedule",
                             content = @Content(mediaType = "application/json")),
                     @ApiResponse(responseCode = "409", description = "A job with this name already exists",
                             content = @Content(mediaType = "application/json"))
@@ -175,7 +207,7 @@ public class SchedulerJobResource {
             description = "Saves an existing job in the Scheduler portlet's User Job group with new "
                     + "settings. The job is named in the jobName query parameter, so names with "
                     + "characters a URL path refuses, such as ';', can be updated. The same checks as "
-                    + "scheduling a job apply, and the job then runs as the user who saved it.",
+                    + "scheduling a job apply, and the job then records the user who saved it.",
             responses = {
                     @ApiResponse(responseCode = "200", description = "Job saved",
                             content = @Content(mediaType = "application/json",
@@ -189,7 +221,8 @@ public class SchedulerJobResource {
                             + "user, or the user lacks the Scheduler portlet",
                             content = @Content(mediaType = "application/json")),
                     @ApiResponse(responseCode = "403", description = "The caller is not a CMS "
-                            + "Administrator and chose a class outside the list, or the content import job",
+                            + "Administrator and chose a class outside the list, or one only CMS "
+                            + "Administrators may schedule",
                             content = @Content(mediaType = "application/json")),
                     @ApiResponse(responseCode = "404", description = "No job with this name in the User Job group",
                             content = @Content(mediaType = "application/json"))

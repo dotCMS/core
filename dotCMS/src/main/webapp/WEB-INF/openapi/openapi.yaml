@@ -17556,8 +17556,12 @@ paths:
       description: "Schedules a new job in the Scheduler portlet's User Job group.\
         \ The caller needs the Scheduler portlet. Users who are not CMS Administrators\
         \ can only schedule a class from the list the Scheduler form offers, and not\
+        \ one of the classes that work with more access than the saving user has:\
         \ the content import job (ContentImportThread), whose parameters are file\
-        \ paths on the server. The job runs as the user who saved it."
+        \ paths on the server, and ContentFromEmailJob, LinkCheckerJob, UsersToDeleteThread,\
+        \ CascadePermissionsJob and ResetPermissionsJob, which act as the system user.\
+        \ The job records the user who saved it, and the content import job runs as\
+        \ that user."
       operationId: createSchedulerJob
       requestBody:
         content:
@@ -17588,7 +17592,7 @@ paths:
           content:
             application/json: {}
           description: "The caller is not a CMS Administrator and chose a class outside\
-            \ the list, or the content import job"
+            \ the list, or one only CMS Administrators may schedule"
         "409":
           content:
             application/json: {}
@@ -17600,7 +17604,7 @@ paths:
       description: "Saves an existing job in the Scheduler portlet's User Job group\
         \ with new settings. The job is named in the jobName query parameter, so names\
         \ with characters a URL path refuses, such as ';', can be updated. The same\
-        \ checks as scheduling a job apply, and the job then runs as the user who\
+        \ checks as scheduling a job apply, and the job then records the user who\
         \ saved it."
       operationId: updateSchedulerJob
       parameters:
@@ -17639,7 +17643,7 @@ paths:
           content:
             application/json: {}
           description: "The caller is not a CMS Administrator and chose a class outside\
-            \ the list, or the content import job"
+            \ the list, or one only CMS Administrators may schedule"
         "404":
           content:
             application/json: {}
