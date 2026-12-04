@@ -624,11 +624,14 @@ public class WebAssetHelper {
      * failed save; after an SQL error that transaction is aborted and the message reports the
      * exception instead.
      * <p>
-     * A failure caused by the state of the content (a {@link DotRuntimeException} that is not a
-     * validation error, such as a workflow action not offered in the current step or a checkin of
-     * archived content) is logged as a warning, since that is the case this message diagnoses.
-     * Other failures, such as permission or validation errors, are expected and logged at debug
-     * level only, and the database read is skipped unless debug logging is on.
+     * A failure caused by the state of the content is logged as a warning, since that is the case
+     * this message diagnoses. That is a {@link DotRuntimeException} that is not a validation
+     * error (a checkin wraps a workflow action not offered in the current step into one, as it
+     * does a checkin of archived content), and an {@link IllegalArgumentException}, which is how
+     * the same action-step mismatch reaches this method when the save is a publish, as publish
+     * rethrows it unwrapped. Other failures, such as permission or validation errors, are
+     * expected and logged at debug level only, and the database read is skipped unless debug
+     * logging is on.
      *
      * @param asset                 the existing asset being updated
      * @param language              the language of the new version
@@ -660,8 +663,9 @@ public class WebAssetHelper {
                     stepNames(cachedStepsBeforeSave),
                     stepNames(CacheLocator.getWorkFlowCache().getSteps(key)), databaseSteps);
         };
-        if (failure instanceof DotRuntimeException
-                && !(failure instanceof DotContentletValidationException)) {
+        if (failure instanceof IllegalArgumentException
+                || (failure instanceof DotRuntimeException
+                && !(failure instanceof DotContentletValidationException))) {
             Logger.warn(WebAssetHelper.class, message.get());
         } else {
             Logger.debug(WebAssetHelper.class, message);
