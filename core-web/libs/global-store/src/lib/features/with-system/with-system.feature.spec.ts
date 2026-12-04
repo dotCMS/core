@@ -349,6 +349,47 @@ describe('withSystem session loading', () => {
             expect(spectator.inject(DotMessageService).init).toHaveBeenCalledOnce();
         });
 
+        it('follows the new deadline when another load starts while a guard waits, and still emits', () => {
+            spectator.inject(DotMessageService).init.mockReturnValue(new Subject<void>());
+            emitAuth(authFor());
+            const next = vi.fn();
+            const complete = vi.fn();
+            spectator.service.waitForSessionReady().subscribe({ next, complete });
+            spectator.flushEffects();
+
+            vi.advanceTimersByTime(1000);
+            spectator.service.loadSystemConfig();
+            spectator.flushEffects();
+
+            // The first load's deadline passes: the guard must neither emit nor complete empty.
+            vi.advanceTimersByTime(1500);
+            expect(next).not.toHaveBeenCalled();
+            expect(complete).not.toHaveBeenCalled();
+
+            // 2.5 s after the second load started, the guard lets the UI render.
+            vi.advanceTimersByTime(1000);
+            expect(next).toHaveBeenCalledOnce();
+            expect(complete).toHaveBeenCalledOnce();
+        });
+
+        it('emits without a timeout warning when the load settled just before the deadline', () => {
+            const loaded$ = new Subject<void>();
+            spectator.inject(DotMessageService).init.mockReturnValue(loaded$);
+            emitAuth(authFor());
+            const next = vi.fn();
+            spectator.service.waitForSessionReady().subscribe(next);
+            spectator.flushEffects();
+
+            vi.advanceTimersByTime(2400);
+            // Settles, but the status effect has not been flushed yet when the deadline passes.
+            loaded$.next();
+            loaded$.complete();
+            vi.advanceTimersByTime(100);
+
+            expect(next).toHaveBeenCalledOnce();
+            expect(console.warn).not.toHaveBeenCalled();
+        });
+
         it('does not log a timeout when translations arrive in time', () => {
             const loaded$ = new Subject<void>();
             spectator.inject(DotMessageService).init.mockReturnValue(loaded$);

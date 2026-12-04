@@ -181,20 +181,32 @@ export function withSystem() {
                         return settled$;
                     }
 
-                    const remaining = deadline - Date.now();
-                    const timedOut$ = (remaining > 0 ? timer(remaining) : of(0)).pipe(
-                        filter(() => !isSettled() && store._sessionDeadline() === deadline),
-                        map(() => {
-                            if (warnedDeadline !== deadline) {
-                                warnedDeadline = deadline;
-                                console.warn(
-                                    `Translations not available within ${SESSION_READY_TIMEOUT_MS} ms; rendering with available messages.`
-                                );
-                            }
-                        })
-                    );
+                    // Always emits once: race() also passes on a completion, so a timeout branch
+                    // that completed without a value would hand the guard an empty observable.
+                    const timeoutAt = (at: number): Observable<void> => {
+                        const remaining = at - Date.now();
 
-                    return race(settled$, timedOut$).pipe(take(1));
+                        return (remaining > 0 ? timer(remaining) : of(0)).pipe(
+                            switchMap(() => {
+                                const current = store._sessionDeadline();
+                                // A newer load restarted the clock: wait for its deadline instead.
+                                if (!isSettled() && current !== null && current !== at) {
+                                    return timeoutAt(current);
+                                }
+
+                                if (!isSettled() && warnedDeadline !== at) {
+                                    warnedDeadline = at;
+                                    console.warn(
+                                        `Translations not available within ${SESSION_READY_TIMEOUT_MS} ms; rendering with available messages.`
+                                    );
+                                }
+
+                                return of(void 0);
+                            })
+                        );
+                    };
+
+                    return race(settled$, timeoutAt(deadline)).pipe(take(1));
                 }
             };
         }),
