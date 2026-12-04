@@ -41,8 +41,17 @@ public class Task261202ReplaceLanguagesPortletWithLocalesInLayouts implements St
     /** Layouts that list Languages but not Locales: the ones whose Languages row becomes Locales. */
     private static final String LAYOUTS_WITHOUT_LOCALES_SQL = "select distinct layout_id from cms_layouts_portlets where portlet_id = ? and layout_id not in (select layout_id from cms_layouts_portlets where portlet_id = ?)";
 
-    /** Turns a Languages row into Locales unless its layout already lists Locales. */
-    private static final String REPLACE_LANGUAGES_SQL = "update cms_layouts_portlets set portlet_id = ? where portlet_id = ? and layout_id not in (select layout_id from cms_layouts_portlets where portlet_id = ?)";
+    /**
+     * Turns a Languages row into Locales unless its layout already lists Locales.
+     * <p>
+     * The layout ids are read from a nested select, not straight from
+     * {@code cms_layouts_portlets}. MySQL and MariaDB reject an {@code UPDATE} whose subquery
+     * reads the table it updates ({@code You can't specify target table for update in FROM
+     * clause}), and {@link com.dotmarketing.startup.StartupTasksExecutor} stops the server when an
+     * upgrade task throws. The extra select is materialized, so the same statement runs on
+     * MySQL, MariaDB, PostgreSQL, Oracle and SQL Server.
+     */
+    private static final String REPLACE_LANGUAGES_SQL = "update cms_layouts_portlets set portlet_id = ? where portlet_id = ? and layout_id not in (select layout_id from (select layout_id from cms_layouts_portlets where portlet_id = ?) layouts_with_locales)";
 
     /** Same lookup as {@code Task241016}: the shipped id, or a custom tool named Language Variables. */
     private static final String LANGUAGE_VARIABLES_PORTLET_SQL = "select portletid from portlet where portletid = ? or lower(defaultpreferences) like '%<value>language variables</value>%'";
