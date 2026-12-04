@@ -395,6 +395,7 @@ import com.dotcms.ai.rest.EmbeddingsResourceAuthTest;
         AsyncVanitiesCollectorTest.class,
         HttpServletRequestImpersonatorTest.class,
         Task250107RemoveEsReadOnlyMonitorJobTest.class,
+        com.dotmarketing.startup.runalways.Task00060RemoveLoginLockoutDbVersionRowTest.class,
         com.dotmarketing.business.VersionableAPITest.class,
         com.dotmarketing.business.UserAPITest.class,
         com.dotmarketing.business.portal.PortletAPIImplTest.class,

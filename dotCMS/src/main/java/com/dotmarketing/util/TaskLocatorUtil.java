@@ -27,6 +27,7 @@ import com.dotmarketing.startup.runalways.Task00006CreateSystemLayout;
 import com.dotmarketing.startup.runalways.Task00007RemoveSitesearchQuartzJob;
 import com.dotmarketing.startup.runalways.Task00040CheckAnonymousUser;
 import com.dotmarketing.startup.runalways.Task00050LoadAppsSecrets;
+import com.dotmarketing.startup.runalways.Task00060RemoveLoginLockoutDbVersionRow;
 import com.dotmarketing.startup.runonce.Task00760AddContentletStructureInodeIndex;
 import com.dotmarketing.startup.runonce.Task00765AddUserForeignKeys;
 import com.dotmarketing.startup.runonce.Task00766AddFieldVariableTable;
@@ -580,7 +581,6 @@ public class TaskLocatorUtil {
     	.add(Task241016AddCustomLanguageVariablesPortletToLayout.class)
 		.add(Task250107RemoveEsReadOnlyMonitorJob.class)
         .add(Task250113CreatePostgresJobQueueTables.class)
-        .add(Task261104CreateLoginLockoutTable.class)
 		.build();
         return ret.stream().sorted(classNameComparator).collect(Collectors.toList());
 	}
@@ -606,6 +606,7 @@ public class TaskLocatorUtil {
 		ret.add(Task00002LoadClusterLicenses.class);
 		ret.add(Task00040CheckAnonymousUser.class);
 		ret.add(Task00050LoadAppsSecrets.class);
+		ret.add(Task00060RemoveLoginLockoutDbVersionRow.class);
         return ret.stream().sorted(classNameComparator).collect(Collectors.toList());
 	}
 
@@ -616,6 +617,9 @@ public class TaskLocatorUtil {
 	 */
 	public static List<Class<?>> getBackportedUpgradeTaskClasses() {
 		final List<Class<?>> ret = new ArrayList<>();
+		// Not a run-once task: that would record 261104 in db_version, and the Evergreen upgrade would skip
+		// every run-once task numbered between the last LTS one and it.
+		ret.add(Task261104CreateLoginLockoutTable.class);
 		return ret.stream().sorted(classNameComparator).collect(Collectors.toList());
 	}
 
