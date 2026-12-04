@@ -187,12 +187,12 @@ function deleteSchedule(form) {
 		 (schedulerForm.getJobGroup().equals("User Job"))) &&
 		(!schedulerForm.isEditMode())) {
 %>
-						<input  dojoType="dijit.form.TextBox" name="jobName" id="jobName" value="<%= UtilMethods.isSet(schedulerForm.getJobName()) ? schedulerForm.getJobName() : "" %>" style="width: 300px;" type="text" >
+						<input  dojoType="dijit.form.TextBox" name="jobName" id="jobName" value="<%= Xss.encodeForHTMLAttribute(java.util.Objects.toString(schedulerForm.getJobName(), "")) %>" style="width: 300px;" type="text" >
 <%
 	} else {
 %>
-						<%= schedulerForm.getJobGroup().equals("Recurrent Campaign") ? schedulerForm.getJobDescription() : schedulerForm.getJobName() %>
-						<input  dojoType="dijit.form.TextBox" name="jobName" id="jobName" value="<%= UtilMethods.isSet(schedulerForm.getJobName()) ? schedulerForm.getJobName() : "" %>" type="hidden" >
+						<%= Xss.encodeForHTML(java.util.Objects.toString(schedulerForm.getJobGroup().equals("Recurrent Campaign") ? schedulerForm.getJobDescription() : schedulerForm.getJobName(), "")) %>
+						<input  dojoType="dijit.form.TextBox" name="jobName" id="jobName" value="<%= Xss.encodeForHTMLAttribute(java.util.Objects.toString(schedulerForm.getJobName(), "")) %>" type="hidden" >
 						<input  dojoType="dijit.form.TextBox" name="editMode" id="editMode" value="<%= schedulerForm.isEditMode()? "true" : "false" %>" type="hidden" >
 <%
 	}
