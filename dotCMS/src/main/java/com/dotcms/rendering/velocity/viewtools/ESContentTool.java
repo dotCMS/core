@@ -105,10 +105,13 @@ public class ESContentTool implements ViewTool {
 	 *             This method returns Elasticsearch-specific types and will be removed in a future release.
 	 *             {@code $results.hits}, {@code $results.aggregations} and {@code $results.response}
 	 *             continue to resolve on {@link ContentSearchResults}. What changes is
-	 *             {@code $item.map.fieldName}, which no longer resolves: {@link #search(String)}
-	 *             returns {@code ContentMap} objects rather than contentlets, so fields are read
-	 *             directly as {@code $item.fieldName}. The old expression yields nothing and does
-	 *             not error.
+	 *             {@code $item.map.fieldName}, which no longer resolves: this method returned
+	 *             contentlets, while {@link #search(String)} returns {@code ContentMap} objects.
+	 *             The old expression yields nothing and does not error. Replace it with
+	 *             {@code $item.contentObject.map.fieldName}, which reads the same stored value as
+	 *             before. Avoid {@code $item.fieldName} as a drop-in replacement: it may evaluate
+	 *             Velocity inside the value, and it returns objects rather than the stored value
+	 *             for categories, files and other field types.
 	 *             <p>In Phase 3 of the OpenSearch migration this fails the page render, or returns
 	 *             {@code null} when {@code FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL}
 	 *             is enabled — see {@link #returnsNullInFinalPhase()}.</p>

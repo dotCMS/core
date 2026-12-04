@@ -1819,7 +1819,10 @@ Nested aggregations and `top_hits` sub-aggregations need checking too — `top_h
 a built-in getter, the getter wins. The known case: a custom field named `contentTypeId` resolves to
 `Contentlet.getContentTypeId()` — a 32-character internal hash instead of the field's value.
 *Workaround:* `$record.map.contentTypeId`. *Real fix:* move to `$estool.search(...)`, whose records are
-`ContentMap` and read fields cleanly.
+`ContentMap`. There `$record.map.<field>` no longer resolves; write `$record.contentObject.map.<field>`,
+which reads the same stored value as before. `$record.<field>` on a `ContentMap` is not a drop-in
+replacement: it may evaluate Velocity inside the value and returns objects for categories, files and
+other field types. See [Moving off `$estool.esSearch`](SEARCH_API_MIGRATION.md#moving-off-estoolessearchquery).
 
 **3. Templates bound to Elasticsearch SDK types.** Anything calling
 `$estool.esSearch(...).getAggregations()` or `$estool.esRaw(...)` receives Elasticsearch classes, which
