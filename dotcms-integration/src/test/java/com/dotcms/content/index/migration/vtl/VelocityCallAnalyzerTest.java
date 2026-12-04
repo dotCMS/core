@@ -285,7 +285,8 @@ public class VelocityCallAnalyzerTest {
 
     /**
      * Given Scenario: a result is only tested for presence ({@code #if($results)},
-     * {@code #if(!$r)}) and otherwise read through equivalent members
+     * {@code #if(!$r)}), or one of its object members is ({@code #if($r.hits)}), and it is otherwise
+     * read through equivalent members
      * ExpectedResult: still auto-rewritable; a presence test is not a whole-value use
      */
     @Test
@@ -293,7 +294,12 @@ public class VelocityCallAnalyzerTest {
         for (final String code : List.of(
                 "#set($results = $estool.esSearch($q))\n"
                         + "#if($results)#foreach($item in $results)$item.map.title#end#end",
-                "#set($r = $estool.esRaw($q))\n#if(!$r)none#end\n$r.hits.getAt(0).id")) {
+                "#set($r = $estool.esRaw($q))\n#if(!$r)none#end\n$r.hits.getAt(0).id",
+                // a presence test on a member that returns an object behaves the same
+                "#set($r = $estool.esRaw($q))\n#if($r.hits)$r.hits.getAt(0).id#end",
+                "#set($r = $estool.esRaw($q))\n#if($r.hits.getAt(0))found#end",
+                "#set($results = $estool.esSearch($q))\n#if(!$results.get(0))none#end",
+                "#set($results = $estool.esSearch($q))\n#if($results.hits && $x)yes#end")) {
             final List<Finding> findings = analyzer.analyze(piece(code));
             assertEquals(code + " " + findings, Classification.AUTO_REWRITABLE,
                     call(findings).classification());

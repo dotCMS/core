@@ -263,6 +263,7 @@ public class VelocityCallAnalyzer {
             if (root == null) {
                 return Resolved.NONE;
             }
+            final boolean presence = isPresenceTest(reference);
 
             String type;
             Call call;
@@ -287,7 +288,7 @@ public class VelocityCallAnalyzer {
                     asJson(call, first, lineOffset, colOffset);
                     return new Resolved(null, call);
                 }
-                if (type != null && WHOLE_VALUE_USES.contains(use) && !isPresenceTest(reference)
+                if (type != null && WHOLE_VALUE_USES.contains(use) && !presence
                         && !isMacroArgument(reference)) {
                     final String written = next == 1 ? TOOL + "." + name(segments.get(0)) + "(...)" : root;
                     wholeValue(call, written, use, first, lineOffset, colOffset);
@@ -300,6 +301,7 @@ public class VelocityCallAnalyzer {
                 final Node segment = segments.get(i);
                 final boolean last = i == segments.size() - 1;
                 final ValueUse segmentUse = last ? use : ValueUse.MEMBER_ACCESS;
+                final boolean presenceTest = last && presence;
                 final boolean isMethod = segment instanceof ASTMethod;
                 final String written = segment instanceof ASTIndex ? "get" : name(segment);
                 final Token token = ((SimpleNode) segment).getFirstToken();
@@ -307,7 +309,7 @@ public class VelocityCallAnalyzer {
                 if (CONTENTLET.equals(type)) {
                     // the structural item rule covers every member of an item
                     member(call, CONTENTLET, written, table.find(CONTENTLET, "*").orElseThrow(),
-                            written, segmentUse, token, lineOffset, colOffset);
+                            written, segmentUse, presenceTest, token, lineOffset, colOffset);
                     type = null;
                     continue;
                 }
@@ -340,18 +342,36 @@ public class VelocityCallAnalyzer {
                     type = null;
                     continue;
                 }
-                member(call, type, entry.member(), entry, written, segmentUse, token, lineOffset, colOffset);
+                member(call, type, entry.member(), entry, written, segmentUse, presenceTest, token,
+                        lineOffset, colOffset);
                 type = RETURNS.get(type + "#" + entry.member());
             }
             return new Resolved(type, call);
         }
 
-        /** Reports one member read and makes the call manual when the use is not equivalent. */
+        /**
+         * Reports one member read and makes the call manual when the use is not equivalent. A
+         * presence test on a member whose replacement may be read further ({@code #if($r.hits)}) is
+         * equivalent: any non-null object passes it. Members whose value is compared for real, such
+         * as a count, are still judged by their comparison use.
+         *
+         * @param call         the call the value comes from
+         * @param type         the old type the member is read on
+         * @param member       the Java member name
+         * @param entry        the member's table entry
+         * @param written      the member as written
+         * @param use          how the member's value is used
+         * @param presenceTest whether the value is only tested for presence
+         * @param token        where it is read
+         * @param lineOffset   lines to add to token positions
+         * @param colOffset    columns to add on the first line
+         */
         private void member(final Call call, final String type, final String member,
                 final EquivalenceEntry entry, final String written, final ValueUse use,
-                final Token token, final int lineOffset, final int colOffset) {
+                final boolean presenceTest, final Token token, final int lineOffset, final int colOffset) {
             final boolean equivalent = entry.outcome() instanceof Equivalent eq
-                    && eq.allowedUses().contains(use);
+                    && (eq.allowedUses().contains(use)
+                            || (presenceTest && eq.allowedUses().contains(ValueUse.MEMBER_ACCESS)));
             String reason = null;
             if (!equivalent) {
                 reason = entry.outcome() instanceof NoEquivalent
@@ -515,7 +535,7 @@ public class VelocityCallAnalyzer {
                 final EquivalenceEntry iterator = lookup(SEARCH_HITS, "iterator");
                 final Token token = ((SimpleNode) source).getFirstToken();
                 member(collection.call(), SEARCH_HITS, "iterator", iterator, "#foreach over hits",
-                        ValueUse.ITERATE, token, lineOffset, colOffset);
+                        ValueUse.ITERATE, false, token, lineOffset, colOffset);
                 itemType = SEARCH_HIT;
             }
             final Resolved previous = variable == null ? null : bindings.get(variable);
