@@ -48,13 +48,6 @@ export function withWorkflow() {
         { state: type<EditContentState>() },
         withComputed((store) => ({
             /**
-             * Computed property that determines if the workflow component is in a loading state
-             *
-             * @returns {boolean} True if the workflow component is in a loading state, false otherwise
-             */
-            isLoadingWorkflow: computed(() => store.workflow().status === ComponentStatus.LOADING),
-
-            /**
              * Computed property that determines if the allowed workflow actions are being
              * re-fetched (e.g. after a lock/unlock toggle), so the UI can disable them while
              * the stale list is refreshed.

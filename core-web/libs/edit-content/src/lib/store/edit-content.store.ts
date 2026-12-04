@@ -32,7 +32,6 @@ import { withHistory } from './features/history/history.feature';
 import { withInformation } from './features/information/information.feature';
 import { withLocales } from './features/locales/locales.feature';
 import { withLock } from './features/lock/lock.feature';
-import { withSidebar } from './features/sidebar/sidebar.feature';
 import { withUI } from './features/ui/ui.feature';
 import { withUser } from './features/user/user.feature';
 import { withWorkflowSelection } from './features/workflow/workflow-selection.feature';
@@ -73,10 +72,6 @@ export interface EditContentState {
     currentContentActions: CurrentContentActionsWithScheme;
     currentStep: WorkflowStep | null;
     lastTask: WorkflowTask | null;
-    workflow: {
-        status: ComponentStatus;
-        error: string | null;
-    };
     // Status of the allowed-actions re-fetch (updateCurrentContentActions). Lets the UI
     // disable the workflow actions while the list is being refreshed (e.g. after a lock toggle).
     actionsStatus: {
@@ -121,7 +116,7 @@ export interface EditContentState {
     /**
      * Opens or closes the sidebar for the current item only, over the saved `uiState.isSidebarOpen`
      * (`null`: no override). Set when content locked by someone else opens a sidebar the user keeps
-     * closed; kept outside `uiState` so it is never saved to localStorage (#38655).
+     * closed; kept outside `uiState` so it is never saved to sessionStorage (#38655).
      */
     sidebarOpenOverride: boolean | null;
 
@@ -133,7 +128,6 @@ export interface EditContentState {
     };
 
     // Lock state
-    lockError: string | null;
     lockStatus: ComponentStatus;
     /**
      * The backend's answer to `_canlock` for the current contentlet: `null` until it has
@@ -165,7 +159,7 @@ export interface EditContentState {
     currentIdentifier: string | null;
     localesStatus: {
         status: ComponentStatus;
-        error: string;
+        error: string | null;
     };
     /**
      * Inode of the content we were editing right before switching to an
@@ -177,7 +171,6 @@ export interface EditContentState {
 
     // Activities state
     activities: Activity[];
-    activityViewState: 'idle' | 'create';
     activitiesStatus: {
         status: ComponentStatus;
         error: string | null;
@@ -262,10 +255,6 @@ export const initialRootState: EditContentState = {
     currentContentActions: {},
     currentStep: null,
     lastTask: null,
-    workflow: {
-        status: ComponentStatus.INIT,
-        error: null
-    },
     actionsStatus: {
         status: ComponentStatus.INIT,
         error: null
@@ -325,7 +314,6 @@ export const initialRootState: EditContentState = {
 
     // Activities state
     activities: [],
-    activityViewState: 'idle',
     activitiesStatus: {
         status: ComponentStatus.INIT,
         error: null
@@ -354,7 +342,7 @@ export const initialRootState: EditContentState = {
     loadingVersionInode: null,
 
     // Field visibility state (controlled by BridgeAPI)
-    hiddenFields: {} as Record<string, boolean>,
+    hiddenFields: {},
 
     // Query params from URL
     queryParams: {},
@@ -374,7 +362,6 @@ export const DotEditContentStore = signalStore(
     withUI(),
     withContent(),
     withWorkflow(),
-    withSidebar(),
     withInformation(),
     // Grouped because signalStore() has a typed limit on the number of features. The workflow
     // selection reads the read-only and lock-permission computeds, so it comes after withLock.

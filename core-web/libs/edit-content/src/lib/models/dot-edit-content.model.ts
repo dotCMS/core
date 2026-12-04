@@ -1,4 +1,5 @@
 import {
+    DotCMSContentlet,
     DotCMSWorkflowAction,
     DotCMSWorkflowStatus,
     DotCMSContentletVersion
@@ -48,12 +49,11 @@ export type WorkflowSelectionState =
     | 'no-actions';
 
 /**
- * Type for the view state of the activity sidebar.
- *
- * @export
- * @type {DotActivityViewState}
+ * A contentlet as the lock and unlock endpoints return it. They add `lockedOn`, which the shared
+ * `DotCMSContentlet` type (in `@dotcms/dotcms-models`) does not declare. The backend serializes
+ * a `Date`, so it may arrive as an epoch number or a date string; it is absent when unlocked.
  */
-export type DotActivityViewState = 'idle' | 'create';
+export type LockedContentlet = DotCMSContentlet & { lockedOn?: string | number };
 
 export interface DotWorkflowState extends DotCMSWorkflowStatus {
     contentState: DotContentletState;

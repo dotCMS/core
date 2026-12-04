@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { NEVER, of, throwError } from 'rxjs';
@@ -46,14 +45,46 @@ import {
     parseCurrentActions,
     WORKFLOW_SCHEME_STORAGE_KEY
 } from '../../../utils/workflows.utils';
-import { initialRootState } from '../../edit-content.store';
+import { EditContentState, initialRootState } from '../../edit-content.store';
 import { withContent } from '../content/content.feature';
 
 type DeleteFlags = { hasDeleteActionlet?: boolean; hasDestroyActionlet?: boolean };
 
+/**
+ * The workflow feature over the editor's root state (one scheme preloaded) and the content
+ * feature it reads, plus setters the tests use to arrange state.
+ */
+const TestStore = signalStore(
+    // Unprotected so the tests can arrange state with patchState.
+    { protectedState: false },
+    withState<EditContentState>({
+        ...initialRootState,
+        schemes: {
+            [MOCK_WORKFLOW_DATA[0].scheme.id]: {
+                scheme: MOCK_WORKFLOW_DATA[0].scheme,
+                actions: [MOCK_WORKFLOW_DATA[0].action],
+                firstStep: MOCK_WORKFLOW_DATA[0].firstStep
+            }
+        }
+    }),
+    withContent(),
+    withWorkflow(),
+    withMethods((store) => ({
+        updateContent: (content: DotCMSContentlet) => {
+            patchState(store, { contentlet: content });
+        },
+        setCurrentContentActions: (currentContentActions: CurrentContentActionsWithScheme) => {
+            patchState(store, { currentContentActions });
+        },
+        setContentType: (contentType: DotCMSContentType) => {
+            patchState(store, { contentType });
+        }
+    }))
+);
+
 describe('WorkflowFeature', () => {
-    let spectator: SpectatorService<any>;
-    let store: any;
+    let spectator: SpectatorService<InstanceType<typeof TestStore>>;
+    let store: InstanceType<typeof TestStore>;
     let workflowActionService: SpyObject<DotWorkflowsActionsService>;
     let workflowActionsFireService: SpyObject<DotWorkflowActionsFireService>;
     let messageService: SpyObject<MessageService>;
@@ -71,33 +102,7 @@ describe('WorkflowFeature', () => {
     };
 
     const createStore = createServiceFactory({
-        service: signalStore(
-            withState({
-                ...initialRootState,
-                schemes: {
-                    [MOCK_WORKFLOW_DATA[0].scheme.id]: {
-                        scheme: MOCK_WORKFLOW_DATA[0].scheme,
-                        actions: [MOCK_WORKFLOW_DATA[0].action],
-                        firstStep: MOCK_WORKFLOW_DATA[0].firstStep
-                    }
-                }
-            }),
-            withContent(),
-            withWorkflow(),
-            withMethods((store) => ({
-                updateContent: (content: DotCMSContentlet) => {
-                    patchState(store, { contentlet: content });
-                },
-                setCurrentContentActions: (
-                    currentContentActions: CurrentContentActionsWithScheme
-                ) => {
-                    patchState(store, { currentContentActions });
-                },
-                setContentType: (contentType: DotCMSContentType) => {
-                    patchState(store, { contentType });
-                }
-            }))
-        ),
+        service: TestStore,
         mocks: [
             DotEditContentService,
             DotWorkflowsActionsService,
@@ -142,7 +147,7 @@ describe('WorkflowFeature', () => {
             const mockOptions = {
                 inode: '123',
                 actionId: MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB[0].id,
-                formData: {}
+                data: {}
             };
 
             // The editor fires every action in the experiment variant it was opened on
@@ -455,7 +460,7 @@ describe('WorkflowFeature', () => {
             const mockOptions = {
                 inode: '123',
                 actionId: MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB[0].id,
-                formData: {}
+                data: {}
             };
 
             it('should show processing message when action starts', fakeAsync(() => {
@@ -494,7 +499,7 @@ describe('WorkflowFeature', () => {
                 store.fireWorkflowAction({
                     inode: '123',
                     actionId: MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB[0].id,
-                    formData: {}
+                    data: {}
                 });
                 tick();
 

@@ -90,7 +90,7 @@ export function withLocales() {
                     pipe(
                         switchMap((contentlet) => {
                             patchState(store, {
-                                localesStatus: { status: ComponentStatus.LOADING, error: '' }
+                                localesStatus: { status: ComponentStatus.LOADING, error: null }
                             });
 
                             return forkJoin({
@@ -109,7 +109,7 @@ export function withLocales() {
                                             currentIdentifier: contentlet?.identifier,
                                             localesStatus: {
                                                 status: ComponentStatus.LOADED,
-                                                error: ''
+                                                error: null
                                             }
                                         });
                                     },
@@ -137,7 +137,7 @@ export function withLocales() {
                     pipe(
                         switchMap(() => {
                             patchState(store, {
-                                localesStatus: { status: ComponentStatus.LOADING, error: '' }
+                                localesStatus: { status: ComponentStatus.LOADING, error: null }
                             });
 
                             return dotLanguagesService.get().pipe(
@@ -161,7 +161,7 @@ export function withLocales() {
                                             currentLocale: startingLocale,
                                             localesStatus: {
                                                 status: ComponentStatus.LOADED,
-                                                error: ''
+                                                error: null
                                             }
                                         });
                                     },
