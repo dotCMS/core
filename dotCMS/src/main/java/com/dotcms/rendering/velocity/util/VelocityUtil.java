@@ -110,17 +110,49 @@ public class VelocityUtil {
 	}
 
 
+	/**
+	 * Evaluates stored Velocity, such as a container's code for a content type that
+	 * {@code $containerAPI.getStructureCode} renders, with the given context. The code cannot change any content,
+	 * site, container or template object, nor a workflow's state, even inside a workflow action's editing scope (see
+	 * {@link TemplateEditableObject}): it was written by whoever saved it, not by the workflow.
+	 *
+	 * @param velocityCode the Velocity to evaluate
+	 * @param ctx the context to evaluate it with
+	 * @return the rendered text; what was rendered before an error, which is logged
+	 */
     @RequestCost(Price.VELOCITY_PARSE)
 	public String parseVelocity(String velocityCode, Context ctx){
 		VelocityEngine ve = VelocityUtil.getEngine();
 		StringWriter stringWriter = new StringWriter();
-		try {
+		try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
 		   ve.evaluate(ctx, stringWriter, "VelocityUtil:parseVelocity", velocityCode);
 		}catch (Exception e) {
 		Logger.error(this,e.getMessage(),e);
 		}
 		return stringWriter.toString(); 
 		
+	}
+
+	/**
+	 * Evaluates Velocity that dotCMS builds to render a file read by path, such as the {@code #dotParse} of a story
+	 * block's custom {@code .vtl} renderer, under the file's name. Unlike {@link #parseVelocity(String, Context)} it
+	 * opens no scope: the file keeps the caller's scope, as a {@code .vtl} file a template parses does, and
+	 * {@code #dotParse} decides by the file it resolves to.
+	 *
+	 * @param velocityCode the Velocity that renders the file
+	 * @param templateName the file's path, under which the code is evaluated
+	 * @param ctx the context to evaluate it with
+	 * @return the rendered text; what was rendered before an error, which is logged
+	 */
+	@RequestCost(Price.VELOCITY_PARSE)
+	public String parseFileVelocity(final String velocityCode, final String templateName, final Context ctx) {
+		final StringWriter stringWriter = new StringWriter();
+		try {
+			VelocityUtil.getEngine().evaluate(ctx, stringWriter, templateName, velocityCode);
+		} catch (Exception e) {
+			Logger.error(this, e.getMessage(), e);
+		}
+		return stringWriter.toString();
 	}
 
 
@@ -416,14 +448,18 @@ public class VelocityUtil {
 	}
 
 	/**
-	 * Merge a velocity resource
+	 * Merges a Velocity resource, such as a field's value or a content item's generated template, with the context.
+	 * A resource built from a stored object cannot change any content, site, container or template object, nor a
+	 * workflow's state, even inside a workflow action's editing scope: it was written by whoever saved that object,
+	 * not by the workflow. A file such as a {@code .vtl} keeps the caller's scope (see
+	 * {@link TemplateEditableObject#openForResource(String)}).
 	 *
-	 * @param templatePath
-	 * @param ctx
-	 * @return
-	 * @throws ResourceNotFoundException
-	 * @throws ParseErrorException
-	 * @throws Exception
+	 * @param templatePath the resource's path
+	 * @param ctx the context to merge with
+	 * @return the merged text
+	 * @throws ResourceNotFoundException if there is no resource at the path
+	 * @throws ParseErrorException if the resource is not valid Velocity
+	 * @throws Exception if the merge fails
 	 *
 	 * @deprecated Use the mockable version instead {@link VelocityUtil#merge(String, Context)}
 	 */
@@ -432,9 +468,11 @@ public class VelocityUtil {
 		VelocityEngine ve = VelocityUtil.getEngine();
 		Template template = null;
 		StringWriter sw = new StringWriter();
-		template = ve.getTemplate(templatePath);
-
-		template.merge(ctx, sw);
+		// Opened before loading too: a stored object's loader may evaluate its Velocity, such as a page's template body
+		try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
+			template = ve.getTemplate(templatePath);
+			template.merge(ctx, sw);
+		}
 
 		return sw.toString();
 	}

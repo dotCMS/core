@@ -1,5 +1,6 @@
 package com.dotcms.rendering.velocity.services;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -13,12 +14,16 @@ import com.dotmarketing.util.VelocityUtil;
 import com.liferay.util.SystemProperties;
 import io.vavr.control.Try;
 import org.apache.commons.io.IOUtils;
+import org.apache.velocity.Template;
 import org.apache.velocity.runtime.RuntimeConstants;
 import org.apache.velocity.runtime.RuntimeServices;
 import org.apache.velocity.runtime.RuntimeSingleton;
+import org.apache.velocity.runtime.parser.ParseException;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.nio.charset.Charset;
 import java.util.Collections;
 import java.util.List;
@@ -95,15 +100,30 @@ public class MacroCacheRefresherJob implements Runnable, FileListener {
     } // refreshDotVelocityMacros.
 
     /**
-     * Refresh the macros contained in the fileAsset
-     * @param fileAsset {@link FileAsset}
+     * Loads the macros a {@code dot_velocity_macros.vtl} file defines. Its macros are global and keep the caller's
+     * scope when they run, as before read-only templates existed: the file is loaded as a template under its own name
+     * (see {@link TemplateEditableObject#defineMacrosFrom(String)}), and only its own text is treated that way. A string
+     * the file evaluates when it runs, with {@code #evaluate} for example, is decided as any evaluated string is.
+     * A file that is not valid Velocity is logged with its name and skipped, so the libraries read after it still
+     * load.
+     *
+     * @param fileAsset the {@link FileAsset} holding the macros
      */
     public void refreshFileAsset (final FileAsset fileAsset) {
 
         try (InputStream in = fileAsset.getInputStream()) {
 
             final String velocityCode = IOUtils.toString(in, Charset.defaultCharset());
-            VelocityUtil.getInstance().parseVelocity(velocityCode, com.dotmarketing.util.VelocityUtil.getBasicContext());
+            final Template library = new Template();
+            library.setName(fileAsset.getFileName());
+            library.setData(VelocityUtil.getEngine().getRuntimeServices()
+                    .parse(new StringReader(velocityCode), fileAsset.getFileName()));
+            library.initDocument();
+            library.merge(VelocityUtil.getBasicContext(), new StringWriter());
+        } catch (ParseException | RuntimeException e) {
+
+            Logger.error(this, "Could not load the macros in " + fileAsset.getFileName() + " ("
+                    + fileAsset.getIdentifier() + "): " + e.getMessage(), e);
         } catch (IOException e) {
 
             final String msg = "On rendering the macro file asset: " + fileAsset.getIdentifier() + ", msg: " + e.getMessage();
