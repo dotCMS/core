@@ -2,7 +2,10 @@ package com.dotmarketing.servlets.ajax;
 
 import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.any;
@@ -12,10 +15,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.datagen.EnvironmentDataGen;
+import com.dotmarketing.beans.Permission;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
+import com.dotcms.datagen.LayoutDataGen;
+import com.dotmarketing.business.Layout;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.DotPublisherException;
+import com.dotcms.publisher.business.PublishAuditStatus;
 import com.dotcms.publisher.business.PublishQueueElement;
 import com.dotcms.publisher.business.PublisherAPI;
 import com.dotcms.publisher.environment.bean.Environment;
@@ -27,6 +36,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.DateUtil;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.ConfigUtils;
 import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.model.User;
@@ -35,6 +45,7 @@ import com.tngtech.java.junit.dataprovider.DataProvider;
 import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import com.tngtech.java.junit.dataprovider.UseDataProvider;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -51,10 +62,12 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.zip.GZIPOutputStream;
 import java.util.stream.Collectors;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import javax.servlet.ReadListener;
 import javax.servlet.ServletException;
-import javax.servlet.ServletOutputStream;
-import javax.servlet.WriteListener;
+import javax.servlet.ServletInputStream;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
@@ -300,93 +313,27 @@ public class AjaxDirectorServletIntegrationTest {
     }
 
     /**
-     * Given: an archive directly in the bundles directory under a plain id
-     * When: a back-end user with the publishing tool downloads it through the legacy download
-     * action, naming it in the URI path the way the audit-detail page does
-     * Then: the archive's bytes are streamed and no bundle directory is created
+     * Given: a generated archive directly in the bundles directory under a plain id
+     * When: a CMS Administrator asks the legacy download action for it, the way the audit-detail
+     * page used to before it moved to /api/bundle/_download
+     * Then: nothing is streamed, because the action no longer offers a download
      */
     @Test
-    public void test_downloadBundle_plainId_streamsArchive() throws Exception {
-        final String bundleId = "download-plain-" + System.currentTimeMillis();
-        final File bundlesDir = new File(ConfigUtils.getBundlePath());
-        final File archive = new File(bundlesDir, bundleId + ".tar.gz");
-        final byte[] content = "archive".getBytes(StandardCharsets.UTF_8);
-        Files.write(archive.toPath(), content);
-
-        final ByteArrayOutputStream body = new ByteArrayOutputStream();
-        final HttpServletResponse response = mock(HttpServletResponse.class);
-        when(response.getOutputStream()).thenReturn(servletOutputStream(body));
-
-        try {
-            new AjaxDirectorServlet(downloadWebResource()).service(downloadRequest(
-                    "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/downloadBundle/bid/"
-                            + bundleId, null), response);
-
-            verify(response, never()).sendError(anyInt());
-            verify(response, never()).sendError(anyInt(), any());
-            assertArrayEquals("The archive should be streamed as stored", content, body.toByteArray());
-            verify(response).setContentType("application/x-tgz");
-            verify(response).setHeader("Content-Disposition",
-                    "attachment; filename=" + bundleId + ".tar.gz");
-            verify(response).setContentLengthLong(content.length);
-            assertFalse("No bundle directory should be created",
-                    new File(bundlesDir, bundleId).exists());
-        } finally {
-            Files.deleteIfExists(archive.toPath());
-        }
-    }
-
-    /**
-     * Given: a plain bundle id with no archive in the bundles directory
-     * When: the legacy download action is asked for it
-     * Then: 404, nothing is streamed, and no bundle directory is created
-     */
-    @Test
-    public void test_downloadBundle_missingArchive_returns404() throws Exception {
-        final String bundleId = "download-missing-" + System.currentTimeMillis();
-        final File bundleDir = new File(ConfigUtils.getBundlePath(), bundleId);
-        final HttpServletResponse response = mock(HttpServletResponse.class);
-
-        try {
-            new AjaxDirectorServlet(downloadWebResource()).service(downloadRequest(
-                    "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/downloadBundle/bid/"
-                            + bundleId, null), response);
-
-            verify(response).sendError(HttpServletResponse.SC_NOT_FOUND, "No Bundle Found");
-            verify(response, never()).getOutputStream();
-            assertFalse("No bundle directory should be created", bundleDir.exists());
-        } finally {
-            Files.deleteIfExists(bundleDir.toPath());
-        }
-    }
-
-    /**
-     * Given: an archive two levels above the bundles directory
-     * When: the legacy download action gets a bundle id made of a parent segment and that
-     * archive's name
-     * Then: 404, nothing is streamed, and no directory is created for the id
-     */
-    @Test
-    public void test_downloadBundle_idWithParentSegment_returns404() throws Exception {
-        final String name = "download-parent-" + System.currentTimeMillis();
-        final File bundlesDir = new File(ConfigUtils.getBundlePath());
-        final File archive = new File(bundlesDir.getParentFile().getParentFile(), name + ".tar.gz");
+    public void test_downloadBundle_legacyActionNoLongerStreams() throws Exception {
+        final String bundleId = "download-legacy-" + System.currentTimeMillis();
+        final File archive = new File(ConfigUtils.getBundlePath(), bundleId + ".tar.gz");
         Files.write(archive.toPath(), "archive".getBytes(StandardCharsets.UTF_8));
-        final File expectedNotCreated = new File(bundlesDir.getParentFile(), name);
-
         final HttpServletResponse response = mock(HttpServletResponse.class);
 
         try {
             new AjaxDirectorServlet(downloadWebResource()).service(downloadRequest(
-                    "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/downloadBundle",
-                    ".." + File.separator + name), response);
+                    "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/downloadBundle/bid/"
+                            + bundleId, null), response);
 
-            verify(response).sendError(HttpServletResponse.SC_NOT_FOUND, "No Bundle Found");
             verify(response, never()).getOutputStream();
-            assertFalse("No directory should be created for the id", expectedNotCreated.exists());
+            verify(response, never()).setContentType("application/x-tgz");
         } finally {
             Files.deleteIfExists(archive.toPath());
-            Files.deleteIfExists(expectedNotCreated.toPath());
         }
     }
 
@@ -424,13 +371,337 @@ public class AjaxDirectorServletIntegrationTest {
     }
 
     /**
-     * A {@link ServletOutputStream} that writes into the given buffer.
+     * Given: a bundle owned by one back-end user, and an environment a second back-end user may use
+     * When: the second user, who is not a CMS Administrator, pushes the bundle through the
+     * push-bundle action
+     * Then: 403, and no environment is saved on the bundle
      */
-    private static ServletOutputStream servletOutputStream(final ByteArrayOutputStream buffer) {
-        return new ServletOutputStream() {
+    @Test
+    public void test_pushBundle_nonOwner_returns403AndSavesNothing() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User otherUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Bundle bundle = new Bundle("push-bundle-non-owner-" + System.currentTimeMillis(),
+                null, null, owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        final Environment environment = new EnvironmentDataGen().nextPersisted();
+        APILocator.getPermissionAPI().save(
+                new Permission(environment.getPermissionId(),
+                        APILocator.getRoleAPI().getUserRole(otherUser).getId(),
+                        PermissionAPI.PERMISSION_USE, true),
+                environment, APILocator.systemUser(), false);
+
+        final HttpServletRequest request = pushBundleRequest(bundle.getId(), environment.getId());
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        try {
+            new AjaxDirectorServlet(webResourceFor(otherUser)).service(request, response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            assertTrue("No environment should be saved on the bundle", APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+            UserDataGen.remove(owner);
+            UserDataGen.remove(otherUser);
+        }
+    }
+
+    /**
+     * Given: a bundle owned by a back-end user who is not a CMS Administrator, and an environment
+     * that user may use
+     * When: the owner pushes the bundle through the push-bundle action
+     * Then: no error, and the environment is saved on the bundle
+     */
+    @Test
+    public void test_pushBundle_owner_savesEnvironment() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Bundle bundle = new Bundle("push-bundle-owner-" + System.currentTimeMillis(),
+                null, null, owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        final Environment environment = new EnvironmentDataGen().nextPersisted();
+        APILocator.getPermissionAPI().save(
+                new Permission(environment.getPermissionId(),
+                        APILocator.getRoleAPI().getUserRole(owner).getId(),
+                        PermissionAPI.PERMISSION_USE, true),
+                environment, APILocator.systemUser(), false);
+
+        final HttpServletRequest request = pushBundleRequest(bundle.getId(), environment.getId());
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        try {
+            new AjaxDirectorServlet(webResourceFor(owner)).service(request, response);
+
+            verify(response, never()).sendError(anyInt());
+            verify(response, never()).sendError(anyInt(), any());
+            assertEquals(List.of(environment.getId()), APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(bundle.getId()).stream()
+                    .map(Environment::getId).collect(Collectors.toList()));
+        } finally {
+            APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+            UserDataGen.remove(owner);
+        }
+    }
+
+    /**
+     * Given: a bundle that has not been sent, owned by one back-end user, with an archive in the
+     * bundles directory, and the legacy upload action turned on with ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT
+     * When: a different back-end user, who has the Publishing Queue and is not a CMS
+     * Administrator, uploads a file named after that bundle's id through the upload action
+     * Then: 403, the owner's archive is unchanged and no audit record is created for the bundle
+     */
+    @Test
+    public void test_uploadBundle_namedAfterUnsentBundleOfAnotherUser_returns403AndChangesNothing()
+            throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User otherUser = publishingQueueUser();
+        final Bundle bundle = new Bundle("upload-bundle-non-owner-" + System.currentTimeMillis(),
+                null, null, owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        final File archive = new File(ConfigUtils.getBundlePath(), bundle.getId() + ".tar.gz");
+        final byte[] ownerArchive = "the owner's archive".getBytes(StandardCharsets.UTF_8);
+        Files.write(archive.toPath(), ownerArchive);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, true);
+        try {
+            new AjaxDirectorServlet(webResourceFor(otherUser)).service(
+                    uploadBundleRequest(bundle.getId() + ".tar.gz", emptyBundleArchive()),
+                    response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            assertArrayEquals("The owner's archive should be unchanged", ownerArchive,
+                    Files.readAllBytes(archive.toPath()));
+            assertNull("No audit record should be created for the bundle",
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()));
+        } finally {
+            Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, false);
+            APILocator.getPublishAuditAPI().deletePublishAuditStatus(bundle.getId());
+            APILocator.getBundleAPI().deleteBundle(bundle.getId());
+            Files.deleteIfExists(archive.toPath());
+            UserDataGen.remove(owner);
+            removeUserAndLayouts(otherUser);
+        }
+    }
+
+    /**
+     * Given: a back-end user with the Publishing Queue, and ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT not
+     * set, which leaves the legacy upload action off
+     * When: the user uploads a bundle archive through the upload action
+     * Then: the action answers that it is disabled, and writes neither the archive nor an audit
+     * record
+     */
+    @Test
+    public void test_uploadBundle_endpointFlagNotSet_isRefusedAndWritesNothing() throws Exception {
+        final User user = publishingQueueUser();
+        final String bundleId = "upload-bundle-disabled-" + System.currentTimeMillis();
+        final File archive = new File(ConfigUtils.getBundlePath(), bundleId + ".tar.gz");
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        final PrintWriter writer = mock(PrintWriter.class);
+        when(response.getWriter()).thenReturn(writer);
+
+        try {
+            new AjaxDirectorServlet(webResourceFor(user)).service(uploadBundleRequest(
+                    bundleId + ".tar.gz", emptyBundleArchive()), response);
+
+            verify(writer).println(org.mockito.ArgumentMatchers.startsWith("Endpoint disabled"));
+            assertFalse("No archive should be written", archive.exists());
+            assertNull("No audit record should be created",
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundleId));
+        } finally {
+            APILocator.getPublishAuditAPI().deletePublishAuditStatus(bundleId);
+            Files.deleteIfExists(archive.toPath());
+            removeUserAndLayouts(user);
+        }
+    }
+
+    /**
+     * Given: a back-end user with the Publishing Queue, and the legacy upload action turned on
+     * with ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT
+     * When: the user uploads a bundle archive whose id does not exist on this server
+     * Then: no error and an audit record is created. The background import is queued, so nothing
+     * is asserted about the archive or the record's final status
+     */
+    @Test
+    public void test_uploadBundle_endpointFlagSet_bundleIdUnknownHere_isReceived() throws Exception {
+        final User user = publishingQueueUser();
+        final String bundleId = "upload-bundle-unknown-" + System.currentTimeMillis();
+        final File archive = new File(ConfigUtils.getBundlePath(), bundleId + ".tar.gz");
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, true);
+        try {
+            new AjaxDirectorServlet(webResourceFor(user)).service(uploadBundleRequest(
+                    bundleId + ".tar.gz", emptyBundleArchive()), response);
+
+            verify(response, never()).sendError(anyInt());
+            // The archive is deliberately not asserted: the queued import may already have run and
+            // removed it (it has no metadata). The audit record is written before the import is
+            // queued and the import only updates it, so it holds either way.
+            assertNotNull("An audit record should be created",
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundleId));
+        } finally {
+            Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, false);
+            APILocator.getPublishAuditAPI().deletePublishAuditStatus(bundleId);
+            Files.deleteIfExists(archive.toPath());
+            // the queued import creates this folder if it runs; the quartz trigger it was queued
+            // with is named by a counter, not by the bundle, so it cannot be looked up here
+            org.apache.commons.io.FileUtils.deleteQuietly(
+                    new File(ConfigUtils.getBundlePath(), bundleId));
+            removeUserAndLayouts(user);
+        }
+    }
+
+    /**
+     * Given: a bundle id that exists only as an audit record and an archive from another user's
+     * upload (no bundle record), and the legacy upload action turned on
+     * When: a different back-end user, who has the Publishing Queue and is not a CMS
+     * Administrator, uploads a file named after that id through the upload action
+     * Then: 403, the first uploader's archive and audit record are unchanged
+     */
+    @Test
+    public void test_uploadBundle_namedAfterAuditOnlyBundleOfAnotherUser_returns403AndChangesNothing()
+            throws Exception {
+        final User uploader = publishingQueueUser();
+        final User otherUser = publishingQueueUser();
+        final String bundleId = "upload-bundle-audit-only-" + System.currentTimeMillis();
+        final File archive = new File(ConfigUtils.getBundlePath(), bundleId + ".tar.gz");
+        final byte[] uploaderArchive = "the uploader's archive".getBytes(StandardCharsets.UTF_8);
+        Files.write(archive.toPath(), uploaderArchive);
+        APILocator.getPublishAuditAPI().updateAuditTable(uploader.getUserId(), uploader.getUserId(),
+                bundleId);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, true);
+        try {
+            new AjaxDirectorServlet(webResourceFor(otherUser)).service(
+                    uploadBundleRequest(bundleId + ".tar.gz", emptyBundleArchive()), response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            assertArrayEquals("The uploader's archive should be unchanged", uploaderArchive,
+                    Files.readAllBytes(archive.toPath()));
+            final PublishAuditStatus audit =
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundleId);
+            assertEquals(PublishAuditStatus.Status.RECEIVED_BUNDLE, audit.getStatus());
+            assertEquals(java.util.Collections.singleton(uploader.getUserId()),
+                    audit.getStatusPojo().getEndpointsMap().keySet());
+        } finally {
+            Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, false);
+            APILocator.getPublishAuditAPI().deletePublishAuditStatus(bundleId);
+            Files.deleteIfExists(archive.toPath());
+            removeUserAndLayouts(uploader);
+            removeUserAndLayouts(otherUser);
+        }
+    }
+
+    /**
+     * Given: a back-end user with the Publishing Queue, and the legacy upload action turned on
+     * When: the user uploads a file whose name is not a plain bundle id followed by ".tar.gz"
+     * (here the id would be ".")
+     * Then: 400, and neither the file nor an audit record is written
+     */
+    @Test
+    public void test_uploadBundle_nameThatIsNotABundleId_isBadRequestAndWritesNothing()
+            throws Exception {
+        final User user = publishingQueueUser();
+        final File archive = new File(ConfigUtils.getBundlePath(), "..tar.gz");
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, true);
+        try {
+            new AjaxDirectorServlet(webResourceFor(user)).service(
+                    uploadBundleRequest("..tar.gz", emptyBundleArchive()), response);
+
+            verify(response).sendError(HttpServletResponse.SC_BAD_REQUEST);
+            assertFalse("No file should be written", archive.exists());
+            assertNull("No audit record should be created",
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus("."));
+        } finally {
+            Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, false);
+            APILocator.getPublishAuditAPI().deletePublishAuditStatus(".");
+            Files.deleteIfExists(archive.toPath());
+            removeUserAndLayouts(user);
+        }
+    }
+
+    /** The property that turns the legacy upload action on. */
+    private static final String OLD_UPLOAD_ENDPOINT_FLAG = "ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT";
+
+    /**
+     * Creates a back-end user who is not a CMS Administrator and has the legacy Publishing Queue
+     * portlet in a layout of their own.
+     */
+    private static User publishingQueueUser() throws Exception {
+        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Layout layout = new LayoutDataGen().name("upload-bundle-" + System.nanoTime())
+                .portletIds("publishing-queue").nextPersisted();
+        APILocator.getRoleAPI().addLayoutToRole(layout, APILocator.getRoleAPI().getUserRole(user));
+        return user;
+    }
+
+    /**
+     * Removes the user and the layouts of their own role.
+     */
+    private static void removeUserAndLayouts(final User user) throws Exception {
+        for (final Layout layout : APILocator.getLayoutAPI()
+                .loadLayoutsForRole(APILocator.getRoleAPI().getUserRole(user))) {
+            APILocator.getLayoutAPI().removeLayout(layout);
+        }
+        UserDataGen.remove(user);
+    }
+
+    /**
+     * A gzipped tar archive with no entries: a bundle that carries nothing, plugins included.
+     */
+    private static byte[] emptyBundleArchive() throws IOException {
+        final ByteArrayOutputStream archive = new ByteArrayOutputStream();
+        try (TarArchiveOutputStream tar = new TarArchiveOutputStream(
+                new GZIPOutputStream(archive))) {
+            tar.finish();
+        }
+        return archive.toByteArray();
+    }
+
+    /**
+     * A multipart upload-bundle request carrying one file with the given name and content.
+     */
+    private static HttpServletRequest uploadBundleRequest(final String fileName,
+            final byte[] content) throws IOException {
+        final String boundary = "upload-boundary";
+        final ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + fileName + "\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.write(content);
+        body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        final ByteArrayInputStream input = new ByteArrayInputStream(body.toByteArray());
+
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getRequestURI()).thenReturn(
+                "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/uploadBundle");
+        when(request.getReader()).thenReturn(new BufferedReader(new StringReader("")));
+        when(request.getSession()).thenReturn(mock(HttpSession.class));
+        when(request.getParameterNames()).thenReturn(Collections.emptyEnumeration());
+        when(request.getMethod()).thenReturn("POST");
+        when(request.getContentType()).thenReturn("multipart/form-data; boundary=" + boundary);
+        when(request.getContentLength()).thenReturn(body.size());
+        when(request.getCharacterEncoding()).thenReturn(StandardCharsets.UTF_8.name());
+        when(request.getInputStream()).thenReturn(new ServletInputStream() {
             @Override
-            public void write(final int b) {
-                buffer.write(b);
+            public int read() {
+                return input.read();
+            }
+
+            @Override
+            public boolean isFinished() {
+                return input.available() == 0;
             }
 
             @Override
@@ -439,9 +710,42 @@ public class AjaxDirectorServletIntegrationTest {
             }
 
             @Override
-            public void setWriteListener(final WriteListener writeListener) {
-                // not used
+            public void setReadListener(final ReadListener readListener) {
+                // not used: the upload is read synchronously
             }
-        };
+        });
+        return request;
+    }
+
+    /**
+     * A {@link WebResource} that resolves every request to the given user.
+     */
+    private static WebResource webResourceFor(final User user) {
+        final WebResource webResource = mock(WebResource.class);
+        final InitDataObject dataObject = mock(InitDataObject.class);
+        when(dataObject.getUser()).thenReturn(user);
+        when(webResource.init(nullable(String.class), anyBoolean(), any(HttpServletRequest.class),
+                anyBoolean(), any()))
+                .thenReturn(dataObject);
+        return webResource;
+    }
+
+    /**
+     * A push-bundle request for the given bundle and environment, publishing in 2030.
+     */
+    private static HttpServletRequest pushBundleRequest(final String bundleId,
+            final String environmentId) throws IOException {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getReader()).thenReturn(new BufferedReader(new StringReader("{\n"
+                + "    \"assetIdentifier\": \"" + bundleId + "\",\n"
+                + "    \"remotePublishDate\": \"2030-01-01\",\n"
+                + "    \"remotePublishTime\": \"10-00\",\n"
+                + "    \"iWantTo\": \"publish\",\n"
+                + "    \"whoToSend\": \"" + environmentId + "\"\n"
+                + "}")));
+        when(request.getRequestURI()).thenReturn(
+                "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/pushBundle");
+        when(request.getSession()).thenReturn(mock(HttpSession.class));
+        return request;
     }
 }
