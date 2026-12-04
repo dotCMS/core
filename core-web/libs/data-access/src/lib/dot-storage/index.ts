@@ -23,3 +23,4 @@ export {
     preference
 } from './dot-storage.entries';
 export { DOT_STORAGE, defineDotStorage } from './dot-storage.registry';
+export { provideDotStorage } from './provide-dot-storage';

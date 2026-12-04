@@ -1,3 +1,5 @@
+import { signal } from '@angular/core';
+
 import { DotStorageEntry, isPlainObject, StorageArea } from './dot-storage.entries';
 
 /**
@@ -22,18 +24,52 @@ interface StoredEnvelope {
     d: unknown;
 }
 
-let context: DotStorageContext = { userId: null, loginAs: false };
+/**
+ * The current context. A signal so reactive readers can follow it; `signal()` needs no
+ * injection context, so code outside Angular can use the core too.
+ */
+const context = signal<DotStorageContext>({ userId: null, loginAs: false });
+
+/**
+ * Bumped whenever what `get` returns may have changed: the context changed, or a value kept in
+ * memory was added or removed. Reactive readers depend on it to re-read.
+ */
+const revision = signal(0);
+
+/**
+ * Values that were set but not saved, by area and storage key: while the user isn't known,
+ * or while storage is blocked or still refuses the write. `get` checks it before storage. It
+ * is cleared on every context change, so it never shows one person's values to another.
+ */
+const overlay = new Map<string, unknown>();
 
 /** Declared entries by path, filled by `defineDotStorage`. */
 const registeredEntries = new Map<string, DotStorageEntry<unknown>>();
 
 /**
+ * Read-only view of the revision counter, for `injectStored` and `withStoredState`. Not part
+ * of the public API.
+ */
+export const dotStorageRevision = revision.asReadonly();
+
+/**
  * Sets who storage is used for. App bootstraps call it: in `dotcms-ui`, `provideDotStorage()`
  * does. An embedded web component that hosts a moved feature must call it from its own
  * bootstrap, or its per-user entries keep returning their defaults.
+ *
+ * When the user or the Login As state changes, values kept only in memory are dropped and
+ * reactive readers re-read. Setting the same context again changes nothing.
  */
 export function setDotStorageContext(next: DotStorageContext): void {
-    context = { userId: next.userId, loginAs: next.loginAs };
+    const current = context();
+
+    if (current.userId === next.userId && current.loginAs === next.loginAs) {
+        return;
+    }
+
+    context.set({ userId: next.userId, loginAs: next.loginAs });
+    overlay.clear();
+    revision.update((value) => value + 1);
 }
 
 /**
@@ -76,11 +112,34 @@ function keyFor(entry: DotStorageEntry<unknown>): string | null {
         return `${DOT_STORAGE_PREFIX}app:${entry.path}`;
     }
 
-    if (context.userId === null) {
+    const { userId } = context();
+
+    if (userId === null) {
         return null;
     }
 
-    return `${DOT_STORAGE_PREFIX}u=${encodeURIComponent(context.userId)}:${entry.path}`;
+    return `${DOT_STORAGE_PREFIX}u=${encodeURIComponent(userId)}:${entry.path}`;
+}
+
+/**
+ * The overlay key for an entry: its area and storage key, or, while the user isn't known, its
+ * area and path.
+ */
+function overlayKeyFor(entry: DotStorageEntry<unknown>): string {
+    return `${entry.area}|${keyFor(entry) ?? `unknown-user:${entry.path}`}`;
+}
+
+/** Keeps a value in memory only, and tells reactive readers. */
+function keepInMemory(entry: DotStorageEntry<unknown>, value: unknown): void {
+    overlay.set(overlayKeyFor(entry), value);
+    revision.update((count) => count + 1);
+}
+
+/** Drops an in-memory value, if there is one, and tells reactive readers. */
+function dropFromMemory(entry: DotStorageEntry<unknown>): void {
+    if (overlay.delete(overlayKeyFor(entry))) {
+        revision.update((count) => count + 1);
+    }
 }
 
 /** Whether a parsed value has the envelope shape: an object with numeric `v` and `at`. */
@@ -101,7 +160,7 @@ function removeQuietly(storage: Storage, key: string): void {
  * Reads an entry's stored value. Returns the default when nothing valid is stored. A value of
  * another version, or one the check rejects, is deleted so it stops taking up space.
  */
-function read<T>(entry: DotStorageEntry<T>): T {
+function readStored<T>(entry: DotStorageEntry<T>): T {
     const storage = storageFor(entry.area);
     const key = keyFor(entry);
 
@@ -144,26 +203,51 @@ function read<T>(entry: DotStorageEntry<T>): T {
     return checked;
 }
 
-/** Writes an entry's value with its version and write time. Skips silently when it can't. */
-function write<T>(entry: DotStorageEntry<T>, value: T): void {
+/** Reads an entry: the value kept in memory if there is one, otherwise the stored value. */
+function read<T>(entry: DotStorageEntry<T>): T {
+    const key = overlayKeyFor(entry);
+
+    return overlay.has(key) ? (overlay.get(key) as T) : readStored(entry);
+}
+
+/**
+ * Saves an entry's value with its version and write time. Returns whether storage accepted it.
+ */
+function writeStored<T>(entry: DotStorageEntry<T>, value: T): boolean {
     const storage = storageFor(entry.area);
     const key = keyFor(entry);
 
     if (!storage || key === null) {
-        return;
+        return false;
     }
 
     const envelope: StoredEnvelope = { v: entry.version, at: Date.now(), d: value };
 
     try {
         storage.setItem(key, JSON.stringify(envelope));
+
+        return true;
     } catch {
-        // Storage is full or refused the write. The value isn't saved.
+        return false;
     }
 }
 
-/** Deletes an entry's stored value, if any. */
+/**
+ * Writes an entry. When the value can't be saved (the user isn't known, or storage is blocked
+ * or refuses it), it is kept in memory so the screen still shows it for this session.
+ */
+function write<T>(entry: DotStorageEntry<T>, value: T): void {
+    if (writeStored(entry, value)) {
+        dropFromMemory(entry);
+    } else {
+        keepInMemory(entry, value);
+    }
+}
+
+/** Deletes an entry's stored value and any value kept in memory. */
 function remove(entry: DotStorageEntry<unknown>): void {
+    dropFromMemory(entry);
+
     const storage = storageFor(entry.area);
     const key = keyFor(entry);
 
@@ -177,9 +261,12 @@ function remove(entry: DotStorageEntry<unknown>): void {
  * Angular code uses `injectStored` or `withStoredState`, which go through this.
  *
  * Nothing here throws because of what is in storage or whether storage is available:
- * - `get` returns a value that passed the entry's check, or the entry's default.
- * - `set` saves the value when it can, and otherwise skips silently.
- * - `remove` deletes the stored value, so `get` returns the default.
+ * - `get` returns a value that passed the entry's check, or the entry's default. A value set
+ *   but not saved during this session is returned first.
+ * - `set` saves the value when it can. When it can't (the user isn't known yet, or storage is
+ *   blocked or refuses the write), the value is kept in memory for this session instead.
+ * - `remove` deletes the stored value and any value kept in memory, so `get` returns the
+ *   default.
  */
 export const dotStorage = {
     get<T>(entry: DotStorageEntry<T>): T {
