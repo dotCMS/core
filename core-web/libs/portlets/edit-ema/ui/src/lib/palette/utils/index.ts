@@ -391,16 +391,6 @@ export function buildESContentParams(searchParams: {
 }
 
 /**
- * Key for storing the layout mode in the local storage.
- */
-export const DOT_PALETTE_LAYOUT_MODE_STORAGE_KEY = 'dot-uve-palette-layout-mode';
-
-/**
- * Key for storing the orderby in the local storage.
- */
-export const DOT_PALETTE_SORT_OPTIONS_STORAGE_KEY = 'dot-uve-palette-sort-options';
-
-/**
  * Object containing the empty message for the search state.
  * @type {Object}
  */

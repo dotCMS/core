@@ -231,7 +231,8 @@ export class UveEditorPage {
         const name = view === 'list' ? 'List' : 'Grid';
 
         await this.page.getByTestId('palette').getByTestId('sort-menu-button').click();
-        await this.page.getByRole('menuitem', { name, exact: true }).click();
+        // PrimeNG's menu items take the raw i18n key as their accessible name, so match the text.
+        await this.page.getByRole('menu').getByText(name, { exact: true }).click();
     }
 }
 

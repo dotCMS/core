@@ -211,7 +211,7 @@ export class DotUvePaletteListComponent implements OnInit {
      * @returns The menu items.
      */
     protected $menuItems = computed(() => {
-        const currentSort = this.#paletteListStore.$currentSort();
+        const currentSort = this.#paletteListStore.sort();
         const viewMode = this.$layoutMode();
         const onSortSelect = (sortOption: DotPaletteSortOption) => this.onSortSelect(sortOption);
         const onViewSelect = (viewOption: DotPaletteViewMode) => this.onViewSelect(viewOption);
@@ -302,17 +302,14 @@ export class DotUvePaletteListComponent implements OnInit {
     }
 
     /**
-     * Handles sort option selection from the options menu.
-     * Store automatically preserves the current search term.
+     * Handles sort option selection from the options menu: saves the sort, then reloads the
+     * content types from the first page. The store keeps the current search term.
      *
      * @param sortOption - Selected sort configuration
      */
     protected onSortSelect(sortOption: DotPaletteSortOption) {
-        this.#paletteListStore.getContentTypes({
-            orderby: sortOption.orderby,
-            direction: sortOption.direction,
-            page: 1 // Reset to first page on sort change
-        });
+        this.#paletteListStore.setSort(sortOption);
+        this.#paletteListStore.getContentTypes({ page: 1 });
     }
 
     /**

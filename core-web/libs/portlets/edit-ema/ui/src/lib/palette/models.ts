@@ -3,6 +3,7 @@ import {
     DotCMSContentlet,
     DotCMSContentType,
     DotPagination,
+    DotPaletteSortOption,
     DotPaletteViewMode
 } from '@dotcms/dotcms-models';
 
@@ -93,10 +94,6 @@ export interface DotPaletteSearchParams {
     listType: DotUVEPaletteListTypes;
     /** Selected content type for drill-down view (empty = content types view) */
     selectedContentType: string;
-    /** Field to sort results by */
-    orderby: 'name' | 'usage';
-    /** Direction to sort results */
-    direction: 'ASC' | 'DESC';
     /** Current page number for pagination */
     page: number;
     /** Search filter text for content types/contentlets */
@@ -126,8 +123,12 @@ export interface DotPaletteListState {
     currentView: DotUVEPaletteListView;
     /** Loading/data status */
     status: DotPaletteListStatus;
-    /** Layout mode (grid or list) */
+    /** Layout mode (grid or list). Saved per user. */
     layoutMode: DotPaletteViewMode;
+    /** How content types are sorted; sent with every content-type request. Saved per user. */
+    sort: DotPaletteSortOption;
+    /** The user's favorite content types, as kept by `DotFavoriteContentTypeService`. */
+    favorites: DotCMSContentType[];
 }
 
 /**

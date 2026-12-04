@@ -31,10 +31,32 @@ interface StoredEnvelope {
 const context = signal<DotStorageContext>({ userId: null, loginAs: false });
 
 /**
- * Bumped whenever what `get` returns may have changed: the context changed, or a value kept in
- * memory was added or removed. Reactive readers depend on it to re-read.
+ * Bumped whenever what `get` returns may have changed: the context changed, a value was saved or
+ * removed, a value kept in memory was added or removed, or another tab changed a dot-storage key.
+ * Reactive readers depend on it to re-read.
  */
 const revision = signal(0);
+
+/** Tells reactive readers that what `get` returns may have changed. */
+function bumpRevision(): void {
+    revision.update((count) => count + 1);
+}
+
+/**
+ * Follows changes other tabs make to `localStorage`: a dot-storage key, or every key at once
+ * (`key` is `null` after a `clear()`). The browser fires `storage` only in the other tabs, never
+ * in the tab that wrote.
+ */
+function onStorageEvent(event: StorageEvent): void {
+    if (event.key === null || event.key.startsWith(DOT_STORAGE_PREFIX)) {
+        bumpRevision();
+    }
+}
+
+// Registered once, when the module loads. Skipped where there is no window, such as in a worker.
+if (typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorageEvent);
+}
 
 /**
  * Values that were set but not saved, by area and storage key: while the user isn't known,
@@ -69,7 +91,7 @@ export function setDotStorageContext(next: DotStorageContext): void {
 
     context.set({ userId: next.userId, loginAs: next.loginAs });
     overlay.clear();
-    revision.update((value) => value + 1);
+    bumpRevision();
 }
 
 /**
@@ -129,17 +151,14 @@ function overlayKeyFor(entry: DotStorageEntry<unknown>): string {
     return `${entry.area}|${keyFor(entry) ?? `unknown-user:${entry.path}`}`;
 }
 
-/** Keeps a value in memory only, and tells reactive readers. */
+/** Keeps a value in memory only. The caller tells reactive readers. */
 function keepInMemory(entry: DotStorageEntry<unknown>, value: unknown): void {
     overlay.set(overlayKeyFor(entry), value);
-    revision.update((count) => count + 1);
 }
 
-/** Drops an in-memory value, if there is one, and tells reactive readers. */
+/** Drops an in-memory value, if there is one. The caller tells reactive readers. */
 function dropFromMemory(entry: DotStorageEntry<unknown>): void {
-    if (overlay.delete(overlayKeyFor(entry))) {
-        revision.update((count) => count + 1);
-    }
+    overlay.delete(overlayKeyFor(entry));
 }
 
 /** Whether a parsed value has the envelope shape: an object with numeric `v` and `at`. */
@@ -242,6 +261,8 @@ function write<T>(entry: DotStorageEntry<T>, value: T): void {
     } else {
         keepInMemory(entry, value);
     }
+
+    bumpRevision();
 }
 
 /** Deletes an entry's stored value and any value kept in memory. */
@@ -254,6 +275,8 @@ function remove(entry: DotStorageEntry<unknown>): void {
     if (storage && key !== null) {
         removeQuietly(storage, key);
     }
+
+    bumpRevision();
 }
 
 /**
