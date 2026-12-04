@@ -22,6 +22,8 @@ import org.apache.commons.codec.digest.DigestUtils;
  * @param code        the Velocity source; never serialized and never logged
  * @param lock        the edit lock on the object, or {@code null} when it is not locked or the store
  *                    has no locks
+ * @param unreadable  why the version's file could not be read, or {@code null} when it was read;
+ *                    an unreadable piece has no code and is reported as {@link VtlRules#NOT_READABLE}
  */
 public record CodePiece(
         ObjectRef object,
@@ -31,7 +33,8 @@ public record CodePiece(
         String author,
         String fingerprint,
         @JsonIgnore String code,
-        LockInfo lock) {
+        LockInfo lock,
+        String unreadable) {
 
     /** Which version of an object a piece was read from. */
     public enum Version {
@@ -43,12 +46,6 @@ public record CodePiece(
         NONE
     }
 
-    /**
-     * Hides the code from {@link #toString()}, so a piece can never leak customer code into a log
-     * line by accident.
-     *
-     * @return a description of the piece without its code
-     */
     /**
      * Builds a piece and fingerprints its code, so equal code is analysed once and a later
      * rewrite can tell whether the object changed in the meantime (research R6).
@@ -65,9 +62,33 @@ public record CodePiece(
     public static CodePiece of(final ObjectRef object, final String part, final Version version,
             final String inode, final String author, final String code, final LockInfo lock) {
         return new CodePiece(object, part, version, inode, author,
-                DigestUtils.sha256Hex(code == null ? "" : code), code, lock);
+                DigestUtils.sha256Hex(code == null ? "" : code), code, lock, null);
     }
 
+    /**
+     * Builds a piece for a version whose file exists but could not be read, so the report can say
+     * the version was not audited instead of leaving it out.
+     *
+     * @param object  the object the file belongs to
+     * @param part    the binary field
+     * @param version which version was read
+     * @param inode   the inode of that version
+     * @param author  the user id of its last editor
+     * @param lock    the edit lock on the object, or {@code null}
+     * @param reason  why it was not read, in words shown to the operator; never the file's content
+     * @return the piece, with no code
+     */
+    public static CodePiece unreadable(final ObjectRef object, final String part, final Version version,
+            final String inode, final String author, final LockInfo lock, final String reason) {
+        return new CodePiece(object, part, version, inode, author, null, null, lock, reason);
+    }
+
+    /**
+     * Hides the code from {@link #toString()}, so a piece can never leak customer code into a log
+     * line by accident.
+     *
+     * @return a description of the piece without its code
+     */
     @Override
     public String toString() {
         return "CodePiece[object=" + object + ", part=" + part + ", version=" + version

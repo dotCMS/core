@@ -34,6 +34,19 @@ public final class VtlRules {
     /** A deprecated call that appears only inside a Velocity comment. */
     public static final String IN_COMMENT = "IN_COMMENT";
 
+    /**
+     * A result, its hits, a hit or an item is used as a whole value — rendered, compared, passed to
+     * a tool or method, or put in a map or list — rather than through one of its members. The new
+     * object is a different type, so such a use is never provably equivalent.
+     */
+    public static final String VALUE_USED_WHOLE = "VALUE_USED_WHOLE";
+
+    /** A member read on a result that the equivalence table does not know, so it cannot be judged. */
+    public static final String UNKNOWN_MEMBER = "UNKNOWN_MEMBER";
+
+    /** A version whose file could not be read (too large, or the storage failed), so it was not audited. */
+    public static final String NOT_READABLE = "NOT_READABLE";
+
     private VtlRules() {
     }
 

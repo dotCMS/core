@@ -167,14 +167,15 @@ public class FileAssetSource implements CodeSource {
      * Turns version rows into pieces, reading each version's file once.
      *
      * @param rows the version rows
-     * @return the pieces; empty or unreadable files are left out
+     * @return the pieces; empty files are left out, and a file that exists but cannot be read
+     *         becomes an unreadable piece so the report says it was not audited
      */
     private List<CodePiece> pieces(final List<Map<String, Object>> rows) {
         final List<CodePiece> pieces = new ArrayList<>();
         for (final Map<String, Object> row : rows) {
             final String inode = string(row, "inode");
-            final String code = binaries.read(inode, FileAssetAPI.BINARY_FIELD);
-            if (code == null || code.isBlank()) {
+            final BinaryReader.Content content = binaries.read(inode, FileAssetAPI.BINARY_FIELD);
+            if (!content.hasText() && !content.isUnreadable()) {
                 continue;
             }
             final ObjectRef object = new ObjectRef(Store.FILE_ASSET, "fileAsset", string(row, "id"),
@@ -182,8 +183,11 @@ public class FileAssetSource implements CodeSource {
                     "//" + siteName(string(row, "host_inode")) + string(row, "parent_path")
                             + string(row, "asset_name"));
             for (final Version version : versionsOf(row)) {
-                pieces.add(CodePiece.of(object, FileAssetAPI.BINARY_FIELD, version, inode,
-                        string(row, "mod_user"), code, lockOf(row)));
+                pieces.add(content.isUnreadable()
+                        ? CodePiece.unreadable(object, FileAssetAPI.BINARY_FIELD, version, inode,
+                                string(row, "mod_user"), lockOf(row), content.unreadable())
+                        : CodePiece.of(object, FileAssetAPI.BINARY_FIELD, version, inode,
+                                string(row, "mod_user"), content.text(), lockOf(row)));
             }
         }
         return pieces;

@@ -3,9 +3,11 @@ package com.dotcms.content.index.migration.equivalence;
 import com.dotcms.content.index.migration.equivalence.Outcome.Equivalent;
 import com.dotcms.content.index.migration.equivalence.Outcome.NoEquivalent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Classifies every public member of the old Elasticsearch search-result types — the
@@ -60,6 +62,14 @@ public final class EquivalenceTable {
             + "rewrite it by hand.";
     private static final String AS_JSON = "The old value printed Elasticsearch JSON; the new one "
             + "prints something else, so templates that use it as JSON break silently.";
+
+    /**
+     * The uses under which a returned object behaves like the old one: reading a member of it,
+     * iterating it or assigning it to a variable that is then followed. Printing it, comparing it or
+     * passing it on exposes that it is a different type.
+     */
+    private static final Set<ValueUse> OBJECT_USES =
+            Collections.unmodifiableSet(EnumSet.of(ValueUse.MEMBER_ACCESS, ValueUse.ITERATE, ValueUse.ASSIGN));
 
     private static final EquivalenceTable STANDARD = new EquivalenceTable(standardEntries());
 
@@ -119,12 +129,12 @@ public final class EquivalenceTable {
                 Equivalent.forAllUses("contentObject.*", "Contentlet"), null));
 
         // ESSearchResults ($estool.esSearch)
-        rows.equivalent(ES_SEARCH_RESULTS, "iterator", "iterator", "Iterator");
+        rows.object(ES_SEARCH_RESULTS, "iterator", "iterator", "Iterator");
         rows.equivalent(ES_SEARCH_RESULTS, "size", "size", "int");
         rows.equivalent(ES_SEARCH_RESULTS, "isEmpty", "isEmpty", "boolean");
-        rows.equivalent(ES_SEARCH_RESULTS, "get", "get", "ContentMap");
+        rows.object(ES_SEARCH_RESULTS, "get", "get", "ContentMap");
         rows.equivalent(ES_SEARCH_RESULTS, "getTotalResults", "totalResults", "long");
-        rows.equivalent(ES_SEARCH_RESULTS, "getHits", "hits", "SearchHits");
+        rows.object(ES_SEARCH_RESULTS, "getHits", "hits", "SearchHits");
         // long against int: the same text, comparison and sum, but not the same object
         rows.add(entry(ES_SEARCH_RESULTS, "getCount", new Equivalent("hits.hits.size()", "int",
                 EnumSet.of(ValueUse.RENDER, ValueUse.COMPARE, ValueUse.ARITHMETIC)), null));
@@ -142,7 +152,7 @@ public final class EquivalenceTable {
         rows.none(ES_SEARCH_RESULTS, AS_JSON, null, "toString");
 
         // SearchResponse ($estool.esRaw)
-        rows.equivalent(SEARCH_RESPONSE, "getHits", "hits", "SearchHits");
+        rows.object(SEARCH_RESPONSE, "getHits", "hits", "SearchHits");
         rows.none(SEARCH_RESPONSE, "took prints a duration such as 12ms or 1.5s; the neutral "
                 + "response only has the milliseconds as a number.", GAPS_ISSUE, "getTook");
         rows.none(SEARCH_RESPONSE, SHARD_GAP, GAPS_ISSUE, "isTimedOut", "isTerminatedEarly",
@@ -157,8 +167,8 @@ public final class EquivalenceTable {
         rows.none(SEARCH_RESPONSE, AS_JSON, null, "toString");
 
         // SearchHits
-        rows.equivalent(SEARCH_HITS, "getAt", "hits.get", "SearchHit");
-        rows.equivalent(SEARCH_HITS, "getHits", "hits", "List<SearchHit>");
+        rows.object(SEARCH_HITS, "getAt", "hits.get", "SearchHit");
+        rows.object(SEARCH_HITS, "getHits", "hits", "List<SearchHit>");
         rows.none(SEARCH_HITS, "The old total printed \"12 hits\" and none of its members could be "
                 + "read from a template; the neutral total prints differently.", null, "getTotalHits");
         rows.none(SEARCH_HITS, "The neutral hits do not carry the maximum score yet.", GAPS_ISSUE,
@@ -291,6 +301,20 @@ public final class EquivalenceTable {
         private void equivalent(final String oldType, final String member, final String replacement,
                 final String newType) {
             list.add(entry(oldType, member, Equivalent.forAllUses(replacement, newType), null));
+        }
+
+        /**
+         * Adds a member that returns an object, equivalent only when the object is read further,
+         * iterated or assigned ({@link #OBJECT_USES}).
+         *
+         * @param oldType     fully qualified name of the old type
+         * @param member      the Java member name
+         * @param replacement the member path written instead
+         * @param newType     the simple name of the type the replacement returns
+         */
+        private void object(final String oldType, final String member, final String replacement,
+                final String newType) {
+            list.add(entry(oldType, member, new Equivalent(replacement, newType, OBJECT_USES), null));
         }
 
         /**

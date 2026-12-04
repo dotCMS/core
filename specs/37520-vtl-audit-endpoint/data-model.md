@@ -26,13 +26,14 @@ judged per piece (spec Assumptions).
 | `fingerprint` | String | SHA-256 of `code` (research R6) |
 | `code` | String | never logged |
 | `lock` | `LockInfo`, nullable | `lockedBy`, `lockedOn` (FR-004) |
+| `unreadable` | String, nullable | why a version's file was not read (over 2 MB, or storage failed); such a piece has no code and yields one `NOT_READABLE` finding |
 
 ### Finding
 | Field | Type | Notes |
 |---|---|---|
 | `piece` | ref to `CodePiece` (identity fields only, no code) | |
 | `line`, `column` | int | from token positions (research R9) |
-| `rule` | String | id of the `EquivalenceEntry` or of a fixed manual rule (`TO_STRING_AS_JSON`, `SUGGESTIONS`, `ESCAPES_FILE`, `REASSIGNED_VARIABLE`, `NOT_PARSEABLE`, `IN_COMMENT`) or `INCLUDE_NOT_RESOLVABLE` |
+| `rule` | String | id of the `EquivalenceEntry` or of a fixed manual rule (`TO_STRING_AS_JSON`, `SUGGESTIONS`, `ESCAPES_FILE`, `REASSIGNED_VARIABLE`, `NOT_PARSEABLE`, `IN_COMMENT`, `VALUE_USED_WHOLE`, `UNKNOWN_MEMBER`, `NOT_READABLE`) or `INCLUDE_NOT_RESOLVABLE` |
 | `classification` | enum | `AUTO_REWRITABLE`, `MANUAL`, `INFORMATIONAL`, `UNRESOLVED_INCLUDE` (an include whose path is computed at render time: always reported, counted only in the unresolvable-includes total, never as manual work) |
 | `reason` | String, nullable | for manual: the member and why it has no equivalent |
 | `severity` | enum | `HIGHEST` for `toString()` as JSON (FR-007), else `NORMAL` |

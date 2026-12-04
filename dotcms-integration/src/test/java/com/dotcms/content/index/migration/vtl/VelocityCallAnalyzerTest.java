@@ -264,10 +264,105 @@ public class VelocityCallAnalyzerTest {
         assertTrue(findings.toString(), findings.isEmpty());
     }
 
+    /**
+     * Given Scenario: a result, its hits, a hit or an item used as a whole value instead of through
+     * a member: passed to a tool, put in a map, rendered or compared with {@code ==}
+     * ExpectedResult: the call is manual, because the replacement is a different object, and the
+     * use is reported as {@link VtlRules#VALUE_USED_WHOLE} or as a manual member
+     */
+    @Test
+    public void testAnalyze_WhenResultUsedAsWholeValue_ShouldBeManual() {
+        for (final String code : List.of(
+                "#set($results = $estool.esSearch($q))\n$myTool.process($results)",
+                "#set($r = $estool.esRaw($q))\n#set($m = {\"hits\": $r.hits})",
+                "#set($results = $estool.esSearch($q))\n#foreach($item in $results)$item#end",
+                "#set($r = $estool.esRaw($q))\n$r.hits.hits",
+                "#set($results = $estool.esSearch($q))\n#if($results == $other)x#end")) {
+            final List<Finding> findings = analyzer.analyze(piece(code));
+            assertEquals(code, Classification.MANUAL, call(findings).classification());
+        }
+    }
+
+    /**
+     * Given Scenario: a result is only tested for presence ({@code #if($results)},
+     * {@code #if(!$r)}) and otherwise read through equivalent members
+     * ExpectedResult: still auto-rewritable; a presence test is not a whole-value use
+     */
+    @Test
+    public void testAnalyze_WhenResultOnlyTestedForPresence_ShouldStayAutoRewritable() {
+        for (final String code : List.of(
+                "#set($results = $estool.esSearch($q))\n"
+                        + "#if($results)#foreach($item in $results)$item.map.title#end#end",
+                "#set($r = $estool.esRaw($q))\n#if(!$r)none#end\n$r.hits.getAt(0).id")) {
+            final List<Finding> findings = analyzer.analyze(piece(code));
+            assertEquals(code + " " + findings, Classification.AUTO_REWRITABLE,
+                    call(findings).classification());
+        }
+    }
+
+    /**
+     * Given Scenario: a member the equivalence table does not know is read on a result, or a
+     * member other than an index is read on the hits array
+     * ExpectedResult: the call is manual and the member is reported as
+     * {@link VtlRules#UNKNOWN_MEMBER} (FR-008: any doubt makes the finding manual)
+     */
+    @Test
+    public void testAnalyze_WhenMemberNotInTable_ShouldBeManual() {
+        for (final String code : List.of(
+                "#set($r = $estool.esRaw($q))\n$r.hits.someUnknownMember",
+                "#set($r = $estool.esRaw($q))\n$r.hits.hits.length")) {
+            final List<Finding> findings = analyzer.analyze(piece(code));
+            assertEquals(code, Classification.MANUAL, call(findings).classification());
+            assertTrue(code + " " + findings, find(findings, VtlRules.UNKNOWN_MEMBER).isPresent());
+        }
+    }
+
+    /**
+     * Given Scenario: a {@code #foreach} loop variable or a macro parameter reuses the name of a
+     * variable that holds a result
+     * ExpectedResult: reported as {@link VtlRules#REASSIGNED_VARIABLE}, and the call is manual,
+     * because inside the loop or macro the name no longer means the result
+     */
+    @Test
+    public void testAnalyze_WhenLoopVariableOrMacroParameterShadowsResult_ShouldBeManual() {
+        for (final String code : List.of(
+                "#set($r = $estool.esRaw($q))\n#foreach($r in $list)$r.count#end",
+                "#set($r = $estool.esRaw($q))\n#macro(show $r)$r.count#end")) {
+            final List<Finding> findings = analyzer.analyze(piece(code));
+            assertTrue(code + " " + findings, find(findings, VtlRules.REASSIGNED_VARIABLE).isPresent());
+            assertEquals(code, Classification.MANUAL, call(findings).classification());
+        }
+    }
+
+    /**
+     * Given Scenario: a version whose file could not be read (larger than the limit)
+     * ExpectedResult: one manual {@link VtlRules#NOT_READABLE} finding that says why, instead of
+     * nothing
+     */
+    @Test
+    public void testAnalyze_WhenPieceUnreadable_ShouldReportNotReadable() {
+        final CodePiece unreadable = CodePiece.unreadable(
+                new ObjectRef(Store.FILE_ASSET, "fileAsset", "vtl-audit-unreadable", 1L, "//site/big.vtl"),
+                "fileAsset", CodePiece.Version.WORKING, "inode-1", "dotcms.org.1", null,
+                "The file is larger than 2 MB.");
+
+        final Finding finding = only(analyzer.analyze(unreadable), VtlRules.NOT_READABLE);
+
+        assertEquals(Classification.MANUAL, finding.classification());
+        assertEquals("The file is larger than 2 MB.", finding.reason());
+    }
+
+    private static Finding call(final List<Finding> findings) {
+        return findings.stream()
+                .filter(f -> VtlRules.ES_RAW_CALL.equals(f.rule()) || VtlRules.ES_SEARCH_CALL.equals(f.rule()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no call finding in " + findings));
+    }
+
     private static CodePiece piece(final String code) {
         return new CodePiece(
                 new ObjectRef(Store.DB_TEMPLATE, "template", "vtl-audit-analyzer-test", null, "Analyzer test"),
-                "body", CodePiece.Version.WORKING, "inode-1", "dotcms.org.1", "fingerprint", code, null);
+                "body", CodePiece.Version.WORKING, "inode-1", "dotcms.org.1", "fingerprint", code, null, null);
     }
 
     private static Optional<Finding> find(final List<Finding> findings, final String rule) {

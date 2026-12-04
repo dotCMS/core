@@ -140,7 +140,8 @@ public class DotAssetSource implements CodeSource {
      * @param identifier    the content identifier
      * @param explicitField the binary field to read, or {@code null} for the default one
      * @param fileName      which file names to read; checked before any bytes are read
-     * @return the pieces, one per language and version
+     * @return the pieces, one per language and version; a file that exists but cannot be read
+     *         becomes an unreadable piece so the report says it was not audited
      * @throws DotDataException when the database cannot be read
      */
     private List<CodePiece> read(final String identifier, final String explicitField,
@@ -151,16 +152,19 @@ public class DotAssetSource implements CodeSource {
                 .loadObjectResults()) {
             final String field = explicitField != null ? explicitField : defaultField(row);
             final String inode = string(row, "inode");
-            final String code = binaries.read(inode, field, fileName);
-            if (code == null || code.isBlank()) {
+            final BinaryReader.Content content = binaries.read(inode, field, fileName);
+            if (!content.hasText() && !content.isUnreadable()) {
                 continue;
             }
             final ObjectRef object = new ObjectRef(Store.DOT_ASSET, "dotAsset", identifier,
                     Long.valueOf(string(row, "lang")),
                     string(row, "title").isBlank() ? identifier : string(row, "title"));
             for (final Version version : versionsOf(row)) {
-                pieces.add(CodePiece.of(object, field, version, inode, string(row, "mod_user"),
-                        code, lockOf(row)));
+                pieces.add(content.isUnreadable()
+                        ? CodePiece.unreadable(object, field, version, inode, string(row, "mod_user"),
+                                lockOf(row), content.unreadable())
+                        : CodePiece.of(object, field, version, inode, string(row, "mod_user"),
+                                content.text(), lockOf(row)));
             }
         }
         return pieces;

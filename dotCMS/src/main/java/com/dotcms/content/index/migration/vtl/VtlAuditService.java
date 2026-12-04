@@ -21,6 +21,7 @@ import com.dotcms.content.index.migration.vtl.source.DotAssetSource;
 import com.dotcms.content.index.migration.vtl.source.FileAssetSource;
 import com.dotcms.content.index.migration.vtl.source.TemplateSource;
 import com.dotcms.content.index.migration.vtl.source.WorkflowStepSource;
+import com.google.common.annotations.VisibleForTesting;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.util.SecurityLogger;
@@ -128,7 +129,10 @@ public class VtlAuditService {
     }
 
     /**
-     * Counts how often each member with no equivalent is used, most used first.
+     * Counts how often each member with no equivalent is used, most used first. Members are named
+     * the way a template writes them ({@code maxScore}, not {@code getMaxScore}). Suggestions and
+     * {@code toString} are reported under their fixed rules ({@link VtlRules#SUGGESTIONS},
+     * {@link VtlRules#TO_STRING_AS_JSON}), so they are not counted here.
      *
      * @param findings the findings reported
      * @return one entry per member with no equivalent that is used at least once
@@ -144,12 +148,25 @@ public class VtlAuditService {
             final String type = simpleName(entry.oldType());
             final long uses = byRule.getOrDefault(VtlRules.member(type, entry.member()), 0L);
             if (uses > 0) {
-                usage.add(new NoEquivalentUsage(type, entry.member(), (int) uses, entry.trackedIn()));
+                usage.add(new NoEquivalentUsage(type, velocityName(entry), (int) uses, entry.trackedIn()));
             }
         }
         usage.sort(Comparator.comparingInt(NoEquivalentUsage::findings).reversed()
                 .thenComparing(NoEquivalentUsage::type).thenComparing(NoEquivalentUsage::member));
         return List.copyOf(usage);
+    }
+
+    /**
+     * The name a template writes for a member: the property form of a getter ({@code maxScore} for
+     * {@code getMaxScore}, {@code timedOut} for {@code isTimedOut}), or the method name otherwise.
+     *
+     * @param entry a table entry
+     * @return the member's Velocity name, without parentheses
+     */
+    private static String velocityName(final EquivalenceEntry entry) {
+        final List<String> forms = entry.velocityForms();
+        final String first = forms.isEmpty() ? entry.member() : forms.get(0);
+        return first.endsWith("()") ? first.substring(0, first.length() - 2) : first;
     }
 
     /**
@@ -357,19 +374,28 @@ public class VtlAuditService {
     }
 
     /**
-     * Merges the findings of the draft and published versions of one part. A finding present in
-     * both at the same place affects both. A finding only in the published version is "converted,
-     * publish pending" when the draft no longer has any finding of that rule (FR-003a); otherwise
-     * the draft still has it somewhere else and it stays open.
+     * Merges the findings of the draft and published versions of one part. Findings are matched by
+     * rule, reason and their order among findings of the same rule and reason, not by line and
+     * column, so an edit that only moves code does not split one finding into two. A finding in
+     * both versions affects both and keeps the draft's position. A finding only in the published
+     * version is "converted, publish pending" when the draft no longer has any finding of that rule
+     * (FR-003a); otherwise the draft still has it somewhere else and it stays open.
+     *
+     * @param part the findings of every version of one part of one object
+     * @return the merged findings
      */
-    private static List<Finding> mergeVersions(final List<Finding> part) {
+    @VisibleForTesting
+    static List<Finding> mergeVersions(final List<Finding> part) {
         final Map<String, Finding> working = new LinkedHashMap<>();
         final Map<String, Finding> live = new LinkedHashMap<>();
         final List<Finding> merged = new ArrayList<>();
-        for (final Finding finding : part) {
+        final Map<String, Integer> workingSeen = new HashMap<>();
+        final Map<String, Integer> liveSeen = new HashMap<>();
+        for (final Finding finding : part.stream().sorted(Comparator.comparingInt(Finding::line)
+                .thenComparingInt(Finding::column)).toList()) {
             switch (finding.affects()) {
-                case WORKING -> working.putIfAbsent(place(finding), finding);
-                case LIVE -> live.putIfAbsent(place(finding), finding);
+                case WORKING -> working.put(occurrence(finding, workingSeen), finding);
+                case LIVE -> live.put(occurrence(finding, liveSeen), finding);
                 case BOTH -> merged.add(finding);
             }
         }
@@ -392,12 +418,18 @@ public class VtlAuditService {
     }
 
     /**
+     * The key that matches the same finding across versions: what it says and which occurrence of
+     * that it is, in source order.
+     *
      * @param finding a finding
-     * @return where it is and what it says, to match the same finding across versions
+     * @param seen    how many findings with each rule and reason this version has had so far;
+     *                updated
+     * @return the rule, the reason and the occurrence number
      */
-    private static String place(final Finding finding) {
-        return finding.rule() + "|" + finding.line() + "|" + finding.column() + "|"
-                + Objects.toString(finding.reason(), "");
+    private static String occurrence(final Finding finding, final Map<String, Integer> seen) {
+        final String what = finding.rule() + "|" + Objects.toString(finding.reason(), "");
+        final int index = seen.merge(what, 1, Integer::sum) - 1;
+        return what + "|" + index;
     }
 
     /**

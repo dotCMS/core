@@ -13,6 +13,7 @@ import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotmarketing.util.Logger;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -97,6 +98,13 @@ public class VelocityCallAnalyzer {
     private static final Set<String> SUGGESTION_MEMBERS =
             Set.of(ES_SEARCH_RESULTS + "#getSuggestions", SEARCH_RESPONSE + "#getSuggest");
 
+    /**
+     * Uses of a followed value as a whole that would expose that the replacement is a different
+     * type. Member access, iteration and assignment are followed instead.
+     */
+    private static final Set<ValueUse> WHOLE_VALUE_USES =
+            EnumSet.of(ValueUse.RENDER, ValueUse.ARGUMENT, ValueUse.ARITHMETIC, ValueUse.COMPARE);
+
     private static final Pattern CALL_TEXT = Pattern.compile("\\$!?\\{?estool}?\\.(esSearch|esRaw)\\b");
     /** Unparsed blocks first, so a comment marker inside one is not taken as a comment. */
     private static final Pattern COMMENT = Pattern.compile("(?s)#\\[\\[.*?]]#|#\\*.*?\\*#|##[^\\n]*");
@@ -128,6 +136,11 @@ public class VelocityCallAnalyzer {
      * @return every finding in the piece, in source order
      */
     public List<Finding> analyze(final CodePiece piece) {
+        if (piece.unreadable() != null) {
+            // the version was not read, so say so instead of leaving it out of the report
+            return List.of(new Walk(piece).finding(1, 1, VtlRules.NOT_READABLE, Classification.MANUAL,
+                    Severity.NORMAL, piece.unreadable()));
+        }
         final String code = piece.code();
         if (code == null || !MENTIONS_CALL.matcher(code).find()) {
             return List.of();
@@ -274,6 +287,12 @@ public class VelocityCallAnalyzer {
                     asJson(call, first, lineOffset, colOffset);
                     return new Resolved(null, call);
                 }
+                if (type != null && WHOLE_VALUE_USES.contains(use) && !isPresenceTest(reference)
+                        && !isMacroArgument(reference)) {
+                    final String written = next == 1 ? TOOL + "." + name(segments.get(0)) + "(...)" : root;
+                    wholeValue(call, written, use, first, lineOffset, colOffset);
+                    return new Resolved(null, call);
+                }
                 return new Resolved(type, call);
             }
 
@@ -293,7 +312,12 @@ public class VelocityCallAnalyzer {
                     continue;
                 }
                 if (HIT_ARRAY.equals(type)) {
-                    type = "get".equals(written) ? SEARCH_HIT : null;
+                    if ("get".equals(written)) {
+                        type = SEARCH_HIT;
+                    } else {
+                        unknownMember(call, "hits array", written, token, lineOffset, colOffset);
+                        type = null;
+                    }
                     continue;
                 }
                 if ("toString".equals(written) && isMethod
@@ -304,6 +328,7 @@ public class VelocityCallAnalyzer {
                 }
                 final EquivalenceEntry entry = lookup(type, written);
                 if (entry == null) {
+                    unknownMember(call, simpleName(type), written, token, lineOffset, colOffset);
                     type = null;
                     continue;
                 }
@@ -339,6 +364,47 @@ public class VelocityCallAnalyzer {
                     VtlRules.member(simpleName(type), member),
                     equivalent ? Classification.AUTO_REWRITABLE : Classification.MANUAL,
                     Severity.NORMAL, reason));
+        }
+
+        /**
+         * A followed value is used whole — passed on, compared or used in arithmetic, or printed when
+         * it is not the result itself — instead of through one of its members. The replacement is a
+         * different type, so the call is manual.
+         *
+         * @param call       the call the value comes from
+         * @param variable   the variable or call as written, for the reason
+         * @param use        how the value is used
+         * @param token      where it is used
+         * @param lineOffset lines to add to token positions
+         * @param colOffset  columns to add on the first line
+         */
+        private void wholeValue(final Call call, final String variable, final ValueUse use,
+                final Token token, final int lineOffset, final int colOffset) {
+            final String how = use.name().toLowerCase().replace('_', ' ');
+            call.issues.add("$" + variable + " is used as a whole value (" + how + ")");
+            findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
+                    VtlRules.VALUE_USED_WHOLE, Classification.MANUAL, Severity.NORMAL,
+                    "$" + variable + " is used as a whole value (" + how + "); the new result is a "
+                            + "different type, so this use cannot be rewritten safely."));
+        }
+
+        /**
+         * A member the equivalence table does not know is read on a followed value, so it cannot be
+         * judged and the call is manual (FR-008).
+         *
+         * @param call       the call the value comes from
+         * @param typeName   the simple name of the type the member is read on
+         * @param written    the member as written
+         * @param token      where it is read
+         * @param lineOffset lines to add to token positions
+         * @param colOffset  columns to add on the first line
+         */
+        private void unknownMember(final Call call, final String typeName, final String written,
+                final Token token, final int lineOffset, final int colOffset) {
+            call.issues.add(written + ": not a known member of " + typeName);
+            findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
+                    VtlRules.UNKNOWN_MEMBER, Classification.MANUAL, Severity.NORMAL,
+                    written + " is not a known member of " + typeName + "; review it by hand."));
         }
 
         /** The result itself is printed or turned into a string: silent and the riskiest case. */
@@ -400,6 +466,10 @@ public class VelocityCallAnalyzer {
                 children(directive, lineOffset, colOffset);
                 return;
             }
+            if ("macro".equals(name)) {
+                macro(directive, lineOffset, colOffset);
+                return;
+            }
             if (isMacroCall(name)) {
                 for (int i = 0; i < directive.jjtGetNumChildren(); i++) {
                     final Node argument = directive.jjtGetChild(i);
@@ -449,13 +519,21 @@ public class VelocityCallAnalyzer {
                 itemType = SEARCH_HIT;
             }
             final Resolved previous = variable == null ? null : bindings.get(variable);
+            final boolean shadows = itemType == null && previous != null && previous.call() != null;
             if (variable != null && itemType != null) {
                 bindings.put(variable, new Resolved(itemType, collection.call()));
+            } else if (shadows) {
+                // inside the loop the name holds something else, so its uses are not the result's
+                shadowed(previous.call(), variable, "#foreach",
+                        ((SimpleNode) directive.jjtGetChild(0)).getFirstToken(), lineOffset, colOffset);
+                bindings.remove(variable);
             }
             for (int i = 3; i < directive.jjtGetNumChildren(); i++) {
                 walk(directive.jjtGetChild(i), lineOffset, colOffset);
             }
-            if (variable != null && itemType != null) {
+            if (shadows) {
+                bindings.put(variable, previous);
+            } else if (variable != null && itemType != null) {
                 // the loop variable goes out of scope with the loop
                 if (previous == null) {
                     bindings.remove(variable);
@@ -463,6 +541,58 @@ public class VelocityCallAnalyzer {
                     bindings.put(variable, previous);
                 }
             }
+        }
+
+        /**
+         * A {@code #macro} definition: a parameter named like a variable that holds a result hides
+         * that result inside the macro body, so the body is read without those bindings and the
+         * parameter is reported.
+         *
+         * @param directive  the {@code #macro} directive
+         * @param lineOffset lines to add to token positions
+         * @param colOffset  columns to add on the first line
+         */
+        private void macro(final ASTDirective directive, final int lineOffset, final int colOffset) {
+            final Map<String, Resolved> hidden = new HashMap<>();
+            for (int i = 0; i < directive.jjtGetNumChildren(); i++) {
+                final Node child = directive.jjtGetChild(i);
+                if (!(child instanceof ASTReference parameter)) {
+                    continue;
+                }
+                final String variable = rootOf(parameter.getFirstToken());
+                final Resolved bound = variable == null ? null : bindings.get(variable);
+                if (bound != null && bound.call() != null && !hidden.containsKey(variable)) {
+                    shadowed(bound.call(), variable, "#macro", parameter.getFirstToken(), lineOffset, colOffset);
+                    hidden.put(variable, bindings.remove(variable));
+                }
+            }
+            for (int i = 0; i < directive.jjtGetNumChildren(); i++) {
+                final Node child = directive.jjtGetChild(i);
+                // parameters are names, not reads of a value
+                if (!(child instanceof ASTReference)) {
+                    walk(child, lineOffset, colOffset);
+                }
+            }
+            bindings.putAll(hidden);
+        }
+
+        /**
+         * Reports a loop variable or macro parameter that reuses the name of a variable holding a
+         * result, which makes that result's call manual.
+         *
+         * @param call       the call whose variable is hidden
+         * @param variable   the variable name
+         * @param where      the directive that hides it
+         * @param token      where it is hidden
+         * @param lineOffset lines to add to token positions
+         * @param colOffset  columns to add on the first line
+         */
+        private void shadowed(final Call call, final String variable, final String where,
+                final Token token, final int lineOffset, final int colOffset) {
+            call.issues.add("$" + variable + " is reused as a " + where + " variable, so its uses cannot be followed");
+            findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
+                    VtlRules.REASSIGNED_VARIABLE, Classification.MANUAL, Severity.NORMAL,
+                    "$" + variable + " holds a search result and is reused as a " + where + " variable."));
         }
 
         /**
@@ -634,6 +764,38 @@ public class VelocityCallAnalyzer {
     private static boolean isMacroCall(final String name) {
         return name != null && (name.startsWith("@")
                 || VelocityUtil.getEngine().getRuntimeServices().getDirective(name) == null);
+    }
+
+    /**
+     * Whether a reference only tests that a value is present: the whole condition of an
+     * {@code #if}/{@code #elseif}, the operand of {@code !}, or one side of {@code &&}/{@code ||}.
+     * Any non-null object passes such a test, so the replacement behaves the same.
+     *
+     * @param reference the reference
+     * @return {@code true} for a presence test
+     */
+    private static boolean isPresenceTest(final Node reference) {
+        final Node parent = reference.jjtGetParent();
+        if (parent instanceof ASTNotNode || parent instanceof ASTAndNode || parent instanceof ASTOrNode) {
+            return true;
+        }
+        if (parent instanceof ASTExpression) {
+            final Node grandParent = parent.jjtGetParent();
+            return grandParent instanceof ASTIfStatement || grandParent instanceof ASTElseIfStatement;
+        }
+        return false;
+    }
+
+    /**
+     * Whether a reference is an argument of a directive, such as a macro call. The directive
+     * reports a result passed to it as {@link VtlRules#ESCAPES_FILE}, so it is not also reported as
+     * a whole-value use.
+     *
+     * @param reference the reference
+     * @return {@code true} when its parent is a directive
+     */
+    private static boolean isMacroArgument(final Node reference) {
+        return reference.jjtGetParent() instanceof ASTDirective;
     }
 
     /**

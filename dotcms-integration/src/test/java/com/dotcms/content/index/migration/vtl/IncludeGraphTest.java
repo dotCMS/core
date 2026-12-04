@@ -91,6 +91,6 @@ public class IncludeGraphTest {
     private static CodePiece piece(final String code) {
         return new CodePiece(
                 new ObjectRef(Store.DB_TEMPLATE, "template", "vtl-audit-include-test", null, "Include test"),
-                "body", CodePiece.Version.WORKING, "inode-1", "dotcms.org.1", "fingerprint", code, null);
+                "body", CodePiece.Version.WORKING, "inode-1", "dotcms.org.1", "fingerprint", code, null, null);
     }
 }

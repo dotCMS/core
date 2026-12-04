@@ -19,19 +19,40 @@ import org.junit.Test;
  */
 public class EquivalenceTableRowsTest {
 
+    /** The uses under which a returned object behaves the same as its neutral counterpart. */
+    private static final EnumSet<ValueUse> OBJECT_USES =
+            EnumSet.of(ValueUse.MEMBER_ACCESS, ValueUse.ITERATE, ValueUse.ASSIGN);
+
     private final EquivalenceTable table = EquivalenceTable.standard();
 
     /**
      * Method to test: {@link EquivalenceTable#find(String, String)}
      * Given Scenario: {@code $r.hits.getAt(n)} on an {@code esRaw} response
-     * ExpectedResult: rewritten to {@code $r.hits.hits.get(n)}, valid for every use
+     * ExpectedResult: rewritten to {@code $r.hits.hits.get(n)}, valid only where the hit is read
+     * further, iterated or assigned
      */
     @Test
     public void testFind_WhenGetAt_ShouldMapToHitsGet() {
         final Equivalent outcome = equivalent(SearchHits.class, "getAt");
 
         assertEquals("hits.get", outcome.replacement());
-        assertEquals(EnumSet.allOf(ValueUse.class), outcome.allowedUses());
+        assertEquals(OBJECT_USES, outcome.allowedUses());
+    }
+
+    /**
+     * Method to test: {@link EquivalenceTable#find(String, String)}
+     * Given Scenario: members that return an object whose neutral counterpart is a different type,
+     * so printing it, comparing it or passing it on would not behave the same
+     * ExpectedResult: each is equivalent only for member access, iteration and assignment
+     */
+    @Test
+    public void testFind_WhenMemberReturnsObject_ShouldAllowOnlyMemberAccessIterateAssign() {
+        assertEquals(OBJECT_USES, equivalent(ESSearchResults.class, "get").allowedUses());
+        assertEquals(OBJECT_USES, equivalent(ESSearchResults.class, "getHits").allowedUses());
+        assertEquals(OBJECT_USES, equivalent(ESSearchResults.class, "iterator").allowedUses());
+        assertEquals(OBJECT_USES, equivalent(SearchResponse.class, "getHits").allowedUses());
+        assertEquals(OBJECT_USES, equivalent(SearchHits.class, "getAt").allowedUses());
+        assertEquals(OBJECT_USES, equivalent(SearchHits.class, "getHits").allowedUses());
     }
 
     /**

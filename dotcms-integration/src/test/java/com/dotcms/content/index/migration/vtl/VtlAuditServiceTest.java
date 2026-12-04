@@ -127,6 +127,8 @@ public class VtlAuditServiceTest extends BaseWorkflowIntegrationTest {
     private static Contentlet convertedVtl;
     private static Contentlet migratedVtl;
     private static Contentlet apiVtl;
+    private static Contentlet bigVtl;
+    private static Contentlet latin1Vtl;
     private static final List<Contentlet> fileContainerFiles = new ArrayList<>();
 
     private static Contentlet dotAsset;
@@ -454,19 +456,88 @@ public class VtlAuditServiceTest extends BaseWorkflowIntegrationTest {
         assertTrue(filter(lockedOnly, container.getIdentifier()).isEmpty());
     }
 
+    // ---------------------------------------------------------------- unreadable files (FR-001c)
+
+    /**
+     * Method to test: {@link VtlAuditService#audit(AuditRequest, User)}
+     * Given Scenario: a {@code .vtl} file larger than the reader's limit
+     * ExpectedResult: reported as a manual {@link VtlRules#NOT_READABLE} finding, so the operator
+     * knows it was not audited, instead of being left out of the report
+     */
+    @Test
+    public void testAudit_WhenFileTooLarge_ShouldReportNotReadable() {
+        final List<Finding> findings = findingsFor(bigVtl.getIdentifier());
+
+        final Finding notReadable = findings.stream()
+                .filter(f -> VtlRules.NOT_READABLE.equals(f.rule()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no NOT_READABLE finding in " + findings));
+        assertEquals(Classification.MANUAL, notReadable.classification());
+        assertFalse("no code in the reason", notReadable.reason().contains("estool"));
+    }
+
+    /**
+     * Method to test: {@link VtlAuditService#audit(AuditRequest, User)}
+     * Given Scenario: a {@code .vtl} file saved as ISO-8859-1 with an accented character
+     * ExpectedResult: still read and audited; the call in it is reported
+     */
+    @Test
+    public void testAudit_WhenFileNotUtf8_ShouldStillReportItsCalls() {
+        final List<Finding> findings = findingsFor(latin1Vtl.getIdentifier());
+
+        assertTrue(findings.toString(),
+                findings.stream().anyMatch(f -> VtlRules.ES_RAW_CALL.equals(f.rule())));
+    }
+
+    // ---------------------------------------------------------------- versions (FR-003a)
+
+    /**
+     * Method to test: {@link VtlAuditService#mergeVersions(List)}
+     * Given Scenario: the same unconverted call is on line 2 of the published version and, after an
+     * edit above it, on line 3 of the draft
+     * ExpectedResult: one finding that affects both versions, not two open findings
+     */
+    @Test
+    public void testMergeVersions_WhenCallMovedInDraft_ShouldReportItOnceForBoth() {
+        final List<Finding> merged = VtlAuditService.mergeVersions(List.of(
+                callFinding(Affects.WORKING, 3), callFinding(Affects.LIVE, 2)));
+
+        assertEquals(merged.toString(), 1, merged.size());
+        assertEquals(Affects.BOTH, merged.get(0).affects());
+        assertEquals(Status.OPEN, merged.get(0).status());
+    }
+
+    /**
+     * Method to test: {@link VtlAuditService#mergeVersions(List)}
+     * Given Scenario: the published version has two calls of a rule; the draft kept one of them
+     * ExpectedResult: one finding for both versions and one for the published version only, still
+     * open because the draft has the rule elsewhere
+     */
+    @Test
+    public void testMergeVersions_WhenDraftRemovedOneOfTwoCalls_ShouldKeepTheOtherOnLive() {
+        final List<Finding> merged = VtlAuditService.mergeVersions(List.of(
+                callFinding(Affects.WORKING, 4), callFinding(Affects.LIVE, 2), callFinding(Affects.LIVE, 5)));
+
+        assertEquals(merged.toString(), 2, merged.size());
+        assertEquals(1, merged.stream().filter(f -> f.affects() == Affects.BOTH).count());
+        assertEquals(1, merged.stream()
+                .filter(f -> f.affects() == Affects.LIVE && f.status() == Status.OPEN).count());
+    }
+
     // ---------------------------------------------------------------- totals (FR-007a)
 
     /**
      * Method to test: {@link VtlAuditService#audit(AuditRequest, User)}
      * Given Scenario: the fixture reads {@code maxScore}, which has no equivalent
-     * ExpectedResult: the report counts its uses and names the issue that tracks the gap
+     * ExpectedResult: the report counts its uses under the name a template writes
+     * ({@code maxScore}, not the Java getter) and names the issue that tracks the gap
      */
     @Test
     public void testAudit_WhenMemberWithoutEquivalent_ShouldCountItsUses() {
         final AuditReport.NoEquivalentUsage maxScore = report().noEquivalentUsage().stream()
-                .filter(u -> "getMaxScore".equals(u.member()))
+                .filter(u -> "maxScore".equals(u.member()))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("no usage entry for getMaxScore"));
+                .orElseThrow(() -> new AssertionError("no usage entry for maxScore"));
 
         assertTrue(maxScore.findings() >= 1);
         assertEquals("#38766", maxScore.trackedIn());
@@ -565,6 +636,13 @@ public class VtlAuditServiceTest extends BaseWorkflowIntegrationTest {
         final Contentlet draft = ContentletDataGen.checkout(convertedVtl);
         draft.setProperty(FileAssetAPI.BINARY_FIELD, file("converted.vtl", MIGRATED));
         ContentletDataGen.checkin(draft);
+
+        // larger than the reader's limit, with a call at the top that must not be lost silently
+        bigVtl = publishedFile(shared, "big.vtl", RAW + "\n" + "x".repeat(2 * 1024 * 1024 + 10));
+        // saved as ISO-8859-1, as an editor may do; the accented byte is not valid UTF-8
+        latin1Vtl = ContentletDataGen.publish(new FileAssetDataGen(shared,
+                bytesFile("latin1.vtl", (RAW + "\n<p>Espa\u00f1ol</p>").getBytes(StandardCharsets.ISO_8859_1)))
+                .nextPersisted());
 
         final Folder api = folder("/application/apivtl/vtlaudit" + RUN + "/");
         apiVtl = publishedFile(api, "get.vtl", RAW_AND_COMMENT);
@@ -671,6 +749,12 @@ public class VtlAuditServiceTest extends BaseWorkflowIntegrationTest {
         return findings.stream().map(Finding::part).collect(Collectors.toSet());
     }
 
+    private static Finding callFinding(final Affects affects, final int line) {
+        return new Finding(Store.DB_TEMPLATE, "template", "vtl-audit-merge", null, "Merge", "body",
+                line, 1, VtlRules.ES_RAW_CALL, Classification.AUTO_REWRITABLE, Severity.NORMAL, affects,
+                Status.OPEN, null, null, List.of(), null);
+    }
+
     private static String sitePath(final String path) {
         return "//" + site.getHostname() + path;
     }
@@ -682,6 +766,12 @@ public class VtlAuditServiceTest extends BaseWorkflowIntegrationTest {
     private static File file(final String name, final String code) throws Exception {
         final File file = Files.createTempDirectory("vtlaudit").resolve(name).toFile();
         Files.writeString(file.toPath(), code, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private static File bytesFile(final String name, final byte[] bytes) throws Exception {
+        final File file = Files.createTempDirectory("vtlaudit").resolve(name).toFile();
+        Files.write(file.toPath(), bytes);
         return file;
     }
 

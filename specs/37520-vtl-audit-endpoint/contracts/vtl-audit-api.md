@@ -46,6 +46,11 @@ time; always returned, counted in `totals.unresolvableIncludes` and in no other 
 `status` is `OPEN` or `CONVERTED_PUBLISH_PENDING` (FR-003a). Code is never included in the audit
 report, only locations.
 
+`noEquivalentUsage.member` is the name a template writes: the property form of a getter
+(`maxScore`, `timedOut`), never the Java getter (`getMaxScore`). Suggestions and `toString` are not
+listed there: their uses are reported and counted under their fixed rules, `SUGGESTIONS` and
+`TO_STRING_AS_JSON`.
+
 ## Ships after #38766
 
 ### `POST /vtl-audit/_apply`

@@ -103,9 +103,11 @@ public class ESContentTool implements ViewTool {
 	/**
 	 * @deprecated Use {@link #search(String)} for vendor-neutral access.
 	 *             This method returns Elasticsearch-specific types and will be removed in a future release.
-	 *             {@code $results.hits}, {@code $results.aggregations} and {@code $results.response}
-	 *             continue to resolve on {@link ContentSearchResults}. What changes is
-	 *             {@code $item.map.fieldName}, which no longer resolves: this method returned
+	 *             {@code $results.hits} continues to resolve on {@link ContentSearchResults}, now
+	 *             as vendor-neutral hits. {@code $results.aggregations} and
+	 *             {@code $results.response} also resolve, but they return different types with a
+	 *             different shape, so templates that read into them must be rewritten by hand.
+	 *             {@code $item.map.fieldName} no longer resolves at all: this method returned
 	 *             contentlets, while {@link #search(String)} returns {@code ContentMap} objects.
 	 *             The old expression yields nothing and does not error. Replace it with
 	 *             {@code $item.contentObject.map.fieldName}, which reads the same stored value as
