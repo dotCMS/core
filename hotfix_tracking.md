@@ -196,3 +196,4 @@ Release-25.07.10 LTS
 190. https://github.com/dotCMS/private-issues/issues/899 : Velocity $sql: dataSource guard only matches the literal "default", so any other JNDI name skips it, including the dotCMS pool alias (6.5 Medium) #38445 #899
 191. https://github.com/dotCMS/private-issues/issues/1047 : Legacy content editor writes the content title and content type name unencoded into a JavaScript string (edit_contentlet.jsp) #38464 #1047
 192. https://github.com/dotCMS/private-issues/issues/1121 : GET /api/v1/page/search: an unescaped path value lets any logged-in user add size, from and aggregations to the index request #38658 #1121
+193. https://github.com/dotCMS/private-issues/issues/904 : DWR FieldVariableAjax / FieldAPIImpl: any back-end user can read, create, overwrite and delete field variables of any content type field (6.3 Medium) #38558 #904

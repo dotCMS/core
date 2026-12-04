@@ -13,6 +13,7 @@ import org.junit.platform.suite.api.Suite;
 @Suite
 @SelectClasses({
         JobQueueManagerAPICDITest.class,
+        com.dotmarketing.portlets.structure.business.LegacyFieldAPIFieldVariableTest.class,
         PostgresJobQueueIntegrationTest.class,
         JobQueueManagerAPIIntegrationTest.class,
         JobQueueHelperIntegrationTest.class,
@@ -22,7 +23,8 @@ import org.junit.platform.suite.api.Suite;
     com.dotmarketing.factories.PublishAssetPermissionIT.class,
     com.dotmarketing.portlets.links.action.PublishLinksActionIT.class,
     com.dotmarketing.portal.struts.PublishWebAssetActionIT.class,
-    com.dotcms.rendering.velocity.viewtools.DotCMSMacroWebAPIGalleryTest.class
+    com.dotcms.rendering.velocity.viewtools.DotCMSMacroWebAPIGalleryTest.class,
+    com.dotcms.rest.api.v1.contenttype.FieldVariableResourceDeleteTest.class
 })
 public class Junit5Suite1 {
 
