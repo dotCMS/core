@@ -141,7 +141,9 @@ values, and documents are never skipped to stay under the bound. Documents witho
 all share the same empty sort values, so they are kept out of the walk (`must_not exists`) and handled
 once, at the start of the reverse step: a `_count` gives how many there are, up to one window of them is
 reported as `EXTRA` (they cannot belong to any database row), and the response states the total when
-there are more. Then **one** database query
+there are more. That window is one block, never split across calls (nothing in it can be resumed from):
+a call with fewer rows left than the block ends before it and the next call reports it whole, and a
+`limit` below the block fails with 400 naming the smallest `limit` that holds it. Then **one** database query
 for those keys, taken from each document's `_id` (original case, exact primary-key match). The `_id` is
 split anchored on the document's own fields — the identifier is the first `length(identifier_dotraw)`
 characters, then `_`, the `languageid` (as many characters as its decimal digits), `_`, and the rest is
@@ -297,6 +299,8 @@ document.
   the values; it never skips documents.
 - More than one window of documents without `identifier_dotraw`: the first window of them is reported as
   `EXTRA` and the response states the total.
+- Fewer rows left in a call than the documents without `identifier_dotraw` to report: the call ends before
+  them and the next call reports them all; a `limit` smaller than them (up to one window) answers 400.
 - Phase 1: documents lost by a failed OpenSearch shadow write come back with `journal = none`, and the
   response says that is expected in that phase.
 - `limit` above 1000 or below 1, a malformed cursor or an unknown `index`: 400.
@@ -516,8 +520,9 @@ drifting rows" parameter: the readiness count gap is a net difference (`MISSING 
   whole call, so it holds a read lock on `contentlet_version_info`, `identifier` and
   `dist_reindex_journal` until the call ends. A concurrent `ALTER TABLE` on one of them (e.g. a startup
   task on another node during a rolling upgrade) waits, and later reads and writes of that table queue
-  behind it — content saves included — for at most the per-call deadline (FR-037: 10 s by default, never
-  more than 30 s). Only operations that need the table exclusively (`ALTER TABLE`, `DROP`, `TRUNCATE`,
+  behind it — content saves included — for at most the per-call deadline plus one statement limit
+  (FR-037: about 15 s with the defaults, never more than 60 s, since the deadline is capped at 30 s and the
+  statement limit at the deadline). Only operations that need the table exclusively (`ALTER TABLE`, `DROP`, `TRUNCATE`,
   `VACUUM FULL`, a non-concurrent `REINDEX`) conflict with drift's reads; ordinary reads and writes never
   wait on it. Accepted and to be
   documented in the migration guide; the alternative (short per-step transactions under a session-level
