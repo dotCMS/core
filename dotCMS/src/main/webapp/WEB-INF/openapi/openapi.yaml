@@ -13804,7 +13804,7 @@ paths:
       description: "Same as the path variant, for jobs whose group or name holds characters\
         \ a URL path cannot carry. Removes a Quartz scheduler job (and all associated\
         \ triggers) by its group and name. Returns 400 if either parameter is missing\
-        \ or empty, and 404 if no matching job exists in the scheduler."
+        \ or the empty string, and 404 if no matching job exists in the scheduler."
       operationId: deleteSystemJobByQuery
       parameters:
       - description: Quartz job group name
@@ -13829,7 +13829,7 @@ paths:
         "400":
           content:
             application/json: {}
-          description: The group or name parameter is missing or empty
+          description: The group or name parameter is missing or the empty string
         "401":
           content:
             application/json: {}

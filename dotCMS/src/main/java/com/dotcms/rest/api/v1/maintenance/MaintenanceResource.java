@@ -1815,14 +1815,17 @@ public class MaintenanceResource implements Serializable {
             @Parameter(description = "Quartz job name", required = true)
             @PathParam("name") final String name) {
 
-        return removeSystemJob(request, response, group, name);
+        final User user = assertBackendUser(request, response).getUser();
+        return removeSystemJob(user, request, group, name);
     }
 
     /**
      * Deletes a Quartz scheduler job by its group and name, both sent as query parameters. Behaves
-     * exactly like {@link #deleteSystemJob(HttpServletRequest, HttpServletResponse, String, String)}.
-     * It exists because a job name or group may hold characters that the request normalization
-     * filter refuses in a URL path (such as a semicolon), while the query string is not checked.
+     * like {@link #deleteSystemJob(HttpServletRequest, HttpServletResponse, String, String)}, except
+     * that it answers 400 (after the authorization check) when a parameter is null or the empty
+     * string; every other value, including the text "null", is passed on to the lookup. It exists
+     * because a job name or group may hold characters that the request normalization filter
+     * refuses in a URL path (such as a semicolon), while the query string is not checked.
      *
      * @param request  The current {@link HttpServletRequest}
      * @param response The current {@link HttpServletResponse}
@@ -1835,7 +1838,7 @@ public class MaintenanceResource implements Serializable {
             description = "Same as the path variant, for jobs whose group or name holds "
                     + "characters a URL path cannot carry. Removes a Quartz scheduler job "
                     + "(and all associated triggers) by its group and name. Returns 400 if "
-                    + "either parameter is missing or empty, and 404 if no matching job "
+                    + "either parameter is missing or the empty string, and 404 if no matching job "
                     + "exists in the scheduler."
     )
     @ApiResponses(value = {
@@ -1844,7 +1847,7 @@ public class MaintenanceResource implements Serializable {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ResponseEntitySystemJobDeleteView.class))),
             @ApiResponse(responseCode = "400",
-                    description = "The group or name parameter is missing or empty",
+                    description = "The group or name parameter is missing or the empty string",
                     content = @Content(mediaType = "application/json")),
             @ApiResponse(responseCode = "401",
                     description = "Unauthorized - authentication required",
@@ -1868,27 +1871,28 @@ public class MaintenanceResource implements Serializable {
             @Parameter(description = "Quartz job name", required = true)
             @QueryParam("name") final String name) {
 
-        return removeSystemJob(request, response, group, name);
+        final User user = assertBackendUser(request, response).getUser();
+        // Only null or the empty string is refused here; the text "null" is a legal Quartz name,
+        // and every other value is left to the lookup
+        if (null == group || group.isEmpty() || null == name || name.isEmpty()) {
+            throw new BadRequestException("Both the Quartz job group and name are required");
+        }
+        return removeSystemJob(user, request, group, name);
     }
 
     /**
-     * Shared by both delete endpoints so they cannot drift: checks the caller, rejects an empty
-     * group or name, then removes the job and its triggers.
+     * Shared by both delete endpoints so they cannot drift: logs the deletion for the already
+     * authorized user, then removes the job and its triggers. The group and name are used as
+     * given, with no validation, so any name Quartz can hold can be deleted.
      *
+     * @param user     The authorized backend user doing the delete
      * @param request  The current {@link HttpServletRequest}
-     * @param response The current {@link HttpServletResponse}
      * @param group    Quartz job group name
      * @param name     Quartz job name
      * @return Confirmation containing the deleted job's name and group.
      */
-    private ResponseEntitySystemJobDeleteView removeSystemJob(final HttpServletRequest request,
-            final HttpServletResponse response, final String group, final String name) {
-
-        final User user = assertBackendUser(request, response).getUser();
-
-        if (!UtilMethods.isSet(group) || !UtilMethods.isSet(name)) {
-            throw new BadRequestException("Both the Quartz job group and name are required");
-        }
+    private ResponseEntitySystemJobDeleteView removeSystemJob(final User user,
+            final HttpServletRequest request, final String group, final String name) {
 
         Logger.info(this, "Deleting Quartz job with name=" + name + " and group=" + group);
         SecurityLogger.logInfo(this.getClass(), String.format(

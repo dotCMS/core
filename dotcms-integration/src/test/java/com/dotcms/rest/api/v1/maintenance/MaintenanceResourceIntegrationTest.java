@@ -1224,7 +1224,7 @@ public class MaintenanceResourceIntegrationTest extends IntegrationTestBase {
     }
 
     /**
-     * Given scenario: the group or the name is missing, empty or blank
+     * Given scenario: the group or the name is null or the empty string
      * Expected result: BadRequestException each time, and an existing job is untouched
      */
     @Test
@@ -1233,8 +1233,8 @@ public class MaintenanceResourceIntegrationTest extends IntegrationTestBase {
         final String jobGroup = "test-jobs-group";
         scheduleTestJob(jobName, jobGroup);
         try {
-            final String[][] cases = {{null, jobName}, {"", jobName}, {" ", jobName},
-                    {jobGroup, null}, {jobGroup, ""}, {jobGroup, " "}, {null, null}};
+            final String[][] cases = {{null, jobName}, {"", jobName},
+                    {jobGroup, null}, {jobGroup, ""}, {null, null}, {"", ""}};
             for (final String[] c : cases) {
                 try {
                     resource.deleteSystemJobByQuery(createAdminRequest(), mockResponse, c[0], c[1]);
@@ -1246,6 +1246,62 @@ public class MaintenanceResourceIntegrationTest extends IntegrationTestBase {
             assertNotNull(QuartzUtils.getScheduler().getJobDetail(jobName, jobGroup));
         } finally {
             QuartzUtils.removeJob(jobName, jobGroup);
+        }
+    }
+
+    /**
+     * Given scenario: a job named and grouped with the text "null" (a legal Quartz name that
+     *                 UtilMethods.isSet treats as unset) is deleted through the query route
+     * Expected result: deleted=true and the job is gone
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_jobNamedNull_removesJob() throws Exception {
+        scheduleTestJob("null", "null");
+        try {
+            final ResponseEntitySystemJobDeleteView result = resource.deleteSystemJobByQuery(
+                    createAdminRequest(), mockResponse, "null", "null");
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            assertNull(QuartzUtils.getScheduler().getJobDetail("null", "null"));
+        } finally {
+            QuartzUtils.removeJob("null", "null");
+        }
+    }
+
+    /**
+     * Given scenario: the same job named and grouped "null" is deleted through the path route
+     * Expected result: deleted=true; the path route accepted these names before the query route
+     *                  existed and still does
+     */
+    @Test
+    public void test_deleteSystemJob_jobNamedNull_removesJob() throws Exception {
+        scheduleTestJob("null", "null");
+        try {
+            final ResponseEntitySystemJobDeleteView result = resource.deleteSystemJob(
+                    createAdminRequest(), mockResponse, "null", "null");
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            assertNull(QuartzUtils.getScheduler().getJobDetail("null", "null"));
+        } finally {
+            QuartzUtils.removeJob("null", "null");
+        }
+    }
+
+    /**
+     * Given scenario: the query route is called with a blank (spaces only) name or group, which
+     *                 Quartz cannot store, so no such job exists
+     * Expected result: NotFoundException each time (the lookup answers, not the parameter check)
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_blankNameOrGroup_goesToLookup() {
+        final String[][] cases = {{"test-jobs-group", " "}, {" ", "some-job"}, {"  ", "  "}};
+        for (final String[] c : cases) {
+            try {
+                resource.deleteSystemJobByQuery(createAdminRequest(), mockResponse, c[0], c[1]);
+                fail("a blank value must reach the lookup and answer 404: group=" + c[0]);
+            } catch (NotFoundException expected) {
+                // expected
+            }
         }
     }
 
