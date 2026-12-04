@@ -15,6 +15,7 @@ import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.DotPublisherException;
 import com.dotcms.publisher.business.PublishAuditHistory;
+import com.dotcms.publisher.business.PublishAuditAPI;
 import com.dotcms.publisher.business.PublishAuditStatus;
 import com.dotcms.publisher.pusher.PushPublisherConfig;
 import com.dotcms.contenttype.model.type.ContentType;
@@ -128,6 +129,9 @@ public class BundleResourceTest {
 
     @AfterClass
     public static void cleanup() {
+        // the tests above clear the push publishing filter list; load it again so a class that
+        // runs later in the same JVM still finds the default filters
+        Try.run(() -> PublisherAPIImpl.class.cast(APILocator.getPublisherAPI()).init());
         for (final User user : createdUsers) {
             UserDataGen.remove(user, Boolean.TRUE);
         }
@@ -1270,6 +1274,98 @@ public class BundleResourceTest {
             Try.run(() -> APILocator.getPublishAuditAPI().deletePublishAuditStatus("not-a-bundle"));
             Files.deleteIfExists(new File(ConfigUtils.getBundlePath(), "not-a-bundle.zip").toPath());
         }
+    }
+
+    /**
+     * Given: a bundle id that exists only as an audit record and an archive from a user's upload
+     *        (no bundle record), whose audit record names that user as its uploader
+     * When:  another back-end user with the legacy Publishing Queue portlet, who is not a CMS
+     *        Administrator, uploads a file named after that id through the synchronous upload
+     * Then:  403, the uploader's archive and audit record are unchanged
+     */
+    @Test
+    public void test_uploadBundleSync_namedAfterAuditOnlyBundleOfAnotherUser_isForbiddenAndChangesNothing()
+            throws Exception {
+        final User uploader = newPublishingQueueUser();
+        final User otherUser = newPublishingQueueUser();
+        final String id = auditOnlyBundleOf(uploader);
+        final byte[] archive = foreignArchive(otherUser);
+
+        final int status = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                mockRequestFor(otherUser), response, uploadOf(id + ".tar.gz", archive))));
+
+        checkAuditOnlyBundleUnchanged(status, id, uploader);
+    }
+
+    /**
+     * Given: a bundle id that exists only as an audit record and an archive from a user's upload
+     * When:  another back-end user uploads a file named after that id through the asynchronous
+     *        upload
+     * Then:  403, the uploader's archive and audit record are unchanged
+     */
+    @Test
+    public void test_uploadBundleAsync_namedAfterAuditOnlyBundleOfAnotherUser_isForbiddenAndChangesNothing()
+            throws Exception {
+        final User uploader = newPublishingQueueUser();
+        final User otherUser = newPublishingQueueUser();
+        final String id = auditOnlyBundleOf(uploader);
+        final byte[] archive = foreignArchive(otherUser);
+
+        final int status = uploadAsync(otherUser, uploadOf(id + ".tar.gz", archive));
+
+        checkAuditOnlyBundleUnchanged(status, id, uploader);
+    }
+
+    /**
+     * Given: a bundle id that exists only as an audit record and an archive from a user's upload
+     * When:  a CMS Administrator uploads a file named after that id through the synchronous upload
+     * Then:  200
+     */
+    @Test
+    public void test_uploadBundleSync_adminOverAuditOnlyBundleOfAnotherUser_isAccepted()
+            throws Exception {
+        final String id = auditOnlyBundleOf(newPublishingQueueUser());
+        final byte[] archive = foreignArchive(adminUser);
+
+        final int status = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                mockRequestFor(adminUser), response, uploadOf(id + ".tar.gz", archive))));
+
+        assertEquals(Status.OK.getStatusCode(), status);
+    }
+
+    /**
+     * Stores an archive and an audit record for a new bundle id exactly as a user's upload does
+     * (the audit record carries the uploader's id), without creating a bundle record.
+     *
+     * @return the bundle id
+     */
+    private static String auditOnlyBundleOf(final User uploader) throws Exception {
+        final String id = "audit-only-" + System.nanoTime();
+        createdBundleIds.add(id);
+        Files.write(archiveOf(id).toPath(), AUDIT_ONLY_ARCHIVE);
+        PublishAuditAPI.getInstance().updateAuditTable(uploader.getUserId(), uploader.getUserId(), id);
+        return id;
+    }
+
+    private static final byte[] AUDIT_ONLY_ARCHIVE =
+            "the uploader's archive".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+    /**
+     * Checks, collecting every failure, that an upload over an audit-only bundle was refused with
+     * 403 and left its archive and audit record (still naming the first uploader) as they were.
+     */
+    private void checkAuditOnlyBundleUnchanged(final int uploadStatus, final String id,
+            final User uploader) throws Exception {
+        collector.checkThat("the upload is refused", uploadStatus,
+                is(Status.FORBIDDEN.getStatusCode()));
+        collector.checkThat("the uploader's archive is unchanged", Arrays.equals(
+                AUDIT_ONLY_ARCHIVE, Files.readAllBytes(archiveOf(id).toPath())), is(true));
+        final PublishAuditStatus audit = APILocator.getPublishAuditAPI().getPublishAuditStatus(id);
+        collector.checkThat("the audit record is unchanged", audit.getStatus(),
+                is(PublishAuditStatus.Status.RECEIVED_BUNDLE));
+        collector.checkThat("the audit record still names the first uploader",
+                audit.getStatusPojo().getEndpointsMap().keySet(),
+                is(java.util.Collections.singleton(uploader.getUserId())));
     }
 
     /**

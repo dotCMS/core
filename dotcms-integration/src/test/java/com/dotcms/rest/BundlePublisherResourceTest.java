@@ -251,6 +251,33 @@ public class BundlePublisherResourceTest extends IntegrationTestBase {
 
     /**
      * Method to test: {@link BundlePublisherResource#publish}
+     * When: the bundle file name is a stored archive's id plus ".tar.gz.tar.gz", so the importer's
+     * work folder for it would be the path of that stored archive
+     * Should: reject the request with 400 before saving anything: the stored archive is
+     * unchanged, and neither the file, a bundle record nor an audit record is created.
+     */
+    @Test
+    public void test_publish_rejectsNameWhoseWorkFolderWouldBeAStoredArchive() throws Exception {
+        final String id = "stored-" + marker;
+        final File stored = new File(bundlesDir, id + ".tar.gz");
+        final File upload = new File(bundlesDir, id + ".tar.gz.tar.gz");
+        final byte[] storedBytes = "a stored archive".getBytes(StandardCharsets.UTF_8);
+        Files.write(stored.toPath(), storedBytes);
+        filesToDelete.add(stored);
+        filesToDelete.add(upload);
+
+        final Response response = publish(id + ".tar.gz.tar.gz");
+
+        assertEquals(400, response.getStatus());
+        assertEquals("the stored archive is unchanged", new String(storedBytes, StandardCharsets.UTF_8),
+                new String(Files.readAllBytes(stored.toPath()), StandardCharsets.UTF_8));
+        assertFalse("the upload is not saved", upload.exists());
+        assertNull(bundleRecord(id + ".tar.gz"));
+        assertNull(PublishAuditAPI.getInstance().getPublishAuditStatus(id + ".tar.gz"));
+    }
+
+    /**
+     * Method to test: {@link BundlePublisherResource#publish}
      * When: the bundle file name is a plain id followed by .tar.gz, as senders send it
      * Should: accept the bundle and register it.
      */

@@ -24,6 +24,7 @@ import com.dotcms.datagen.LayoutDataGen;
 import com.dotmarketing.business.Layout;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.DotPublisherException;
+import com.dotcms.publisher.business.PublishAuditStatus;
 import com.dotcms.publisher.business.PublishQueueElement;
 import com.dotcms.publisher.business.PublisherAPI;
 import com.dotcms.publisher.environment.bean.Environment;
@@ -553,6 +554,49 @@ public class AjaxDirectorServletIntegrationTest {
             org.apache.commons.io.FileUtils.deleteQuietly(
                     new File(ConfigUtils.getBundlePath(), bundleId));
             removeUserAndLayouts(user);
+        }
+    }
+
+    /**
+     * Given: a bundle id that exists only as an audit record and an archive from another user's
+     * upload (no bundle record), and the legacy upload action turned on
+     * When: a different back-end user, who has the Publishing Queue and is not a CMS
+     * Administrator, uploads a file named after that id through the upload action
+     * Then: 403, the first uploader's archive and audit record are unchanged
+     */
+    @Test
+    public void test_uploadBundle_namedAfterAuditOnlyBundleOfAnotherUser_returns403AndChangesNothing()
+            throws Exception {
+        final User uploader = publishingQueueUser();
+        final User otherUser = publishingQueueUser();
+        final String bundleId = "upload-bundle-audit-only-" + System.currentTimeMillis();
+        final File archive = new File(ConfigUtils.getBundlePath(), bundleId + ".tar.gz");
+        final byte[] uploaderArchive = "the uploader's archive".getBytes(StandardCharsets.UTF_8);
+        Files.write(archive.toPath(), uploaderArchive);
+        APILocator.getPublishAuditAPI().updateAuditTable(uploader.getUserId(), uploader.getUserId(),
+                bundleId);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, true);
+        try {
+            new AjaxDirectorServlet(webResourceFor(otherUser)).service(
+                    uploadBundleRequest(bundleId + ".tar.gz", emptyBundleArchive()), response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            assertArrayEquals("The uploader's archive should be unchanged", uploaderArchive,
+                    Files.readAllBytes(archive.toPath()));
+            final PublishAuditStatus audit =
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundleId);
+            assertEquals(PublishAuditStatus.Status.RECEIVED_BUNDLE, audit.getStatus());
+            assertEquals(java.util.Collections.singleton(uploader.getUserId()),
+                    audit.getStatusPojo().getEndpointsMap().keySet());
+        } finally {
+            Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, false);
+            APILocator.getPublishAuditAPI().deletePublishAuditStatus(bundleId);
+            Files.deleteIfExists(archive.toPath());
+            removeUserAndLayouts(uploader);
+            removeUserAndLayouts(otherUser);
         }
     }
 
