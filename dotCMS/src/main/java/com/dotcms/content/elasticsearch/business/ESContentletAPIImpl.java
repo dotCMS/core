@@ -19,6 +19,7 @@ import com.dotcms.content.index.domain.ContentSearchResponse;
 import com.dotcms.contenttype.business.BaseTypeToContentTypeStrategy;
 import com.dotcms.contenttype.business.BaseTypeToContentTypeStrategyResolver;
 import com.dotcms.contenttype.business.ContentTypeAPI;
+import com.dotcms.contenttype.business.ContentTypeInitializer;
 import com.dotcms.contenttype.business.DotAssetValidationException;
 import com.dotcms.contenttype.business.UniqueFieldValueDuplicatedException;
 import com.dotcms.contenttype.business.uniquefields.UniqueFieldValidationStrategyResolver;
@@ -86,6 +87,7 @@ import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.IdentifierAPI;
 import com.dotmarketing.business.PermissionAPI;
+import com.dotmarketing.business.PermissionBitFactoryImpl;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.RelationshipAPI;
 import com.dotmarketing.business.Role;
@@ -536,6 +538,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
         final String folderPath = folderPathParam.endsWith(StringPool.SLASH) ? folderPathParam
                 : folderPathParam + StringPool.SLASH;
 
+        // reject before any folder is looked up or created, so a refused move leaves nothing behind
+        checkFavoritePageDestination(contentlet, host, StringPool.SLASH.equals(folderPath));
+
         //Check if the folder exists via Admin user, b/c user couldn't have VIEW Permissions over the folder
         Folder folder = Try.of(() -> APILocator.getFolderAPI()
                         .findFolderByPath(folderPath, host, APILocator.systemUser(), respectFrontendRoles))
@@ -621,6 +626,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
             throw new DotSecurityException(
                     "CONTENT_APIS_ALLOW_ANONYMOUS setting does not allow anonymous content WRITEs");
         }
+
+        checkFavoritePageDestination(contentlet, host,
+                FolderAPI.SYSTEM_FOLDER.equals(folder.getInode()));
 
         // if the user can write and add a children to the folder
         if (!permissionAPI.doesUserHavePermission(contentlet, PermissionAPI.PERMISSION_WRITE, user,
@@ -5908,6 +5916,21 @@ public class ESContentletAPIImpl implements ContentletAPI {
         return contentlet.isWorkflowInProgress();
     }
 
+    /**
+     * Saves a contentlet after checking the user may: writes the contentlet and its identifier,
+     * relationships, categories, tags and binaries, refreshes its permission references when it
+     * may have moved, and publishes or reindexes it.
+     *
+     * @param contentlet           the {@link Contentlet} to save
+     * @param contentRelationships its relationships, or {@code null} to keep the current ones
+     * @param categories           its categories, or {@code null} to keep the current ones
+     * @param incomingUser         the {@link User} saving it; the anonymous user when {@code null}
+     * @param respectFrontendRoles whether front-end roles count in the permission checks
+     * @param createNewVersion     whether to save a new version rather than update the given one
+     * @return the saved {@link Contentlet}
+     * @throws DotDataException     if the contentlet cannot be saved
+     * @throws DotSecurityException if the user may not save it
+     */
     @RequestCost(Price.CONTENT_CHECKIN)
     private Contentlet internalCheckin(Contentlet contentlet,
             ContentletRelationships contentRelationships, List<Category> categories,
@@ -6017,7 +6040,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         "Unable to checkin an archived piece of content, please un-archive first");
             }
 
-            checkPermission(contentlet, respectFrontendRoles, user);
+            checkPermission(contentlet, respectFrontendRoles, user, createNewVersion);
 
             if (createNewVersion && categories == null) {
                 throw new IllegalArgumentException(
@@ -6187,6 +6210,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
             // Refreshing permissions
             if (structureHasAHostField && !isNewContent) {
                 permissionAPI.resetPermissionReferences(contentlet);
+            }
+            if (isFavoritePage(contentlet)) {
+                keepFavoriteOwnerOnly(contentlet, null != oldHostId);
             }
 
             // Publish once if needed and reindex once if needed. The publish
@@ -7027,7 +7053,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
     /**
      * Verifies the user may save the given contentlet. An existing contentlet needs WRITE on
-     * itself; a new contentlet needs WRITE on its content type. On top of that, unless
+     * itself, judged on its stored version for a favorite page (see
+     * {@link #canWriteStoredFavorite(Contentlet, boolean, User, boolean)}); a new contentlet needs WRITE on
+     * its content type. On top of that, unless
      * {@link FeatureFlagName#FEATURE_FLAG_CHECKIN_DESTINATION_PERMISSION_CHECK} is off, a new
      * contentlet placed somewhere other than its type's default placement, and an existing
      * contentlet being moved to another site or folder, need "Can Add Children" or WRITE on that
@@ -7036,32 +7064,151 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * @param contentlet           the {@link Contentlet} about to be checked in
      * @param respectFrontendRoles whether front-end roles (anonymous, logged-in site user) count
      * @param user                 the {@link User} performing the checkin
+     * @param createNewVersion     {@code false} when the save updates the version with the
+     *                             contentlet's inode in place rather than adding a new one
      * @throws DotSecurityException when the user lacks any of the required permissions
      * @throws DotDataException     when a permission or asset lookup fails
      */
     private void checkPermission(
             final Contentlet contentlet,
             final boolean respectFrontendRoles,
-            final User user) throws DotDataException, DotSecurityException {
+            final User user,
+            final boolean createNewVersion) throws DotDataException, DotSecurityException {
 
         DotPreconditions.checkNotNull(contentlet);
 
         final boolean isNew = !InodeUtils.isSet(contentlet.getIdentifier());
-        // keep the two calls distinct: the ContentType overload of doesUserHavePermission has
-        // its own rules (CMS Owner on the type), which a Permissionable-typed call would skip
-        final boolean canWrite = isNew
-                ? permissionAPI.doesUserHavePermission(contentlet.getContentType(),
-                PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles)
-                : permissionAPI.doesUserHavePermission(contentlet,
-                PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
+        // keep the calls distinct: the ContentType overload of doesUserHavePermission has its
+        // own rules (CMS Owner on the type), which a Permissionable-typed call would skip
+        final boolean canWrite;
+        if (isNew) {
+            canWrite = permissionAPI.doesUserHavePermission(contentlet.getContentType(),
+                    PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
+        } else if (isFavoritePage(contentlet)) {
+            canWrite = canWriteStoredFavorite(contentlet, respectFrontendRoles, user,
+                    createNewVersion);
+        } else {
+            canWrite = permissionAPI.doesUserHavePermission(contentlet,
+                    PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
+        }
         if (!canWrite) {
             this.throwSecurityException(contentlet, user);
         }
 
-        if (isCheckinDestinationPermissionCheckEnabled()
+        // a favorite page is always saved to the System Host root by populateHost, whatever site
+        // or folder it was given, so the given one is not a destination to authorize
+        if (isCheckinDestinationPermissionCheckEnabled() && !isFavoritePage(contentlet)
                 && (isNew || isBeingRelocated(contentlet))) {
             checkDestinationPermission(contentlet, respectFrontendRoles, user);
         }
+    }
+
+    /**
+     * Tells whether the user may save an existing favorite page, judged on the favorite as it is
+     * stored rather than on the copy being saved. A favorite inherits its permissions from where
+     * it lives, and the copy may name another site or folder and owner; until
+     * {@link #populateHost(Contentlet)} puts it back at the System Host root, a permission lookup
+     * on the copy would resolve them from the place it names. Each version carries its own owner,
+     * so the save is judged on the stored version it starts from, found as checkin finds it: the
+     * version in the language being saved (the default language when none is set, as checkin
+     * saves it there) and the requested variant, else in that language and the DEFAULT variant.
+     * When the language has no version in either, the save adds one, and it is allowed when the
+     * user has WRITE on any version of the favorite in the requested variant, else in the DEFAULT
+     * variant, else in any variant, since a favorite may exist only in a variant other than
+     * DEFAULT. When the identifier exists but no version of it can be loaded, or the stored
+     * version is not a favorite page, the save is refused. When nothing with that identifier is
+     * stored yet, the save creates the favorite, so WRITE on its content type applies. A save
+     * without a new version overwrites the version with the given inode, so it is judged on that
+     * version, and refused when that inode is not a version of the same favorite in the
+     * language and variant being saved; since the save also makes that version the working one,
+     * the working version it replaces, when it is another one, needs WRITE as well.
+     *
+     * @param contentlet           the favorite page being checked in, with its identifier set
+     * @param respectFrontendRoles whether front-end roles count towards the permission
+     * @param user                 the {@link User} performing the checkin
+     * @param createNewVersion     {@code false} when the save updates the version with the
+     *                             contentlet's inode in place
+     * @return {@code true} when the user has WRITE on the stored favorite
+     * @throws DotDataException     when the stored favorite or its identifier cannot be read
+     * @throws DotSecurityException when the stored favorite cannot be read
+     */
+    private boolean canWriteStoredFavorite(final Contentlet contentlet,
+            final boolean respectFrontendRoles, final User user, final boolean createNewVersion)
+            throws DotDataException, DotSecurityException {
+
+        // a checkin without a language saves the default-language version
+        final long languageId = contentlet.getLanguageId() == 0
+                ? languageAPI.getDefaultLanguage().getId()
+                : contentlet.getLanguageId();
+
+        // an in-place save overwrites the version with this inode, so that version is the one
+        // whose owner decides. The save also rewrites that row's language and variant and makes it
+        // the working version for them, so they must stay the ones the stored version has, and
+        // the working version it replaces there, when it is another one, must be writable too
+        if (!createNewVersion) {
+            final Contentlet target = contentFactory.find(contentlet.getInode());
+            if (null == target || !isFavoritePage(target)
+                    || !contentlet.getIdentifier().equals(target.getIdentifier())
+                    || languageId != target.getLanguageId()
+                    || !contentlet.getVariantId().equals(target.getVariantId())
+                    || !permissionAPI.doesUserHavePermission(target,
+                            PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles)) {
+                return false;
+            }
+            final Contentlet working = contentFactory.findContentletByIdentifier(
+                    target.getIdentifier(), false, languageId, target.getVariantId());
+            return null == working || target.getInode().equals(working.getInode())
+                    || permissionAPI.doesUserHavePermission(working,
+                            PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
+        }
+
+        // the version the save starts from, found the way findWorkingContentlet finds it: the
+        // language being saved in the requested variant, else in the DEFAULT variant. Each version
+        // carries its own owner, so that version's owner decides
+        Contentlet stored = contentFactory.findContentletByIdentifier(contentlet.getIdentifier(),
+                false, languageId, contentlet.getVariantId());
+        if (null == stored) {
+            stored = contentFactory.findContentletByIdentifier(contentlet.getIdentifier(),
+                    false, languageId, VariantAPI.DEFAULT_VARIANT.name());
+        }
+        if (null != stored && UtilMethods.isSet(stored.getIdentifier())) {
+            // WRITE on a contentlet of another type does not let a favorite replace it
+            return isFavoritePage(stored) && permissionAPI.doesUserHavePermission(stored,
+                    PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
+        }
+
+        // no version in this language to start from: the save adds one, which a user may do when
+        // they may edit a version of the favorite in the requested variant, else in the DEFAULT
+        // variant, else in any variant, since a favorite may exist only in a variant other than
+        // DEFAULT. Every version is checked, since the versions may have different owners
+        List<ContentletVersionInfo> versions = APILocator.getVersionableAPI()
+                .findContentletVersionInfos(contentlet.getIdentifier(), contentlet.getVariantId());
+        if (versions.isEmpty()) {
+            versions = APILocator.getVersionableAPI().findContentletVersionInfos(
+                    contentlet.getIdentifier(), VariantAPI.DEFAULT_VARIANT.name());
+        }
+        if (versions.isEmpty()) {
+            versions = APILocator.getVersionableAPI().findContentletVersionInfos(contentlet.getIdentifier());
+        }
+        for (final ContentletVersionInfo version : versions) {
+            final Contentlet versionContentlet = contentFactory.find(version.getWorkingInode());
+            // WRITE on a contentlet of another type does not let a favorite be added to it
+            if (null != versionContentlet && isFavoritePage(versionContentlet)
+                    && permissionAPI.doesUserHavePermission(versionContentlet,
+                            PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles)) {
+                return true;
+            }
+        }
+        if (!versions.isEmpty()) {
+            return false;
+        }
+
+        final Identifier identifier = APILocator.getIdentifierAPI().find(contentlet.getIdentifier());
+        if (null != identifier && UtilMethods.isSet(identifier.getId())) {
+            return false;
+        }
+        return permissionAPI.doesUserHavePermission(contentlet.getContentType(),
+                PermissionAPI.PERMISSION_WRITE, user, respectFrontendRoles);
     }
 
     /**
@@ -11448,16 +11595,164 @@ public class ESContentletAPIImpl implements ContentletAPI {
     }
 
     /**
-     * sets the host / folder if it is not set to either a sibling's host/folder or the content
-     * type's host folder
+     * Refuses to move a favorite page anywhere but the root of the System Host. Only there does it
+     * inherit the owner-only permissions of its content type: in a folder, even one on the System
+     * Host, it would inherit the folder's permissions instead (see
+     * {@link Contentlet#getParentPermissionable()}). Other contentlets are not affected.
      *
-     * @param contentlet
-     * @return
-     * @throws DotDataException
-     * @throws DotSecurityException
+     * @param contentlet the {@link Contentlet} being moved
+     * @param host       the destination site
+     * @param isRoot     whether the destination folder is the site root
+     * @throws IllegalArgumentException when a favorite page would leave the System Host root
+     */
+    private static void checkFavoritePageDestination(final Contentlet contentlet, final Host host,
+            final boolean isRoot) {
+
+        if (isFavoritePage(contentlet)
+                && (!isRoot || !Host.SYSTEM_HOST.equals(host.getIdentifier()))) {
+
+            throw new IllegalArgumentException(
+                    "Favorite pages can only be at the root of the System Host: "
+                            + contentlet.getIdentifier());
+        }
+    }
+
+    /**
+     * Keeps a favorite page that has no rows of its own from inheriting another role's access from
+     * its content type. When the type passes CMS Owner and no other role to its contentlets, with
+     * at least READ, WRITE and PUBLISH, the favorite inherits from it. Otherwise the type passes
+     * nothing, and the favorite would inherit from the System Host, or passes another role too, or
+     * passes CMS Owner without one of those bits, so the owner could not read the favorite, edit it,
+     * or publish an edit and delete it, which the Favorite Page dialog does on every save and
+     * delete; these are states the type can be in when {@code DO_DEFAULT_PAGE_PERMISSIONS=false}
+     * turns the favorite page permission repair off.
+     * The favorite then gets its own CMS Owner row, with the bits the repair gives CMS Owner on the
+     * type. The row is written directly in the saving transaction, as the repair writes favorite
+     * rows, rather than through {@link PermissionAPI#save}, which first reads the favorite's
+     * inherited permissions and can queue a permission reference to the System Host. A favorite
+     * that already has rows of its own keeps them. Every save resets the favorite's permission
+     * reference, since {@link #populateHost(Contentlet)} put it at the System Host root and a
+     * reference to where it was before would keep it inheriting from there. That includes saves
+     * the checkin counts as new content, such as a new language version, whose identifier, and so
+     * whose reference, may already exist; for a brand new favorite the reset matches no row. When
+     * the favorite existed before the save, what was worked out from its old placement is dropped
+     * again once the save commits (see {@link #dropStaleFavoritePermissions(Contentlet)}).
+     *
+     * @param favorite the favorite page just saved, with its identifier set
+     * @param existed  whether the favorite's identifier was stored before this save
+     * @throws DotDataException if the permissions cannot be read or the row cannot be written
+     */
+    private void keepFavoriteOwnerOnly(final Contentlet favorite, final boolean existed) throws DotDataException {
+
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final List<Permission> inheritable = permissionAPI.getInheritablePermissions(favorite.getContentType(), true);
+        final List<Permission> passed = null == inheritable ? List.of() : inheritable.stream()
+                .filter(permission -> Contentlet.class.getCanonicalName().equals(permission.getType()))
+                .collect(Collectors.toList());
+        // publishing an edit and destroying check PUBLISH on the favorite itself; only a brand
+        // new favorite falls back to the type's own CMS Owner PUBLISH row
+        final int ownerBits = PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_WRITE
+                | PermissionAPI.PERMISSION_PUBLISH;
+        final boolean typePassesOwnerOnly = !passed.isEmpty()
+                && passed.stream().allMatch(permission -> cmsOwner.getId().equals(permission.getRoleId()))
+                && (passed.stream().mapToInt(Permission::getPermission).reduce(0, (a, b) -> a | b)
+                        & ownerBits) == ownerBits;
+        if (!typePassesOwnerOnly && new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
+                .addParam(favorite.getPermissionId()).getInt("total") == 0) {
+            new DotConnect().executeUpdate("insert into permission (id, permission_type, inode_id, roleid, permission)"
+                            + " values (nextval('permission_seq'), ?, ?, ?, ?)",
+                    PermissionAPI.INDIVIDUAL_PERMISSION_TYPE, favorite.getPermissionId(), cmsOwner.getId(),
+                    PermissionAPI.PERMISSION_USE | PermissionAPI.PERMISSION_EDIT
+                            | PermissionAPI.PERMISSION_PUBLISH | PermissionAPI.PERMISSION_EDIT_PERMISSIONS);
+        }
+        permissionAPI.resetPermissionReferences(favorite);
+        if (existed) {
+            HibernateUtil.addSyncCommitListener(() -> this.dropStaleFavoritePermissions(favorite));
+        }
+    }
+
+    /**
+     * Runs once the save of an existing favorite page has committed, and drops what was worked out
+     * from where the favorite inherited its permissions before the save. Its versions cached in
+     * the contentlet cache, such as its unchanged live version, still name the site and folder it
+     * had when they were loaded, and a permission lookup that finds no permission reference works
+     * out the favorite's parent from the version it is given; so they are evicted, and the read
+     * decisions cached for them are flushed, at once. Its permission reference is then reset again
+     * on this node's permission reference writer, behind any reference write queued before the
+     * commit, such as the one a permission check during the save computed from the site the
+     * favorite was on; the versions cached and the read decisions made in between, from data read
+     * before the commit, are dropped again after that. Failures are logged rather than thrown,
+     * since the save has already committed.
+     *
+     * @param favorite the favorite page just saved
+     */
+    private void dropStaleFavoritePermissions(final Contentlet favorite) {
+
+        final List<String> versions = Try.of(() -> new DotConnect()
+                        .setSQL("select inode from contentlet where identifier = ?")
+                        .addParam(favorite.getIdentifier()).loadObjectResults().stream()
+                        .map(row -> String.valueOf(row.get("inode"))).collect(Collectors.toList()))
+                .onFailure(e -> Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not list the versions of"
+                        + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e))
+                .getOrElse(List.of(favorite.getInode()));
+        final ContentletCache contentletCache = CacheLocator.getContentletCache();
+        versions.forEach(contentletCache::remove);
+        CacheLocator.getPermissionCache().flushShortTermCache();
+        try {
+
+            PermissionBitFactoryImpl.submitAfterQueuedReferenceWrites(() -> {
+                versions.forEach(contentletCache::remove);
+                try {
+
+                    permissionAPI.resetPermissionReferences(favorite);
+                } catch (final Exception e) {
+
+                    Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not reset the permission reference of"
+                            + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e);
+                }
+                CacheLocator.getPermissionCache().flushShortTermCache();
+            });
+        } catch (final Exception e) {
+
+            Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not queue the permission reference reset of"
+                    + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Tells whether a contentlet is a favorite page. Favorite pages are always kept on the System
+     * Host: there they inherit their owner-only permissions from their content type, while on a
+     * site or in a folder they would inherit the site's or folder's permissions instead.
+     *
+     * @param contentlet the {@link Contentlet} to check
+     * @return {@code true} if its content type is the favorite page content type
+     */
+    private static boolean isFavoritePage(final Contentlet contentlet) {
+
+        final ContentType contentType = contentlet.getContentType();
+        return null != contentType
+                && ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME.equals(contentType.variable());
+    }
+
+    /**
+     * Sets the site and folder of a contentlet that has neither, to those of another language
+     * version of it or else to those of its content type, falling back to the System Host and
+     * System Folder. A favorite page is always put on the System Host and System Folder, whatever
+     * it was given; see {@link #isFavoritePage(Contentlet)}.
+     *
+     * @param contentlet the {@link Contentlet} being saved
+     * @return the same contentlet, with its site and folder set
+     * @throws DotDataException     if another version of it cannot be read
+     * @throws DotSecurityException if another version of it cannot be read
      */
     protected Contentlet populateHost(final Contentlet contentlet)
             throws DotDataException, DotSecurityException {
+        if (isFavoritePage(contentlet)) {
+
+            contentlet.setHost(Host.SYSTEM_HOST);
+            contentlet.setFolder(FolderAPI.SYSTEM_FOLDER);
+            return contentlet;
+        }
         // check contentlet Host
         // If host and folder are not set yet
         if (!UtilMethods.isSet(contentlet.getHost()) && !UtilMethods.isSet(

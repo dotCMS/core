@@ -7,6 +7,7 @@ import com.dotcms.business.WrapInTransaction;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.concurrent.DotConcurrentFactory.SubmitterConfigBuilder;
 import com.dotcms.concurrent.DotSubmitter;
+import java.util.concurrent.Future;
 import com.dotcms.concurrent.lock.IdentifierStripedLock;
 import com.dotcms.content.elasticsearch.business.ContentletIndexAPI;
 import com.dotcms.content.elasticsearch.business.ContentletIndexAPIImpl;
@@ -1679,7 +1680,33 @@ public class PermissionBitFactoryImpl extends PermissionFactory {
   }
 
   
-  private Lazy<DotSubmitter> submitter = Lazy.of(()-> DotConcurrentFactory.getInstance().getSubmitter("permissionreferences", new SubmitterConfigBuilder().poolSize(1).maxPoolSize(5).queueCapacity(10000).build()));
+  private Lazy<DotSubmitter> submitter = Lazy.of(PermissionBitFactoryImpl::referenceWriter);
+
+  /**
+   * Returns the submitter that applies the permission reference writes a lookup queues when
+   * {@code PERMISSION_REFERENCES_UPDATE_ASYNC} is on. It has one thread, so it runs its tasks in
+   * the order they were queued until its queue is full.
+   *
+   * @return the permission reference writer of this node
+   */
+  private static DotSubmitter referenceWriter() {
+    return DotConcurrentFactory.getInstance().getSubmitter("permissionreferences",
+            new SubmitterConfigBuilder().poolSize(1).maxPoolSize(5).queueCapacity(10000).build());
+  }
+
+  /**
+   * Runs a task on this node's permission reference writer, after every reference write this node
+   * queued before the call. A caller that changed permissions can use it to clean up references
+   * computed from the rows it replaced, once those writes have been applied. Writes queued on other
+   * nodes are not ordered by it, and if the writer's queue is full it starts extra threads, which
+   * do not keep that order.
+   *
+   * @param task the task to run
+   * @return the task's future
+   */
+  public static Future<?> submitAfterQueuedReferenceWrites(final Runnable task) {
+    return referenceWriter().submit(task);
+  }
   
   
   @CloseDBIfOpened
