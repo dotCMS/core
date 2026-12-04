@@ -72,3 +72,174 @@ export interface DotStorageTree {
  * is `DotPaletteViewMode`.
  */
 export type StoredValue<E> = E extends DotStorageEntry<infer T> ? T : never;
+
+/**
+ * Turns a literal type into its base type: `false` → `boolean`, `'grid'` → `string`, `0` →
+ * `number`. Builders use it so `preference(false)` holds any boolean, not only `false`. To
+ * keep a literal union, pass the type and a check: `preference<'grid' | 'list'>('grid', oneOf('grid', 'list'))`.
+ */
+export type Widen<T> = T extends boolean
+    ? boolean
+    : T extends number
+      ? number
+      : T extends string
+        ? string
+        : T;
+
+/**
+ * Whether a value is a plain object (not `null`, not an array), as `JSON.parse` produces.
+ */
+export function isPlainObject(raw: unknown): raw is Record<string, unknown> {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        return false;
+    }
+
+    const prototype = Object.getPrototypeOf(raw);
+
+    return prototype === Object.prototype || prototype === null;
+}
+
+/** Accepts `true` and `false` only. */
+export const asBoolean: Check<boolean> = (raw) => (typeof raw === 'boolean' ? raw : undefined);
+
+/** Accepts finite numbers only: `NaN` and `Infinity` are rejected. */
+export const asNumber: Check<number> = (raw) =>
+    typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+
+/** Accepts any text, including empty text. */
+export const asString: Check<string> = (raw) => (typeof raw === 'string' ? raw : undefined);
+
+/**
+ * Accepts only the listed values. The check's type is the union of them, so
+ * `oneOf('grid', 'list')` is a `Check<'grid' | 'list'>`.
+ */
+export function oneOf<const V extends readonly (string | number | boolean)[]>(
+    ...values: V
+): Check<V[number]> {
+    return (raw) => (values.includes(raw as V[number]) ? (raw as V[number]) : undefined);
+}
+
+/**
+ * Accepts an array whose items all pass `item`. One failing item rejects the whole array.
+ */
+export function asArrayOf<T>(item: Check<T>): Check<T[]> {
+    return (raw) => {
+        if (!Array.isArray(raw)) {
+            return undefined;
+        }
+
+        const items: T[] = [];
+
+        for (const value of raw) {
+            const checked = item(value);
+
+            if (checked === undefined) {
+                return undefined;
+            }
+
+            items.push(checked);
+        }
+
+        return items;
+    };
+}
+
+/**
+ * Accepts a plain object whose values all pass `value`. Arrays, `null` and objects with one
+ * failing value are rejected.
+ */
+export function asRecordOf<T>(value: Check<T>): Check<Record<string, T>> {
+    return (raw) => {
+        if (!isPlainObject(raw)) {
+            return undefined;
+        }
+
+        const record: Record<string, T> = {};
+
+        for (const [key, entryValue] of Object.entries(raw)) {
+            const checked = value(entryValue);
+
+            if (checked === undefined) {
+                return undefined;
+            }
+
+            record[key] = checked;
+        }
+
+        return record;
+    };
+}
+
+/** The area and scope each kind uses unless the entry overrides them. */
+const KIND_DEFAULTS: Record<DotStorageKind, { area: StorageArea; scope: StorageScope }> = {
+    preference: { area: 'local', scope: 'user' },
+    history: { area: 'local', scope: 'user' },
+    cache: { area: 'local', scope: 'app' },
+    handoff: { area: 'session', scope: 'app' },
+    contract: { area: 'local', scope: 'app' }
+};
+
+/**
+ * The built-in check for a plain default: `asBoolean`, `asNumber` or `asString`, chosen by the
+ * default's type.
+ */
+function plainCheck<T>(defaultValue: T): Check<T> {
+    switch (typeof defaultValue) {
+        case 'boolean':
+            return asBoolean as unknown as Check<T>;
+        case 'number':
+            return asNumber as unknown as Check<T>;
+        default:
+            return asString as unknown as Check<T>;
+    }
+}
+
+/**
+ * Builds an entry of a kind. Its `path` stays empty until the entry is placed in the registry
+ * with `defineDotStorage`.
+ */
+function buildEntry<T>(
+    kind: DotStorageKind,
+    defaultValue: T,
+    checkOrOptions: Check<T> | EntryOptions | undefined,
+    maybeOptions: EntryOptions | undefined
+): DotStorageEntry<T> {
+    const check = typeof checkOrOptions === 'function' ? checkOrOptions : plainCheck(defaultValue);
+    const options = (typeof checkOrOptions === 'function' ? maybeOptions : checkOrOptions) ?? {};
+    const defaults = KIND_DEFAULTS[kind];
+
+    return {
+        kind,
+        path: '',
+        defaultValue,
+        check,
+        version: options.version ?? 1,
+        area: options.area ?? defaults.area,
+        scope: options.scope ?? defaults.scope
+    };
+}
+
+/**
+ * Declares a choice the user expects to stay, such as a layout, a view mode, a collapsed panel
+ * or a dismissed banner. Preferences are per user and long-lived by default, and are never
+ * removed to make room when storage is full.
+ *
+ * A true/false, number or text default needs no check. Any other default must come with one:
+ * `preference<DotPaletteViewMode>('grid', oneOf('grid', 'list'))`.
+ */
+export function preference<T extends boolean | number | string>(
+    defaultValue: T,
+    options?: EntryOptions
+): DotStorageEntry<Widen<T>>;
+export function preference<T>(
+    defaultValue: T,
+    check: Check<T>,
+    options?: EntryOptions
+): DotStorageEntry<T>;
+export function preference<T>(
+    defaultValue: T,
+    checkOrOptions?: Check<T> | EntryOptions,
+    options?: EntryOptions
+): DotStorageEntry<T> {
+    return buildEntry('preference', defaultValue, checkOrOptions, options);
+}
