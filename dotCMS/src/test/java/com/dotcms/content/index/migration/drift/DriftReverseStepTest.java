@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -193,13 +194,38 @@ class DriftReverseStepTest {
         assertNull(r.variantId());
     }
 
-    /** With fewer rows left in the call than a window, only that many orphans are read. */
+    /**
+     * The orphans are reported as one block: when the call has fewer rows left than the block, none of
+     * them is read and the step says the block was deferred, so no orphan is left out of the walk.
+     */
     @Test
-    void orphans_boundedByRemaining() {
+    void orphans_blockLargerThanRemaining_deferredWithoutReading() {
         when(index.orphanCount(INDEX, DriftFilters.NONE)).thenReturn(30L);
-        when(index.orphans(INDEX, DriftFilters.NONE, 10)).thenReturn(List.of(new Orphan("raw", null)));
-        step.orphans(INDEX, DriftFilters.NONE, 10);
-        verify(index).orphans(INDEX, DriftFilters.NONE, 10);
+        final Orphans orphans = step.orphans(INDEX, DriftFilters.NONE, 10);
+        assertTrue(orphans.deferred());
+        assertTrue(orphans.rows().isEmpty());
+        assertEquals(30L, orphans.total());
+        verify(index, never()).orphans(eq(INDEX), any(), anyInt());
+    }
+
+    /** More than a window of orphans: the block is one window, so 999 rows left are not enough. */
+    @Test
+    void orphans_moreThanAWindow_needAWholeWindow() {
+        when(index.orphanCount(INDEX, DriftFilters.NONE)).thenReturn(1500L);
+        final Orphans orphans = step.orphans(INDEX, DriftFilters.NONE, 999);
+        assertTrue(orphans.deferred());
+        verify(index, never()).orphans(eq(INDEX), any(), anyInt());
+    }
+
+    /** A block that exactly fills the rows left is read whole and not deferred. */
+    @Test
+    void orphans_blockEqualToRemaining_readWhole() {
+        when(index.orphanCount(INDEX, DriftFilters.NONE)).thenReturn(2L);
+        when(index.orphans(INDEX, DriftFilters.NONE, 2))
+                .thenReturn(List.of(new Orphan("raw-a", null), new Orphan("raw-b", null)));
+        final Orphans orphans = step.orphans(INDEX, DriftFilters.NONE, 2);
+        assertFalse(orphans.deferred());
+        assertEquals(2, orphans.rows().size());
     }
 
     /** No orphans: the documents are not read at all. */

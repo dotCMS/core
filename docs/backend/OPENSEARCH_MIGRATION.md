@@ -871,7 +871,9 @@ document: there is no row to queue for it.
 It first reads `contentlet_version_info` in primary key order, 1000 keys per window, and looks each
 window up in the index by `_id` (finds `MISSING` and `STALE`). Then it counts and reports the
 documents without `identifier_dotraw` (at most one window of them; `orphansWithoutIdentifier` gives the
-total when there are more), and pages the index with `search_after` on `identifier_dotraw`,
+total when there are more). Those documents share no value a cursor could resume from, so they are
+reported as one block: a call with too few rows left ends just before them and the next call reports
+them whole; a `limit` below the block (`min(total, 1000)`) answers 400. Then it pages the index with `search_after` on `identifier_dotraw`,
 `languageid`, `variant`, `inode_dotraw`, looking each page up by primary key (finds `EXTRA`). A page
 never ends inside a group of documents sharing all four values; a group larger than one window cannot
 be paged and fails the call with 503 naming the values.
@@ -900,7 +902,7 @@ carry `cancel_after_time_interval`; only the orphan count (a `size: 0` search) t
 
 | Status | When |
 |---|---|
-| 400 | A bad `index`, `limit`, `since`, `contentType` or cursor; the message names the parameter |
+| 400 | A bad `index`, `limit`, `since`, `contentType` or cursor; the message names the parameter. Also a `limit` too small for the documents without `identifier_dotraw`, which are reported together; the message gives the smallest `limit` that works |
 | 403 | Not a migration support user; the body is only `Access denied` |
 | 409 | Phase 0; no OpenSearch index recorded for the slot or it does not exist; the cursor's index is no longer the slot's |
 | 429 | Another drift call is running on any node |

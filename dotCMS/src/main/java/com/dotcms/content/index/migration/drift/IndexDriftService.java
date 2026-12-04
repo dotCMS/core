@@ -179,7 +179,12 @@ public class IndexDriftService {
         return resume != null ? resume : DriftCursor.start(request.slot(), osIndex);
     }
 
-    /** Repeats iterations from {@code start} until the limit, the end of the walk or the deadline. */
+    /**
+     * Repeats iterations from {@code start} until the limit, the end of the walk or the deadline. The
+     * documents without {@code identifier_dotraw} are reported as one block: when it does not fit in
+     * what is left of the call, the call ends before it and the cursor keeps it for the next call; when
+     * it would not fit even in an empty call, the call fails asking for a larger limit.
+     */
     private IndexDriftPage walk(final Request request, final MigrationPhase current,
             final DriftCursor start, final Instant deadline) {
         final DriftSlot slot = request.slot();
@@ -218,6 +223,19 @@ public class IndexDriftService {
                     if (!orphansDone) {
                         final DriftReverseStep.Orphans orphans =
                                 reverseStep.orphans(osIndex, filters, request.limit() - rows.size());
+                        if (orphans.deferred()) {
+                            if (rows.isEmpty()) {
+                                // Not even a call with no rows can hold the block, so no later call
+                                // with this limit could report it either.
+                                throw new DriftException(Kind.BAD_REQUEST, "The index has "
+                                        + orphans.total() + " documents without identifier_dotraw, "
+                                        + "which are reported together; ask again with a limit of at "
+                                        + "least " + Math.min(orphans.total(), ReversePageAssembler.WINDOW)
+                                        + ".");
+                            }
+                            // End the call before the block; the cursor keeps it to report next.
+                            break;
+                        }
                         final List<IndexDriftRow> annotated = annotator.apply(orphans.rows());
                         rows.addAll(annotated);
                         orphanRows = orphans.rows().size();

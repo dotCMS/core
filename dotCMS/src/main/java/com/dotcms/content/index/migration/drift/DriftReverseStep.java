@@ -43,10 +43,22 @@ public class DriftReverseStep {
     /**
      * The documents without an identifier.
      *
-     * @param rows  the ones reported, at most one window and at most {@code remaining}
-     * @param total how many exist
+     * @param rows     the ones reported: the whole block of at most one window, or none
+     * @param total    how many exist
+     * @param deferred true when the block did not fit in the rows left and none was read
      */
-    public record Orphans(List<IndexDriftRow> rows, long total) {}
+    public record Orphans(List<IndexDriftRow> rows, long total, boolean deferred) {
+
+        /**
+         * Orphans that were read (or that do not exist).
+         *
+         * @param rows  the ones reported
+         * @param total how many exist
+         */
+        public Orphans(final List<IndexDriftRow> rows, final long total) {
+            this(rows, total, false);
+        }
+    }
 
     /**
      * The outcome of one reverse iteration.
@@ -58,21 +70,27 @@ public class DriftReverseStep {
     public record Iteration(List<IndexDriftRow> rows, OsKey resumeAfter, boolean exhausted) {}
 
     /**
-     * Reports the documents that have no {@code identifier_dotraw}.
+     * Reports the documents that have no {@code identifier_dotraw}, as one block of at most one
+     * window. These documents share no sort value a later call could resume from, so the block is
+     * never split: when it does not fit in the rows the call has left, none of it is read and the
+     * result is marked deferred, leaving the caller to report it in a call with room for it.
      *
      * @param osIndex   the slot's physical OpenSearch index
      * @param filters   the call's filters
      * @param remaining how many more rows the call may return
-     * @return the rows reported and the total
+     * @return the rows reported and the total, or an empty deferred result when the block does not fit
      */
     public Orphans orphans(final String osIndex, final DriftFilters filters, final int remaining) {
         final long total = index.orphanCount(osIndex, filters);
-        if (total == 0 || remaining <= 0) {
-            return new Orphans(List.of(), total);
+        if (total == 0) {
+            return new Orphans(List.of(), 0);
+        }
+        final int block = (int) Math.min(total, ReversePageAssembler.WINDOW);
+        if (block > remaining) {
+            return new Orphans(List.of(), total, true);
         }
         final List<IndexDriftRow> rows = new ArrayList<>();
-        for (final Orphan orphan : index.orphans(osIndex, filters,
-                Math.min(remaining, ReversePageAssembler.WINDOW))) {
+        for (final Orphan orphan : index.orphans(osIndex, filters, block)) {
             rows.add(extra(null, orphan.documentId(), orphan.indexedInode()));
         }
         return new Orphans(rows, total);

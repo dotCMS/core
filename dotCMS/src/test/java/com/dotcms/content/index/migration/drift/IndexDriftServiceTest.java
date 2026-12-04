@@ -238,6 +238,71 @@ class IndexDriftServiceTest {
         assertEquals(osKey("p"), next.os());
     }
 
+    /**
+     * The orphans do not fit in what is left of the call: the call ends before them, with a cursor
+     * that still has them to report, instead of reporting part of them and skipping the rest.
+     */
+    @Test
+    void orphansDoNotFitInRemaining_callEndsBeforeThem() {
+        final List<IndexDriftRow> pageRows = new ArrayList<>();
+        for (int i = 0; i < 950; i++) {
+            pageRows.add(missing("m" + i));
+        }
+        when(pageStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 1000))
+                .thenReturn(new DriftPageStep.Iteration(pageRows, dbKey("z"), true));
+        when(reverseStep.orphans(INDEX, DriftFilters.NONE, 50))
+                .thenReturn(new DriftReverseStep.Orphans(List.of(), 400, true));
+
+        final IndexDriftPage page = service().run(request(1000, null, DriftFilters.NONE));
+
+        assertEquals(950, page.rows().size());
+        assertFalse(page.stoppedOnDeadline());
+        final DriftCursor next = DriftCursor.decode(page.cursor(), DriftSlot.WORKING);
+        assertEquals(Step.REVERSE, next.step());
+        assertFalse(next.orphansDone(), "the orphans are still to be reported");
+        assertNull(next.os());
+        verify(reverseStep, never()).next(any(), anyString(), any(), any(), anyInt());
+    }
+
+    /** The cursor left before the orphans: the next call reports all of them, then pages on. */
+    @Test
+    void cursorBeforeOrphans_nextCallReportsAllOfThem() {
+        final String cursor = new DriftCursor(1, DriftSlot.WORKING, INDEX, Step.REVERSE, dbKey("z"),
+                null, false).encode();
+        final List<IndexDriftRow> orphanRows = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            orphanRows.add(new IndexDriftRow(null, null, null, "raw-" + i, null, "i", Status.EXTRA,
+                    null, null));
+        }
+        when(reverseStep.orphans(INDEX, DriftFilters.NONE, 1000))
+                .thenReturn(new DriftReverseStep.Orphans(orphanRows, 400, false));
+        when(reverseStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 600))
+                .thenReturn(new DriftReverseStep.Iteration(List.of(), osKey("p"), true));
+
+        final IndexDriftPage page = service().run(request(1000, cursor, DriftFilters.NONE));
+
+        assertEquals(400, page.rows().size());
+        assertNull(page.cursor());
+    }
+
+    /**
+     * The orphans do not fit even in a call with no rows yet ({@code limit} below the block): the
+     * call fails with a 400 asking for a larger limit, because no later call could report them.
+     */
+    @Test
+    void orphansLargerThanLimit_failsAskingForLargerLimit() {
+        final String cursor = new DriftCursor(1, DriftSlot.WORKING, INDEX, Step.REVERSE, dbKey("z"),
+                null, false).encode();
+        when(reverseStep.orphans(INDEX, DriftFilters.NONE, 100))
+                .thenReturn(new DriftReverseStep.Orphans(List.of(), 400, true));
+
+        final DriftException e = assertThrows(DriftException.class,
+                () -> service().run(request(100, cursor, DriftFilters.NONE)));
+
+        assertEquals(DriftException.Kind.BAD_REQUEST, e.kind());
+        assertTrue(e.getMessage().contains("400"), e.getMessage());
+    }
+
     /** Resuming a reverse cursor whose orphans are done does not report them again. */
     @Test
     void reverseCursor_orphansDone_notRepeated() {
