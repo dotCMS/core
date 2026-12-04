@@ -1,11 +1,4 @@
-import {
-    ChangeDetectionStrategy,
-    Component,
-    effect,
-    inject,
-    Injector,
-    untracked
-} from '@angular/core';
+import { Component, effect, inject, Injector, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 
@@ -29,7 +22,10 @@ import { DotPublishingQueueToolbarComponent } from '../components/dot-publishing
 import { DotPublishingQueueAssetListDialogHeaderComponent } from '../dialogs/dot-publishing-queue-asset-list-dialog/dot-publishing-queue-asset-list-dialog-header.component';
 import { DotPublishingQueueAssetListDialogComponent } from '../dialogs/dot-publishing-queue-asset-list-dialog/dot-publishing-queue-asset-list-dialog.component';
 import { DotPublishingQueueBundleDetailsDialogComponent } from '../dialogs/dot-publishing-queue-bundle-details-dialog/dot-publishing-queue-bundle-details-dialog.component';
-import { DotPublishingQueueSelectBundleDialogComponent } from '../dialogs/dot-publishing-queue-select-bundle-dialog/dot-publishing-queue-select-bundle-dialog.component';
+import {
+    DotPublishingQueueSetupBundleDialogComponent,
+    DotSetupBundleDialogData
+} from '../dialogs/dot-publishing-queue-setup-bundle-dialog/dot-publishing-queue-setup-bundle-dialog.component';
 import { DotPublishingQueueUploadDialogComponent } from '../dialogs/dot-publishing-queue-upload-dialog/dot-publishing-queue-upload-dialog.component';
 import { DotPublishingQueueTableComponent } from '../dot-publishing-queue-table/dot-publishing-queue-table.component';
 import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
@@ -64,7 +60,6 @@ const EDITABLE_ASSET_STATUSES = new Set<PublishAuditStatus | null>([
         MessageService
     ],
     templateUrl: './dot-publishing-queue-shell.component.html',
-    changeDetection: ChangeDetectionStrategy.OnPush,
     host: { class: 'flex flex-col h-full min-h-0 block' }
 })
 export class DotPublishingQueueShellComponent {
@@ -81,7 +76,7 @@ export class DotPublishingQueueShellComponent {
     #detailRef: DynamicDialogRef | null = null;
     #uploadRef: DynamicDialogRef | null = null;
     #assetListRef: DynamicDialogRef | null = null;
-    #selectBundleRef: DynamicDialogRef | null = null;
+    #setupRef: DynamicDialogRef | null = null;
 
     constructor() {
         effect(() => {
@@ -94,13 +89,18 @@ export class DotPublishingQueueShellComponent {
             untracked(() => this.#syncDetail(bundleId));
         });
 
+        effect(() => {
+            const bundleId = this.#store.setupBundleId();
+            untracked(() => this.#syncSetup(bundleId));
+        });
+
         // Every save and delete in a side panel over the list, at any depth, reloads the list
-        // (T174). Not while the asset list or the bundle wizard is open: a content change moves
+        // (T174). Not while the asset list or the Set Up dialog is open: a content change moves
         // no bundle row, and the dialog reloads its own list (#38303).
         inject(DotContentChangeService)
             .edits$.pipe(takeUntilDestroyed())
             .subscribe(() => {
-                if (!this.#store.selectedBundleId() && !this.#selectBundleRef) {
+                if (!this.#store.selectedBundleId() && !this.#store.setupBundleId()) {
                     this.#store.refresh();
                 }
             });
@@ -110,7 +110,7 @@ export class DotPublishingQueueShellComponent {
 
     /**
      * Opens what the URL names, once, on load (#38303, FR-049). A row opened from the asset list or
-     * the bundle wizard wrote its panel to the URL; a refresh or a shared link reopens it over the
+     * the Set Up dialog wrote its panel to the URL; a refresh or a shared link reopens it over the
      * list, without the dialog it came from. A link the author cannot have meant (a panel param of
      * the wrong shape, or two panels) opens nothing, shows the standard error and loses its params.
      */
@@ -138,36 +138,6 @@ export class DotPublishingQueueShellComponent {
             { ...request, portletId: 'publishing-queue' },
             { injector: this.#injector, closed: () => this.#store.refresh(), url: {} }
         );
-    }
-
-    openSelectBundle(): void {
-        if (this.#selectBundleRef) {
-            return;
-        }
-        this.#selectBundleRef = this.#dialogService.open(
-            DotPublishingQueueSelectBundleDialogComponent,
-            {
-                // Header is rendered inside the dialog body so its title can
-                // swap between "Select Bundle" and "Configure & Send" as the
-                // user moves through the wizard steps.
-                showHeader: false,
-                width: 'min(95vw, 1100px)',
-                contentStyle: { height: '70vh', padding: '0' },
-                closable: true,
-                closeOnEscape: true,
-                draggable: false,
-                position: 'center',
-                // A contentlet row opens the side panel over this dialog; a focus trap here would
-                // keep the panel's editor from taking keystrokes (#38303, R12).
-                focusTrap: false
-            }
-        );
-        this.#selectBundleRef.onClose.pipe(take(1)).subscribe(() => {
-            this.#selectBundleRef = null;
-            // Selecting/removing bundles inside the dialog may have changed the
-            // active set — refresh the unified table so the user sees the latest.
-            this.#store.refresh();
-        });
     }
 
     openUpload(): void {
@@ -247,6 +217,57 @@ export class DotPublishingQueueShellComponent {
         } else if (!bundleId && this.#assetListRef) {
             this.#assetListRef.close();
             this.#assetListRef = null;
+        }
+    }
+
+    /**
+     * Opens the Set Up dialog when the store names a New bundle, and closes it
+     * when the store clears it.
+     *
+     * @param bundleId the unsent bundle to set up, or `null` to close the dialog
+     */
+    #syncSetup(bundleId: string | null): void {
+        if (bundleId && !this.#setupRef) {
+            const row = this.#store.newBundles().find((r) => r.bundleId === bundleId);
+            const data: DotSetupBundleDialogData = {
+                bundleId,
+                bundleName: row?.bundleName ?? bundleId
+            };
+
+            const ref = this.#dialogService.open(DotPublishingQueueSetupBundleDialogComponent, {
+                // Header is rendered inside the dialog body so its title can
+                // swap between the bundle name, "Configure & Send" and
+                // "Download" as the user moves through the steps.
+                showHeader: false,
+                width: 'min(95vw, 900px)',
+                contentStyle: { height: '70vh', padding: '0' },
+                closable: true,
+                closeOnEscape: true,
+                draggable: false,
+                position: 'center',
+                // A contentlet row opens the side panel over this dialog; a focus trap here would
+                // keep the panel's editor from taking keystrokes (#38303).
+                focusTrap: false,
+                data
+            });
+            // `open` returns null when the dialog can't be created; clear the
+            // store so the same bundle can be set up again.
+            if (!ref) {
+                this.#store.closeSetup();
+                return;
+            }
+
+            this.#setupRef = ref;
+            ref.onClose.pipe(take(1)).subscribe(() => {
+                this.#setupRef = null;
+                this.#store.closeSetup();
+                // Sending, removing or editing the bundle inside the dialog moves
+                // it out of (or changes it within) the New rows.
+                this.#store.refresh();
+            });
+        } else if (!bundleId && this.#setupRef) {
+            this.#setupRef.close();
+            this.#setupRef = null;
         }
     }
 
