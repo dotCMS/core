@@ -1,4 +1,4 @@
-import { createHostFactory, SpectatorHost } from '@openng/spectator/vitest';
+import { byTestId, createHostFactory, SpectatorHost } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
 import { signal } from '@angular/core';
@@ -22,9 +22,14 @@ const MOCK_INODE = 'test-inode';
 
 /** Flipped by tests that need the required error to surface (#37464 gates it on save). */
 const submitAttempted = signal(false);
+/** The store's `isFormEditable`: false while loading, saving or without permission. */
+const formEditable = signal(true);
 
 describe('DotEditContentCustomFieldComponent', () => {
-    beforeEach(() => submitAttempted.set(false));
+    beforeEach(() => {
+        submitAttempted.set(false);
+        formEditable.set(true);
+    });
 
     let spectator: SpectatorHost<DotEditContentCustomFieldComponent>;
 
@@ -57,6 +62,7 @@ describe('DotEditContentCustomFieldComponent', () => {
                 provide: DotEditContentStore,
                 useValue: {
                     hasAttemptedSubmit: submitAttempted,
+                    isFormEditable: formEditable,
                     setFieldVisibility: vi.fn()
                 }
             }
@@ -349,6 +355,71 @@ describe('DotEditContentCustomFieldComponent', () => {
             expect(iframeField).toBeFalsy();
             expect(nativeField).toBeTruthy();
         });
+    });
+
+    // #38858 QA-3.5: the iframe and the native custom field write through the bridge, which
+    // ignores the control's disabled state, so typing during a save reached the control and was
+    // then overwritten by the saved content. The field's content must not take input while the
+    // form is not editable, in either render mode.
+    describe('while the form is not editable', () => {
+        const componentMode = {
+            key: NEW_RENDER_MODE_VARIABLE_KEY,
+            value: DotRenderModes.COMPONENT,
+            id: NEW_RENDER_MODE_VARIABLE_KEY,
+            fieldId: '123',
+            clazz: 'com.dotcms.contenttype.model.field.ImmutableFieldVariable'
+        };
+
+        const mount = (fieldVariables: (typeof componentMode)[]) => {
+            const field = createFakeCustomField({ fieldVariables });
+
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-edit-content-custom-field [field]="field" [contentlet]="contentlet" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({ [field.variable]: new FormControl('') }),
+                        field,
+                        contentlet: createFakeContentlet({ inode: MOCK_INODE })
+                    }
+                }
+            );
+            spectator.detectChanges();
+        };
+
+        const content = () => spectator.query(byTestId('custom-field-content')) as HTMLElement;
+
+        it.each([
+            ['iframe', []],
+            ['native', [componentMode]]
+        ])('should make the %s field inert and look disabled', (_mode, fieldVariables) => {
+            mount(fieldVariables);
+
+            formEditable.set(false);
+            spectator.detectChanges();
+
+            expect(content().hasAttribute('inert')).toBe(true);
+            expect(content().classList).toContain('opacity-(--p-disabled-opacity)');
+        });
+
+        it.each([
+            ['iframe', []],
+            ['native', [componentMode]]
+        ])(
+            'should take input again in the %s field once the form is editable',
+            (_mode, fieldVariables) => {
+                mount(fieldVariables);
+                formEditable.set(false);
+                spectator.detectChanges();
+
+                formEditable.set(true);
+                spectator.detectChanges();
+
+                expect(content().hasAttribute('inert')).toBe(false);
+                expect(content().classList).not.toContain('opacity-(--p-disabled-opacity)');
+            }
+        );
     });
 
     describe('Required Validation', () => {
