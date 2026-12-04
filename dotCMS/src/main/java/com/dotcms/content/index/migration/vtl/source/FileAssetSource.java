@@ -163,6 +163,12 @@ public class FileAssetSource implements CodeSource {
         return rows.isEmpty() ? null : string(rows.get(0), "host_inode");
     }
 
+    /**
+     * Turns version rows into pieces, reading each version's file once.
+     *
+     * @param rows the version rows
+     * @return the pieces; empty or unreadable files are left out
+     */
     private List<CodePiece> pieces(final List<Map<String, Object>> rows) {
         final List<CodePiece> pieces = new ArrayList<>();
         for (final Map<String, Object> row : rows) {
@@ -183,6 +189,10 @@ public class FileAssetSource implements CodeSource {
         return pieces;
     }
 
+    /**
+     * @param siteId a site identifier
+     * @return its host name, or the identifier itself when the site cannot be loaded
+     */
     private String siteName(final String siteId) {
         return siteNames.computeIfAbsent(siteId, id -> {
             try {
@@ -194,6 +204,10 @@ public class FileAssetSource implements CodeSource {
         });
     }
 
+    /**
+     * @param siteName a host name or alias
+     * @return the site identifier, or {@code null} when no site has that name
+     */
     private static String siteIdOf(final String siteName) {
         try {
             final Host site = APILocator.getHostAPI().resolveHostName(siteName, APILocator.systemUser(), false);

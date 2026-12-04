@@ -156,6 +156,11 @@ public class VelocityCallAnalyzer {
         private final int column;
         private final Set<String> issues = new LinkedHashSet<>();
 
+        /**
+         * @param rule   the rule of the deprecated call
+         * @param line   the line of the call
+         * @param column the column of the call
+         */
         private Call(final String rule, final int line, final int column) {
             this.rule = rule;
             this.line = line;
@@ -182,6 +187,9 @@ public class VelocityCallAnalyzer {
         private final List<Call> calls = new ArrayList<>();
         private final List<Finding> findings = new ArrayList<>();
 
+        /**
+         * @param piece the piece this walk reads
+         */
         private Walk(final CodePiece piece) {
             this.piece = piece;
         }
@@ -207,6 +215,13 @@ public class VelocityCallAnalyzer {
             }
         }
 
+        /**
+         * Visits the children of a node in source order.
+         *
+         * @param node       the node
+         * @param lineOffset lines to add to token positions
+         * @param colOffset  columns to add on the first line
+         */
         private void children(final Node node, final int lineOffset, final int colOffset) {
             for (int i = 0; i < node.jjtGetNumChildren(); i++) {
                 walk(node.jjtGetChild(i), lineOffset, colOffset);
@@ -403,6 +418,15 @@ public class VelocityCallAnalyzer {
             children(directive, lineOffset, colOffset);
         }
 
+        /**
+         * Follows a {@code #foreach} over a search result: binds the loop variable to the item type
+         * for the body of the loop, and restores whatever it was bound to before.
+         *
+         * @param directive  the {@code #foreach} directive
+         * @param variable   the loop variable name, or {@code null} when it cannot be read
+         * @param lineOffset lines to add to token positions
+         * @param colOffset  columns to add on the first line
+         */
         private void foreach(final ASTDirective directive, final String variable,
                 final int lineOffset, final int colOffset) {
             Resolved collection = Resolved.NONE;
@@ -441,6 +465,15 @@ public class VelocityCallAnalyzer {
             }
         }
 
+        /**
+         * Marks a call as manual because its result leaves the code being read, and reports where.
+         *
+         * @param call       the call whose result escapes
+         * @param why        how it escapes, shown in the finding
+         * @param token      where it escapes
+         * @param lineOffset lines to add to token positions
+         * @param colOffset  columns to add on the first line
+         */
         private void escape(final Call call, final String why, final Token token,
                 final int lineOffset, final int colOffset) {
             call.issues.add(why);
@@ -501,15 +534,37 @@ public class VelocityCallAnalyzer {
             walk(content, innerLineOffset, innerColOffset);
         }
 
+        /**
+         * @param token      a token
+         * @param lineOffset lines to add, for code inside a string literal
+         * @return the line of the token in the piece
+         */
         private int line(final Token token, final int lineOffset) {
             return token.beginLine + lineOffset;
         }
 
+        /**
+         * @param token      a token
+         * @param lineOffset lines to add, for code inside a string literal
+         * @param colOffset  columns to add on the first line of a string literal
+         * @return the column of the token in the piece
+         */
         private int column(final Token token, final int lineOffset, final int colOffset) {
             // the column offset only applies to the first line of a string literal's content
             return token.beginLine == 1 ? token.beginColumn + colOffset : token.beginColumn;
         }
 
+        /**
+         * Builds a finding located in this walk's piece.
+         *
+         * @param line           the line
+         * @param column         the column
+         * @param rule           the rule
+         * @param classification how the finding can be fixed
+         * @param severity       how serious it is
+         * @param reason         why it is manual, or {@code null}
+         * @return the finding, open and with no includers yet
+         */
         private Finding finding(final int line, final int column, final String rule,
                 final Classification classification, final Severity severity, final String reason) {
             return new Finding(piece.object().store(), piece.object().objectType(),
@@ -518,6 +573,10 @@ public class VelocityCallAnalyzer {
                     reason, piece.lock(), List.of(), null);
         }
 
+        /**
+         * @return which version of the object this walk's piece is: draft, published, or both for
+         *         unversioned stores
+         */
         private Affects affects() {
             return switch (piece.version()) {
                 case WORKING -> Affects.WORKING;
@@ -542,6 +601,14 @@ public class VelocityCallAnalyzer {
 
     // ------------------------------------------------------------------ helpers
 
+    /**
+     * Finds the table entry for a member as written in a template, in any of its spellings
+     * ({@code getX()}, {@code x}, {@code isX()}).
+     *
+     * @param type    the old type the member is read on
+     * @param written the member as written
+     * @return the entry, or {@code null} when the table has none
+     */
     private EquivalenceEntry lookup(final String type, final String written) {
         final Map<String, EquivalenceEntry> forms = entriesByForm.get(type);
         if (forms == null) {
@@ -550,10 +617,20 @@ public class VelocityCallAnalyzer {
         return forms.get(written);
     }
 
+    /**
+     * @param entry a table entry
+     * @return why the member has no equivalent, or {@code null} when it has one
+     */
     private static String reasonOf(final EquivalenceEntry entry) {
         return entry.outcome() instanceof NoEquivalent none ? none.reason() : null;
     }
 
+    /**
+     * Whether a directive name is a macro call rather than a built-in or registered directive.
+     *
+     * @param name the directive name
+     * @return {@code true} for a macro call
+     */
     private static boolean isMacroCall(final String name) {
         return name != null && (name.startsWith("@")
                 || VelocityUtil.getEngine().getRuntimeServices().getDirective(name) == null);
@@ -618,6 +695,10 @@ public class VelocityCallAnalyzer {
         return null;
     }
 
+    /**
+     * @param segment one segment of a reference ({@code .x} or {@code .x()})
+     * @return the property or method name the segment reads
+     */
     private static String name(final Node segment) {
         if (segment instanceof ASTMethod method && method.jjtGetNumChildren() > 0) {
             return ((SimpleNode) method.jjtGetChild(0)).getFirstToken().image;
@@ -628,6 +709,10 @@ public class VelocityCallAnalyzer {
         return ((SimpleNode) segment).getFirstToken().image;
     }
 
+    /**
+     * @param type a fully qualified class name, nested classes included
+     * @return the name without package or enclosing class
+     */
     private static String simpleName(final String type) {
         final String afterPackage = type.substring(type.lastIndexOf('.') + 1);
         return afterPackage.substring(afterPackage.lastIndexOf('$') + 1);

@@ -107,6 +107,13 @@ public class VtlAuditService {
         return report;
     }
 
+    /**
+     * Counts the findings by classification and status. Locked objects are counted once each,
+     * however many findings they have.
+     *
+     * @param findings the findings reported
+     * @return the totals
+     */
     private static Totals totals(final List<Finding> findings) {
         final long locked = findings.stream().filter(finding -> finding.lock() != null)
                 .map(finding -> finding.store() + "|" + finding.objectId() + "|" + finding.language())
@@ -120,6 +127,12 @@ public class VtlAuditService {
                 count(findings, finding -> finding.classification() == Classification.UNRESOLVED_INCLUDE));
     }
 
+    /**
+     * Counts how often each member with no equivalent is used, most used first.
+     *
+     * @param findings the findings reported
+     * @return one entry per member with no equivalent that is used at least once
+     */
     private List<NoEquivalentUsage> noEquivalentUsage(final List<Finding> findings) {
         final Map<String, Long> byRule = findings.stream()
                 .collect(Collectors.groupingBy(Finding::rule, Collectors.counting()));
@@ -139,11 +152,20 @@ public class VtlAuditService {
         return List.copyOf(usage);
     }
 
+    /**
+     * @param findings the findings
+     * @param test     which ones to count
+     * @return how many match
+     */
     private static int count(final List<Finding> findings,
             final Predicate<Finding> test) {
         return (int) findings.stream().filter(test).count();
     }
 
+    /**
+     * @param type a fully qualified class name, nested classes included
+     * @return the name without package or enclosing class
+     */
     private static String simpleName(final String type) {
         final String afterPackage = type.substring(type.lastIndexOf('.') + 1);
         return afterPackage.substring(afterPackage.lastIndexOf('$') + 1);
@@ -155,6 +177,10 @@ public class VtlAuditService {
      */
     private record PieceKey(Store store, String objectId, Long language, String part, Version version) {
 
+        /**
+         * @param piece a piece
+         * @return its identity
+         */
         static PieceKey of(final CodePiece piece) {
             return new PieceKey(piece.object().store(), piece.object().objectId(),
                     piece.object().language(), piece.part(), piece.version());
@@ -164,6 +190,10 @@ public class VtlAuditService {
     /** The versions of one part of one object, merged into a single set of findings. */
     private record PartKey(Store store, String objectId, Long language, String part) {
 
+        /**
+         * @param finding a finding
+         * @return the part of the object it belongs to
+         */
         static PartKey of(final Finding finding) {
             return new PartKey(finding.store(), finding.objectId(), finding.language(), finding.part());
         }
@@ -185,6 +215,9 @@ public class VtlAuditService {
         private final Set<String> filesSeen = new HashSet<>();
         private final Set<String> dotAssetTargetsSeen = new HashSet<>();
 
+        /**
+         * @param analyzer the analyzer each piece is read with
+         */
         private Run(final VelocityCallAnalyzer analyzer) {
             this.analyzer = analyzer;
         }
@@ -214,6 +247,16 @@ public class VtlAuditService {
             }
         }
 
+        /**
+         * Follows one include of a piece: reports it when its path is built at render time, and
+         * otherwise records the includer and queues the target when it has not been read yet.
+         *
+         * @param piece     the including piece
+         * @param include   the include
+         * @param newFiles  file asset identifiers still to read
+         * @param newAssets {@code /dA/} targets still to read
+         * @throws DotDataException when the target cannot be looked up
+         */
         private void follow(final CodePiece piece, final Include include, final Set<String> newFiles,
                 final List<DotAssetTarget> newAssets) throws DotDataException {
             if (include.target() instanceof Unresolvable) {
@@ -243,6 +286,14 @@ public class VtlAuditService {
             }
         }
 
+        /**
+         * The site of a piece, used to resolve an include path that names no site. Only templates,
+         * containers, file assets and DotAssets have one; lookups are cached per object.
+         *
+         * @param piece the including piece
+         * @return the site identifier, or {@code null}
+         * @throws DotDataException when the site cannot be looked up
+         */
         private String siteOf(final CodePiece piece) throws DotDataException {
             if (!SITE_STORES.contains(piece.object().store())) {
                 return null;
@@ -256,6 +307,12 @@ public class VtlAuditService {
             return site.orElse(null);
         }
 
+        /**
+         * Keeps the pieces not read before.
+         *
+         * @param read pieces just read
+         * @return the ones that were new
+         */
         private List<CodePiece> add(final List<CodePiece> read) {
             final List<CodePiece> added = new ArrayList<>();
             for (final CodePiece piece : read) {
@@ -289,6 +346,10 @@ public class VtlAuditService {
             return merged;
         }
 
+        /**
+         * @param finding a finding
+         * @return the finding with the objects that include its object attached, if any
+         */
         private Finding withIncluders(final Finding finding) {
             final Set<ObjectRef> by = includers.getOrDefault(finding.objectId(), Set.of());
             return by.isEmpty() ? finding : copy(finding, finding.affects(), finding.status(), List.copyOf(by));
@@ -330,11 +391,19 @@ public class VtlAuditService {
         return merged;
     }
 
+    /**
+     * @param finding a finding
+     * @return where it is and what it says, to match the same finding across versions
+     */
     private static String place(final Finding finding) {
         return finding.rule() + "|" + finding.line() + "|" + finding.column() + "|"
                 + Objects.toString(finding.reason(), "");
     }
 
+    /**
+     * @param version the version a piece was read from
+     * @return which versions a finding in it affects; both for unversioned stores
+     */
     private static Affects affects(final Version version) {
         return switch (version) {
             case WORKING -> Affects.WORKING;
@@ -343,6 +412,13 @@ public class VtlAuditService {
         };
     }
 
+    /**
+     * @param finding    a finding
+     * @param affects    the versions it affects
+     * @param status     its status
+     * @param includedBy the objects that include its object
+     * @return a copy with those three values replaced
+     */
     private static Finding copy(final Finding finding, final Affects affects, final Status status,
             final List<ObjectRef> includedBy) {
         return new Finding(finding.store(), finding.objectType(), finding.objectId(), finding.language(),

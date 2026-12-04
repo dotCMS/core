@@ -69,6 +69,15 @@ public class ContainerSource implements CodeSource {
         return pieces;
     }
 
+    /**
+     * Adds one container column as a piece, unless it is blank.
+     *
+     * @param pieces  where the piece is added
+     * @param row     the container version row
+     * @param part    the column, or {@code structure:<variable>} for per-type code
+     * @param code    the code in that column
+     * @param version the version the row is
+     */
     private static void add(final List<CodePiece> pieces, final Map<String, Object> row,
             final String part, final String code, final Version version) {
         if (code.isBlank()) {

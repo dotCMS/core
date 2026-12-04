@@ -121,6 +121,12 @@ public final class IncludeGraph {
         return new PathTarget(null, path);
     }
 
+    /**
+     * Adds every {@code #parse}/{@code #dotParse} found under a node, in source order.
+     *
+     * @param node     the node to search
+     * @param includes where the includes are added
+     */
     private static void collect(final Node node, final List<Include> includes) {
         if (node instanceof ASTDirective directive
                 && INCLUDE_DIRECTIVES.contains(directive.getDirectiveName())
@@ -132,6 +138,12 @@ public final class IncludeGraph {
         }
     }
 
+    /**
+     * Describes one include directive: its path, its line and what that path points to.
+     *
+     * @param directive an include directive with at least one argument
+     * @return the include; unresolvable when its path is built at render time
+     */
     private static Include include(final ASTDirective directive) {
         final Node argument = directive.jjtGetChild(0);
         final int line = directive.getFirstToken().beginLine;

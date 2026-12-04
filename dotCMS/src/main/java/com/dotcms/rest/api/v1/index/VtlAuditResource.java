@@ -141,6 +141,11 @@ public class VtlAuditResource {
         return stores.isEmpty() ? EnumSet.allOf(Store.class) : stores;
     }
 
+    /**
+     * @param name a store name, already trimmed
+     * @return the store, matched ignoring case
+     * @throws BadRequestException when no store has that name
+     */
     private static Store storeOf(final String name) {
         try {
             return Store.valueOf(name.toUpperCase(Locale.ROOT));

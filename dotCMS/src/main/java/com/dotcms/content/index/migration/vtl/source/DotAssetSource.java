@@ -134,6 +134,15 @@ public class DotAssetSource implements CodeSource {
         return Optional.empty();
     }
 
+    /**
+     * Reads the binary of every version of one content.
+     *
+     * @param identifier    the content identifier
+     * @param explicitField the binary field to read, or {@code null} for the default one
+     * @param fileName      which file names to read; checked before any bytes are read
+     * @return the pieces, one per language and version
+     * @throws DotDataException when the database cannot be read
+     */
     private List<CodePiece> read(final String identifier, final String explicitField,
             final Predicate<String> fileName) throws DotDataException {
         final List<CodePiece> pieces = new ArrayList<>();
@@ -157,6 +166,10 @@ public class DotAssetSource implements CodeSource {
         return pieces;
     }
 
+    /**
+     * @param fileName a file name
+     * @return whether it ends in {@code .vtl} or {@code .vm}, ignoring case
+     */
     private static boolean isVelocityFile(final String fileName) {
         final String lower = fileName.toLowerCase(Locale.ROOT);
         return lower.endsWith(".vtl") || lower.endsWith(".vm");
