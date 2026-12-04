@@ -5,6 +5,8 @@ import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotCMSContentType,
+    DotPaletteSortOption,
+    DotPaletteViewMode,
     ESContent
 } from '@dotcms/dotcms-models';
 
@@ -12,8 +14,6 @@ import {
     DEFAULT_PER_PAGE,
     DotCMSPaletteContentType,
     DotPaletteListStatus,
-    DotPaletteSortOption,
-    DotPaletteViewMode,
     DotUVEPaletteListTypes
 } from '../models';
 
@@ -64,11 +64,6 @@ export const EMPTY_CONTENTLET_RESPONSE = {
     contentlets: [] as DotCMSContentlet[],
     pagination: EMPTY_PAGINATION,
     status: DotPaletteListStatus.EMPTY
-};
-
-export const DEFAULT_SORT_OPTIONS: DotPaletteSortOption = {
-    orderby: 'name',
-    direction: 'ASC'
 };
 
 /**

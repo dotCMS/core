@@ -18,7 +18,13 @@ import {
     DotLocalstorageService,
     DotPageContentTypeService
 } from '@dotcms/data-access';
-import { DEFAULT_VARIANT_ID, DotCMSContentType } from '@dotcms/dotcms-models';
+import {
+    DEFAULT_PALETTE_SORT,
+    DEFAULT_VARIANT_ID,
+    DotCMSContentType,
+    DotPaletteSortOption,
+    DotPaletteViewMode
+} from '@dotcms/dotcms-models';
 
 import {
     BASETYPES_FOR_CONTENT,
@@ -27,8 +33,6 @@ import {
     DotPaletteListState,
     DotPaletteListStatus,
     DotPaletteSearchParams,
-    DotPaletteSortOption,
-    DotPaletteViewMode,
     DotUVEPaletteListTypes,
     DotUVEPaletteListView,
     LIST_TYPE_BASE_TYPES
@@ -36,7 +40,6 @@ import {
 import {
     buildPaletteContent,
     buildESContentParams,
-    DEFAULT_SORT_OPTIONS,
     DOT_PALETTE_LAYOUT_MODE_STORAGE_KEY,
     DOT_PALETTE_SORT_OPTIONS_STORAGE_KEY,
     EMPTY_CONTENTLET_RESPONSE,
@@ -305,7 +308,7 @@ export const DotPaletteListStore = signalStore(
                 const { orderby, direction } =
                     dotLocalstorageService.getItem<DotPaletteSortOption>(
                         DOT_PALETTE_SORT_OPTIONS_STORAGE_KEY
-                    ) || DEFAULT_SORT_OPTIONS;
+                    ) || DEFAULT_PALETTE_SORT;
                 patchState(store, {
                     layoutMode,
                     searchParams: { ...store.searchParams(), orderby, direction }

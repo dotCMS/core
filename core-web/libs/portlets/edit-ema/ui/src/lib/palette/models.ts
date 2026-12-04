@@ -2,7 +2,8 @@ import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotCMSContentType,
-    DotPagination
+    DotPagination,
+    DotPaletteViewMode
 } from '@dotcms/dotcms-models';
 
 /**
@@ -59,13 +60,6 @@ export enum DotPaletteListStatus {
 }
 
 /**
- * Display mode for content types in the palette.
- * - grid: Card-based grid layout
- * - list: Compact list layout
- */
-export type DotPaletteViewMode = 'grid' | 'list';
-
-/**
  * Parameters for Elasticsearch content queries.
  * Used when fetching contentlets for a specific content type.
  */
@@ -80,16 +74,6 @@ export interface DotESContentParams {
     offset: string;
     /** Lucene query string */
     query: string;
-}
-
-/**
- * Sort configuration for content types in the palette.
- */
-export interface DotPaletteSortOption {
-    /** Field to sort by */
-    orderby: 'name' | 'usage';
-    /** Sort direction */
-    direction: 'ASC' | 'DESC';
 }
 
 /**

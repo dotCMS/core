@@ -32,7 +32,11 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { debounceTime, distinctUntilChanged, filter, skipWhile, take } from 'rxjs/operators';
 
 import { DotFavoriteContentTypeService, DotMessageService } from '@dotcms/data-access';
-import { DEFAULT_VARIANT_ID } from '@dotcms/dotcms-models';
+import {
+    DEFAULT_VARIANT_ID,
+    DotPaletteSortOption,
+    DotPaletteViewMode
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -42,8 +46,6 @@ import {
     DotCMSPaletteContentType,
     DotPaletteListStatus,
     DotPaletteSearchParams,
-    DotPaletteSortOption,
-    DotPaletteViewMode,
     DotUVEPaletteListTypes,
     DotUVEPaletteListView
 } from '../../models';
