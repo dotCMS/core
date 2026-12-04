@@ -12,7 +12,6 @@ import {
     effect,
     ElementRef,
     inject,
-    linkedSignal,
     OnInit,
     output,
     signal,
@@ -201,18 +200,6 @@ export class DotEditContentFormComponent implements OnInit {
     $statusState = computed<DotContentState | null>(() =>
         this.$store.isNew() ? null : this.$store.contentlet()
     );
-
-    /**
-     * The tab shown by the tabs component.
-     *
-     * Follows the store's `activeTab`, and resets whenever that changes (load, locale switch),
-     * but can also be moved locally. New content needs that: the store pins its `activeTab` to 0
-     * until the first save, so a switch through the store alone would leave the tabs where they
-     * were (#38655).
-     *
-     * @memberof DotEditContentFormComponent
-     */
-    readonly $activeIndex = linkedSignal(() => this.$store.activeTab());
 
     /**
      * Bumped on every status change of the form, and when the form is rebuilt. `FormGroup` is
@@ -940,20 +927,20 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Updates the active tab index locally and in the store.
+     * Shows the tab the author picked. The store's `activeTab` is the only source of the shown
+     * tab, for new content too, and the store remembers it for a saved contentlet (#38858).
      *
-     * This method is triggered by the PrimeNG Tabs component when the active tab changes.
-     * It synchronizes the UI state with the store to maintain tab selection across renders.
+     * Triggered by the PrimeNG Tabs component, which emits the tab's value.
      *
-     * @param value - The index of the active tab
+     * @param value - The index of the picked tab
      * @memberof DotEditContentFormComponent
      */
-    onActiveIndexChange(value: number | string) {
+    onActiveIndexChange(value: number | string): void {
         const numberValue = Number(value);
         if (isNaN(numberValue)) {
             return;
         }
-        this.#selectTab(numberValue);
+        this.$store.setActiveTab(numberValue);
     }
 
     /**
@@ -964,18 +951,9 @@ export class DotEditContentFormComponent implements OnInit {
     #openFirstTabWithErrors(): void {
         const tabsWithErrors = [...this.$tabErrorCounts().keys()];
 
-        if (tabsWithErrors.length && !tabsWithErrors.includes(this.$activeIndex())) {
-            this.#selectTab(tabsWithErrors[0]);
+        if (tabsWithErrors.length && !tabsWithErrors.includes(this.$store.activeTab())) {
+            this.$store.setActiveTab(tabsWithErrors[0]);
         }
-    }
-
-    /**
-     * Shows a tab. The local signal moves the tabs even for new content, whose store tab is
-     * pinned to 0 (see {@link $activeIndex}); the store keeps the choice in the UI state.
-     */
-    #selectTab(index: number): void {
-        this.$activeIndex.set(index);
-        this.$store.setActiveTab(index);
     }
 
     /**

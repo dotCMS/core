@@ -210,7 +210,7 @@ describe('EditContentLayoutComponent', () => {
         // Mock the initial UI state
         vi.spyOn(utils, 'getStoredUIState').mockReturnValue({
             view: 'form',
-            activeTab: 0,
+            lastTab: null,
             isSidebarOpen: true,
             activeSidebarTab: 0,
             isBetaMessageVisible: true,

@@ -1550,8 +1550,7 @@ describe('DotFormComponent', () => {
         describe('new content', () => {
             beforeEach(() => initNew());
 
-            // The store's activeTab is pinned to 0 for new content, so this is the case where a
-            // switch through the store alone would do nothing (root cause 5 of the brief).
+            // New content moves its tabs through the store too (#38858; once pinned to 0).
             it('should switch to the tab with the error when the active tab has none', () => {
                 stubPanelsScroll();
                 fillIn('text1');
@@ -1861,6 +1860,83 @@ describe('DotFormComponent', () => {
                 expect(hasErrorTag(1)).toBe(true);
                 expect(hasErrorTag(2)).toBe(true);
                 expect(hasErrorTag(0)).toBe(false);
+            });
+        });
+    });
+
+    // #38858 defect 6: the store's activeTab is the only source of the shown tab, for new
+    // content too (it used to be pinned to 0 there, so the form kept a second, local copy).
+    describe('Tabs follow the store activeTab (#38858)', () => {
+        const tabHeader = (index: number) =>
+            spectator.query(byTestId(`edit-content-tab-${index}`)) as HTMLElement;
+
+        describe('new content', () => {
+            beforeEach(() => {
+                dotContentTypeService.getContentTypeWithRender.mockReturnValue(
+                    of(MOCK_CONTENTTYPE_2_TABS)
+                );
+                workflowActionsService.getDefaultActions.mockReturnValue(
+                    of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+                );
+                store.initializeNewContent('TestMock');
+                spectator.detectChanges();
+            });
+
+            it('should show the tab the store names', () => {
+                expect(tabHeader(0)).toHaveAttribute('aria-selected', 'true');
+
+                store.setActiveTab(1);
+                spectator.detectChanges();
+
+                expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
+                expect(tabHeader(0)).toHaveAttribute('aria-selected', 'false');
+            });
+
+            it('should move the store activeTab when the author picks a tab', () => {
+                spectator.click(tabHeader(1));
+                spectator.detectChanges();
+
+                expect(store.activeTab()).toBe(1);
+                expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
+            });
+        });
+
+        describe('existing content', () => {
+            beforeEach(() => {
+                dotContentTypeService.getContentTypeWithRender.mockReturnValue(
+                    of(MOCK_CONTENTTYPE_2_TABS)
+                );
+                dotEditContentService.getContentById.mockReturnValue(
+                    of(MOCK_CONTENTLET_1_OR_2_TABS)
+                );
+                workflowActionsService.getByInode.mockReturnValue(
+                    of(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
+                );
+                workflowActionsService.getWorkFlowActions.mockReturnValue(
+                    of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+                );
+                dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+                dotContentletService.canLock.mockReturnValue(
+                    of({ canLock: true } as DotContentletCanLock)
+                );
+                store.initializeExistingContent({
+                    inode: MOCK_CONTENTLET_1_OR_2_TABS.inode,
+                    depth: DotContentletDepths.ONE
+                });
+                spectator.detectChanges();
+            });
+
+            it('should remember the picked tab for this contentlet', () => {
+                spectator.click(tabHeader(1));
+                spectator.detectChanges();
+
+                expect(store.activeTab()).toBe(1);
+                expect(store.uiState().lastTab).toEqual({
+                    identifier: MOCK_CONTENTLET_1_OR_2_TABS.identifier,
+                    title: 'New Tab',
+                    index: 1
+                });
+                expect(tabHeader(1)).toHaveAttribute('aria-selected', 'true');
             });
         });
     });

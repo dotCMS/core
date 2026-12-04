@@ -24,7 +24,8 @@ import {
     ComponentStatus,
     DotCMSContentlet,
     DotCMSContentType,
-    DotCMSWorkflowStatus
+    DotCMSWorkflowStatus,
+    DotContentletDepths
 } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 
@@ -157,7 +158,10 @@ describe('WorkflowFeature', () => {
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
                 dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
-                store.initializeExistingContent(MOCK_CONTENTLET_1_TAB.inode);
+                store.initializeExistingContent({
+                    inode: MOCK_CONTENTLET_1_TAB.inode,
+                    depth: DotContentletDepths.TWO
+                });
                 patchState(store, { variantName: 'variant-a' });
 
                 store.fireWorkflowAction(mockOptions);
@@ -174,7 +178,10 @@ describe('WorkflowFeature', () => {
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
                 dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
-                store.initializeExistingContent(MOCK_CONTENTLET_1_TAB.inode);
+                store.initializeExistingContent({
+                    inode: MOCK_CONTENTLET_1_TAB.inode,
+                    depth: DotContentletDepths.TWO
+                });
 
                 store.fireWorkflowAction(mockOptions);
                 tick();
@@ -244,7 +251,10 @@ describe('WorkflowFeature', () => {
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
                 dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
-                store.initializeExistingContent(MOCK_CONTENTLET_1_TAB.inode);
+                store.initializeExistingContent({
+                    inode: MOCK_CONTENTLET_1_TAB.inode,
+                    depth: DotContentletDepths.TWO
+                });
 
                 store.fireWorkflowAction(mockOptions);
                 tick();

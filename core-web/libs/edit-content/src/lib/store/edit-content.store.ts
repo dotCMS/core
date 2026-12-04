@@ -109,10 +109,17 @@ export interface EditContentState {
     canEditContentTypes: boolean | null;
 
     // User state
-    currentUser: DotCurrentUser;
+    /** The logged-in user; `null` until `loadCurrentUser` answers, or when it fails. */
+    currentUser: DotCurrentUser | null;
 
     // UI state
+    /** UI preferences saved in sessionStorage on every change (see `withUI`). */
     uiState: UIState;
+    /**
+     * Index of the form tab shown now, into `tabs`. Kept outside `uiState` so it is never saved:
+     * only the tab of the contentlet just closed is remembered, in `uiState.lastTab` (#38858).
+     */
+    activeTab: number;
     /**
      * Opens or closes the sidebar for the current item only, over the saved `uiState.isSidebarOpen`
      * (`null`: no override). Set when content locked by someone else opens a sidebar the user keeps
@@ -276,12 +283,13 @@ export const initialRootState: EditContentState = {
     // UI state
     uiState: {
         view: 'form',
-        activeTab: 0,
+        lastTab: null,
         isSidebarOpen: true,
         activeSidebarTab: 0,
         isBetaMessageVisible: true,
         localeSelectorTab: 'all'
     },
+    activeTab: 0,
     sidebarOpenOverride: null,
 
     // Information state
