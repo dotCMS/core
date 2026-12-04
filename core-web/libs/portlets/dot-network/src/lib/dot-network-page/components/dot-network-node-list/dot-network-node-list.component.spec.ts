@@ -81,6 +81,20 @@ describe('DotNetworkNodeListComponent', () => {
         expect(statuses[1]).toHaveText('Down');
     });
 
+    it('should announce the list as a single-selection list named "Nodes" (FR-051)', () => {
+        const list = spectator.query('[role="listbox"]');
+
+        expect(list).toHaveAttribute('aria-label', 'Nodes');
+        expect(list?.getAttribute('aria-multiselectable')).not.toBe('true');
+    });
+
+    it('should outline only the selected card', () => {
+        const options = spectator.queryAll('[role="option"]');
+
+        expect(options[0]).not.toHaveClass('border-primary!');
+        expect(options[1]).toHaveClass('border-primary!');
+    });
+
     it('should mark the selected option', () => {
         const options = spectator.queryAll('[role="option"]');
 
@@ -109,6 +123,7 @@ describe('DotNetworkNodeListComponent', () => {
         // The listbox clears its own value on that click; the entry must still look and
         // announce as selected, since the detail pane keeps showing that node.
         expect(spectator.queryAll('[role="option"]')[1]).toHaveAttribute('aria-selected', 'true');
+        expect(spectator.queryAll('[role="option"]')[1]).toHaveClass('border-primary!');
     });
 
     it.each([

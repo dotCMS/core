@@ -12,7 +12,7 @@
     (onChange)="onChange($event.value)"
     [pt]="listboxPt"
     scrollHeight="100%"
-    ariaLabelledBy="network-nodes-heading"
+    [ariaLabel]="'network.nodes' | dm"
     data-testid="network-node-listbox">
     <ng-template #item let-node>
         @let tag = statusTags[node.status];
