@@ -536,8 +536,8 @@ admin without the role, and an admin with the role.
   definitions and workflow actions — all long-standing product areas, some of them legacy. The
   tool only uses their existing save, version and publish paths; it adds no new behavior to them.
 - **Backward-compatibility expectations**: Nothing changes for any installation that does not call
-  the tool. The tool adds dedicated storage for its run records, which is a database schema change
-  — a rollback-unsafe category (`docs/core/ROLLBACK_UNSAFE_CATEGORIES.md`). The practical impact is
+  the tool. The tool adds dedicated storage for its run records: new tables only, which
+  `docs/core/ROLLBACK_UNSAFE_CATEGORIES.md` lists as rollback-safe. The practical impact is
   bounded: rolling back to a version without it leaves storage nobody reads, and run records
   created after the upgrade cannot be used to revert from the older version. The generic system
   key-value table was considered to avoid the schema change and rejected (FR-017a). The two

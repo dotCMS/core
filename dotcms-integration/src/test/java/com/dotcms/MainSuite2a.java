@@ -162,6 +162,7 @@ import org.junit.runners.Suite.SuiteClasses;
         UserDeletionCacheInvalidationTest.class,
         ViewCMSMaintenanceActionTest.class,
         JsModuleImportIntegrationTest.class,
+        com.dotcms.rest.api.v1.index.VtlAuditResourceTest.class,
         com.dotcms.content.index.migration.vtl.VtlAuditServiceTest.class,
         com.dotcms.rendering.velocity.WidgetRendererTest.class,
         CMSUserToolTest.class,
