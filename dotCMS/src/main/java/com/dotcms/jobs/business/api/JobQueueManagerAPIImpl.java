@@ -20,6 +20,7 @@ import com.dotcms.jobs.business.error.JobValidationException;
 import com.dotcms.jobs.business.error.RetryPolicyProcessor;
 import com.dotcms.jobs.business.error.RetryStrategy;
 import com.dotcms.jobs.business.job.Job;
+import com.dotcms.jobs.business.job.JobListView;
 import com.dotcms.jobs.business.job.JobPaginatedResult;
 import com.dotcms.jobs.business.job.JobResult;
 import com.dotcms.jobs.business.job.JobState;
@@ -40,13 +41,17 @@ import com.dotcms.system.event.local.model.EventSubscriber;
 import com.dotcms.util.AnnotationUtils;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DoesNotExistException;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.SecurityLogger;
 import com.google.common.annotations.VisibleForTesting;
+import com.liferay.portal.model.User;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -55,6 +60,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -129,6 +135,17 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
     private static final int MAX_EMPTY_QUEUE_COUNT = 30;
     // Arbitrary threshold to reset
     private static final int EMPTY_QUEUE_RESET_THRESHOLD = Integer.MAX_VALUE - 1000;
+
+    /**
+     * Wakes an idle worker when a job is created on this node (#37896, PR #38054 review).
+     * <p>
+     * A worker that finds the queue empty backs off (1s, 2s, 4s... up to 30s), and without this a
+     * job created meanwhile waited for that backoff to run out. Each permit lets one waiting worker
+     * poll at once; the backoff timeout still bounds every wait, so a missed or extra permit costs
+     * at most one poll, never a job. Jobs created on another node of a cluster are still found by
+     * the normal polling.
+     */
+    private final Semaphore newJobSignal = new Semaphore(0);
 
     /**
      * Constructs a new JobQueueManagerAPIImpl. This constructor initializes the job queue manager
@@ -319,6 +336,9 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
             final String jobId = jobQueue.createJob(queueName, parameters);
             addInstanceRef(jobId, processor);
 
+            // Once the job is committed, so the worker that wakes up can see it.
+            HibernateUtil.addCommitListenerNoThrow(this::signalNewJob);
+
             // Send the job created events
             JobUtil.sendEvents(
                     new JobCreatedEvent(jobId, queueName, LocalDateTime.now(), parameters));
@@ -420,6 +440,57 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
 
     @CloseDBIfOpened
     @Override
+    public Job getJob(final String jobId, final User user) throws DotDataException {
+        final Job job = getJob(jobId);
+        if (!canAccess(job, user)) {
+            SecurityLogger.logInfo(this.getClass(), String.format(
+                    "User [%s] was refused access to job [%s], which they did not create",
+                    user == null ? null : user.getUserId(), job.id()));
+            throw new DoesNotExistException(new JobNotFoundException(jobId));
+        }
+        return job;
+    }
+
+    @Override
+    public void cancelJob(final String jobId, final User user) throws DotDataException {
+        cancel(getJob(jobId, user));
+    }
+
+    @CloseDBIfOpened
+    @Override
+    public JobPaginatedResult getJobs(final JobListView view, final String queueName,
+            final User user, final int page, final int pageSize) throws DotDataException {
+        if (user == null) {
+            return JobPaginatedResult.builder().jobs(List.of()).total(0).page(page)
+                    .pageSize(pageSize).build();
+        }
+        final String ownerId = user.isAdmin() ? null : user.getUserId();
+        try {
+            return jobQueue.getJobs(view, queueName, ownerId, page, pageSize);
+        } catch (JobQueueDataException e) {
+            throw new DotDataException("Error fetching jobs", e);
+        }
+    }
+
+    /**
+     * Tells whether a user may read and cancel a job: CMS Administrators can, and so can the user
+     * who created it, recorded as the job's {@code userId} parameter. A job with no recorded
+     * creator is for CMS Administrators only.
+     *
+     * @param job  the job
+     * @param user the {@link User} asking; {@code null} may not
+     * @return true when the user may read and cancel the job
+     */
+    private static boolean canAccess(final Job job, final User user) {
+        if (user == null) {
+            return false;
+        }
+        final Object creator = job.parameters().get("userId");
+        return user.isAdmin() || (creator != null && creator.equals(user.getUserId()));
+    }
+
+    @CloseDBIfOpened
+    @Override
     public JobPaginatedResult getJobs(final int page, final int pageSize) throws DotDataException {
         try {
             return jobQueue.getJobs(page, pageSize);
@@ -495,8 +566,16 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
 
     @Override
     public void cancelJob(final String jobId) throws DotDataException {
+        cancel(getJob(jobId));
+    }
 
-        final Job job = getJob(jobId);
+    /**
+     * Requests the cancellation of a job, when its state still allows it.
+     *
+     * @param job the job to cancel
+     * @throws DotDataException if there's an error requesting the cancellation
+     */
+    private void cancel(final Job job) throws DotDataException {
 
         if (isInCancelableState(job)) {
             handleJobCancelRequest(job);
@@ -537,7 +616,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
                 } else {
                     // In a cluster, the job may be running on another server
                     Logger.debug(this,
-                            "Job cancellation requested. No processor found for job " + job.id());
+                            () -> "Job cancellation requested. No processor found for job " + job.id());
                 }
             } else {
                 Logger.warn(this, "Job " + job.id() + " is not in a cancellable state. "
@@ -685,10 +764,15 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
                         sleepTime = Math.min(sleepTime, 100); // Max 100ms during shutdown
                     }
                     
-                    Thread.sleep(sleepTime);
-                    emptyQueueCount = incrementAndResetEmptyQueueCount(
-                            emptyQueueCount, MAX_EMPTY_QUEUE_COUNT, EMPTY_QUEUE_RESET_THRESHOLD
-                    );
+                    // Waits like a sleep of the same length, but a job created on this node
+                    // wakes it at once (see newJobSignal).
+                    if (newJobSignal.tryAcquire(sleepTime, TimeUnit.MILLISECONDS)) {
+                        emptyQueueCount = 0;
+                    } else {
+                        emptyQueueCount = incrementAndResetEmptyQueueCount(
+                                emptyQueueCount, MAX_EMPTY_QUEUE_COUNT, EMPTY_QUEUE_RESET_THRESHOLD
+                        );
+                    }
                 }
             } catch (InterruptedException e) {
                 Logger.debug(this, "Job processing thread interrupted during shutdown");
@@ -712,7 +796,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
             }
         }
         
-        Logger.debug(this, "Job processing thread exiting (interrupted: " + 
+        Logger.debug(this, () -> "Job processing thread exiting (interrupted: " + 
             Thread.currentThread().isInterrupted() + ", shuttingDown: " + isShuttingDown + ")");
     }
     
@@ -765,7 +849,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
         if (ShutdownCoordinator.isShutdownStarted()) {
             Logger.debug(this, "System shutdown detected - using immediate executor termination");
             var cancelledTasks = executor.shutdownNow();
-            Logger.debug(this, "Cancelled " + cancelledTasks.size() + " pending tasks during immediate shutdown");
+            Logger.debug(this, () -> "Cancelled " + cancelledTasks.size() + " pending tasks during immediate shutdown");
         } else {
             executor.shutdown();
         }
@@ -787,7 +871,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
                 
                 // Interrupt all threads to break out of blocking operations
                 var cancelledTasks = executor.shutdownNow();
-                Logger.debug(this, "Cancelled " + cancelledTasks.size() + " pending tasks during forced shutdown");
+                Logger.debug(this, () -> "Cancelled " + cancelledTasks.size() + " pending tasks during forced shutdown");
                 
                 // Give forced shutdown a brief moment to complete
                 if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
@@ -851,7 +935,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
                     processJob(job.incrementRetry());
                 } else {
 
-                    Logger.debug(this, "Job " + job.id() + " is not ready for retry, "
+                    Logger.debug(this, () -> "Job " + job.id() + " is not ready for retry, "
                             + "putting back in queue.");
                     try {
                         // Put the job back in the queue for later retry
@@ -914,7 +998,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
 
         // Skip job processing if shutdown is in progress
         if (isShuttingDown) {
-            Logger.debug(this, "Skipping job processing for job " + job.id() + " due to shutdown");
+            Logger.debug(this, () -> "Skipping job processing for job " + job.id() + " due to shutdown");
             return;
         }
 
@@ -1295,6 +1379,16 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
         }
 
         return progress;
+    }
+
+    /**
+     * Lets one idle worker poll right away for a job just created on this node. Permits are capped
+     * at the number of workers: more could only make idle workers poll an empty queue.
+     */
+    private void signalNewJob() {
+        if (newJobSignal.availablePermits() < threadPoolSize) {
+            newJobSignal.release();
+        }
     }
 
     /**

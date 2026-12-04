@@ -3,6 +3,7 @@ package com.dotmarketing.business.portal;
 import static org.junit.Assert.*;
 
 import com.dotmarketing.util.Logger;
+import java.util.List;
 import java.util.Optional;
 import org.junit.Before;
 import org.junit.Test;
@@ -47,14 +48,8 @@ public class SerializationHelperTest {
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("categories")));
             assertTrue("PortletList should contain 'experiments' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("experiments")));
-            assertTrue("PortletList should contain 'categories-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("categories-legacy")));
             assertTrue("PortletList should contain 'es-search' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("es-search")));
-            assertTrue("PortletList should contain 'es-search-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("es-search-legacy")));
-            assertTrue("PortletList should contain 'query-tool-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("query-tool-legacy")));
             assertTrue("PortletList should contain 'dotai' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("dotai")));
             assertTrue("PortletList should contain 'analytics-search' portlet",
@@ -63,18 +58,27 @@ public class SerializationHelperTest {
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("tags")));
             assertTrue("PortletList should contain 'plugins' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("plugins")));
-            assertTrue("PortletList should contain 'plugins-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("plugins-legacy")));
             assertTrue("PortletList should contain 'publishing-queue' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("publishing-queue")));
             assertTrue("PortletList should contain 'publishing-queue-beta' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("publishing-queue-beta")));
             assertTrue("PortletList should contain 'users' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("users")));
-            assertTrue("PortletList should contain 'users-beta' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("users-beta")));
-            assertTrue("PortletList should contain 'roles-beta' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("roles-beta")));
+            assertTrue("PortletList should contain 'roles' portlet",
+                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("roles")));
+            assertTrue("PortletList should contain 'tools' portlet",
+                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("tools")));
+            for (final String retiredId : List.of("users-beta", "roles-beta", "tools-beta",
+                    "users-legacy", "roles-legacy")) {
+                assertFalse("PortletList should no longer contain the '" + retiredId + "' portlet",
+                        portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals(retiredId)));
+            }
+            assertTrue("PortletList should contain 'configuration' portlet",
+                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("configuration")));
+            assertTrue("PortletList should contain 'configuration-beta' portlet",
+                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("configuration-beta")));
+            assertTrue("PortletList should contain 'network-beta' portlet",
+                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("network-beta")));
 
             // Check the Angular categories portlet
             Optional<DotPortlet> categoriesPortlet = portletList.getPortlets().stream()
@@ -87,19 +91,39 @@ public class SerializationHelperTest {
                 assertEquals("Categories portlet should have correct portlet-url",
                         "/categories", portlet.getPortletUrl());
             });
-
-            // Check the legacy categories portlet
-            Optional<DotPortlet> categoriesLegacyPortlet = portletList.getPortlets().stream()
-                    .filter(p -> p.getPortletId().equals("categories-legacy"))
-                    .findFirst();
-            assertTrue("Categories legacy portlet should exist", categoriesLegacyPortlet.isPresent());
-            categoriesLegacyPortlet.ifPresent(portlet -> {
-                assertEquals("Categories legacy portlet class should match",
-                        "com.liferay.portlet.StrutsPortlet", portlet.getPortletClass());
-                assertEquals("Categories legacy portlet should have correct view-action",
-                        "/ext/categories/view_categories", portlet.initParams().get("view-action"));
-            });
         }
+    }
+
+    /**
+     * Given Scenario: the shipped {@code portlet.xml} after the Users, Roles and Tools portlets
+     * were promoted.
+     * Expected Result: {@code users}, {@code roles} and {@code tools} are Angular portlets.
+     */
+    @Test
+    public void testUsersRolesToolsArePromoted() throws IOException {
+        try (FileInputStream fis = new FileInputStream("src/main/webapp/WEB-INF/portlet.xml")) {
+            final PortletList portletList = SerializationHelper.fromXml(PortletList.class, fis);
+
+            for (final String angularId : List.of("users", "roles", "tools")) {
+                assertEquals("'" + angularId + "' should be the Angular portlet",
+                        "com.dotcms.spring.portlet.PortletController",
+                        portlet(portletList, angularId).getPortletClass());
+            }
+        }
+    }
+
+    /**
+     * Finds a portlet by id, failing the test when it is not declared.
+     *
+     * @param portletList the parsed {@code portlet.xml}
+     * @param portletId   the id to look for
+     * @return the matching {@link DotPortlet}
+     */
+    private static DotPortlet portlet(final PortletList portletList, final String portletId) {
+        return portletList.getPortlets().stream()
+                .filter(p -> p.getPortletId().equals(portletId))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("portlet.xml should declare '" + portletId + "'"));
     }
 
     @Test

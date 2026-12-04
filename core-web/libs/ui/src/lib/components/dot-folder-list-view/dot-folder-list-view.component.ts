@@ -32,6 +32,7 @@ import { Paginator, PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { SkeletonModule } from 'primeng/skeleton';
 import { Table, TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
+import { TooltipModule } from 'primeng/tooltip';
 
 import { take } from 'rxjs/operators';
 
@@ -128,6 +129,7 @@ let nextListingId = 0;
         PaginatorModule,
         SkeletonModule,
         TableModule,
+        TooltipModule,
         DotLocaleTagPipe,
         NgTemplateOutlet,
         DatePipe
@@ -221,6 +223,17 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
      * @alias loading
      */
     $loading = input<boolean>(false, { alias: 'loading' });
+
+    /**
+     * No table, only the empty state: loaded, nothing on the page, and nothing to page to. An empty
+     * table's header alone can be wider than the screen (Content Drive's extra columns), and the
+     * message scrolled away with it (#38379). While the server counts results anywhere, the table
+     * and its paginator stay: paging is the way out of a page a delete emptied, and to matches a
+     * search found beyond its scan budget.
+     */
+    protected readonly $showEmptyStateOnly = computed(
+        () => !this.$loading() && !this.$items().length && this.$recordCount() === 0
+    );
 
     /**
      * A signal that takes the offset.
@@ -415,6 +428,19 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
      * @alias unselectable
      */
     $unselectable = input<string[]>([], { alias: 'unselectable' });
+
+    /**
+     * Why each refused row is refused, keyed like `unselectable`. Optional: a refused row with no
+     * entry shows no reason.
+     *
+     * Shown as the row's tooltip and read out with the row. A greyed-out row with nothing saying
+     * why reads as a fault, and only the caller knows the reason — for the relationship picker,
+     * which other item already holds the child.
+     *
+     * @type {InputSignal<Record<string, string>>}
+     * @alias unselectableReasons
+     */
+    $unselectableReasons = input<Record<string, string>>({}, { alias: 'unselectableReasons' });
 
     /** Refused keys as a set — one lookup per row instead of a scan. */
     protected readonly $unselectableSet = computed(() => new Set(this.$unselectable()));
@@ -1079,6 +1105,15 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
         this.#keepPlaceAcrossLayouts();
         this.#applyRovingTabStop();
         this.#trackFocusIntent();
+
+        // The table is rebuilt whenever it comes back after an empty page (#38379), so its scroll
+        // listener follows the instance rather than being bound once. Adding the same listener to
+        // a body that already has it is a no-op.
+        effect(() => {
+            if (this.dataTable()) {
+                untracked(() => this.#listenToTableScroll());
+            }
+        });
 
         // Hands the local page-change guard back to `$loading()` the moment the store's own status
         // catches up with the click that set it (found in review, issue #37212).

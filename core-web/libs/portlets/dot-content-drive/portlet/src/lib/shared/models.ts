@@ -11,13 +11,12 @@ import {
     DotLanguage,
     DotSite
 } from '@dotcms/dotcms-models';
-import { EditContentDialogData } from '@dotcms/edit-content';
 import { DotFolderTreeNodeItem } from '@dotcms/portlets/content-drive/ui';
 import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import { DotUploadBaseType, DotUploadSelection, DotUploadSelectorPayload } from '@dotcms/ui';
+import type { DotPanelUrlIntent } from '@dotcms/utils';
 
 import { DIALOG_TYPE } from './constants';
-import { DotLegacyEditorRequest } from './legacy-editor.models';
 
 /**
  * The parameters for the buildTreeFolderNodes function.
@@ -36,7 +35,18 @@ export interface BuildTreeFolderNodesParams {
  * portlet keeps its own naming.
  */
 export type DotContentDriveUploadBaseType = DotUploadBaseType;
-export type DotContentDriveUploadSelectorPayload = DotUploadSelectorPayload;
+/**
+ * What the Upload menu or the drop prompt shows. The Upload button's menu (#37896) also offers
+ * Import CSV, and narrows the upload types to what the folder allows; a drop never imports.
+ */
+export type DotContentDriveUploadSelectorPayload = DotUploadSelectorPayload & {
+    /** Opened from the Upload button, so Import CSV is offered too. */
+    fromButton?: boolean;
+    /** Whether the user may upload into the folder at all; `false` hides the upload types. */
+    showUploadTypes?: boolean;
+    /** The upload types to offer when the folder pins one; all when unset. */
+    allowedBaseTypes?: DotUploadBaseType[];
+};
 export type DotContentDriveUploadSelection = DotUploadSelection;
 
 /**
@@ -173,47 +183,16 @@ export interface DotContentDriveFolderPermissionsPayload {
 }
 
 /**
- * What Content Drive has asked a side panel to open, and in which editor (#37759). The content
- * type's editor setting alone picks the editor; each kind has its own panel.
- */
-export type DotContentDrivePanelRequest =
-    | { editor: 'new'; data: EditContentDialogData }
-    // Remove with the legacy editor.
-    | { editor: 'legacy'; data: DotLegacyEditorRequest };
-
-/**
- * What the Content Drive URL must say about the open side panel, for either editor (#37759, FR-020).
- *
- * Kept apart from the panel request on purpose: the URL has to follow the panel after it opened (a
- * create's first save, a language switch in the legacy editor) and changing the request instead would
- * remount the panel and reload the editor under the author.
- */
-export type DotContentDrivePanelLocation =
-    | {
-          kind: 'edit';
-          /** Identifier of the open content (`editContent`). */
-          editContent: string;
-          /** Language of the open version (`editContentLang`); absent only when it is unknown. */
-          editContentLang?: number;
-      }
-    | {
-          kind: 'create';
-          /** Variable of the content type being created (`createContent`). */
-          createContent: string;
-      };
-
-/**
- * What a Content Drive URL asks to open when the portlet loads (#37759, FR-023). `conflict` means
- * the URL combines params that can't hold together, so nothing opens and all of them are removed.
+ * What a Content Drive URL asks to open when the portlet loads (#37759, FR-023): a panel, read as
+ * every surface reads it (`DotPanelUrlIntent`, #38303), or one of Content Drive's folder dialogs.
+ * `refused` (from `DotPanelUrlIntent`) also covers params that can't hold together across panels
+ * and folder dialogs: nothing opens, the author is told, and all of them are removed (T172).
  */
 export type DotContentDriveUrlIntent =
-    | { kind: 'none' }
-    | { kind: 'edit'; identifier: string; languageId?: number }
-    | { kind: 'create'; contentType: string }
+    | DotPanelUrlIntent
     | { kind: 'createFolder' }
     | { kind: 'editFolder'; identifier: string }
-    | { kind: 'folderPermissions'; identifier: string }
-    | { kind: 'conflict' };
+    | { kind: 'folderPermissions'; identifier: string };
 
 /**
  * A workflow action currently being applied to the selection.
@@ -302,7 +281,8 @@ export interface DotContentDriveRun extends DotContentDriveActionExecution {
 export const OUTCOME_KIND = {
     UPLOAD: 'upload',
     FOLDER_DELETE: 'folderDelete',
-    FOLDER_DUPLICATE: 'folderDuplicate'
+    FOLDER_DUPLICATE: 'folderDuplicate',
+    IMPORT: 'import'
 } as const;
 
 export type DotContentDriveOutcomeKind = (typeof OUTCOME_KIND)[keyof typeof OUTCOME_KIND];
@@ -416,6 +396,23 @@ export interface DotContentDriveActionExecutionResult {
      * they are in the middle of.
      */
     backgrounded?: boolean;
+    /**
+     * Items a CSV import created (#37896).
+     *
+     * An import reports created and updated separately, because "12 imported" hides whether the
+     * author just added content or overwrote what was there. `successCount` stays their sum, so
+     * the code that only asks "did anything work" needs no special case.
+     */
+    createdCount?: number;
+    /** Items a CSV import updated (#37896). See {@link createdCount}. */
+    updatedCount?: number;
+    /**
+     * The server's own message for a run that failed outright (#37896).
+     *
+     * An import that never got to its rows has no per-item results to describe; its single error
+     * is the only thing that tells the author what to fix in the file or the form.
+     */
+    message?: string;
 }
 
 /**

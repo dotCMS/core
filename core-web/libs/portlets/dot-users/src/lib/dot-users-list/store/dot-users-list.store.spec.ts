@@ -4,12 +4,10 @@ import { Mocked, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
-import {
-    DotHttpErrorManagerService,
-    DotMessageDisplayService,
-    DotMessageService
-} from '@dotcms/data-access';
-import { ComponentStatus, DotMessageSeverity, DotMessageType } from '@dotcms/dotcms-models';
+import { MessageService } from 'primeng/api';
+
+import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotUsersListStore } from './dot-users-list.store';
@@ -18,11 +16,16 @@ import { DotUsersService } from '../../services/dot-users.service';
 import { createFakeUser } from '../../testing/dot-user.mock';
 
 const MESSAGES = {
-    'users.delete.success.one': 'User deleted.',
-    'users.delete.success.many': 'Deleted {0} users.',
-    'users.delete.partial-success': 'Deleted {0} of {1} users. {2} failed.',
-    'users.create.success': 'User created.',
-    'users.update.success': 'User updated.'
+    'users.delete.success.one': 'User deleted',
+    'users.delete.success.one.detail': 'The user was removed and their content reassigned.',
+    'users.delete.success.many': 'Users deleted',
+    'users.delete.success.many.detail': '{0} users were removed and their content reassigned.',
+    'users.delete.partial-success': "Some users weren't deleted",
+    'users.delete.partial-success.detail': 'Deleted {0} of {1} users. {2} failed.',
+    'users.create.success': 'User created',
+    'users.create.success.detail': 'The user was added to the list.',
+    'users.update.success': 'User updated',
+    'users.update.success.detail': 'Your changes were saved.'
 };
 
 const MOCK_USERS = [
@@ -78,7 +81,7 @@ describe('DotUsersListStore', () => {
                 updateUser: vi.fn().mockReturnValue(of(MOCK_USERS[0]))
             }),
             mockProvider(DotHttpErrorManagerService),
-            mockProvider(DotMessageDisplayService, { push: vi.fn() }),
+            mockProvider(MessageService, { add: vi.fn() }),
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) }
         ]
     });
@@ -171,6 +174,11 @@ describe('DotUsersListStore', () => {
         });
 
         it('retries without includeRoles when the backend gates the flag with 403', () => {
+            // Settle the flag to `true` first, so the assertion below proves the change
+            store.loadUsers();
+            expect(store.canFilterByRole()).toBe(true);
+            usersService.getUsersPaginated.mockClear();
+
             usersService.getUsersPaginated
                 .mockReturnValueOnce(
                     throwError(
@@ -197,9 +205,16 @@ describe('DotUsersListStore', () => {
             );
             // No inline roles in the downgraded response — column stays empty.
             expect(store.userRoles()).toEqual({ 'dotcms.org.1': [] });
+            // Same backend gate as role-membership filters, so the UI stops offering them.
+            expect(store.canFilterByRole()).toBe(false);
         });
 
         it('does NOT retry on non-403 errors — they bubble up to the error state', () => {
+            // Settle the flag to `true` first, so the assertion below proves it is left alone
+            store.loadUsers();
+            expect(store.canFilterByRole()).toBe(true);
+            usersService.getUsersPaginated.mockClear();
+
             usersService.getUsersPaginated.mockReturnValueOnce(
                 throwError(
                     () =>
@@ -215,6 +230,152 @@ describe('DotUsersListStore', () => {
 
             expect(usersService.getUsersPaginated).toHaveBeenCalledTimes(1);
             expect(store.status()).toBe(ComponentStatus.ERROR);
+            // A non-403 error says nothing about the gate: the flag keeps its previous value.
+            expect(store.canFilterByRole()).toBe(true);
+        });
+
+        it('offers role filters only once a load has succeeded with includeRoles', () => {
+            expect(store.canFilterByRole()).toBe(false);
+
+            store.loadUsers();
+
+            expect(store.canFilterByRole()).toBe(true);
+        });
+
+        it('keeps serving loads after a failed one', () => {
+            usersService.getUsersPaginated
+                .mockReturnValueOnce(
+                    throwError(
+                        () => new HttpErrorResponse({ status: 500, statusText: 'Server Error' })
+                    )
+                )
+                .mockReturnValueOnce(of(MOCK_RESPONSE));
+
+            store.loadUsers();
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+
+            store.loadUsers();
+
+            expect(usersService.getUsersPaginated).toHaveBeenCalledTimes(2);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+            expect(store.users()).toEqual(MOCK_USERS);
+        });
+
+        it('drops a gated role filter together with includeRoles when the backend answers 403', () => {
+            // Settle the flag to `true` first, so the assertion below proves the change
+            store.loadUsers();
+            expect(store.canFilterByRole()).toBe(true);
+            usersService.getUsersPaginated.mockClear();
+
+            usersService.getUsersPaginated
+                .mockReturnValueOnce(
+                    throwError(
+                        () =>
+                            new HttpErrorResponse({
+                                status: 403,
+                                statusText: 'Forbidden',
+                                url: '/api/v1/users/filter?roleKey=CMS%20Administrator&includeRoles=true'
+                            })
+                    )
+                )
+                .mockReturnValueOnce(of(MOCK_RESPONSE));
+
+            store.setRoleFilter('CMS Administrator');
+
+            expect(usersService.getUsersPaginated).toHaveBeenCalledTimes(2);
+            expect(usersService.getUsersPaginated).toHaveBeenNthCalledWith(
+                1,
+                expect.objectContaining({ roleKey: 'CMS Administrator', includeRoles: true })
+            );
+            expect(usersService.getUsersPaginated).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({ roleKey: undefined, includeRoles: false, page: 1 })
+            );
+            expect(store.roleFilter()).toBe('');
+            expect(store.canFilterByRole()).toBe(false);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+        });
+
+        it('drops an access-role filter too on the 403 retry', () => {
+            // Settle the flag to `true` first, so the assertion below proves the change
+            store.loadUsers();
+            expect(store.canFilterByRole()).toBe(true);
+            usersService.getUsersPaginated.mockClear();
+
+            usersService.getUsersPaginated
+                .mockReturnValueOnce(
+                    throwError(
+                        () => new HttpErrorResponse({ status: 403, statusText: 'Forbidden' })
+                    )
+                )
+                .mockReturnValueOnce(of(MOCK_RESPONSE));
+
+            store.setRoleFilter('DOTCMS_BACK_END_USER');
+
+            // The access roles are gated like every other role filter
+            expect(usersService.getUsersPaginated).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({ roleKey: undefined, includeRoles: false, page: 1 })
+            );
+            expect(store.roleFilter()).toBe('');
+            expect(store.canFilterByRole()).toBe(false);
+        });
+
+        it('stops asking for includeRoles once the backend has answered 403', () => {
+            usersService.getUsersPaginated
+                .mockReturnValueOnce(
+                    throwError(
+                        () => new HttpErrorResponse({ status: 403, statusText: 'Forbidden' })
+                    )
+                )
+                .mockReturnValueOnce(of(MOCK_RESPONSE));
+
+            store.loadUsers();
+            usersService.getUsersPaginated.mockClear();
+
+            store.applyLazyLoad({
+                page: 2,
+                rows: 20,
+                sortField: 'lastLoginDate',
+                sortOrder: 'DESC'
+            });
+
+            // One request without the flag: no 403 and no retry
+            expect(usersService.getUsersPaginated).toHaveBeenCalledTimes(1);
+            expect(usersService.getUsersPaginated).toHaveBeenCalledWith(
+                expect.objectContaining({ page: 2, includeRoles: false })
+            );
+            // A success without the flag says nothing about the gate
+            expect(store.canFilterByRole()).toBe(false);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+        });
+
+        it('keeps the current page on the 403 retry when no role filter is set', () => {
+            usersService.getUsersPaginated
+                .mockReturnValueOnce(
+                    throwError(
+                        () => new HttpErrorResponse({ status: 403, statusText: 'Forbidden' })
+                    )
+                )
+                .mockReturnValueOnce(of(MOCK_RESPONSE));
+
+            store.applyLazyLoad({
+                page: 3,
+                rows: 20,
+                sortField: 'lastLoginDate',
+                sortOrder: 'DESC'
+            });
+
+            expect(usersService.getUsersPaginated).toHaveBeenCalledTimes(2);
+            expect(usersService.getUsersPaginated).toHaveBeenNthCalledWith(
+                1,
+                expect.objectContaining({ page: 3, includeRoles: true })
+            );
+            expect(usersService.getUsersPaginated).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({ page: 3, includeRoles: false })
+            );
+            expect(store.page()).toBe(3);
         });
     });
 
@@ -228,6 +389,78 @@ describe('DotUsersListStore', () => {
         expect(store.page()).toBe(1);
         expect(usersService.getUsersPaginated).toHaveBeenCalledWith(
             expect.objectContaining({ roleKey: 'DOTCMS_BACK_END_USER', page: 1 })
+        );
+    });
+
+    it('setStatusFilter should reset page to 1 and reload with status', () => {
+        store.applyLazyLoad({ page: 3, rows: 20, sortField: 'lastLoginDate', sortOrder: 'DESC' });
+        spectator.flushEffects();
+        usersService.getUsersPaginated.mockClear();
+
+        store.setStatusFilter('inactive');
+        spectator.flushEffects();
+
+        expect(store.statusFilter()).toBe('inactive');
+        expect(store.page()).toBe(1);
+        expect(usersService.getUsersPaginated).toHaveBeenCalledTimes(1);
+        expect(usersService.getUsersPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({ status: 'inactive', page: 1 })
+        );
+    });
+
+    it('setStatusFilter with empty string should send status undefined', () => {
+        store.setStatusFilter('inactive');
+        spectator.flushEffects();
+        usersService.getUsersPaginated.mockClear();
+
+        store.setStatusFilter('');
+        spectator.flushEffects();
+
+        expect(store.statusFilter()).toBe('');
+        expect(usersService.getUsersPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({ status: undefined })
+        );
+    });
+
+    it('setStatusFilter should keep search, role filter and sort, and go back to page 1', () => {
+        store.setFilter('smith');
+        store.setRoleFilter('DOTCMS_BACK_END_USER');
+        store.applyLazyLoad({ page: 3, rows: 20, sortField: 'firstName', sortOrder: 'ASC' });
+        spectator.flushEffects();
+        usersService.getUsersPaginated.mockClear();
+
+        store.setStatusFilter('inactive');
+        spectator.flushEffects();
+
+        expect(store.page()).toBe(1);
+        expect(usersService.getUsersPaginated).toHaveBeenCalledWith(
+            expect.objectContaining({
+                filter: 'smith',
+                roleKey: 'DOTCMS_BACK_END_USER',
+                orderBy: 'firstName',
+                direction: 'ASC',
+                status: 'inactive',
+                page: 1
+            })
+        );
+    });
+
+    it('setFilter and setRoleFilter should keep the status filter', () => {
+        store.setStatusFilter('inactive');
+        spectator.flushEffects();
+        usersService.getUsersPaginated.mockClear();
+
+        store.setFilter('smith');
+        store.setRoleFilter('DOTCMS_FRONT_END_USER');
+        spectator.flushEffects();
+
+        expect(store.statusFilter()).toBe('inactive');
+        expect(usersService.getUsersPaginated).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                filter: 'smith',
+                roleKey: 'DOTCMS_FRONT_END_USER',
+                status: 'inactive'
+            })
         );
     });
 
@@ -289,7 +522,7 @@ describe('DotUsersListStore', () => {
     });
 
     it('deleteSelectedUsers should delete each selected user, reload, and push a success toast', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         store.setSelectedUsers([MOCK_USERS[0], MOCK_USERS[1]]);
         usersService.getUsersPaginated.mockClear();
 
@@ -299,31 +532,32 @@ describe('DotUsersListStore', () => {
         expect(usersService.deleteUser).toHaveBeenCalledWith('dotcms.org.2', undefined);
         expect(store.selectedUsers()).toEqual([]);
         expect(usersService.getUsersPaginated).toHaveBeenCalled();
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.SUCCESS,
-                type: DotMessageType.SIMPLE_MESSAGE,
-                message: 'Deleted 2 users.'
+                severity: 'success',
+                summary: 'Users deleted',
+                detail: '2 users were removed and their content reassigned.'
             })
         );
     });
 
     it('deleteSelectedUsers should push the singular success toast when only one is deleted', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         store.setSelectedUsers([MOCK_USERS[0]]);
 
         store.deleteSelectedUsers();
 
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.SUCCESS,
-                message: 'User deleted.'
+                severity: 'success',
+                summary: 'User deleted',
+                detail: 'The user was removed and their content reassigned.'
             })
         );
     });
 
     it('deleteSelectedUsers should push a WARNING partial-success toast when some deletes fail', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         const errorManager = spectator.inject(DotHttpErrorManagerService);
         usersService.deleteUser
             .mockReturnValueOnce(of({}))
@@ -333,23 +567,24 @@ describe('DotUsersListStore', () => {
         store.deleteSelectedUsers();
 
         expect(errorManager.handle).toHaveBeenCalled();
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.WARNING,
-                message: 'Deleted 1 of 2 users. 1 failed.'
+                severity: 'warn',
+                summary: "Some users weren't deleted",
+                detail: 'Deleted 1 of 2 users. 1 failed.'
             })
         );
         expect(store.selectedUsers()).toEqual([]);
     });
 
     it('deleteSelectedUsers should not push a toast when every delete fails', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         usersService.deleteUser.mockReturnValue(throwError(() => new Error('boom')));
         store.setSelectedUsers([MOCK_USERS[0], MOCK_USERS[1]]);
 
         store.deleteSelectedUsers();
 
-        expect(messageDisplay.push).not.toHaveBeenCalled();
+        expect(toast.add).not.toHaveBeenCalled();
     });
 
     it('deleteSelectedUsers should no-op when nothing selected', () => {
@@ -385,7 +620,7 @@ describe('DotUsersListStore', () => {
     });
 
     it('createUser should call the service, push a success toast, and reload the list', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         usersService.getUsersPaginated.mockClear();
 
         store.createUser({
@@ -401,10 +636,11 @@ describe('DotUsersListStore', () => {
         expect(usersService.createUser).toHaveBeenCalledWith(
             expect.objectContaining({ firstName: 'Ada', email: 'ada@dotcms.com' })
         );
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.SUCCESS,
-                message: 'User created.'
+                severity: 'success',
+                summary: 'User created',
+                detail: 'The user was added to the list.'
             })
         );
         expect(usersService.getUsersPaginated).toHaveBeenCalled();
@@ -428,7 +664,7 @@ describe('DotUsersListStore', () => {
     });
 
     it('updateUser should call the service, push a success toast, and reload the list', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         usersService.getUsersPaginated.mockClear();
 
         store.updateUser({
@@ -444,17 +680,18 @@ describe('DotUsersListStore', () => {
         expect(usersService.updateUser).toHaveBeenCalledWith(
             expect.objectContaining({ userId: 'dotcms.org.1' })
         );
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.SUCCESS,
-                message: 'User updated.'
+                severity: 'success',
+                summary: 'User updated',
+                detail: 'Your changes were saved.'
             })
         );
         expect(usersService.getUsersPaginated).toHaveBeenCalled();
     });
 
     it('deleteSingleUser should forward the replacementUserId when provided', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         usersService.getUsersPaginated.mockClear();
 
         store.deleteSingleUser({
@@ -463,7 +700,7 @@ describe('DotUsersListStore', () => {
         });
 
         expect(usersService.deleteUser).toHaveBeenCalledWith('dotcms.org.1', 'dotcms.org.42');
-        expect(messageDisplay.push).toHaveBeenCalled();
+        expect(toast.add).toHaveBeenCalled();
         expect(usersService.getUsersPaginated).toHaveBeenCalled();
     });
 

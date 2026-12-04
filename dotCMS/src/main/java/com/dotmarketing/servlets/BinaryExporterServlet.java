@@ -34,13 +34,13 @@ import javax.servlet.ServletOutputStream;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import javax.servlet.http.HttpSession;
 
 import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotcms.rest.api.v1.temp.DotTempFile;
 import com.dotcms.rest.api.v1.temp.TempFileAPI;
+import com.dotcms.util.CdnTagHeader;
 import com.dotcms.util.CloseUtils;
 import com.dotcms.util.DownloadUtil;
 import com.dotcms.util.SecurityUtils;
@@ -58,6 +58,7 @@ import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.business.BinaryContentExporter;
 import com.dotmarketing.portlets.contentlet.business.BinaryContentExporterException;
+import com.dotmarketing.portlets.contentlet.business.exporter.ImageGenerationBusyException;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ResourceLink;
@@ -245,39 +246,27 @@ public class BinaryExporterServlet extends HttpServlet {
 
 			BinaryContentExporter.BinaryContentExporterData data = null;
 			File inputFile = null;
-			HttpSession session = req.getSession(false);
-			List<String> tempBinaryImageInodes = null;
-			if ( session != null && session.getAttribute( Contentlet.TEMP_BINARY_IMAGE_INODES_LIST ) != null ) {
-				tempBinaryImageInodes = (List<String>) session.getAttribute( Contentlet.TEMP_BINARY_IMAGE_INODES_LIST );
-			} else {
-				tempBinaryImageInodes = new ArrayList<>();
-			}
-			boolean isTempBinaryImage = tempBinaryImageInodes.contains(assetInode);
 
 			user = ServletUtils.getUserAndAuthenticateIfRequired(
 						this.webResource, req, resp);
 			final PageMode mode = PageMode.get(req);
 
 			String downloadName = "file_asset";
+			String servedIdentifier = null;
 			final long lang = WebAPILocator.getLanguageWebAPI().getLanguage(req).getId();
 
 			if (isContent){
 				Contentlet content = null;
 				if(byInode) {
-
-					if (isTempBinaryImage)
-						content = contentAPI.find(assetInode, APILocator.getUserAPI().getSystemUser(), mode.respectAnonPerms);
-					else {
-						try {
-							content = contentAPI.find(
-									assetInode, user, ALWAYS_RESPECT_ANONYMOUS_PERMISSIONS
-							);
-						} catch(DotSecurityException e) {
-							if (!mode.respectAnonPerms) {
-								content = getContentletLiveVersion(assetInode, user, lang);
-							} else {
-								throw e;
-							}
+					try {
+						content = contentAPI.find(
+								assetInode, user, ALWAYS_RESPECT_ANONYMOUS_PERMISSIONS
+						);
+					} catch(DotSecurityException e) {
+						if (!mode.respectAnonPerms) {
+							content = getContentletLiveVersion(assetInode, user, lang);
+						} else {
+							throw e;
 						}
 					}
 				} else {
@@ -339,9 +328,26 @@ public class BinaryExporterServlet extends HttpServlet {
 					assetInode = content.getInode();
 				}
 
+				// A missing inode resolves to no version at all, and every gate below reads one.
+				if (content == null) {
+					Logger.debug(this, "Content '" + fieldVarName + "' with inode: " + assetInode
+							+ " was not found");
+					resp.sendError(HttpServletResponse.SC_NOT_FOUND);
+					return;
+				}
+
+				// A lookup by inode resolves no variant of its own, so the version the caller named
+				// may live in one it cannot be served.
+				if (!WebAPILocator.getVariantWebAPI()
+						.canReadVariant(content.getVariantId(), user)) {
+					Logger.debug(this, "Content '" + fieldVarName + "' with inode: " + content.getInode()
+							+ " belongs to a variant that cannot be served to this user");
+					resp.sendError(HttpServletResponse.SC_NOT_FOUND);
+					return;
+				}
+
                 // If the user is NOT logged in the backend then we cannot show content that is NOT live.
-                // Temporal files should be allowed any time
-                if(!isTempBinaryImage && !WebAPILocator.getUserWebAPI().isLoggedToBackend(req)) {
+                if(!WebAPILocator.getUserWebAPI().isLoggedToBackend(req)) {
                     if (!APILocator.getVersionableAPI().hasLiveVersion(content) && mode.respectAnonPerms) {
 						Logger.debug(this, "Content '" + fieldVarName + "' with inode: " + content.getInode() + " is not published");
 						resp.sendError(HttpServletResponse.SC_NOT_FOUND);
@@ -357,15 +363,12 @@ public class BinaryExporterServlet extends HttpServlet {
 				try {
 					field = APILocator.getContentTypeFieldAPI().byContentTypeAndVar(type, fieldVarName);
 				} catch (NotFoundInDbException e) {
-					Logger.debug(this,"Field " + fieldVarName + " does not exist within Content Type: " + type.variable());
+					Logger.debug(this,() -> "Field " + fieldVarName + " does not exist within Content Type: " + type.variable());
 					resp.sendError(HttpServletResponse.SC_NOT_FOUND);
 					return;
 				}
 
-				if(isTempBinaryImage)
-					inputFile = contentAPI.getBinaryFile(content.getInode(), field.variable(), APILocator.getUserAPI().getSystemUser());
-				else
-					inputFile = contentAPI.getBinaryFile(content.getInode(), field.variable(), user);
+				inputFile = contentAPI.getBinaryFile(content.getInode(), field.variable(), user);
 				if(inputFile == null){
 					Logger.debug(this,"Binary file '" + fieldVarName + "' does not exist for inode " + content.getInode());
 					resp.sendError(HttpServletResponse.SC_NOT_FOUND);
@@ -380,6 +383,7 @@ public class BinaryExporterServlet extends HttpServlet {
 					return;
 				}
 
+				servedIdentifier = content.getIdentifier();
 			}
 
 			// if this is file uploaded by the tempResource
@@ -479,6 +483,7 @@ public class BinaryExporterServlet extends HttpServlet {
 				mimeType = "application/octet-stream";
 			}
 
+			CdnTagHeader.set(resp, servedIdentifier);
 			resp.setHeader("Content-Disposition", "inline; filename=\"" + UtilMethods.encodeURL(downloadName) + "\"" );
 			resp.setHeader("Content-Length", String.valueOf(_fileLength));
 
@@ -630,7 +635,7 @@ public class BinaryExporterServlet extends HttpServlet {
 					}
 				} catch (Exception e) {
 					Logger.warn(this, e + " Error for = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():"") );
-					Logger.debug(this, "Error serving asset = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():""), e);
+					Logger.debug(this, e, () -> "Error serving asset = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():""));
 
 				}
 			}else{
@@ -685,11 +690,22 @@ public class BinaryExporterServlet extends HttpServlet {
 	              resp.sendError(HttpServletResponse.SC_NOT_FOUND);
 	            }
 			}
+		} catch (ImageGenerationBusyException e) {
+			if (!resp.isCommitted()) {
+				resp.setHeader(CACHE_CONTROL, "no-store");
+				// A custom 503 error page may redirect; keep this overload response as-is.
+				resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+			}
 		} catch (BinaryContentExporterException e) {
 			Logger.debug(BinaryExporterServlet.class, e.getMessage(),e);
 			Logger.error(BinaryExporterServlet.class, "[BinaryContentExporterException] An error occurred when accessing '" + uri + "': " + e.getMessage());
 			if(!resp.isCommitted()){
-			  resp.sendError(HttpServletResponse.SC_NOT_FOUND);
+			  // the content exists but could not be rendered: report a server error and keep it out of
+			  // browser/CDN caches, so the next request retries instead of a cached "not found"
+			  // setStatus, not sendError: sendError dispatches to the custom 500 page, whose vanity
+			  // handler can turn the response into a 301 redirect
+			  resp.setHeader("Cache-Control", "no-store");
+			  resp.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
 			}
 		}catch (Exception e) {
 			Logger.debug(BinaryExporterServlet.class, e.getMessage(),e);
@@ -707,11 +723,26 @@ public class BinaryExporterServlet extends HttpServlet {
 
 	}
 
+	/**
+	 * Finds the version of a content item an asset request should be served from, by identifier.
+	 *
+	 * <p>The variant is only resolved from the request for a back-end user; any other caller is
+	 * served the default variant, whatever the request carries. The lookup then falls back to the
+	 * version with no variant of its own when the resolved variant holds none.
+	 *
+	 * @param pageMode the {@link PageMode} the request is being served in
+	 * @param identifier the content item's identifier
+	 * @param languageId the language the asset is requested in
+	 * @param user the {@link User} the request is served for
+	 * @return the matching {@link Contentlet}, or null when there is none
+	 * @throws DotDataException if the lookup fails
+	 * @throws DotSecurityException if the user cannot read the content item
+	 */
 	private Contentlet getContentletByIdentifier(final PageMode pageMode,
 			final String identifier, final long languageId, final User user)
 			throws DotDataException, DotSecurityException {
 
-		final String currentVariantId = WebAPILocator.getVariantWebAPI().currentVariantId();
+		final String currentVariantId = WebAPILocator.getVariantWebAPI().currentVariantId(user);
 
 		final Contentlet contentletByIdentifier = contentAPI.findContentletByIdentifier(
 				identifier, pageMode.showLive, languageId, currentVariantId, user,

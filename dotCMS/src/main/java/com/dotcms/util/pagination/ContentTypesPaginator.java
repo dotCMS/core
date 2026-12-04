@@ -170,12 +170,7 @@ public class ContentTypesPaginator implements PaginatorOrdered<Map<String, Objec
                                     .filter(contentType -> contentType.baseType().equals(type))
                                     .collect(Collectors.toList());
                         }
-                        if(!optionalTypeList.isEmpty()){
-                            collectedContentTypes.addAll(optionalTypeList);
-                            //in this case our universe is the total number of varNames.
-                            //in case you're wondering, It's not accumulative
-                            totalRecords = varNamesList.size();
-                        }
+                        collectedContentTypes.addAll(optionalTypeList);
                     } else if (UtilMethods.isSet(siteList)) {
                         collectedContentTypes.addAll(this.contentTypeAPI.search(siteList, filter, type, orderByParam, limit, offset, null, includeSystemTypes));
                         totalRecords += this.getTotalRecords(BLANK, type, siteList, includeSystemTypes);
@@ -183,6 +178,13 @@ public class ContentTypesPaginator implements PaginatorOrdered<Map<String, Objec
                         collectedContentTypes.addAll(this.contentTypeAPI.search(filter, type, orderByParam, limit, offset, siteId, requestedContentTypes, includeSystemTypes));
                         totalRecords += getTotalRecords(filter, type, List.of(siteId), includeSystemTypes);
                     }
+                }
+                if (UtilMethods.isSet(varNamesList)) {
+                    // The universe is the list of varNames, narrowed by the search if there is
+                    // one, whatever the page holds: a page past the end still reports it
+                    totalRecords = UtilMethods.isSet(filter)
+                            ? this.contentTypeAPI.find(varNamesList, filter, 0, 0, null).size()
+                            : varNamesList.size();
                 }
 
                 // For collected results from individual queries, apply pagination slice

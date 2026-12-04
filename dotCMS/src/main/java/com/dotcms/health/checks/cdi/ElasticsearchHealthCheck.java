@@ -62,7 +62,7 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
             
         } catch (Exception e) {
             // Any exception means Elasticsearch is not responding properly
-            Logger.debug(this, "Elasticsearch cluster health check failed: " + e.getMessage());
+            Logger.debug(this, () -> "Elasticsearch cluster health check failed: " + e.getMessage());
             return false;
         }
     }

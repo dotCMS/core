@@ -74,7 +74,6 @@ import static java.util.Collections.EMPTY_MAP;
 @Tag(name = "Authentication")
 public class CreateJsonWebTokenResource implements Serializable {
 
-    private final static int JSON_WEB_TOKEN_MAX_ALLOWED_EXPIRATION_DAYS_DEFAULT_VALUE = 30;
     private final UserLocalManager         userLocalManager;
     private final LoginServiceAPI loginService;
     private final ResponseUtil             responseUtil;
@@ -218,14 +217,14 @@ public class CreateJsonWebTokenResource implements Serializable {
 
         final int jsonWebTokenMaxAllowedExpirationDay =
                 Config.getIntProperty(LoginServiceAPI.JSON_WEB_TOKEN_MAX_ALLOWED_EXPIRATION_DAYS,
-                        JSON_WEB_TOKEN_MAX_ALLOWED_EXPIRATION_DAYS_DEFAULT_VALUE);
+                        LoginServiceAPI.JSON_WEB_TOKEN_MAX_ALLOWED_EXPIRATION_DAYS_DEFAULT);
 
         final int maxAllowedExpirationDays =
                 (jsonWebTokenMaxAllowedExpirationDay > 0 && (expirationDays > jsonWebTokenMaxAllowedExpirationDay))?
                          this.getJsonWebTokenMaxAllowedExpirationDay(jsonWebTokenMaxAllowedExpirationDay, expirationDays):
                          expirationDays;
 
-        Logger.debug(this, "Json Web Token Expiration days value: " + expirationDays + " days");
+        Logger.debug(this, () -> "Json Web Token Expiration days value: " + expirationDays + " days");
 
         return maxAllowedExpirationDays;
     }
@@ -233,7 +232,7 @@ public class CreateJsonWebTokenResource implements Serializable {
     private int getJsonWebTokenMaxAllowedExpirationDay(final int jsonWebTokenMaxAllowedExpirationDay,
                                                        final int expirationDays) {
 
-        Logger.debug(this, "Json Web Token Expiration days pass by the user is: " + expirationDays
+        Logger.debug(this, () -> "Json Web Token Expiration days pass by the user is: " + expirationDays
                 + " days, it exceeds the max allowed expiration day set in the configuration: " + jsonWebTokenMaxAllowedExpirationDay +
                 ", so the expiration days for this particular token will be overriden to :" + jsonWebTokenMaxAllowedExpirationDay);
         return jsonWebTokenMaxAllowedExpirationDay;

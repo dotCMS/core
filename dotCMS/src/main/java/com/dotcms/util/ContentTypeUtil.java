@@ -207,7 +207,7 @@ public class ContentTypeUtil {
                         "lang", new String[] {resolvedLanguageId})));
                 actionUrl = portletURL.toString();
             } else {
-                Logger.info(this, "Layouts are empty for the user: " + user.getUserId());
+                Logger.debug(this, () -> "Layouts are empty for the user: " + user.getUserId());
             }
         } catch (Exception e) {
             Logger.error(this,
@@ -265,7 +265,7 @@ public class ContentTypeUtil {
                     return layout;
                 }
             } else {
-                Logger.info(this, "Portlets are empty for the Layout: " + layout.getId());
+                Logger.debug(this, () -> "Portlets are empty for the Layout: " + layout.getId());
             }
         }
         return layouts.get(0);

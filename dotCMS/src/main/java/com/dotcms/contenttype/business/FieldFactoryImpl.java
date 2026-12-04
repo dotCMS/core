@@ -91,7 +91,10 @@ public class FieldFactoryImpl implements FieldFactory {
           Contentlet.OWNER_USER_NAME_KEY.toLowerCase(),
           Contentlet.CREATION_DATE_KEY.toLowerCase(),
           Contentlet.PUBLISH_USER_KEY.toLowerCase(),
-          Contentlet.PUBLISH_USER_NAME_KEY.toLowerCase()
+          Contentlet.PUBLISH_USER_NAME_KEY.toLowerCase(),
+          // A field named "Sort Order" would otherwise get this variable and collide with the
+          // contentlet's own sort order: the content saves once, then fails to save again.
+          Contentlet.SORT_ORDER_KEY.toLowerCase()
   );
 
   final FieldSql sql;
@@ -259,7 +262,7 @@ public class FieldFactoryImpl implements FieldFactory {
       validateDbColumn(returnField);
     }
     catch(Throwable e){
-      Logger.debug(this.getClass(), "Field db column being updated: " + e.getMessage());
+      Logger.debug(this.getClass(), () -> "Field db column being updated: " + e.getMessage());
       builder.dbColumn(nextAvailableColumn(returnField));
       returnField = builder.build();
     }
@@ -377,7 +380,7 @@ public class FieldFactoryImpl implements FieldFactory {
 
                 if (org.apache.commons.lang.StringUtils.isNotEmpty(field.variable())) {
 
-                    Logger.debug(this.getClass(), String.format(
+                    Logger.debug(this.getClass(), () -> String.format(
                             "Failed to find field by ID [%s]. Falling back to lookup by variable [%s].",
                             field.id(), field.variable()
                     ));
@@ -390,7 +393,7 @@ public class FieldFactoryImpl implements FieldFactory {
                         );
                     } catch (NotFoundInDbException byVarException) {
                         Logger.debug(this.getClass(),
-                                String.format(
+                                () -> String.format(
                                         "Failed to find field by content type [%s] and variable [%s]",
                                         field.contentTypeId(), field.variable()));
                     }
@@ -407,7 +410,7 @@ public class FieldFactoryImpl implements FieldFactory {
                 );
             } catch (NotFoundInDbException e) {
                 Logger.debug(this.getClass(),
-                        String.format("Failed to find field by content type [%s] and variable [%s]",
+                        () -> String.format("Failed to find field by content type [%s] and variable [%s]",
                                 field.contentTypeId(), field.variable()));
             }
         }

@@ -49,6 +49,7 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.StringUtils;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.ZipUtil;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.hash.BloomFilter;
 import com.google.common.hash.Funnels;
@@ -131,6 +132,54 @@ public class ExportStarterUtil {
     private static final int MAX_EXPORTED_RECORDS = 10000000;
     private static final int EXPORTED_RECORDS_PAGE_SIZE = 1000;
 
+    /**
+     * Copies of the contentlet JSON mapper and of the REST mapper that leave the company's key out. The starter import
+     * generates a new key for the company, so the starter has no use for the current one. The shared mappers are not
+     * modified.
+     */
+    private static final Lazy<ObjectMapper> TABLE_DATA_MAPPER =
+            Lazy.of(() -> withoutCompanyKey(ContentletJsonHelper.INSTANCE.get().objectMapper()));
+    private static final Lazy<ObjectMapper> ADDITIONAL_DATA_MAPPER =
+            Lazy.of(() -> withoutCompanyKey(DotObjectMapperProvider.getInstance().getDefaultObjectMapper()));
+
+    /**
+     * Returns the object mapper that writes the records of the database tables into the starter. It writes them as
+     * the contentlet JSON mapper does, except for the company's key.
+     *
+     * @return the mapper for the table data files
+     */
+    static ObjectMapper tableDataMapper() {
+        return TABLE_DATA_MAPPER.get();
+    }
+
+    /**
+     * Returns the object mapper that writes the additional data files of the starter: the company, the users, the
+     * counters, the portlets, the variants and the experiments. It writes them as the REST mapper does, except for
+     * the company's key.
+     *
+     * @return the mapper for the additional data files
+     */
+    static ObjectMapper additionalDataMapper() {
+        return ADDITIONAL_DATA_MAPPER.get();
+    }
+
+    /**
+     * Returns a copy of a mapper that leaves the company's key out of every {@link Company} it writes.
+     *
+     * @param mapper the mapper to copy; it is not modified
+     * @return the copy
+     */
+    private static ObjectMapper withoutCompanyKey(final ObjectMapper mapper) {
+        return mapper.copy().addMixIn(Company.class, CompanyWithoutKey.class);
+    }
+
+    /**
+     * Leaves a company's key out of its JSON.
+     */
+    @JsonIgnoreProperties(value = {"key"}, ignoreUnknown = true)
+    private abstract static class CompanyWithoutKey {
+    }
+
     public File createStarterWithAssets() {
         throw new UnsupportedOperationException("This legacy Starter generation process is not supported anymore");
     }
@@ -188,7 +237,7 @@ public class ExportStarterUtil {
      * structures in dotCMS.
      */
     public void getStarterDataAsJSON(final ZipOutputStream zip)  {
-        Logger.info(this, "Converting all repository data to JSON data...");
+        Logger.debug(this, "Converting all repository data to JSON data...");
         final Set<Class<?>> dotcmsTables = Try.of(this::getTableSet).getOrElse(new HashSet<>());
         final List<List<Class<?>>> dotcmsTablesSubset = this.splitTableList(dotcmsTables, SPLIT_VALUE.get());
         try {
@@ -197,7 +246,7 @@ public class ExportStarterUtil {
                     new DotConcurrentFactory.SubmitterConfigBuilder().poolSize(POOL_SIZE.get()).maxPoolSize(MAX_POOL_SIZE.get()).queueCapacity(QUEUE_CAPACITY.get()).build());
             final CompletionService<List<FileEntry>> completionService = new ExecutorCompletionService<>(dotSubmitter);
             final List<Future<List<FileEntry>>> futures = new ArrayList<>();
-            Logger.debug(this, String.format("Generating Starter Data JSON files for %d database tables", dotcmsTables.size()));
+            Logger.debug(this, () -> String.format("Generating Starter Data JSON files for %d database tables", dotcmsTables.size()));
             for (final List<Class<?>> dotCMSTables : dotcmsTablesSubset) {
                 final Future<List<FileEntry>> future = completionService.submit(() -> this.getStarterDataAsJSON(dotCMSTables));
                 futures.add(future);
@@ -226,7 +275,7 @@ public class ExportStarterUtil {
      */
     private void streamFilesToZip(final CompletionService<List<FileEntry>> completionService,
                                   final List<Future<List<FileEntry>>> futures, final ZipOutputStream zip) throws InterruptedException, ExecutionException {
-        Logger.info(this, "Streaming all JSON data files to starter file...");
+        Logger.debug(this, "Streaming all JSON data files to starter file...");
         for (int i = 0; i < futures.size(); i++) {
             Logger.debug(this, "Recovering result " + (i + 1) + " of " + futures.size());
             this.addFilesToZip(completionService.take().get(), zip);
@@ -304,9 +353,9 @@ public class ExportStarterUtil {
         HibernateUtil hibernateUtil;
         DotConnect dc;
         List<?> resultList;
-        final ObjectMapper defaultObjectMapper = ContentletJsonHelper.INSTANCE.get().objectMapper();
+        final ObjectMapper defaultObjectMapper = tableDataMapper();
         try {
-            Logger.debug(this, String.format("Retrieving data from tables: %s", dbTablesAsClasses));
+            Logger.debug(this, () -> String.format("Retrieving data from tables: %s", dbTablesAsClasses));
             for (final Class<?> clazz : dbTablesAsClasses) {
                 int i;
                 int step = EXPORTED_RECORDS_PAGE_SIZE;
@@ -414,7 +463,7 @@ public class ExportStarterUtil {
     @CloseDBIfOpened
     private List<FileEntry> getAdditionalDataAsJSON()  {
         final List<FileEntry> starterFiles = new ArrayList<>();
-        final ObjectMapper defaultObjectMapper = DotObjectMapperProvider.getInstance().getDefaultObjectMapper();
+        final ObjectMapper defaultObjectMapper = additionalDataMapper();
         try {
             List resultList = List.of(APILocator.getCompanyAPI().getDefaultCompany());
             String contentAsJson = defaultObjectMapper.writeValueAsString(resultList);
@@ -465,7 +514,7 @@ public class ExportStarterUtil {
             contentAsJson = defaultObjectMapper.writeValueAsString(experiments);
             starterFiles.add(new FileEntry("Experiment" + JSON_FILE_EXT, contentAsJson));
 
-            Logger.debug(this, String.format("Additional exportable entries added = %d", starterFiles.size()));
+            Logger.debug(this, () -> String.format("Additional exportable entries added = %d", starterFiles.size()));
             Logger.debug(this, "Additional exportable JSON files have been generated successfully!");
         } catch (final Exception e) {
             Logger.error(this, e.getMessage(), e);
@@ -485,7 +534,7 @@ public class ExportStarterUtil {
      */
     private void getAssets(final ZipOutputStream zip, final FileFilter fileFilter) {
 
-        Logger.info(this, "Adding all Assets into compressed file:");
+        Logger.debug(this, "Adding all Assets into compressed file:");
         // add all our b-tree directories
         for (int i = 0; i < assetDirs.length; i++) {
             for (int j = 0; j < assetDirs.length; j++) {
@@ -749,7 +798,7 @@ public class ExportStarterUtil {
                 .setSQL(SELECT_ALL_LIVE_WORKING_CONTENTLETS_COUNT)
                 .getInt("my_count");
 
-        Logger.info(this.getClass(), "Creating BloomFilter with " + contentCount + " expected size");
+        Logger.debug(this.getClass(), () -> "Creating BloomFilter with " + contentCount + " expected size");
 
         final BloomFilter<String> bloomFilter = BloomFilter.create(
                 Funnels.stringFunnel(Charset.defaultCharset()),
@@ -765,7 +814,7 @@ public class ExportStarterUtil {
                     bloomFilter.put(rs.getString("inode"));
                     i++;
                 }
-                Logger.info(this.getClass(), "Added " + i + " contentlets to the BloomFilter");
+                Logger.debug(this.getClass(), "Added " + i + " contentlets to the BloomFilter");
             }
         } catch (final SQLException e) {
             throw new DotRuntimeException(e);

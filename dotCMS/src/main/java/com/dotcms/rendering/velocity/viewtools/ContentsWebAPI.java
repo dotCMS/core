@@ -67,22 +67,6 @@ public class ContentsWebAPI implements ViewTool {
 		}
 	}
 
-	public CategoryAPI getCategoryAPI() {
-		return categoryAPI;
-	}
-
-	public void setCategoryAPI(CategoryAPI categoryAPI) {
-		this.categoryAPI = categoryAPI;
-	}
-
-	public ContentletAPI getContentletAPI() {
-		return conAPI;
-	}
-
-	public void setContentletAPI(ContentletAPI conAPI) {
-		this.conAPI = conAPI;
-	}
-
 
 	/**
 	 *
@@ -450,7 +434,7 @@ public class ContentsWebAPI implements ViewTool {
 		structure = getStructureByType(structureType);
 		
 
-		Logger.debug(ContentsWebAPI.class, "search: luceneCondition: " + luceneCondition + ", sortBy: " + sortBy
+		Logger.debug(ContentsWebAPI.class, () -> "search: luceneCondition: " + luceneCondition + ", sortBy: " + sortBy
 				+ ", page: " + pageStr);
 		int perPage = Integer.parseInt(rowsPerPage);
 		int page = Integer.parseInt(pageStr);
@@ -512,7 +496,7 @@ public class ContentsWebAPI implements ViewTool {
 		if (pageSize > 0) {
 			offSet = (page - 1) * pageSize;
 		}
-		Logger.debug(ContentsWebAPI.class, "search: luceneCondition: " + luceneCondition + ", sortBy: " + sortBy
+		Logger.debug(ContentsWebAPI.class, () -> "search: luceneCondition: " + luceneCondition + ", sortBy: " + sortBy
 				+ ", max results: " + maxResults);
 		List <ContentletSearch> assets = null;
 		HashMap retMap = new HashMap();
@@ -1066,7 +1050,7 @@ public class ContentsWebAPI implements ViewTool {
 		}
 		finally{
 
-			Logger.debug(this.getClass(), "getContentByUrl time:" + (System.currentTimeMillis()  - x));
+			Logger.debug(this.getClass(), () -> "getContentByUrl time:" + (System.currentTimeMillis()  - x));
 		}
 
 	}

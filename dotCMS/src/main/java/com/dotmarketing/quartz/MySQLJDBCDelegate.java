@@ -662,7 +662,7 @@ public class MySQLJDBCDelegate extends StdJDBCDelegate{
         PreparedStatement ps = null;
 
         try {
-            Logger.debug(this, "Deleting job: " + groupName + "." + jobName);
+            Logger.debug(this, () -> "Deleting job: " + groupName + "." + jobName);
             
             ps = conn.prepareStatement(rtp(DELETE_JOB_DETAIL.toLowerCase()));
             ps.setString(1, jobName);
@@ -1957,7 +1957,7 @@ public class MySQLJDBCDelegate extends StdJDBCDelegate{
                 
                 return job;
             } else {
-            	Logger.debug(this, "No job for trigger '" + groupName + "."
+            	Logger.debug(this, () -> "No job for trigger '" + groupName + "."
                             + triggerName + "'.");
                 
                 return null;

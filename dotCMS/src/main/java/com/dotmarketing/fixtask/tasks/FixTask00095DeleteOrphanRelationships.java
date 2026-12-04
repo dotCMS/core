@@ -148,7 +148,7 @@ public class FixTask00095DeleteOrphanRelationships implements FixTask{
         final int total = (inodesInStructure != null && !inodesInStructure.isEmpty()) ? 
                 inodesInStructure.size() : 0;
                 
-        Logger.debug(CMSMaintenanceFactory.class, "Found " + total + " invalid inodes.");
+        Logger.debug(CMSMaintenanceFactory.class, () -> "Found " + total + " invalid inodes.");
         
         FixAssetsProcessStatus.setTotal(total);
         return total > 0 ? true : false;

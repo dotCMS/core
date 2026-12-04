@@ -24,6 +24,7 @@ import com.dotmarketing.business.IdentifierAPI;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.PermissionAPI.PermissionableType;
 import com.dotmarketing.business.Theme;
+import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.business.VersionableAPI;
 import com.dotmarketing.business.web.WebAPILocator;
 import com.dotmarketing.exception.DotDataException;
@@ -57,12 +58,14 @@ import com.dotmarketing.portlets.templates.model.FileAssetTemplate;
 import com.dotmarketing.portlets.templates.model.SystemTemplate;
 import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.util.ActivityLogger;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Constants;
 import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PaginatedArrayList;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.model.User;
@@ -72,9 +75,12 @@ import org.apache.commons.io.IOUtils;
 
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -117,6 +123,17 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 	private final  Lazy<Template>   systemTemplate         = Lazy.of(SystemTemplate::new);
 
 	private final transient MultiTreeAPI multiTreeAPI = APILocator.getMultiTreeAPI();
+
+	/**
+	 * Seconds the Containers an advanced Template names are remembered after running its body in
+	 * Velocity to find them; {@code 0} turns the memory off. Default: 60.
+	 */
+	static final String CONTAINER_REFERENCES_CACHE_TTL_PROPERTY = "templates.container-references.cache.ttl-seconds";
+
+	/** The most Templates whose Velocity answer is remembered at once. Default: 5000. */
+	static final String CONTAINER_REFERENCES_CACHE_MAX_PROPERTY = "templates.container-references.cache.max-entries";
+
+	private final Lazy<TemplateContainerReferences> containerReferences = Lazy.of(this::newContainerReferences);
 
 
 	@Override
@@ -289,7 +306,7 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		if (isNew) {
 			// creates new identifier for this webasset and persists it
 			Identifier newIdentifier = com.dotmarketing.business.APILocator.getIdentifierAPI().createNew(newTemplate, destination);
-			Logger.debug(TemplateFactory.class, "Parent newIdentifier=" + newIdentifier.getId());
+			Logger.debug(TemplateFactory.class, () -> "Parent newIdentifier=" + newIdentifier.getId());
 
 			newTemplate.setIdentifier(newIdentifier.getId());
 			// persists the webasset
@@ -368,6 +385,18 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		save((Template) webAsset);
 	}
 
+	/**
+	 * Makes the template's working version live for the user, who must hold PUBLISH on it, and
+	 * publishes the containers in its layout the user may publish; the others are left as they
+	 * are. The system template is never published.
+	 *
+	 * @param template the {@link Template} to publish
+	 * @param user the {@link User} publishing, whose PUBLISH permission decides the outcome
+	 * @param respectFrontendRoles whether front-end roles count towards the permission checks
+	 * @throws DotSecurityException if the user holds no PUBLISH on the template
+	 * @throws DotDataException if the template or its containers cannot be read or saved
+	 * @throws WebAssetException if the template cannot be published
+	 */
 	@Override
 	@WrapInTransaction
 	public void publishTemplate(final Template template, final User user, final boolean respectFrontendRoles)
@@ -382,7 +411,7 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		Logger.debug(this, ()-> "Publishing the template: " + template.getIdentifier());
 
 		//Check Publish Permissions over Template
-		if(!this.permissionAPI.doesUserHavePermission(template, PERMISSION_PUBLISH, user)){
+		if(!this.permissionAPI.doesUserHavePermission(template, PERMISSION_PUBLISH, user, respectFrontendRoles)){
 			Logger.error(this,"The user: " + user.getUserId() + " does not have Permissions to Publish the Template");
 			throw new DotSecurityException("User does not have Permissions to Publish the Template");
 		}
@@ -398,11 +427,16 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 	}
 
 	/**
-	 * This method was extracted from {@link PublishFactory#publishAsset(Inode, User, boolean)},
-	 * since in the future template wont inherit from WebAsset
-	 * @param template
-	 * @throws DotDataException
-	 * @throws DotSecurityException
+	 * Makes the template's working version live and publishes the containers it uses that the
+	 * user holds PUBLISH on; a container the user may not publish is left as it is. Extracted from
+	 * {@link PublishFactory#publishAsset(Inode, User, boolean)}, since in the future template wont
+	 * inherit from WebAsset.
+	 *
+	 * @param template the {@link Template} to publish
+	 * @param user the {@link User} publishing, whose PUBLISH permission decides each container
+	 * @throws DotDataException if the template or its containers cannot be read or saved
+	 * @throws DotSecurityException if the template's files cannot be read as the user
+	 * @throws WebAssetException if a container cannot be published
 	 */
 	private void publishTemplate(final Template template,final User user)
 			throws DotSecurityException, DotDataException, WebAssetException {
@@ -429,10 +463,16 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 							false);
 			for (final Container container : containersInTemplate) {
 				Logger.debug(PublishFactory.class,
-						"*****I'm a Template -- Publishing my Container Child= " + container
+						() -> "*****I'm a Template -- Publishing my Container Child= " + container
 								.getInode());
 				if (!container.isLive()) {
-					PublishFactory.publishAsset(container, user, false);
+					if (this.permissionAPI.doesUserHavePermission(container, PERMISSION_PUBLISH, user, false)) {
+						PublishFactory.publishAsset(container, user, false);
+					} else {
+						Logger.debug(this, () -> "The user: " + user.getUserId()
+								+ " does not have permission to publish the container: " + container.getIdentifier()
+								+ ", leaving it unpublished");
+					}
 				}
 			}
 			templateWorkingVersion.setModDate(new java.util.Date());
@@ -1202,6 +1242,139 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		return templateAllVersions;
 	}
 
+	/**
+	 * Number of Templates read from the database per query when looking for the Templates that use
+	 * a Container.
+	 */
+	private static final int CONTAINER_USAGE_PAGE_SIZE = 500;
+
+	@Override
+	@CloseDBIfOpened
+	public Map<String, List<Template>> findTemplatesUsingContainers(final Collection<String> containerIdentifiers,
+			final User user) throws DotDataException, DotSecurityException {
+
+		return this.findTemplatesUsingContainers(containerIdentifiers, user, CONTAINER_USAGE_PAGE_SIZE);
+	}
+
+	/**
+	 * Same as {@link #findTemplatesUsingContainers(Collection, User)} with a configurable page size,
+	 * so a test can exercise the paging with a few Templates.
+	 *
+	 * @param containerIdentifiers the identifiers of the {@link Container}s; blank values are ignored
+	 * @param user                 the {@link User} whose read permission selects the Templates returned
+	 * @param pageSize             how many Templates are read from the database per query
+	 * @return the Templates that use each Container, keyed by identifier in the order given
+	 * @throws DotDataException     if the Templates or their Containers cannot be read from the data source
+	 * @throws DotSecurityException if the Templates cannot be filtered by permission
+	 */
+	@VisibleForTesting
+	@CloseDBIfOpened
+	Map<String, List<Template>> findTemplatesUsingContainers(final Collection<String> containerIdentifiers,
+			final User user, final int pageSize) throws DotDataException, DotSecurityException {
+
+		if (pageSize < 1) {
+			throw new IllegalArgumentException("The page size must be at least 1: " + pageSize);
+		}
+
+		final Map<String, List<Template>> usages = new LinkedHashMap<>();
+		if (null != containerIdentifiers) {
+			containerIdentifiers.stream().filter(UtilMethods::isSet)
+					.forEach(identifier -> usages.putIfAbsent(identifier, new ArrayList<>()));
+		}
+		if (usages.isEmpty()) {
+			return usages;
+		}
+
+		// a layout can name a file container by path, so each distinct reference is resolved once
+		// to the identifier it stands for
+		final Map<String, String> resolvedReferences = new HashMap<>();
+		final User systemUser = APILocator.systemUser();
+		int offset = 0;
+		List<Template> page;
+		do {
+			page = this.templateFactory.findWorkingTemplatesPage(offset, pageSize);
+			for (final Template template : page) {
+				for (final String reference : this.referencedContainers(template)) {
+					final String identifier = this.resolveContainerReference(reference, systemUser, resolvedReferences);
+					final List<Template> users = usages.get(identifier);
+					if (null != users && !users.contains(template)) {
+						users.add(template);
+					}
+				}
+			}
+			offset += pageSize;
+		} while (page.size() >= pageSize);
+
+		if (null != user && !UserAPI.SYSTEM_USER_ID.equals(user.getUserId())) {
+			for (final Map.Entry<String, List<Template>> usage : usages.entrySet()) {
+				usage.setValue(this.permissionAPI.filterCollection(usage.getValue(),
+						PermissionAPI.PERMISSION_READ, user, false));
+			}
+		}
+		return usages;
+	}
+
+	/**
+	 * Lists the Containers a Template references, by identifier or path, without checking that the
+	 * Containers exist or hold content: a drawn Template names them in its layout, an advanced one in
+	 * its {@code #parseContainer} calls. The calls of an advanced Template are read from its text
+	 * when that is enough, and only otherwise by running the body in Velocity, which is costly; see
+	 * {@link TemplateContainerReferences}.
+	 *
+	 * @param template the {@link Template} whose Containers are listed
+	 * @return the identifiers or paths of the Containers the Template names
+	 */
+	private Set<String> referencedContainers(final Template template) {
+
+		final Set<String> references = new LinkedHashSet<>();
+		if (template.isDrawed() && UtilMethods.isSet(template.getDrawedBody())) {
+			final TemplateLayout layout = DotTemplateTool.getTemplateLayout(template.getDrawedBody());
+			if (null != layout) {
+				references.addAll(this.getContainersId(layout));
+			}
+		} else {
+			references.addAll(this.containerReferences.get()
+					.forAdvancedTemplate(template.getInode(), template.getBody()));
+		}
+		return references;
+	}
+
+	/**
+	 * Builds the reader of the Containers an advanced Template names, with the cache settings read
+	 * from {@link #CONTAINER_REFERENCES_CACHE_TTL_PROPERTY} and
+	 * {@link #CONTAINER_REFERENCES_CACHE_MAX_PROPERTY} when it is first needed.
+	 *
+	 * @return the {@link TemplateContainerReferences} this API uses
+	 */
+	private TemplateContainerReferences newContainerReferences() {
+
+		return new TemplateContainerReferences(
+				body -> this.getContainersUUIDFromDrawTemplateBody(body).stream()
+						.map(ContainerUUID::getIdentifier).collect(Collectors.toList()),
+				Config.getLongProperty(CONTAINER_REFERENCES_CACHE_TTL_PROPERTY, 60),
+				Config.getLongProperty(CONTAINER_REFERENCES_CACHE_MAX_PROPERTY, 5000));
+	}
+
+	/**
+	 * Gives the identifier of the Container that a reference (identifier or path) stands for, or the
+	 * reference itself when no Container can be found, remembering the answer for the rest of the scan.
+	 */
+	private String resolveContainerReference(final String reference, final User systemUser,
+			final Map<String, String> resolvedReferences) throws DotDataException, DotSecurityException {
+
+		if (!UtilMethods.isSet(reference)) {
+			return reference;
+		}
+		final String known = resolvedReferences.get(reference);
+		if (null != known) {
+			return known;
+		}
+		final String identifier = this.containerAPI.findContainer(reference, systemUser, false, false)
+				.map(Container::getIdentifier).orElse(reference);
+		resolvedReferences.put(reference, identifier);
+		return identifier;
+	}
+
 	@Override
 	@CloseDBIfOpened
 	public List<Template> findTemplatesByContainerInode(final String containerInode)
@@ -1273,14 +1446,20 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 	}
 
 	/**
-	 * Default implementation for {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+	 * Default implementation for {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}.
+	 * <p>
+	 * A layout saved from the editor ({@code useHistory = false}) gets its version raised by one and one new
+	 * entry in each Container's history. A layout received through push publishing ({@code useHistory = true})
+	 * already carries the sender's version and histories, so it is stored exactly as sent: adding an entry here
+	 * would leave this copy one entry ahead of its sender, and the next push of the Template into or out of
+	 * this environment would then treat every existing Container as removed and delete its content.
 	 *
-	 * @param templateSaveParameters
-	 * @param user
-	 * @param respectFrontendRoles
-	 * @return
-	 * @throws DotDataException
-	 * @throws DotSecurityException
+	 * @param templateSaveParameters the new {@link Template}, its layout and how to compare it with the old one
+	 * @param user                   the {@link User} saving the Template
+	 * @param respectFrontendRoles   whether front-end roles are taken into account for permissions
+	 * @return the saved {@link Template}
+	 * @throws DotDataException     if the Template or the pages' content can't be saved
+	 * @throws DotSecurityException if the user can't edit the Template
 	 */
 	@Override
 	public Template saveAndUpdateLayout(final TemplateSaveParameters templateSaveParameters, final User user,
@@ -1300,7 +1479,8 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 			updateMultiTrees(templateSaveParameters, oldTemplateLayout.get(), user, respectFrontendRoles);
 		}
 
-		final TemplateLayout newTemplateLayout = reOrder(templateSaveParameters.getNewLayout());
+		final TemplateLayout newTemplateLayout = reOrder(templateSaveParameters.getNewLayout(),
+				!templateSaveParameters.isUseHistory());
 
 		if (!templateSaveParameters.isUseHistory()) {
 			newTemplateLayout.setVersion(oldTemplateLayout.map(templateLayout -> templateLayout.getVersion() + 1)
@@ -1343,17 +1523,35 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		return builder.build();
 	}
 
+	/**
+	 * Works out, for each Container instance of the old layout, where it went in the new one, using the
+	 * Containers' UUID histories. An instance found under another UUID is recorded as moved, and one not found
+	 * at all as removed, which deletes its content from the pages.
+	 * <p>
+	 * Exact history matches are found first, for every old instance. The old instances left without one then
+	 * get a second chance that tolerates histories inflated by receives before the fix of dotCMS/core#38689
+	 * (see {@link #matchesIgnoringInflatedHistory(List, List, int, Map)}), against the incoming instances no
+	 * exact match took.
+	 *
+	 * @param oldContainers      the Container instances of the stored layout
+	 * @param newContainers      the Container instances of the incoming layout
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's
+	 * @param builder            collects the moves and removals
+	 */
 	private static void addMoveAndRemoveChangesWithHistory(final List<ContainerUUID> oldContainers,
 														final List<ContainerUUID> newContainers,
 														final int layoutVersionDelta,
 														final LayoutChanges.Builder builder) {
-		oldContainers.stream().forEach(oldContainer -> {
-			final String uuid = getOldUUID(oldContainer);
+		final Map<ContainerUUID, ContainerUUID> matches = new IdentityHashMap<>();
+		oldContainers.forEach(oldContainer -> sameContainer(oldContainer, newContainers)
+				.filter(newContainer -> isMatch(oldContainer, newContainer, layoutVersionDelta))
+				.findAny()
+				.ifPresent(newContainer -> matches.put(oldContainer, newContainer)));
+		matches.putAll(matchesIgnoringInflatedHistory(oldContainers, newContainers, layoutVersionDelta, matches));
 
-			final Optional<ContainerUUID> newContainerUUIDMatch = newContainers.stream()
-					.filter(newContainer -> oldContainer.getIdentifier().equals(newContainer.getIdentifier()))
-					.filter(newContainer -> isMatch(oldContainer, newContainer, layoutVersionDelta))
-					.findAny();
+		oldContainers.forEach(oldContainer -> {
+			final String uuid = getOldUUID(oldContainer);
+			final Optional<ContainerUUID> newContainerUUIDMatch = Optional.ofNullable(matches.get(oldContainer));
 
 			if (newContainerUUIDMatch.isPresent() && !uuid.equals(newContainerUUIDMatch.get().getUUID())) {
 				builder.change(oldContainer.getIdentifier(), getOldUUID(oldContainer),
@@ -1364,6 +1562,29 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		});
 	}
 
+	/**
+	 * The instances of the incoming layout that belong to the same Container as the given old instance.
+	 *
+	 * @param oldContainer  an instance from the stored layout
+	 * @param newContainers the instances of the incoming layout
+	 * @return the incoming instances with the same Container identifier, in layout order
+	 */
+	private static Stream<ContainerUUID> sameContainer(final ContainerUUID oldContainer,
+													   final List<ContainerUUID> newContainers) {
+		return newContainers.stream()
+				.filter(newContainer -> oldContainer.getIdentifier().equals(newContainer.getIdentifier()));
+	}
+
+	/**
+	 * Tells whether a Container instance of the incoming layout is the same instance as one of the stored
+	 * layout. The incoming history must be longer by exactly the number of versions between the two layouts,
+	 * and must hold the stored instance's current UUID at the position where the stored history ends.
+	 *
+	 * @param oldContainer       the instance from the stored layout
+	 * @param newContainer       a candidate instance, of the same Container, from the incoming layout
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's
+	 * @return true when both are the same instance
+	 */
 	private static boolean isMatch(final ContainerUUID oldContainer, final ContainerUUID newContainer,
 								   final int layoutVersionDelta) {
 
@@ -1375,6 +1596,146 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 
 		return newHistoryUUIDs.size() == (oldHistorySize + layoutVersionDelta) &&
 				newHistoryUUIDs.get(oldHistoryLastIndex).equals(oldLastUUID);
+	}
+
+	/**
+	 * Matches the old instances that have no exact match, for layouts stored before the fix of
+	 * dotCMS/core#38689. Until then, every push publishing receive added one more copy of each Container's
+	 * current UUID to the end of its history without raising the layout's version. A receive did that to every
+	 * instance of the layout at once, so the extra copies are a property of a whole layout, on one side: the
+	 * stored layout (it was received before the fix) or the incoming one (it comes from an environment that
+	 * received it before the fix).
+	 * <p>
+	 * So a single offset is chosen for the whole layout: {@code +n} when the stored side carries {@code n}
+	 * extra entries, {@code -n} when the incoming side does. An offset is only possible when every instance of
+	 * that side ends with at least {@code n} repeats of its last UUID. Each possible offset pairs the leftover
+	 * instances (see {@link #isMatchWithOffset(ContainerUUID, ContainerUUID, int, int)}), keeping only pairs
+	 * where neither instance has another candidate; the offset that pairs the most wins. When two offsets pair
+	 * the same number, or none pairs any, nothing is matched and those instances are removed, as before the fix:
+	 * content may be lost then, but it is never put in the wrong place.
+	 * <p>
+	 * An incoming layout older than the stored one (a negative version delta) means both sides were edited
+	 * separately; histories can't be lined up then, so nothing is matched.
+	 *
+	 * @param oldContainers      the Container instances of the stored layout
+	 * @param newContainers      the Container instances of the incoming layout
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's
+	 * @param exactMatches       the exact matches already found, old instance to new instance
+	 * @return the extra matches, old instance to new instance
+	 */
+	private static Map<ContainerUUID, ContainerUUID> matchesIgnoringInflatedHistory(
+			final List<ContainerUUID> oldContainers, final List<ContainerUUID> newContainers,
+			final int layoutVersionDelta, final Map<ContainerUUID, ContainerUUID> exactMatches) {
+		if (layoutVersionDelta < 0) {
+			return Map.of();
+		}
+		final Set<ContainerUUID> claimed = Collections.newSetFromMap(new IdentityHashMap<>());
+		claimed.addAll(exactMatches.values());
+		final List<ContainerUUID> unmatchedOld = oldContainers.stream()
+				.filter(oldContainer -> !exactMatches.containsKey(oldContainer)).collect(Collectors.toList());
+		final List<ContainerUUID> unclaimedNew = newContainers.stream()
+				.filter(newContainer -> !claimed.contains(newContainer)).collect(Collectors.toList());
+		if (unmatchedOld.isEmpty() || unclaimedNew.isEmpty()) {
+			return Map.of();
+		}
+
+		final List<Integer> offsets = new ArrayList<>();
+		for (int extra = 1; extra <= minTrailingRepeats(oldContainers); extra++) {
+			offsets.add(extra);
+		}
+		for (int extra = 1; extra <= minTrailingRepeats(newContainers); extra++) {
+			offsets.add(-extra);
+		}
+
+		Map<ContainerUUID, ContainerUUID> best = Map.of();
+		boolean tie = false;
+		for (final int offset : offsets) {
+			final Map<ContainerUUID, ContainerUUID> pairs =
+					uniquePairs(unmatchedOld, unclaimedNew, layoutVersionDelta, offset);
+			if (pairs.size() > best.size()) {
+				best = pairs;
+				tie = false;
+			} else if (!pairs.isEmpty() && pairs.size() == best.size()) {
+				tie = true;
+			}
+		}
+		return tie ? Map.of() : best;
+	}
+
+	/**
+	 * Pairs old and new instances that match with the given offset, keeping a pair only when the old instance
+	 * has no other candidate and the new instance is no other old instance's candidate.
+	 *
+	 * @param oldContainers      the old instances still unmatched
+	 * @param newContainers      the new instances still unclaimed
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's
+	 * @param offset             extra entries per history: positive on the stored side, negative on the incoming
+	 * @return the unambiguous pairs, old instance to new instance
+	 */
+	private static Map<ContainerUUID, ContainerUUID> uniquePairs(final List<ContainerUUID> oldContainers,
+			final List<ContainerUUID> newContainers, final int layoutVersionDelta, final int offset) {
+		final Map<ContainerUUID, List<ContainerUUID>> candidates = new IdentityHashMap<>();
+		final Map<ContainerUUID, Integer> timesCandidate = new IdentityHashMap<>();
+		oldContainers.forEach(oldContainer -> {
+			final List<ContainerUUID> found = sameContainer(oldContainer, newContainers)
+					.filter(newContainer -> isMatchWithOffset(oldContainer, newContainer, layoutVersionDelta, offset))
+					.collect(Collectors.toList());
+			candidates.put(oldContainer, found);
+			found.forEach(newContainer -> timesCandidate.merge(newContainer, 1, Integer::sum));
+		});
+
+		final Map<ContainerUUID, ContainerUUID> pairs = new IdentityHashMap<>();
+		candidates.forEach((oldContainer, found) -> {
+			if (found.size() == 1 && timesCandidate.get(found.get(0)) == 1) {
+				pairs.put(oldContainer, found.get(0));
+			}
+		});
+		return pairs;
+	}
+
+	/**
+	 * Same as {@link #isMatch(ContainerUUID, ContainerUUID, int)} once the given number of extra trailing
+	 * entries is left out of one side's history: the stored one for a positive offset, the incoming one for a
+	 * negative offset. The caller has checked that every history of that side ends with that many repeats.
+	 *
+	 * @param oldContainer       the instance from the stored layout
+	 * @param newContainer       a candidate instance, of the same Container, from the incoming layout
+	 * @param layoutVersionDelta the incoming layout's version minus the stored one's, not negative
+	 * @param offset             extra entries per history: positive on the stored side, negative on the incoming
+	 * @return true when both are the same instance once the extra entries are left out
+	 */
+	private static boolean isMatchWithOffset(final ContainerUUID oldContainer, final ContainerUUID newContainer,
+											 final int layoutVersionDelta, final int offset) {
+		final List<String> oldHistoryUUIDs = oldContainer.getHistoryUUIDs();
+		final List<String> newHistoryUUIDs = newContainer.getHistoryUUIDs();
+		final int oldHistorySize = oldHistoryUUIDs.size();
+		final String oldLastUUID = oldHistoryUUIDs.get(oldHistorySize - 1);
+
+		if (newHistoryUUIDs.size() != oldHistorySize + layoutVersionDelta - offset) {
+			return false;
+		}
+		final int oldLastRealIndex = offset > 0 ? oldHistorySize - 1 - offset : oldHistorySize - 1;
+		return oldLastRealIndex >= 0 && oldLastRealIndex < newHistoryUUIDs.size()
+				&& newHistoryUUIDs.get(oldLastRealIndex).equals(oldLastUUID);
+	}
+
+	/**
+	 * The smallest number of trailing repeats among the given instances' histories: for a history ending
+	 * {@code [.., a, b, b, b]} that is 2, the copies of {@code b} after its first occurrence.
+	 *
+	 * @param containers Container instances of one layout
+	 * @return the smallest trailing-repeat count, 0 when any history has none
+	 */
+	private static int minTrailingRepeats(final List<ContainerUUID> containers) {
+		return containers.stream().mapToInt(container -> {
+			final List<String> historyUUIDs = container.getHistoryUUIDs();
+			final String lastUUID = historyUUIDs.get(historyUUIDs.size() - 1);
+			int repeats = 0;
+			for (int index = historyUUIDs.size() - 2; index >= 0 && historyUUIDs.get(index).equals(lastUUID); index--) {
+				repeats++;
+			}
+			return repeats;
+		}).min().orElse(0);
 	}
 
 
@@ -1411,10 +1772,15 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 	 * 	   Container A UUID= 3
 	 * </code>
 	 *
-	 * @param layout
-	 * @return
+	 * When {@code addToHistory} is true, each Container's new UUID is also added to the end of its history.
+	 * That is right for a layout saved from the editor, whose version is raised by one alongside. A layout
+	 * received through push publishing already carries the sender's histories and version, so nothing is added.
+	 *
+	 * @param layout       the layout to renumber; it is changed in place
+	 * @param addToHistory whether to add each Container's new UUID to its history
+	 * @return the same layout, renumbered
 	 */
-	private TemplateLayout reOrder(final TemplateLayout layout) {
+	private TemplateLayout reOrder(final TemplateLayout layout, final boolean addToHistory) {
 		final List<ContainerUUID> containers = getContainers(layout);
 
 		final Map<String,Integer> uuidByContainer = new HashMap<>();
@@ -1430,7 +1796,9 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 
 			uuidByContainer.put(containerUUID.getIdentifier(), maxUUID);
 			containerUUID.setUuid(maxUUID.toString());
-			containerUUID.addUUIDTOHistory(maxUUID.toString());
+			if (addToHistory) {
+				containerUUID.addUUIDTOHistory(maxUUID.toString());
+			}
 		});
 
 		return layout;

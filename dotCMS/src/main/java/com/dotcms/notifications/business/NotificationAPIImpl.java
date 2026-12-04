@@ -200,7 +200,7 @@ public class NotificationAPIImpl implements NotificationAPI {
                                    final String userId,
                                    final Locale locale) throws DotSecurityException, DotDataException {
 
-        Logger.debug(NotificationAPIImpl.class, "Storing the notification: " + dto);
+        Logger.debug(NotificationAPIImpl.class, () -> "Storing the notification: " + dto);
 
         //If the is Visibility.ROLE we need to create a notification for each user under that role
         if ( visibility.equals(Visibility.ROLE) ) {
@@ -225,7 +225,7 @@ public class NotificationAPIImpl implements NotificationAPI {
 
         final SystemEvent systemEvent = new SystemEvent(SystemEventType.NOTIFICATION, payload);
         this.systemEventsAPI.push(systemEvent);
-        Logger.debug(NotificationAPIImpl.class, "Pushing the event: " + systemEvent);
+        Logger.debug(NotificationAPIImpl.class, () -> "Pushing the event: " + systemEvent);
     }
 
     @CloseDBIfOpened

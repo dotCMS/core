@@ -654,6 +654,17 @@ class AppsHelper {
                     );
                 }
 
+                if (paramDescriptor != null && Type.JSON.equals(paramDescriptor.getType())
+                        && null != entry.getValue() && UtilMethods.isSet(entry.getValue().getValue())
+                        && !AppsUtil.isValidJson(new String(entry.getValue().getValue()))) {
+                    throw new IllegalArgumentException(
+                            String.format(
+                                    "Param `%s` is of type JSON but its value is not valid JSON.",
+                                    paramName
+                            )
+                    );
+                }
+
                 if (paramDescriptor != null && Type.BOOL.equals(paramDescriptor.getType())
                         && UtilMethods.isSet(entry.getValue())) {
                     final String asString = new String(entry.getValue().getValue());
@@ -883,11 +894,11 @@ class AppsHelper {
         if (parentFolder.isDirectory() && parentFolderName.startsWith("tmp_upload")) {
             if (parentFolder.delete()) {
                 Logger.debug(AppsHelper.class,
-                        String.format(" tmp upload directory `%s` removed successfully. ",
+                        () -> String.format(" tmp upload directory `%s` removed successfully. ",
                                 parentFolder.getAbsolutePath()));
             } else {
                 Logger.debug(AppsHelper.class,
-                        String.format(" Unable to remove tmp upload directory `%s`. ",
+                        () -> String.format(" Unable to remove tmp upload directory `%s`. ",
                                 parentFolder.getAbsolutePath()));
             }
         }

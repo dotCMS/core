@@ -9,12 +9,14 @@ import com.dotcms.rest.*;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.annotation.SwaggerCompliant;
 import com.dotcms.rest.api.v1.content.search.LuceneQueryBuilder;
+import com.dotcms.util.ContentSearchLimit;
 import com.dotcms.util.DotPreconditions;
 import com.dotcms.util.PaginationUtil;
 import com.dotcms.util.PaginationUtilParams;
 import com.dotcms.uuid.shorty.ShortType;
 import com.dotcms.uuid.shorty.ShortyId;
 import com.dotcms.variant.VariantAPI;
+import com.dotcms.variant.business.web.VariantWebAPI;
 import com.dotcms.workflow.helper.WorkflowHelper;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
@@ -172,7 +174,7 @@ public class ContentResource {
         if (!UtilMethods.isSet(contentlet)) {
             throw new ResourceNotFoundException(String.format("Content ID '%s' does not exist", contentId));
         }
-        Logger.debug(this, String.format("Retrieving Push History for Content ID '%s' / limit = %s / offset = %s",
+        Logger.debug(this, () -> String.format("Retrieving Push History for Content ID '%s' / limit = %s / offset = %s",
                 contentId, limit, offset));
         final PaginationUtil paginationUtil = new PaginationUtil(new ContentPushHistoryPaginator());
 
@@ -258,7 +260,7 @@ public class ContentResource {
         // Popped BEFORE the transformer builds the entity map so the transient warnings key
         // never leaks into the response entity; surfaced as advisory messages (#36658).
         final List<MessageEntity> conversionMessages =
-                MapToContentletPopulator.popStoryBlockConversionMessages(contentlet);
+                MapToContentletPopulator.popSaveWarningMessages(contentlet);
         final Map<String, Object> entityMap = new DotTransformerBuilder().defaultOptions()
                 .content(contentlet).build().toMaps().stream().findFirst().orElse(Collections.emptyMap());
         return null != conversionMessages
@@ -341,7 +343,7 @@ public class ContentResource {
         final Contentlet tempContentlet = new Contentlet();
         tempContentlet.getMap().putAll(existentContentlet.getMap());
         final Contentlet mergedContentlet = MapToContentletPopulator.INSTANCE.populate(tempContentlet,
-                contentForm.getContentlet());
+                contentForm.getContentlet(), user);
         if (null == mergedContentlet || null == mergedContentlet.getContentType()) {
             throw new DotContentletValidationException(String.format("Contentlet '%s' does not have a specified " +
                                                                              "Content Type",
@@ -402,7 +404,7 @@ public class ContentResource {
                                @Parameter(description = "Relationship depth to include (-1 for no relationships)") @DefaultValue("-1") @QueryParam("depth") final int depth
 
 
-    ) {
+    ) throws DotDataException, DotSecurityException {
 
         final User user =
                 new WebResource.InitBuilder(this.webResource)
@@ -417,10 +419,23 @@ public class ContentResource {
         final long testLangId = LanguageUtil.getLanguageId(language);
         final long languageId = testLangId <=0 ? sessionLanguageSupplier.getAsLong() : testLangId;
 
-        Contentlet contentlet = this.resolveContentletOrFallBack(inodeOrIdentifier, mode, languageId, user, variantName);
+        // Which variant a request resolves on is the server's to decide for every caller but a
+        // back-end user: the name the request carries is honoured only for those, and an inode
+        // that names a version in another variant is answered as a miss, since resolving by inode
+        // picks no variant of its own.
+        final VariantWebAPI variantWebAPI = WebAPILocator.getVariantWebAPI();
+        final String scopedVariantName = variantWebAPI.selectsVariant(user)
+                ? variantName
+                : VariantAPI.DEFAULT_VARIANT.name();
+
+        Contentlet contentlet = this.resolveContentletOrFallBack(inodeOrIdentifier, mode, languageId, user, scopedVariantName);
+
+        if (!variantWebAPI.canReadVariant(contentlet.getVariantId(), user)) {
+            throw new DoesNotExistException(getDoesNotExistMessage(inodeOrIdentifier, languageId));
+        }
 
         if (-1 != depth) {
-            ContentUtils.addRelationships(contentlet, user, mode,
+            contentlet = ContentUtils.copyWithRelationships(contentlet, Contentlet::new, user, mode,
                     contentlet.getLanguageId(), depth, request, response, true);
         }
         final String variant = contentlet.getVariantId();
@@ -464,7 +479,7 @@ public class ContentResource {
                                @Context final HttpServletResponse response,
                                @Parameter(description = "Content identifier", required = true)
                                @PathParam("identifier") final String identifier
-    ) throws DotDataException {
+    ) throws DotDataException, DotSecurityException {
 
         new WebResource.InitBuilder(this.webResource)
                         .requestAndResponse(request, response)
@@ -559,9 +574,11 @@ public class ContentResource {
      *         <ul>
      *             <li>"canLock": boolean indicating if the contentlet can be locked by the user.</li>
      *             <li>"locked": boolean indicating if the contentlet is currently locked.</li>
-     *             <li>"lockedBy": (optional) user ID of the user who locked the contentlet, if locked.</li>
      *             <li>"lockedOn": (optional) timestamp when the contentlet was locked, if locked.</li>
-     *             <li>"lockedByName": (optional) name of the user who locked the contentlet, if locked.</li>
+     *             <li>"lockedBy": (optional) user ID of the user who locked the contentlet, if locked;
+     *             back-end users only.</li>
+     *             <li>"lockedByName": (optional) full name of the user who locked the contentlet, if
+     *             locked; back-end users only.</li>
      *             <li>"inode": the inode of the contentlet.</li>
      *             <li>"id": the identifier of the contentlet.</li>
      *         </ul>
@@ -573,7 +590,9 @@ public class ContentResource {
     @Path("/_canlock/{inodeOrIdentifier}")
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "canLockContent", summary = "Check if a contentlet can be locked",
-            description = "Checks if the contentlet specified by its inode or identifier can be locked by the current user.",
+            description = "Checks if the contentlet specified by its inode or identifier can be locked by the current user, " +
+                    "and whether it is locked. When locked, the response includes lockedOn; lockedBy (user id) and " +
+                    "lockedByName (full name) are included for back-end users only.",
             tags = {"Content"},
             responses = {
                     @ApiResponse(responseCode = "200", description = "Successfully retrieved lock status",
@@ -615,16 +634,7 @@ public class ContentResource {
 
         resultMap.put("canLock", canLock);
         resultMap.put("locked", contentlet.isLocked());
-
-        final Optional<ContentletVersionInfo> cvi = APILocator.getVersionableAPI()
-                .getContentletVersionInfo(contentlet.getIdentifier(), contentlet.getLanguageId());
-
-        if (contentlet.isLocked() && cvi.isPresent()) {
-            resultMap.put("lockedBy", cvi.get().getLockedBy());
-            resultMap.put("lockedOn", cvi.get().getLockedOn());
-            resultMap.put("lockedByName", APILocator.getUserAPI().loadUserById(cvi.get().getLockedBy()));
-        }
-
+        resultMap.putAll(LockStatusFields.of(contentlet, user));
         resultMap.put("inode", contentlet.getInode());
         resultMap.put("id",    contentlet.getIdentifier());
 
@@ -826,7 +836,8 @@ public class ContentResource {
      * @param user the user
      * @return the contentlet object
      */
-    private Contentlet resolveContentletOrFallBack (final String inodeOrIdentifier, final PageMode mode, final long languageId, final User user) {
+    private Contentlet resolveContentletOrFallBack (final String inodeOrIdentifier, final PageMode mode, final long languageId, final User user)
+            throws DotSecurityException {
         return resolveContentletOrFallBack (inodeOrIdentifier, mode, languageId, user, VariantAPI.DEFAULT_VARIANT.name());
     }
     /**
@@ -840,7 +851,7 @@ public class ContentResource {
      * @return the contentlet object
      */
     private Contentlet resolveContentletOrFallBack (final String inodeOrIdentifier, final PageMode mode, final long languageId, final User user,
-                                                    final String variantName) {
+                                                    final String variantName) throws DotSecurityException {
         // This property is used to determine if we should map the contentlet to the default language
         final boolean mapToDefault = isDefaultContentToDefaultLanguageEnabled.get();
         // default language supplier, we only get the language id if we need it
@@ -869,13 +880,14 @@ public class ContentResource {
      * @param languageId the language id
      * @param user the user
      * @param variantName variant name
-     * @return the contentlet object
+     * @return the matching contentlet, or empty when it cannot be found
+     * @throws DotSecurityException a generic denial when the user cannot read the contentlet
      */
     private Optional<Contentlet> resolveContentlet (final String inodeOrIdentifier,
                                                     final PageMode mode,
                                                     final long languageId,
                                                     final User user,
-                                                    final String variantName) {
+                                                    final String variantName) throws DotSecurityException {
 
         final Optional<ShortyId> shortyId = APILocator.getShortyAPI().getShorty(inodeOrIdentifier);
 
@@ -895,7 +907,15 @@ public class ContentResource {
         }
 
         final String finalInode = testInode;
-        return Optional.ofNullable(Try.of(() -> contentletAPI.find(finalInode, user, mode.respectAnonPerms)).getOrNull());
+        try {
+            return Optional.ofNullable(contentletAPI.find(finalInode, user, mode.respectAnonPerms));
+        } catch (final DotSecurityException e) {
+            // Keep the 403 without exposing unreadable content metadata in the message or cause.
+            throw new DotSecurityException("Content read forbidden");
+        } catch (final Exception e) {
+            // Preserve the previous swallowing behavior for every other failure: a miss.
+            return Optional.empty();
+        }
     }
 
 
@@ -911,7 +931,8 @@ public class ContentResource {
      *     "orderBy":"title desc"
      * }
      * The method will figure out language, working and
-     * live for you if not passed in with the condition Returns empty List if no results are found
+     * live for you if not passed in with the condition Returns empty List if no results are found.
+     * The {@code limit} of the form is capped by {@link ContentSearchLimit}.
      * @param request  - Http Request
      * @param response - Http Response
      * @param pullRelatedForm {@link PullRelatedForm}
@@ -984,7 +1005,8 @@ public class ContentResource {
                     pullRelatedForm.getCondition() != null?
                             pullRelatedForm.getCondition():
                             ContentUtils.addDefaultsToQuery(pullRelatedForm.getCondition(), editOrPreviewMode, request),
-                    pullRelatedForm.getLimit(), pullRelatedForm.getOffset(), pullRelatedForm.getOrderBy(),
+                    ContentSearchLimit.cap(pullRelatedForm.getLimit()), pullRelatedForm.getOffset(),
+                    pullRelatedForm.getOrderBy(),
                     user, tmDate, pullParents, langId, editOrPreviewMode? null : true);
 
             return Response.ok(new ResponseEntityView<>(retrievedContentlets.stream()
@@ -1092,7 +1114,9 @@ public class ContentResource {
      * query, and leaving it to dotCMS itself. This endpoint uses the {@link ContentSearchForm} to
      * define the search parameters, and returns the same {@link SearchView} object that the
      * {@link com.dotcms.rest.ContentResource#search(HttpServletRequest, HttpServletResponse,
-     * boolean, SearchForm)} endpoint returns.
+     * boolean, SearchForm)} endpoint returns. The page size is capped by
+     * {@link ContentSearchLimit}, and {@link ContentSearchForm#offset()} works the page offset out
+     * from the capped size.
      *
      * @param request           The current instance of the {@link HttpServletRequest}.
      * @param response          The current instance of the {@link HttpServletResponse}.
@@ -1129,7 +1153,7 @@ public class ContentResource {
                     "| `lockedContent`                 | Boolean String | Include locked content (\"true\"/\"false\")           |\n" +
                     "| `orderBy`                       | String  | Sort criteria (defaults to \"score,modDate desc\")    |\n" +
                     "| `page`                          | Integer | Page number for pagination                            |\n" +
-                    "| `perPage`                       | Integer | Results per page                                      |\n\n" +
+                    "| `perPage`                       | Integer | Results per page. Values above the configured maximum (10000 by default) are lowered to it |\n\n" +
                     "When using `searchableFieldsByContentType`, different fields may require different string types:\n\n" +
                     "| Field Type                  | Description                                 |\n" +
                     "|-----------------------------|---------------------------------------------|\n" +
@@ -1216,6 +1240,17 @@ public class ContentResource {
                     "(https://dev.dotcms.com/docs/content-search-syntax). " +
                     "Supports filtering, sorting, pagination, and depth-based relationship loading. " +
                     "Returns structured JSON with search metadata and contentlet results.\n\n" +
+                    "**What a query returns:**\n\n" +
+                    "- **Unpublished content too.** Called as a back-end user (API token or session), results include working " +
+                    "(unpublished) versions. Add `+live:true` to get published content only; a draft that is " +
+                    "not in that result still exists.\n" +
+                    "- **One entry per language version.** Content that exists in two languages comes back " +
+                    "twice, with the same `identifier`. Filter with `+languageId:<id>` **in the query**: a " +
+                    "`languageId` property in the request body does not filter.\n" +
+                    "- **Fields by type.** Query a content type's field as `+<ContentTypeVar>.<fieldVar>:value`, " +
+                    "e.g. `+Blog.author:\"Ada\"`, together with `+contentType:<ContentTypeVar>`.\n" +
+                    "- **Relationships.** With `depth: 1`, relationship fields come back as the related " +
+                    "contentlets, resolved in each result's language.\n\n" +
                     "> **Note:** This is a wrapper around the former `api/content/_search`. Both " +
                     "paths remain valid for backwards compatibility, but the `v1` path is preferred."
     )

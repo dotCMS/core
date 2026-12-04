@@ -29,16 +29,11 @@
 					],
 					"request": {
 						"auth": {
-							"type": "basic",
-							"basic": [
+							"type": "bearer",
+							"bearer": [
 								{
-									"key": "username",
-									"value": "admin@dotcms.com",
-									"type": "string"
-								},
-								{
-									"key": "password",
-									"value": "admin",
+									"key": "token",
+									"value": "{{jwt}}",
 									"type": "string"
 								}
 							]
@@ -90,16 +85,11 @@
 					],
 					"request": {
 						"auth": {
-							"type": "basic",
-							"basic": [
+							"type": "bearer",
+							"bearer": [
 								{
-									"key": "username",
-									"value": "admin@dotcms.com",
-									"type": "string"
-								},
-								{
-									"key": "password",
-									"value": "admin",
+									"key": "token",
+									"value": "{{jwt}}",
 									"type": "string"
 								}
 							]
@@ -151,16 +141,11 @@
 					],
 					"request": {
 						"auth": {
-							"type": "basic",
-							"basic": [
+							"type": "bearer",
+							"bearer": [
 								{
-									"key": "username",
-									"value": "admin@dotcms.com",
-									"type": "string"
-								},
-								{
-									"key": "password",
-									"value": "admin",
+									"key": "token",
+									"value": "{{jwt}}",
 									"type": "string"
 								}
 							]
@@ -193,6 +178,827 @@
 				}
 			],
 			"protocolProfileBehavior": {}
+		},
+		{
+			"name": "GetFailedRecords",
+			"item": [
+				{
+					"name": "FailedRecordsAsAdmin",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "65fc199c-4793-423f-acc4-429d41fed8ba",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+									"",
+									"pm.test(\"Root carries limits, retry policy, count and records\", function () {",
+									"    const entity = pm.response.json().entity;",
+									"    pm.expect(entity).to.have.all.keys('limits', 'retryPolicy', 'failedRecordCount', 'failedRecords');",
+									"    pm.expect(entity.limits.maxStringLength.value).to.be.a('number');",
+									"    pm.expect(entity.limits.maxStringLength.unit).to.eql('chars');",
+									"    pm.expect(entity.limits.maxNestingDepth.value).to.be.a('number');",
+									"    pm.expect(entity.limits.maxNestingDepth.unit).to.eql('levels');",
+									"    pm.expect(entity.retryPolicy.maxRetries).to.be.a('number');",
+									"    pm.expect(entity.failedRecords).to.be.an('array');",
+									"    pm.expect(entity.failedRecordCount).to.eql(entity.failedRecords.length);",
+									"});",
+									"",
+									"pm.test(\"Records identify the content without its values\", function () {",
+									"    const keys = ['identifier', 'inode', 'title', 'contentTypeVariable', 'languageId', 'archived', 'operation',",
+									"        'failedAttempts', 'priority', 'failureReason', 'violation', 'state'];",
+									"    pm.response.json().entity.failedRecords.forEach(function (record) {",
+									"        pm.expect(Object.keys(record)).to.have.members(keys);",
+									"        pm.expect(record).to.not.have.property('contentlet');",
+									"        pm.expect(['parked', 'retrying']).to.include(record.state);",
+									"    });",
+									"});",
+									""
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"type": "text",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/index/failed",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"index",
+								"failed"
+							]
+						},
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "CreateLimitedBackendUser",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "e6f9eee8-c746-4ada-81b9-488a0794915f",
+								"exec": [
+									"pm.test(\"Limited back-end user created\", function () { pm.response.to.have.status(200); });",
+									"pm.collectionVariables.set(\"limitedUserId\", pm.response.json().entity.user.id);",
+									""
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"type": "text",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"userId\": \"failed-records-limited-user\",\n    \"active\": true,\n    \"firstName\": \"Limited\",\n    \"lastName\": \"Backend\",\n    \"email\": \"failed-records-limited@dotcms.com\",\n    \"male\": true,\n    \"password\": [\n        \"P\",\n        \"o\",\n        \"s\",\n        \"t\",\n        \"m\",\n        \"a\",\n        \"n\",\n        \"-\",\n        \"P\",\n        \"a\",\n        \"s\",\n        \"s\",\n        \"-\",\n        \"2\",\n        \"0\",\n        \"2\",\n        \"6\",\n        \"!\"\n    ],\n    \"roles\": [\n        \"DOTCMS_BACK_END_USER\"\n    ]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/users",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"users"
+							]
+						},
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						},
+						"description": "Creates a back-end user with no CMS Administrator role and no Maintenance portlet, used to check that the failed-records listing rejects authenticated users without those permissions."
+					},
+					"response": []
+				},
+				{
+					"name": "IssueLimitedUserToken",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "c288c56e-adc4-4562-846a-3d0190ca7ad6",
+								"exec": [
+									"pm.test(\"Token issued for the limited user\", function () { pm.response.to.have.status(200); });",
+									"pm.collectionVariables.set(\"limitedUserToken\", pm.response.json().entity.jwt);",
+									""
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"type": "text",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"userId\": \"{{limitedUserId}}\",\n    \"expirationSeconds\": 3600\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/apitoken",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"apitoken"
+							]
+						},
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						},
+						"description": "Issues an API token for the limited user. A token is used instead of basic auth because the basic-auth login rejects a user with no site permission before the endpoint's role check runs, which would turn the expected 403 into a 401."
+					},
+					"response": []
+				},
+				{
+					"name": "FailedRecordsAsLimitedUser",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "66e1a119-2a9a-4861-83de-44891c1abe85",
+								"exec": [
+									"// WebResource reports a missing CMS Administrator role as 401, not 403.",
+									"pm.test(\"Authenticated users without the CMS Administrator role are rejected\", function () { pm.response.to.have.status(401); });",
+									"",
+									"pm.test(\"The failed records are not returned\", function () {",
+									"    pm.expect(pm.response.text()).to.not.include('failedRecords');",
+									"});",
+									""
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"type": "text",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/index/failed",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"index",
+								"failed"
+							]
+						},
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{limitedUserToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"description": "Authenticates with the limited user's API token, with cookies disabled so the admin session left in the cookie jar by earlier requests does not authenticate it."
+					},
+					"response": [],
+					"protocolProfileBehavior": {
+						"disableCookies": true
+					}
+				},
+				{
+					"name": "FailedRecordsWithoutCredentials",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "6ec417eb-dcc0-401d-bd4a-5e07a372e5ad",
+								"exec": [
+									"pm.test(\"Anonymous access is rejected\", function () { pm.response.to.have.status(401); });",
+									""
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"type": "text",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/index/failed",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"index",
+								"failed"
+							]
+						},
+						"auth": {
+							"type": "noauth"
+						},
+						"description": "Runs with cookies disabled: the earlier requests logged in as admin and left JSESSIONID and the remember-me cookie (rme) in the run's cookie jar, which would otherwise authenticate this request."
+					},
+					"response": [],
+					"protocolProfileBehavior": {
+						"disableCookies": true
+					}
+				},
+				{
+					"name": "RetryFailedRecordsAsAdmin",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "0384fcdb-0825-40da-9927-9c6b7c1ed09d",
+								"exec": [
+									"// #37270: requeues parked records at their original priority with a fresh retry budget.",
+									"pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+									"pm.test(\"Reports how many records were requeued\", function () {",
+									"    const entity = pm.response.json().entity;",
+									"    pm.expect(entity).to.have.all.keys('requeued', 'requeuedAsDelete');",
+									"    pm.expect(entity.requeued).to.be.a('number');",
+									"    pm.expect(entity.requeuedAsDelete).to.be.a('number');",
+									"    pm.expect(entity.requeuedAsDelete).to.be.at.most(entity.requeued);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/index/failed/retry",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"index",
+								"failed",
+								"retry"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "RetryFailedRecordsAsLimitedUser",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "1e8eb3cf-680a-4967-b012-d645022c1fe0",
+								"exec": [
+									"pm.test(\"A user without CMS Administrator is rejected\", function () { pm.response.to.have.status(401); });"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{limitedUserToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/index/failed/retry",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"index",
+								"failed",
+								"retry"
+							]
+						}
+					},
+					"response": [],
+					"protocolProfileBehavior": {
+						"disableCookies": true
+					}
+				},
+				{
+					"name": "RetryFailedRecordsWithoutCredentials",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "e9e1a05e-ba7e-4269-98d7-d6ece444f006",
+								"exec": [
+									"pm.test(\"Anonymous is rejected\", function () { pm.response.to.have.status(401); });"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/index/failed/retry",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"index",
+								"failed",
+								"retry"
+							]
+						}
+					},
+					"response": [],
+					"protocolProfileBehavior": {
+						"disableCookies": true
+					}
+				},
+				{
+					"name": "StartFullReindexForRetryConflict",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "3efd2977-ca9e-4117-bcc4-7e6c69be2942",
+								"exec": [
+									"// A full reindex stays in progress for at least REINDEX_THREAD_MINIMUM_RUNTIME_IN_SEC (30 s),",
+									"// so the next request runs while it is in progress.",
+									"pm.test(\"Full reindex started\", function () { pm.response.to.have.status(200); });"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/esindex/reindex",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"esindex",
+								"reindex"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "RetryFailedRecordsDuringFullReindex",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "27b0d5bb-2511-4cbb-b5d0-48253629ea47",
+								"exec": [
+									"// #37270: refused while a full reindex runs; requeued rows would land in the band it waits on.",
+									"pm.test(\"Status code is 409\", function () { pm.response.to.have.status(409); });"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/index/failed/retry",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"index",
+								"failed",
+								"retry"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "StopFullReindexAfterRetryConflict",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "d4a05ad7-fe3f-411d-9629-a6e4003ba272",
+								"exec": [
+									"pm.test(\"Full reindex stopped without switching\", function () { pm.response.to.have.status(200); });"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/esindex/reindex?switch=false",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"esindex",
+								"reindex"
+							],
+							"query": [
+								{
+									"key": "switch",
+									"value": "false"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "RetryFailedRecordsAfterFullReindexStopped",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "efe63de7-5c83-4081-8eb9-f074fedae2f5",
+								"exec": [
+									"// #37270: once the full reindex is no longer running, the same retry succeeds.",
+									"pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/index/failed/retry",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"index",
+								"failed",
+								"retry"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "ClearFailedRecordsAsAdmin",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "4ca3dd13-94d9-4df2-87be-e58b8b58aaa6",
+								"exec": [
+									"// #37270: deletes parked records only and reports how many; the entity was a bare true.",
+									"pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });",
+									"pm.test(\"Reports that it cleared and how many\", function () {",
+									"    const entity = pm.response.json().entity;",
+									"    pm.expect(entity.cleared).to.eql(true);",
+									"    pm.expect(entity.count).to.be.a('number');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{jwt}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/esindex/failed",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"esindex",
+								"failed"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "ClearFailedRecordsAsLimitedUser",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "d0aebfbd-eeae-44a1-9b8b-6fb74f0ea829",
+								"exec": [
+									"pm.test(\"A user without CMS Administrator is rejected\", function () { pm.response.to.have.status(401); });"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{limitedUserToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/esindex/failed",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"esindex",
+								"failed"
+							]
+						}
+					},
+					"response": [],
+					"protocolProfileBehavior": {
+						"disableCookies": true
+					}
+				},
+				{
+					"name": "ClearFailedRecordsWithoutCredentials",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"id": "1f54f949-be53-4f80-8198-b7f5a0f64b58",
+								"exec": [
+									"pm.test(\"Anonymous is rejected\", function () { pm.response.to.have.status(401); });"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "Content-Type",
+								"name": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/esindex/failed",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"esindex",
+								"failed"
+							]
+						}
+					},
+					"response": [],
+					"protocolProfileBehavior": {
+						"disableCookies": true
+					}
+				}
+			],
+			"protocolProfileBehavior": {}
 		}
 	],
 	"variable": [
@@ -200,6 +1006,14 @@
 			"id": "eefdebf6-eef8-4713-92fa-244bc9491a6e",
 			"key": "indexName",
 			"value": "live_20200710131411"
+		},
+		{
+			"key": "limitedUserId",
+			"value": ""
+		},
+		{
+			"key": "limitedUserToken",
+			"value": ""
 		}
 	],
 	"protocolProfileBehavior": {}

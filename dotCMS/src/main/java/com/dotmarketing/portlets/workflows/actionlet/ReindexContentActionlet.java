@@ -63,7 +63,7 @@ public class ReindexContentActionlet extends WorkFlowActionlet {
 					this.getIndexPolicyFromString(indexPolicyUserValue);
 
 			Logger.debug(this,
-					"Indexing the content of the contentlet: " + contentlet.getIdentifier());
+					() -> "Indexing the content of the contentlet: " + contentlet.getIdentifier());
 
 			indexPolicy.ifPresent(contentlet::setIndexPolicy);
 

@@ -133,9 +133,9 @@ public class CMSUrlUtil {
 			final Host site,
 			final long languageId) {
 		Logger.debug(this.getClass(), "CMSUrlUtil_resolveResourceType");
-		Logger.debug(this.getClass(), "CMSUrlUtil_resolveResourceType URI = " + uri);
-		Logger.debug(this.getClass(), "CMSUrlUtil_resolveResourceType site = " + site.getIdentifier());
-		Logger.debug(this.getClass(), "CMSUrlUtil_resolveResourceType lang = " + languageId);
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_resolveResourceType URI = " + uri);
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_resolveResourceType site = " + site.getIdentifier());
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_resolveResourceType lang = " + languageId);
 
 		if(internalUrl(uri)){
 			Logger.debug(this.getClass(), "CMSUrlUtil_resolveResourceType is an internal url");
@@ -181,9 +181,9 @@ public class CMSUrlUtil {
 	 */
 	public Tuple2<Boolean, IAmSubType> resolvePageAssetSubtype(final String uri, final Host host, final Long languageId) {
 		Logger.debug(this.getClass(), "CMSUrlUtil_resolvePageAssetSubtype");
-		Logger.debug(this.getClass(), "CMSUrlUtil_resolvePageAssetSubtype URI = " + uri);
-		Logger.debug(this.getClass(), "CMSUrlUtil_resolvePageAssetSubtypet site = " + host.getIdentifier());
-		Logger.debug(this.getClass(), "CMSUrlUtil_resolvePageAssetSubtype lang = " + languageId);
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_resolvePageAssetSubtype URI = " + uri);
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_resolvePageAssetSubtypet site = " + host.getIdentifier());
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_resolvePageAssetSubtype lang = " + languageId);
 
 		Identifier id;
 		if (!UtilMethods.isSet(uri) || uri.equals("/")) {
@@ -243,7 +243,7 @@ public class CMSUrlUtil {
 				}
 				Logger.debug(this.getClass(), "CMSUrlUtil_resolvePageAssetSubtype Trying to get Contentlet");
 				Contentlet c = APILocator.getContentletAPI().find(cinfo.get().getWorkingInode(), APILocator.systemUser(),false);
-				Logger.debug(this.getClass(), "CMSUrlUtil_resolvePageAssetSubtype Contentlet found " + c.toString());
+				Logger.debug(this.getClass(), () -> "CMSUrlUtil_resolvePageAssetSubtype Contentlet found " + c.toString());
 				return Tuple.of(c.isHTMLPage(), IAmSubType.NONE);
 
 			} catch (Exception e) {
@@ -261,7 +261,7 @@ public class CMSUrlUtil {
 					APILocator.getUserAPI().getSystemUser());
 
 			boolean isUrlMap = APILocator.getURLMapAPI().isUrlPattern(urlMapContext);
-			Logger.debug(this.getClass(), "CMSUrlUtil_resolvePageAssetSubtype Id AssetType is UrlMap " + isUrlMap);
+			Logger.debug(this.getClass(), () -> "CMSUrlUtil_resolvePageAssetSubtype Id AssetType is UrlMap " + isUrlMap);
 			return Tuple.of(isUrlMap, isUrlMap ? IAmSubType.PAGE_URL_MAP : IAmSubType.NONE);
 		} catch (final DotDataException | DotSecurityException e){
 			Logger.error(this.getClass(), e.getMessage());
@@ -280,9 +280,9 @@ public class CMSUrlUtil {
 	 */
 	public boolean isFileAsset(String uri, Host host, Long languageId) {
 		Logger.debug(this.getClass(), "CMSUrlUtil_isFileAsset");
-		Logger.debug(this.getClass(), "CMSUrlUtil_isFileAsset URI = " + uri);
-		Logger.debug(this.getClass(), "CMSUrlUtil_isFileAsset site = " + (Objects.nonNull(host)?host.getIdentifier(): StringPool.UNKNOWN));
-		Logger.debug(this.getClass(), "CMSUrlUtil_isFileAsset lang = " + languageId);
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_isFileAsset URI = " + uri);
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_isFileAsset site = " + (Objects.nonNull(host)?host.getIdentifier(): StringPool.UNKNOWN));
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_isFileAsset lang = " + languageId);
 
 		// languageId is not used now, but will be used in future functionality. Issue #7141
 
@@ -293,7 +293,7 @@ public class CMSUrlUtil {
 			Logger.error(this.getClass(), UNABLE_TO_FIND + uri);
 			return false;
 		}
-		Logger.debug(this.getClass(), "CMSUrlUtil_isFileAsset Id " + (id == null? "Not Found" : id.toString()));
+		Logger.debug(this.getClass(), () -> "CMSUrlUtil_isFileAsset Id " + (id == null? "Not Found" : id.toString()));
 		if (id == null || id.getId() == null) {
 			return false;
 		}
@@ -327,7 +327,7 @@ public class CMSUrlUtil {
 					Contentlet c = APILocator.getContentletAPI()
 							.find(cinfo.get().getWorkingInode(), APILocator.getUserAPI().getSystemUser(),
 									false);
-					Logger.debug(this.getClass(), "CMSUrlUtil_isFileAsset Contentlet found " + c.toString());
+					Logger.debug(this.getClass(), () -> "CMSUrlUtil_isFileAsset Contentlet found " + c.toString());
 					return (c.getContentType().baseType() == BaseContentType.FILEASSET);
 				}
 			} catch (Exception e) {
@@ -360,7 +360,7 @@ public class CMSUrlUtil {
 
 		try {
 			id = APILocator.getIdentifierAPI().find(host, uri);
-			Logger.debug(this.getClass(), "CMSUrlUtil_isFolder Id " + (id == null? "Not Found" : id.toString()));
+			Logger.debug(this.getClass(), () -> "CMSUrlUtil_isFolder Id " + (id == null? "Not Found" : id.toString()));
 			if (id == null || id.getId() == null) {
 				return false;
 			}
@@ -565,9 +565,9 @@ public class CMSUrlUtil {
             if (null == user || user.isAnonymousUser()) {// Not logged in / anonymous user
 
                 Logger.debug(this.getClass(),
-                        "CHECKING PERMISSION: Page doesn't have anonymous access [" + requestedURIForLogging + "]");
-                Logger.debug(this.getClass(), "401 URI = " + requestedURIForLogging);
-                Logger.debug(this.getClass(), "Unauthorized URI = " + requestedURIForLogging);
+                        () -> "CHECKING PERMISSION: Page doesn't have anonymous access [" + requestedURIForLogging + "]");
+                Logger.debug(this.getClass(), () -> "401 URI = " + requestedURIForLogging);
+                Logger.debug(this.getClass(), () -> "Unauthorized URI = " + requestedURIForLogging);
 
                 // Centralized auth/authz split: anonymous -> 401 + REDIRECT_AFTER_LOGIN.
                 SecurityUtils.sendPermissionDenied(user, requestedURIForLogging, request, response);

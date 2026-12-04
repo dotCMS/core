@@ -1,35 +1,19 @@
 @let workflow = $workflow();
 @let isLoading = $isLoading();
-@let workflowSelection = $workflowSelection();
 
 <div class="rounded-lg bg-surface-50 p-3">
-    <!-- Same grid as the Details card so both sidebar cards read identically -->
+    <!-- Same grid as the Details card so both sidebar cards read identically. The workflow is
+         picked in the Actions tab (#38648); this card only shows it, and the sidebar renders it
+         only while it loads or once a scheme is current. -->
     <div class="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-4 text-sm">
         <span class="text-gray-600">{{ 'Workflow' | dm }}</span>
         <span class="flex items-center gap-1 text-gray-800" data-testId="workflow-name">
             @if (isLoading) {
                 <p-skeleton />
-            } @else if (workflowSelection.isWorkflowSelected) {
-                <a
-                    href="#"
-                    class="select-workflow-link text-primary-500"
-                    data-testId="select-workflow-link"
-                    (click)="$event.preventDefault(); showDialog()"
-                    tabindex="0">
-                    {{ 'edit.content.sidebar.workflow.select.workflow' | dm }}
-                </a>
             } @else {
-                {{ workflow.scheme?.name }}
+                {{ workflow?.scheme?.name }}
 
-                @if ($showWorkflowSelection()) {
-                    <p-button
-                        data-testId="edit-workflow-button"
-                        (click)="showDialog()"
-                        styleClass="p-button-link"
-                        icon="pi pi-pencil" />
-                }
-
-                @if (workflow.resetAction) {
+                @if (workflow?.resetAction) {
                     <p-button
                         (click)="onResetWorkflow.emit(workflow.resetAction.id.toString())"
                         styleClass="p-button-link"
@@ -39,60 +23,24 @@
             }
         </span>
 
-        @if (!workflowSelection.isWorkflowSelected) {
-            <span class="text-gray-600">{{ 'Step' | dm }}</span>
-            <span class="text-gray-800" data-testId="workflow-step">
+        <span class="text-gray-600">{{ 'Step' | dm }}</span>
+        <span class="text-gray-800" data-testId="workflow-step">
+            @if (isLoading) {
+                <p-skeleton />
+            } @else {
+                {{ workflow?.step?.name }}
+            }
+        </span>
+
+        @if (workflow?.task) {
+            <span class="text-gray-600">{{ 'Assignee' | dm }}</span>
+            <span class="text-gray-800" data-testId="workflow-assigned">
                 @if (isLoading) {
                     <p-skeleton />
                 } @else {
-                    {{ workflow.step?.name }}
+                    {{ workflow.task.assignedTo }}
                 }
             </span>
-
-            @if (workflow.task) {
-                <span class="text-gray-600">{{ 'Assignee' | dm }}</span>
-                <span class="text-gray-800" data-testId="workflow-assigned">
-                    @if (isLoading) {
-                        <p-skeleton />
-                    } @else {
-                        {{ workflow.task.assignedTo }}
-                    }
-                </span>
-            }
         }
     </div>
 </div>
-
-<!-- Dialog to select workflow -->
-@defer (when $showDialog()) {
-    <p-dialog
-        [(visible)]="$showDialog"
-        [modal]="true"
-        [style]="{ width: '550px' }"
-        header="{{ 'edit.content.layout.select.workflow.warning.switch' | dm }}"
-        [closable]="true">
-        <div class="form">
-            <div class="field">
-                <label for="workflow">
-                    {{ 'edit.content.sidebar.workflow.dialog.title' | dm }}
-                </label>
-                <p-select
-                    id="workflow"
-                    appendTo="body"
-                    [options]="workflowSelection.schemeOptions"
-                    optionLabel="label"
-                    [(ngModel)]="$selectedWorkflow"
-                    placeholder="{{
-                        'edit.content.sidebar.workflow.dialog.dropdown.placeholder' | dm
-                    }}" />
-            </div>
-        </div>
-        <ng-template pTemplate="footer">
-            <p-button
-                label="{{ 'Cancel' | dm }}"
-                (onClick)="closeDialog()"
-                styleClass="p-button-text" />
-            <p-button label="{{ 'Select' | dm }}" (onClick)="selectWorkflow()" />
-        </ng-template>
-    </p-dialog>
-}

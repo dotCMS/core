@@ -159,7 +159,7 @@ public class NewNotificationCacheImpl extends NewNotificationCache implements Se
             notification = (Notification)this.cache.get(primaryKey, PRIMARY_GROUP);
         } catch (DotCacheException e) {
 
-            Logger.debug(this, "Cache Entry not found: " + primaryKey, e);
+            Logger.debug(this, e, () -> "Cache Entry not found: " + primaryKey);
         }
 
         return notification;
@@ -175,7 +175,7 @@ public class NewNotificationCacheImpl extends NewNotificationCache implements Se
 
             this.cache.remove(primaryKey, PRIMARY_GROUP);
         } catch (Exception e) {
-            Logger.debug(this, "Cache not able to be removed: " + primaryKey, e);
+            Logger.debug(this, e, () -> "Cache not able to be removed: " + primaryKey);
         }
     } // removeNotification.
 
@@ -197,7 +197,7 @@ public class NewNotificationCacheImpl extends NewNotificationCache implements Se
             count = (Long)this.cache.get(primaryKey, PRIMARY_GROUP);
         } catch (DotCacheException e) {
 
-            Logger.debug(this, "Cache Entry not found: " + primaryKey, e);
+            Logger.debug(this, e, () -> "Cache Entry not found: " + primaryKey);
         }
 
         return count;
@@ -231,7 +231,7 @@ public class NewNotificationCacheImpl extends NewNotificationCache implements Se
             count = (Long)this.cache.get(primaryKey, PRIMARY_GROUP);
         } catch (DotCacheException e) {
 
-            Logger.debug(this, "Cache Entry not found: " + primaryKey, e);
+            Logger.debug(this, e, () -> "Cache Entry not found: " + primaryKey);
         }
 
         return count;

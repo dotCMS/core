@@ -1,17 +1,19 @@
-import { EMPTY, forkJoin, of } from 'rxjs';
+import { EMPTY } from 'rxjs';
 
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, Injector, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { ConfirmationService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
+import { ToastModule } from 'primeng/toast';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { catchError, finalize, map, take } from 'rxjs/operators';
+import { catchError, finalize, take } from 'rxjs/operators';
 
 /* eslint-disable @nx/enforce-module-boundaries */
 // `DotPushPublishFormComponent` lives in apps/dotcms-ui (not yet promoted to
@@ -20,19 +22,20 @@ import { catchError, finalize, map, take } from 'rxjs/operators';
 
 import { DotPushPublishFormComponent } from '@components/_common/forms/dot-push-publish-form/dot-push-publish-form.component';
 import {
-    DotContentletEditUrlService,
+    DotContentChangeService,
+    DotContentEditor,
     DotHttpErrorManagerService,
     DotMessageService,
     DotPublishingQueueService
 } from '@dotcms/data-access';
 import {
     BundleAssetView,
-    DotCMSContentlet,
     DotPushPublishData,
     DotPushPublishDialogData,
     PushBundleForm,
     PushBundleOperation
 } from '@dotcms/dotcms-models';
+import { DotEditContentOpenerService } from '@dotcms/edit-content';
 import { DotCopyButtonComponent, DotMessagePipe } from '@dotcms/ui';
 import { getDownloadLink } from '@dotcms/utils';
 
@@ -40,7 +43,8 @@ import {
     DotDownloadBundleFormComponent,
     DotDownloadBundleFormValue
 } from '../../components/dot-download-bundle-form/dot-download-bundle-form.component';
-import { groupContentletAssetsByType } from '../../util/asset-groups.util';
+import { injectAssetRowFocusReturn } from '../../util/asset-row-focus.util';
+import { isEditableContentlet } from '../../util/editable-asset.util';
 
 type LoadStatus = 'init' | 'loading' | 'loaded' | 'error';
 
@@ -94,6 +98,7 @@ const ASSETS_PER_PAGE = 10;
         SkeletonModule,
         TableModule,
         TagModule,
+        ToastModule,
         TooltipModule,
         DotCopyButtonComponent,
         DotDownloadBundleFormComponent,
@@ -103,7 +108,11 @@ const ASSETS_PER_PAGE = 10;
     // `DotPushPublishFiltersService` is `providedIn: 'root'` (libs/data-access)
     // — both the embedded `<dot-push-publish-form>` and the download step's
     // `<dot-download-bundle-form>` inject the root-scoped singleton.
-    providers: [ConfirmationService],
+    //
+    // MessageService: an asset row opens the side panel under this dialog's injector, and its
+    // editor needs PrimeNG's MessageService. The admin root provides none (one there would hide the
+    // page editor's), so the panel toasts through this one, in this template (#38303).
+    providers: [ConfirmationService, MessageService],
     templateUrl: './dot-publishing-queue-setup-bundle-dialog.component.html',
     host: { class: 'flex h-full min-h-0 flex-col' }
 })
@@ -112,7 +121,11 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
     readonly #confirmationService = inject(ConfirmationService);
     readonly #dotMessageService = inject(DotMessageService);
-    readonly #editUrlService = inject(DotContentletEditUrlService);
+    readonly #destroyRef = inject(DestroyRef);
+    readonly #contentChanges = inject(DotContentChangeService);
+    readonly #opener = inject(DotEditContentOpenerService);
+    /** The dialog's injector: a panel a row opens closes with the dialog. */
+    readonly #injector = inject(Injector);
     readonly #dialogRef = inject(DynamicDialogRef, { optional: true });
     readonly #data = inject(DynamicDialogConfig).data as DotSetupBundleDialogData;
 
@@ -122,11 +135,11 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     readonly $assets = signal<BundleAssetView[]>([]);
     readonly $assetsStatus = signal<LoadStatus>('init');
     readonly $assetsPage = signal(1);
-    /** Per-asset edit URLs resolved by `DotContentletEditUrlService` after each
-     * asset load. Only contentlet rows get an entry — non-contentlet types are
-     * rendered as plain text. Resolution is async (one metadata fetch per
-     * content type, cached app-wide by the service). */
-    readonly $assetEditUrls = signal<Map<string, string>>(new Map());
+
+    /** Puts focus back on a row once the assets have reloaded after its panel closed (FR-039). */
+    readonly #focusRowAfterReload = injectAssetRowFocusReturn(
+        computed(() => this.$assetsStatus() !== 'loading')
+    );
 
     readonly assetsPerPage = ASSETS_PER_PAGE;
 
@@ -179,6 +192,12 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
 
     ngOnInit(): void {
         this.#loadAssets();
+
+        // Every save and delete in a side panel, at any depth, reloads the bundle's assets:
+        // content saved from a relationship inside the panel a row opened may be in it (T174).
+        this.#contentChanges.edits$
+            .pipe(takeUntilDestroyed(this.#destroyRef))
+            .subscribe(() => this.#loadAssets());
     }
 
     onAssetsPagePrev(): void {
@@ -364,7 +383,6 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     #loadAssets(): void {
         this.$assets.set([]);
         this.$assetsStatus.set('loading');
-        this.$assetEditUrls.set(new Map());
         this.#publishingService
             .getBundleAssets(this.bundleId)
             .pipe(
@@ -383,64 +401,50 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
                     this.$assetsPage.set(maxPage);
                 }
                 this.$assetsStatus.set('loaded');
-                this.#resolveAssetEditUrls(assets);
             });
     }
 
-    /** Resolves the edit URL for each contentlet asset. Non-contentlet types
-     * (templates, languages, containers, etc.) are skipped — the row renders as
-     * plain text.
+    /** Template helper: only contentlet rows open, so only they get the pointer cursor. */
+    protected readonly isEditableContentlet = isEditableContentlet;
+
+    /**
+     * Opens a contentlet row in the side panel over this dialog, in whichever editor its type uses
+     * (#38303). A save or a delete reloads the bundle's assets through the content change
+     * notification. The close reloads them again only after the legacy editor, whose workflow
+     * actions report nothing, and puts focus back on the row once they have rendered. Other rows
+     * do nothing.
      *
-     * Assets are grouped by content type so the underlying service is called
-     * once per distinct content type instead of once per asset. The service
-     * caches the editor flag per type, so the first call primes the cache; the
-     * remaining calls in the same group hit the cache and emit synchronously.
-     *
-     * `baseType` is not available from `/api/bundle/{id}/assets`, so HTML pages
-     * get the contentlet editor URL instead of the page editor route.
+     * @param asset The clicked row.
      */
-    #resolveAssetEditUrls(assets: BundleAssetView[]): void {
-        const groups = groupContentletAssetsByType(assets);
-
-        for (const [contentType, group] of groups) {
-            const perAsset$ = group.map((asset) =>
-                this.#editUrlService
-                    .resolveEditUrl({ inode: asset.inode, contentType } as DotCMSContentlet)
-                    .pipe(
-                        take(1),
-                        catchError(() => of('')),
-                        map((url) => [asset.asset, url] as const)
-                    )
-            );
-
-            forkJoin(perAsset$).subscribe((entries) => {
-                this.$assetEditUrls.update((prev) => {
-                    const next = new Map(prev);
-                    for (const [key, url] of entries) {
-                        if (url) {
-                            next.set(key, url);
-                        }
-                    }
-                    return next;
-                });
-            });
-        }
-    }
-
-    /** Template helper. Returns the edit URL for an asset if it's a linkable type
-     * and the URL has been resolved, otherwise `null` (render as plain text). */
-    editUrlFor(asset: BundleAssetView): string | null {
-        return this.$assetEditUrls().get(asset.asset) ?? null;
-    }
-
-    /** Row click handler for the asset table. Opens the asset's editor in a new
-     * tab when an edit URL is resolved, so the dialog stays in context. No-op
-     * for assets without one (e.g. non-contentlet types). */
     onSelectAssetRow(asset: BundleAssetView): void {
-        const url = this.editUrlFor(asset);
-        if (url) {
-            window.open(url, '_blank', 'noopener');
+        if (!isEditableContentlet(asset)) {
+            return;
         }
+
+        let editor: DotContentEditor | null = null;
+
+        this.#opener.open(
+            {
+                mode: 'edit',
+                inode: asset.inode,
+                // The variable: the opener looks the type up by it to choose the editor.
+                contentType: asset.content_type_variable,
+                portletId: 'publishing-queue'
+            },
+            {
+                injector: this.#injector,
+                editorResolved: (resolved) => (editor = resolved),
+                closed: () => {
+                    if (editor !== 'new') {
+                        this.#loadAssets();
+                    }
+
+                    this.#focusRowAfterReload(asset.asset);
+                },
+                // In the portlet's URL: on load the portlet reopens the panel over the list (#38303).
+                url: {}
+            }
+        );
     }
 }
 

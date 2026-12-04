@@ -10,6 +10,7 @@ import java.util.Optional;
 import javax.servlet.http.HttpServletRequest;
 
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.util.PortletID;
 import com.liferay.portal.model.Portlet;
 import com.liferay.portal.model.User;
 
@@ -85,7 +86,19 @@ public interface LayoutAPI {
 	 * @throws DotDataException
 	 */
 	boolean doesUserHaveAccessToPortlet(String portletId, User user) throws DotDataException;
-	
+
+	/**
+	 * Returns whether the user can administer users: they hold the Users portlet ({@link PortletID#USERS}). Every
+	 * gate that means "has the Users portlet" goes through this single check.
+	 *
+	 * @param user The {@link User} to check.
+	 * @return {@code true} if the user has access to the Users portlet.
+	 * @throws DotDataException An error occurred when resolving the user's portlet access.
+	 */
+	default boolean doesUserHaveAccessToUsersPortlet(final User user) throws DotDataException {
+		return doesUserHaveAccessToPortlet(PortletID.USERS.toString(), user);
+	}
+
 	/**
 	 * Retrieves all layouts in the system
 	 * @author David H Torres

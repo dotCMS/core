@@ -9,13 +9,16 @@ import com.dotcms.rendering.js.proxy.JsUser;
 import com.dotcms.rendering.util.ScriptingReaderParams;
 import com.dotcms.rendering.util.ScriptingUtil;
 import com.dotcms.rendering.velocity.viewtools.exception.DotToolException;
+import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.PATCH;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.MultiPartUtils;
+import com.dotcms.rest.api.ScriptingMultipartSchema;
 import com.dotcms.rest.api.v1.HTTPMethod;
 import com.dotcms.rest.api.v1.authentication.ResponseUtil;
+import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.util.CollectionsUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PageMode;
@@ -54,6 +57,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
@@ -254,6 +260,12 @@ public class JsResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response postMultipart(@Context final HttpServletRequest request,
                                         @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         final FormDataMultiPart multipart,
                                         @PathParam("pathParam") final String pathParam,
                                         @Context final UriInfo uriInfo,
@@ -262,6 +274,10 @@ public class JsResource {
         return processMultiPartRequest(request, response, uriInfo, folderName, pathParam, HTTPMethod.POST, multipart);
     }
 
+    /**
+     * Runs the folder's post script from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @POST
     @Path("/{folder}")
     @JSONP
@@ -270,6 +286,12 @@ public class JsResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response postMultipart(@Context final HttpServletRequest request,
                                         @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         final FormDataMultiPart multipart,
                                         @Context final UriInfo uriInfo,
                                         @PathParam("folder") final String folderName) {
@@ -289,6 +311,12 @@ public class JsResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response putMultipart(@Context final HttpServletRequest request,
                                        @Context final HttpServletResponse response,
+                                       @RequestBody(
+                                               description = ScriptingMultipartSchema.DESCRIPTION,
+                                               required = true,
+                                               content = @Content(
+                                                       mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                       schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                        final FormDataMultiPart multipart,
                                        @PathParam("pathParam") final String pathParam,
                                        @Context final UriInfo uriInfo,
@@ -298,6 +326,10 @@ public class JsResource {
 
     }
 
+    /**
+     * Runs the folder's put script from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @PUT
     @Path("/{folder}")
     @JSONP
@@ -306,6 +338,12 @@ public class JsResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response putMultipart(@Context final HttpServletRequest request,
                                        @Context final HttpServletResponse response,
+                                       @RequestBody(
+                                               description = ScriptingMultipartSchema.DESCRIPTION,
+                                               required = true,
+                                               content = @Content(
+                                                       mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                       schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                        final FormDataMultiPart multipart,
                                        @Context final UriInfo uriInfo,
                                        @PathParam("folder") final String folderName) {
@@ -324,6 +362,12 @@ public class JsResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response patchMultipart(@Context final HttpServletRequest request,
                                          @Context final HttpServletResponse response,
+                                         @RequestBody(
+                                                 description = ScriptingMultipartSchema.DESCRIPTION,
+                                                 required = true,
+                                                 content = @Content(
+                                                         mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                         schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                          final FormDataMultiPart multipart,
                                          @PathParam("pathParam") final String pathParam,
                                          @Context final UriInfo uriInfo,
@@ -333,6 +377,10 @@ public class JsResource {
 
     }
 
+    /**
+     * Runs the folder's patch script from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @PATCH
     @Path("/{folder}")
     @JSONP
@@ -341,6 +389,12 @@ public class JsResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response patchMultipart(@Context final HttpServletRequest request,
                                          @Context final HttpServletResponse response,
+                                         @RequestBody(
+                                                 description = ScriptingMultipartSchema.DESCRIPTION,
+                                                 required = true,
+                                                 content = @Content(
+                                                         mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                         schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                          final FormDataMultiPart multipart,
                                          @Context final UriInfo uriInfo,
                                          @PathParam("folder") final String folderName) {
@@ -495,6 +549,13 @@ public class JsResource {
         }
     }
 
+    /**
+     * Authenticates the caller, then runs the JavaScript for the request and returns its output.
+     * Anonymous callers are allowed when the global {@link AnonymousAccess#systemSetting()} permits
+     * them; for the file-based endpoints, {@link AnonymousAccess#scriptingEndpointsAllowAnonymous()}
+     * also lets them in when the global setting is {@code NONE}. The {@code /dynamic} endpoints
+     * (no folder name) follow the global setting only.
+     */
     private Response processRequest(final RequestParams requestParams,
                                     final File...binaries) {
 
@@ -508,10 +569,23 @@ public class JsResource {
 
         try {
 
-            ScriptingUtil.getInstance().validateBodyMap(bodyMap, httpMethod);
+            final WebResource.InitBuilder initBuilder = new WebResource.InitBuilder(this.webResource)
+                    .requestAndResponse(request, response);
+            if (UtilMethods.isSet(folderName) && AnonymousAccess.scriptingEndpointsAllowAnonymous()) {
+                initBuilder.authCheckOptions(WebResource.AuthCheckOptions.SKIP_CHECK_ANONYMOUS_PERMISSIONS);
+            } else {
+                initBuilder.requiredAnonAccess(AnonymousAccess.systemSetting());
+            }
+            final InitDataObject initDataObject;
+            try {
+                initDataObject = initBuilder.init();
+            } catch (final SecurityException e) {
+                // unauthenticated callers can trigger this at will, so keep it out of the error log
+                Logger.debug(this, () -> "Rejected Javascript endpoint request: " + e.getMessage());
+                return ResponseUtil.mapExceptionResponse(e);
+            }
 
-            final InitDataObject initDataObject = this.webResource.init
-                    (null, request, response, false, null);
+            ScriptingUtil.getInstance().validateBodyMap(bodyMap, httpMethod);
 
             final User user = initDataObject.getUser();
             final DotJSONCache cache = DotJSONCacheFactory.getCache(httpMethod);

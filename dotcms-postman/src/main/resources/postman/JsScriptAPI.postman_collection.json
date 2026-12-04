@@ -7,6 +7,76 @@
 	},
 	"item": [
 		{
+			"name": "CreateRichTextContentType",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"exec": [
+							"// The rich text requests use their own type, so a collection that redefines a shared type such as",
+							"// webPageContent (whose body is a Story Block in the starter and WYSIWYG in some imported bundles)",
+							"// cannot change what they get back.",
+							"pm.collectionVariables.set('jsScriptContentType', 'JsScriptRichText' + Date.now());"
+						],
+						"type": "text/javascript"
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test('Status code is 200', function () {",
+							"    pm.response.to.have.status(200);",
+							"});",
+							"",
+							"pm.test('Content type is created with a WYSIWYG body', function () {",
+							"    const type = pm.response.json().entity[0];",
+							"    const body = type.fields.find(field => field.variable === 'body');",
+							"    pm.expect(body.clazz).to.eql('com.dotcms.contenttype.model.field.ImmutableWysiwygField');",
+							"    pm.collectionVariables.set('jsScriptContentTypeId', type.id);",
+							"});"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"clazz\": \"com.dotcms.contenttype.model.type.ImmutableSimpleContentType\",\n    \"name\": \"{{jsScriptContentType}}\",\n    \"variable\": \"{{jsScriptContentType}}\",\n    \"host\": \"8a7d5e23-da1e-420a-b4f0-471e7da8ea2d\",\n    \"folder\": \"SYSTEM_FOLDER\",\n    \"workflow\": [\n        \"d61a59e1-a49c-46f2-a929-db2b4bfa88b2\"\n    ],\n    \"fields\": [\n        {\n            \"clazz\": \"com.dotcms.contenttype.model.field.ImmutableHostFolderField\",\n            \"dataType\": \"SYSTEM\",\n            \"name\": \"Site\",\n            \"variable\": \"contentHost\",\n            \"required\": true,\n            \"sortOrder\": 1\n        },\n        {\n            \"clazz\": \"com.dotcms.contenttype.model.field.ImmutableTextField\",\n            \"dataType\": \"TEXT\",\n            \"name\": \"Title\",\n            \"variable\": \"title\",\n            \"required\": true,\n            \"indexed\": true,\n            \"listed\": true,\n            \"sortOrder\": 2\n        },\n        {\n            \"clazz\": \"com.dotcms.contenttype.model.field.ImmutableWysiwygField\",\n            \"dataType\": \"LONG_TEXT\",\n            \"name\": \"Body\",\n            \"variable\": \"body\",\n            \"sortOrder\": 3\n        }\n    ]\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{serverURL}}/api/v1/contenttype",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"contenttype"
+					]
+				}
+			},
+			"response": []
+		},
+		{
 			"name": "CreateRichTextDyna",
 			"event": [
 				{
@@ -20,7 +90,7 @@
 							"",
 							"var jsonData = pm.response.json();",
 							"pm.test(\"Checking the body\", function () {",
-							"   pm.expect(jsonData.contentType).to.eql('webPageContent');",
+							"   pm.expect(jsonData.contentType).to.eql(pm.collectionVariables.get('jsScriptContentType'));",
 							"   pm.expect(jsonData.title).to.eql('Test7');",
 							"   pm.expect(jsonData.body).to.eql('This is a body text');",
 							"});",
@@ -35,16 +105,11 @@
 			],
 			"request": {
 				"auth": {
-					"type": "basic",
-					"basic": [
+					"type": "bearer",
+					"bearer": [
 						{
-							"key": "password",
-							"value": "admin",
-							"type": "string"
-						},
-						{
-							"key": "username",
-							"value": "admin@dotcms.com",
+							"key": "token",
+							"value": "{{jwt}}",
 							"type": "string"
 						}
 					]
@@ -53,7 +118,7 @@
 				"header": [],
 				"body": {
 					"mode": "raw",
-					"raw": "{\n    \"title\":\"Test7\",\n    \"body\":\"This is a body text\",\n    \"javascript\":\"\n    (function post(context) {\n\n    const request= context.request;\n    const response = context.response;\n    const dotlogger = context.dotlogger;\n    const title = request.json().get('title');\n    const body = request.json().get('body');\n    const contentJson = {\n        'title': title,\n        'contentType':'webPageContent',\n        'contentHost': 'default',\n        'body': body\n    };\n\n    const workflowOptions = {\n        \\\"comments\\\": \\\"This is an example fired NEW by js api engine\\\",\n    };\n\n    const contentOut = workflows.fireNew(contentJson, workflowOptions);\n\n    if (null == contentOut) {\n\n        return response.status(404).text(`Contentlet could not be created`);\n    }\n\n\n\n    return response.status(200).json(contentOut);\n})\n\n    \"\n}",
+					"raw": "{\n    \"title\":\"Test7\",\n    \"body\":\"This is a body text\",\n    \"javascript\":\"\n    (function post(context) {\n\n    const request= context.request;\n    const response = context.response;\n    const dotlogger = context.dotlogger;\n    const title = request.json().get('title');\n    const body = request.json().get('body');\n    const contentJson = {\n        'title': title,\n        'contentType':'{{jsScriptContentType}}',\n        'contentHost': 'default',\n        'body': body\n    };\n\n    const workflowOptions = {\n        \\\"comments\\\": \\\"This is an example fired NEW by js api engine\\\",\n    };\n\n    const contentOut = workflows.fireNew(contentJson, workflowOptions);\n\n    if (null == contentOut) {\n\n        return response.status(404).text(`Contentlet could not be created`);\n    }\n\n\n\n    return response.status(200).json(contentOut);\n})\n\n    \"\n}",
 					"options": {
 						"raw": {
 							"language": "json"
@@ -88,7 +153,7 @@
 							"",
 							"var jsonData = pm.response.json();",
 							"pm.test(\"Checking the body\", function () {",
-							"   pm.expect(jsonData.contentType).to.eql('webPageContent');",
+							"   pm.expect(jsonData.contentType).to.eql(pm.collectionVariables.get('jsScriptContentType'));",
 							"   pm.expect(jsonData.title).to.eql('Test3 has Changed');",
 							"   pm.expect(jsonData.body).to.eql('This is a body text <b>Changed</b>');",
 							"});",
@@ -103,16 +168,11 @@
 			],
 			"request": {
 				"auth": {
-					"type": "basic",
-					"basic": [
+					"type": "bearer",
+					"bearer": [
 						{
-							"key": "password",
-							"value": "admin",
-							"type": "string"
-						},
-						{
-							"key": "username",
-							"value": "admin@dotcms.com",
+							"key": "token",
+							"value": "{{jwt}}",
 							"type": "string"
 						}
 					]
@@ -121,7 +181,7 @@
 				"header": [],
 				"body": {
 					"mode": "raw",
-					"raw": "{\n    \"identifier\": \"{{contentletIdentifier}}\",\n    \"title\":\"Test3 has Changed\",\n    \"body\":\"This is a body text <b>Changed</b>\",\n    \"javascript\":\"(function put(context) {\n\n    const request= context.request;\n    const response = context.response;\n    const dotlogger = context.dotlogger;\n    const id = request.json().get('identifier');\n    const title = request.json().get('title');\n    const body = request.json().get('body');\n    const contentJson = {\n        'identifier': id,\n        'title': title,\n        'contentType':'webPageContent',\n        'contentHost': 'default',\n        'body': body\n    };\n\n    const workflowOptions = {\n        'comments': 'This is an example fired EDIT by js api engine',\n    };\n\n    const contentOut = workflows.fireEdit(contentJson, workflowOptions);\n\n    if (null == contentOut) {\n\n        return response.status(404).text(`Contentlet could not be created`);\n    }\n\n   \n\n    return response.status(200).json(contentOut);\n})\n\"\n}",
+					"raw": "{\n    \"identifier\": \"{{contentletIdentifier}}\",\n    \"title\":\"Test3 has Changed\",\n    \"body\":\"This is a body text <b>Changed</b>\",\n    \"javascript\":\"(function put(context) {\n\n    const request= context.request;\n    const response = context.response;\n    const dotlogger = context.dotlogger;\n    const id = request.json().get('identifier');\n    const title = request.json().get('title');\n    const body = request.json().get('body');\n    const contentJson = {\n        'identifier': id,\n        'title': title,\n        'contentType':'{{jsScriptContentType}}',\n        'contentHost': 'default',\n        'body': body\n    };\n\n    const workflowOptions = {\n        'comments': 'This is an example fired EDIT by js api engine',\n    };\n\n    const contentOut = workflows.fireEdit(contentJson, workflowOptions);\n\n    if (null == contentOut) {\n\n        return response.status(404).text(`Contentlet could not be created`);\n    }\n\n   \n\n    return response.status(200).json(contentOut);\n})\n\"\n}",
 					"options": {
 						"raw": {
 							"language": "json"
@@ -156,7 +216,7 @@
 							"",
 							"var jsonData = pm.response.json();",
 							"pm.test(\"Checking the body\", function () {",
-							"   pm.expect(jsonData.contentType).to.eql('webPageContent');",
+							"   pm.expect(jsonData.contentType).to.eql(pm.collectionVariables.get('jsScriptContentType'));",
 							"   pm.expect(jsonData.title).to.eql('Test3 has Changed');",
 							"   pm.expect(jsonData.body).to.eql('This is a body text <b>Changed</b>');",
 							"});",
@@ -174,16 +234,11 @@
 			},
 			"request": {
 				"auth": {
-					"type": "basic",
-					"basic": [
+					"type": "bearer",
+					"bearer": [
 						{
-							"key": "password",
-							"value": "admin",
-							"type": "string"
-						},
-						{
-							"key": "username",
-							"value": "admin@dotcms.com",
+							"key": "token",
+							"value": "{{jwt}}",
 							"type": "string"
 						}
 					]
@@ -233,7 +288,7 @@
 							"",
 							"var jsonData = pm.response.json();",
 							"pm.test(\"Checking the body\", function () {",
-							"   pm.expect(jsonData.contentType).to.eql('webPageContent');",
+							"   pm.expect(jsonData.contentType).to.eql(pm.collectionVariables.get('jsScriptContentType'));",
 							"   pm.expect(jsonData.title).to.eql('Test3 has Changed');",
 							"   pm.expect(jsonData.body).to.eql('This is a body text <b>Changed</b>');",
 							"});",
@@ -251,16 +306,11 @@
 			},
 			"request": {
 				"auth": {
-					"type": "basic",
-					"basic": [
+					"type": "bearer",
+					"bearer": [
 						{
-							"key": "password",
-							"value": "admin",
-							"type": "string"
-						},
-						{
-							"key": "username",
-							"value": "admin@dotcms.com",
+							"key": "token",
+							"value": "{{jwt}}",
 							"type": "string"
 						}
 					]
@@ -310,7 +360,7 @@
 							"",
 							"var jsonData = pm.response.json();",
 							"pm.test(\"Checking the body\", function () {",
-							"   pm.expect(jsonData.contentType).to.eql('webPageContent');",
+							"   pm.expect(jsonData.contentType).to.eql(pm.collectionVariables.get('jsScriptContentType'));",
 							"   pm.expect(jsonData.title).to.eql('Test3 Published');",
 							"   pm.expect(jsonData.body).to.eql('This is a body text <b> Has been published</b>');",
 							"});",
@@ -325,16 +375,11 @@
 			],
 			"request": {
 				"auth": {
-					"type": "basic",
-					"basic": [
+					"type": "bearer",
+					"bearer": [
 						{
-							"key": "password",
-							"value": "admin",
-							"type": "string"
-						},
-						{
-							"key": "username",
-							"value": "admin@dotcms.com",
+							"key": "token",
+							"value": "{{jwt}}",
 							"type": "string"
 						}
 					]
@@ -343,7 +388,7 @@
 				"header": [],
 				"body": {
 					"mode": "raw",
-					"raw": "{\n    \"body\": \"This is a body text <b> Has been published</b>\",\n    \"identifier\": \"{{contentletIdentifier}}\",\n    \"title\": \"Test3 Published\",\n    \"javascript\":\"(function patch(context) {\n\n    const request= context.request;\n    const response = context.response;\n    const dotlogger = context.dotlogger;\n\n    const id = request.json().get('identifier');\n    const title = request.json().get('title');\n    const body = request.json().get('body');\n    const contentJson = {\n        'identifier': id,\n        'title': title,\n        'contentType':'webPageContent',\n        'contentHost': 'default',\n        'body': body\n    };\n\n    \n    const workflowOptions = {\n        'comments': `This is an example fired publish by js api engine`,\n    };\n    \n    try {\n\n        const contentOut = workflows.firePublish(contentJson, workflowOptions);\n\n        if (null == contentOut) {\n\n            return response.status(404).text(`Contentlet could not be processed`);\n        }\n\n        \n        return response.status(200).json(contentOut);\n    } catch (err) {\n\n        \n        return response.status(500).text(`Error on getting contentlet` + err);\n    }\n})\n\"\n}",
+					"raw": "{\n    \"body\": \"This is a body text <b> Has been published</b>\",\n    \"identifier\": \"{{contentletIdentifier}}\",\n    \"title\": \"Test3 Published\",\n    \"javascript\":\"(function patch(context) {\n\n    const request= context.request;\n    const response = context.response;\n    const dotlogger = context.dotlogger;\n\n    const id = request.json().get('identifier');\n    const title = request.json().get('title');\n    const body = request.json().get('body');\n    const contentJson = {\n        'identifier': id,\n        'title': title,\n        'contentType':'{{jsScriptContentType}}',\n        'contentHost': 'default',\n        'body': body\n    };\n\n    \n    const workflowOptions = {\n        'comments': `This is an example fired publish by js api engine`,\n    };\n    \n    try {\n\n        const contentOut = workflows.firePublish(contentJson, workflowOptions);\n\n        if (null == contentOut) {\n\n            return response.status(404).text(`Contentlet could not be processed`);\n        }\n\n        \n        return response.status(200).json(contentOut);\n    } catch (err) {\n\n        \n        return response.status(500).text(`Error on getting contentlet` + err);\n    }\n})\n\"\n}",
 					"options": {
 						"raw": {
 							"language": "json"
@@ -364,11 +409,320 @@
 				}
 			},
 			"response": []
+		},
+		{
+			"name": "CreateJsModulesFolder",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code is 200\", function () {",
+							"    pm.response.to.have.status(200);",
+							"});",
+							"",
+							"var jsonData = pm.response.json();",
+							"pm.test(\"The modules folder is created\", function () {",
+							"    pm.expect(jsonData.entity[0].path).to.eql(\"/application/js/modules/\");",
+							"});",
+							"",
+							"pm.collectionVariables.set(\"jsModulesFolderId\", jsonData.entity[0].identifier);"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "[\n    \"/application/js/modules\"\n]",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{serverURL}}/api/v1/folder/createfolders/default",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"folder",
+						"createfolders",
+						"default"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "CreateJsModule",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"exec": [
+							"// A unique file name keeps a second run against the same database from colliding with the first",
+							"pm.collectionVariables.set(\"jsModuleName\", \"js-module-\" + Date.now() + \".mjs\");"
+						],
+						"type": "text/javascript"
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code is 200\", function () {",
+							"    pm.response.to.have.status(200);",
+							"});"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "PUT",
+				"header": [],
+				"body": {
+					"mode": "formdata",
+					"formdata": [
+						{
+							"key": "json",
+							"value": "{\n    \"contentlet\": {\n        \"contentType\": \"FileAsset\",\n        \"title\": \"{{jsModuleName}}\",\n        \"fileName\": \"{{jsModuleName}}\",\n        \"hostFolder\": \"{{jsModulesFolderId}}\"\n    }\n}",
+							"type": "text"
+						},
+						{
+							"key": "file",
+							"type": "file",
+							"src": "resources/JsScriptAPI/js-module.mjs"
+						}
+					]
+				},
+				"url": {
+					"raw": "{{serverURL}}/api/v1/workflow/actions/default/fire/PUBLISH?indexPolicy=WAIT_FOR",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"workflow",
+						"actions",
+						"default",
+						"fire",
+						"PUBLISH"
+					],
+					"query": [
+						{
+							"key": "indexPolicy",
+							"value": "WAIT_FOR"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "ImportModuleDyna",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code is 200\", function () {",
+							"    pm.response.to.have.status(200);",
+							"});",
+							"",
+							"pm.test(\"The script gets the expected import result\", function () {",
+							"    var jsonData = pm.response.json();",
+							"    pm.expect(jsonData.module).to.eql(\"POSTMAN-MODULE-EXPORT\");",
+							"});"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"javascript\": \"import('//default/application/js/modules/{{jsModuleName}}').then(function (m) { dotJSON.put('module', m.value); }, function (e) { dotJSON.put('module', 'ERR:' + e.message); });\\ndotJSON\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{serverURL}}/api/js/dynamic",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"js",
+						"dynamic"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "ImportPathOutsideModuleFoldersDyna",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code is 200\", function () {",
+							"    pm.response.to.have.status(200);",
+							"});",
+							"",
+							"pm.test(\"The script gets the expected import result\", function () {",
+							"    var jsonData = pm.response.json();",
+							"    pm.expect(jsonData.module).to.eql(\"ERR:Path is only allowed on: (/javascript/ or /application/)\");",
+							"});"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"javascript\": \"import('/tmp/{{jsModuleName}}').then(function (m) { dotJSON.put('module', m.value); }, function (e) { dotJSON.put('module', 'ERR:' + e.message); });\\ndotJSON\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{serverURL}}/api/js/dynamic",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"js",
+						"dynamic"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "DeleteRichTextContentType",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test('Status code is 200', function () {",
+							"    pm.response.to.have.status(200);",
+							"});"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "DELETE",
+				"header": [],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/contenttype/id/{{jsScriptContentTypeId}}",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"contenttype",
+						"id",
+						"{{jsScriptContentTypeId}}"
+					]
+				}
+			},
+			"response": []
 		}
 	],
 	"variable": [
 		{
 			"key": "contentletIdentifier",
+			"value": ""
+		},
+		{
+			"key": "jsModulesFolderId",
+			"value": ""
+		},
+		{
+			"key": "jsModuleName",
+			"value": ""
+		},
+		{
+			"key": "jsScriptContentType",
+			"value": ""
+		},
+		{
+			"key": "jsScriptContentTypeId",
 			"value": ""
 		}
 	]

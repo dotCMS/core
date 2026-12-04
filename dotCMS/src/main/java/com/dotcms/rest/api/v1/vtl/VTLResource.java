@@ -10,13 +10,16 @@ import com.dotcms.rendering.util.ScriptingUtil;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.exception.DotToolException;
 import com.dotmarketing.util.json.JSONException;
+import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.PATCH;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.MultiPartUtils;
+import com.dotcms.rest.api.ScriptingMultipartSchema;
 import com.dotcms.rest.api.v1.HTTPMethod;
 import com.dotcms.rest.api.v1.authentication.ResponseUtil;
+import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.util.CollectionsUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PageMode;
@@ -57,6 +60,7 @@ import org.glassfish.jersey.server.JSONP;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -287,6 +291,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response postMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         FormDataMultiPart multipart,
                                         @PathParam("pathParam") final String pathParam,
                                         @Context UriInfo uriInfo, @PathParam("folder") final String folderName) {
@@ -295,6 +305,10 @@ public class VTLResource {
 
     }
 
+    /**
+     * Runs the folder's post template from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @POST
     @Path("/{folder}")
     @JSONP
@@ -302,6 +316,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response postMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         FormDataMultiPart multipart,
                                         @Context UriInfo uriInfo, @PathParam("folder") final String folderName) {
 
@@ -319,6 +339,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response putMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         FormDataMultiPart multipart,
                                         @PathParam("pathParam") final String pathParam,
                                         @Context UriInfo uriInfo, @PathParam("folder") final String folderName) {
@@ -327,6 +353,10 @@ public class VTLResource {
 
     }
 
+    /**
+     * Runs the folder's put template from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @PUT
     @Path("/{folder}")
     @JSONP
@@ -334,6 +364,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response putMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                       @RequestBody(
+                                               description = ScriptingMultipartSchema.DESCRIPTION,
+                                               required = true,
+                                               content = @Content(
+                                                       mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                       schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                        final FormDataMultiPart multipart,
                                        @Context final UriInfo uriInfo, @PathParam("folder") final String folderName) {
 
@@ -350,6 +386,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response patchMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                        @RequestBody(
+                                                description = ScriptingMultipartSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                         FormDataMultiPart multipart,
                                         @PathParam("pathParam") final String pathParam,
                                         @Context UriInfo uriInfo, @PathParam("folder") final String folderName) {
@@ -358,6 +400,10 @@ public class VTLResource {
 
     }
 
+    /**
+     * Runs the folder's patch template from a multipart body when there is no extra path.
+     * The form is an optional JSON part plus any uploaded files.
+     */
     @PATCH
     @Path("/{folder}")
     @JSONP
@@ -365,6 +411,12 @@ public class VTLResource {
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_XML, MediaType.TEXT_PLAIN})
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response patchMultipart(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
+                                         @RequestBody(
+                                                 description = ScriptingMultipartSchema.DESCRIPTION,
+                                                 required = true,
+                                                 content = @Content(
+                                                         mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                         schema = @Schema(implementation = ScriptingMultipartSchema.class)))
                                          final FormDataMultiPart multipart,
                                          @Context final UriInfo uriInfo, @PathParam("folder") final String folderName) {
 
@@ -602,6 +654,13 @@ public class VTLResource {
         }
     }
 
+    /**
+     * Authenticates the caller, then runs the Velocity script for the request and returns its output.
+     * Anonymous callers are allowed when the global {@link AnonymousAccess#systemSetting()} permits
+     * them; for the file-based endpoints, {@link AnonymousAccess#scriptingEndpointsAllowAnonymous()}
+     * also lets them in when the global setting is {@code NONE}. The {@code /dynamic} endpoints
+     * follow the global setting only.
+     */
     private Response processRequest(final HttpServletRequest request, final HttpServletResponse response,
                                     final UriInfo uriInfo, final String folderName,
                                     final String pathParam,
@@ -612,10 +671,23 @@ public class VTLResource {
 
         try {
 
-            ScriptingUtil.getInstance().validateBodyMap(bodyMap, httpMethod);
+            final WebResource.InitBuilder initBuilder = new WebResource.InitBuilder(this.webResource)
+                    .requestAndResponse(request, response);
+            if (!dynamic && AnonymousAccess.scriptingEndpointsAllowAnonymous()) {
+                initBuilder.authCheckOptions(WebResource.AuthCheckOptions.SKIP_CHECK_ANONYMOUS_PERMISSIONS);
+            } else {
+                initBuilder.requiredAnonAccess(AnonymousAccess.systemSetting());
+            }
+            final InitDataObject initDataObject;
+            try {
+                initDataObject = initBuilder.init();
+            } catch (final SecurityException e) {
+                // unauthenticated callers can trigger this at will, so keep it out of the error log
+                Logger.debug(this, () -> "Rejected VTL endpoint request: " + e.getMessage());
+                return ResponseUtil.mapExceptionResponse(e);
+            }
 
-            final InitDataObject initDataObject = this.webResource.init
-                    (null, request, response, false, null);
+            ScriptingUtil.getInstance().validateBodyMap(bodyMap, httpMethod);
 
             final User user = initDataObject.getUser();
 

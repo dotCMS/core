@@ -52,8 +52,22 @@ LABEL com.dotcms.contact="support@dotcms.com" \
 COPY --from=container-base /usr/local/libvips /usr/local/libvips
 COPY --from=container-base /etc/ld.so.conf.d/libvips.conf /etc/ld.so.conf.d/libvips.conf
 
+# Canonical's archive has failed in two ways: on 2026-11-11 its names stopped resolving
+# (dotCMS/core#38547), and on 2026-12-01 they resolved but the servers did not answer.
+# apt-select-mirror.sh therefore tries apt-get update with the default sources and, if
+# that fails for any reason, with each mirror in APT_FALLBACK_MIRROR in turn (a
+# space-separated, ordered list; a single URL still works). The build log names the
+# mirror used, and the rewritten sources file is used by every apt step below; the last
+# apt step puts the image's original sources back so the shipped image keeps Ubuntu's
+# defaults rather than whichever mirror won at build time.
+# apt still verifies the Release signatures with the image's Ubuntu keyring, so a mirror
+# cannot alter packages. Plain HTTP because ca-certificates is not installed yet.
+ARG APT_FALLBACK_MIRROR="http://azure.archive.ubuntu.com/ubuntu/ http://mirrors.edge.kernel.org/ubuntu/"
+COPY apt-select-mirror.sh /tmp/apt-select-mirror.sh
+
 # Install basic packages and tini
-RUN apt update && \
+RUN sh /tmp/apt-select-mirror.sh "${APT_FALLBACK_MIRROR}" && \
+    rm /tmp/apt-select-mirror.sh && \
     apt upgrade -y && \
     apt install -y --no-install-recommends \
         wget \
@@ -105,10 +119,13 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         postgresql-client-18 \
         jaz && \
-    /usr/bin/pg_dump --version && \
-    apt-get purge -y postgresql-common && \
+    # ssl-cert is pulled in by postgresql-common and generates a key pair in its postinst;
+    # purge it with postgresql-common so those generated files do not stay in the image.
+    apt-get purge -y postgresql-common ssl-cert && \
     apt-get autoremove -y && \
-    rm -rf /var/lib/apt/lists/*
+    /usr/bin/pg_dump --version && \
+    rm -rf /var/lib/apt/lists/* && \
+    mv /tmp/ubuntu.sources.original /etc/apt/sources.list.d/ubuntu.sources
 
 ARG USER_UID="65001"
 ARG USER_GID="65001"
@@ -127,6 +144,38 @@ COPY --from=container-base /data /data
 # libssl3) come from the apt packages above.
 COPY --from=container-base /usr/local/tomcat-native /usr/local/tomcat-native
 
+# 2026-10-22: remove the emSign ECC Root CA - G3 from the JDK truststore. eMudhra's
+# intermediates under it were issued with guessable private keys; Chrome distrusts the
+# root on 2026-10-27, but the JDK checks neither Certificate Transparency nor revocation
+# by default, so it would still accept a forged chain. Only G3 goes: the other emSign
+# roots are not distrusted yet. A patched base may have removed the root already;
+# the check still fails the build if any emsign_ecc_root_ca_-_g3 entry remains.
+# https://blog.google/security/protecting-chrome-and-android-users-from-compromised-emudhra-intermediate-ca-certificates/
+RUN set -eu; \
+    keytool="/java/bin/keytool -cacerts -storepass changeit"; \
+    alias="cn=emsign_ecc_root_ca_-_g3,o=emudhra_technologies_limited,ou=emsign_pki,c=in"; \
+    if $keytool -list -alias "$alias" >/dev/null 2>&1; then \
+        $keytool -delete -alias "$alias"; \
+    fi; \
+    remaining="$($keytool -list)"; \
+    if echo "$remaining" | grep -q "emsign_ecc_root_ca_-_g3"; then \
+        echo "emSign ECC Root CA - G3 is still in the JDK truststore" >&2; exit 1; \
+    fi
+
+# 2026-10-28: CVE-2026-91403. Removing G3 above only cuts the emSign path: the same eight
+# eMudhra intermediates are also cross-signed by Sectigo's AAA Certificate Services, which
+# some JDK vendors' cacerts trust (the 21.0.8-ms LTS image does). Block the intermediates
+# themselves the way upstream JDK-8395142 does, by appending their fingerprints to the JDK's
+# blocked.certs, so AAA stays usable for legitimate Sectigo chains. blocked.certs is read as
+# a Properties file, so duplicate lines are harmless once the vendor ships the fix (drop this
+# block then); the file starts with a blank line in case the JDK's copy lacks a final newline.
+# The check fails the build unless the JDK reports all 16 certificates as blocked.
+COPY emudhra/ /tmp/emudhra/
+RUN cat /tmp/emudhra/blocked.certs >> /java/lib/security/blocked.certs && \
+    /java/bin/java --add-exports java.base/sun.security.util=ALL-UNNAMED \
+        /tmp/emudhra/VerifyEmudhraBlocked.java /tmp/emudhra/blocked.pem && \
+    rm -rf /tmp/emudhra
+
 # Assert the native image engine actually works in this image rather than assuming
 # it: confirm the vulnerable packages are absent, that nothing links MagickCore or
 # OpenEXR, that every module dependency resolves, and that representative
@@ -134,6 +183,27 @@ COPY --from=container-base /usr/local/tomcat-native /usr/local/tomcat-native
 # on purpose. A wrong module path raises no error - libvips silently falls back to
 # the pure-JVM engine and VipsParityTest self-skips - so this must be explicit.
 RUN /usr/local/libvips/share/verify-libvips.sh
+
+# The entrypoint keeps libvips off Highway's SVE targets, which give false colours on
+# 256-bit SVE CPUs (/srv/37-set-libvips-defaults.sh explains why). Fail the build if
+# that default no longer does it (the entrypoint stopped sourcing the script, the
+# script is gone, or a Highway upgrade renumbered the target bits) or if vips can no
+# longer report its targets. The SVE check only
+# bites on builders whose CPU (or QEMU) has SVE; elsewhere no SVE target is
+# supported and it passes.
+RUN bash -euo pipefail -c ' \
+    if ! grep -qx "source /srv/37-set-libvips-defaults.sh" /srv/entrypoint.sh; then \
+        echo "/srv/entrypoint.sh no longer sources 37-set-libvips-defaults.sh" >&2; exit 1; \
+    fi; \
+    source /srv/37-set-libvips-defaults.sh; \
+    supported="$(/usr/local/libvips/bin/vips --targets | sed -n "s/^supported targets: *//p")"; \
+    if [ -z "$supported" ]; then \
+        echo "vips --targets listed no supported targets; cannot verify the SVE default" >&2; exit 1; \
+    fi; \
+    case " $supported " in \
+        *" SVE"*) echo "libvips still dispatches to an SVE target ($supported); the VIPS_VECTOR default is missing or no longer matches Highway target bits" >&2; exit 1 ;; \
+    esac; \
+    echo "libvips SIMD targets: $supported"'
 
 USER $USER_UID:$USER_GID
 ENV JAVA_HOME="/java"

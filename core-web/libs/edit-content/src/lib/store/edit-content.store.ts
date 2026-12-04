@@ -1,6 +1,14 @@
-import { patchState, signalStore, withHooks, withState, withMethods } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    type,
+    withHooks,
+    withState,
+    withMethods
+} from '@ngrx/signals';
 
-import { inject } from '@angular/core';
+import { inject, Signal } from '@angular/core';
 
 import {
     ComponentStatus,
@@ -27,6 +35,7 @@ import { withLock } from './features/lock/lock.feature';
 import { withSidebar } from './features/sidebar/sidebar.feature';
 import { withUI } from './features/ui/ui.feature';
 import { withUser } from './features/user/user.feature';
+import { withWorkflowSelection } from './features/workflow/workflow-selection.feature';
 import { withWorkflow } from './features/workflow/workflow.feature';
 
 import { CurrentContentActionsWithScheme } from '../models/dot-edit-content-field.type';
@@ -75,12 +84,46 @@ export interface EditContentState {
         error: string | null;
     };
     workflowActionSuccess: DotCMSContentlet | null;
+    /**
+     * Assigning workflow schemes to a content type that has none, from the Actions tab
+     * (#38648). Keyed by `contentTypeId`: the options and the denied flag belong to that type
+     * only, so another content type starts clean without any reset in the init paths.
+     */
+    workflowAssign: {
+        /** The content type the options and the denied flag belong to. */
+        contentTypeId: string | null;
+        /** Non-archived schemes offered for assignment, as the backend returns them. */
+        options: DotCMSWorkflow[];
+        /** Load status of `options`: INIT, LOADING, LOADED or ERROR. */
+        optionsStatus: ComponentStatus;
+        /** IDLE, or SAVING while the assign request chain runs. */
+        status: ComponentStatus;
+        /** True once assigning to `contentTypeId` came back 403. */
+        denied: boolean;
+    };
+    /**
+     * Whether the user can open the Workflows portlet, for the link in the "no workflow actions"
+     * message. `null` until asked; asked only when that message shows.
+     */
+    canAccessWorkflowSchemes: boolean | null;
+    /**
+     * Whether the user may edit content types in general (STRUCTURES write permission), so the
+     * assign controls start disabled for users who may not. `null` until asked; asked once, when a
+     * content type with no scheme is shown. Not per type: a 403 on assign still means denied.
+     */
+    canEditContentTypes: boolean | null;
 
     // User state
     currentUser: DotCurrentUser;
 
     // UI state
     uiState: UIState;
+    /**
+     * Opens or closes the sidebar for the current item only, over the saved `uiState.isSidebarOpen`
+     * (`null`: no override). Set when content locked by someone else opens a sidebar the user keeps
+     * closed; kept outside `uiState` so it is never saved to localStorage (#38655).
+     */
+    sidebarOpenOverride: boolean | null;
 
     // Information state
     information: {
@@ -92,12 +135,15 @@ export interface EditContentState {
     // Lock state
     lockError: string | null;
     lockStatus: ComponentStatus;
-    canLock: boolean;
+    /**
+     * The backend's answer to `_canlock` for the current contentlet: `null` until it has
+     * answered, so an unchecked lock is never mistaken for a denied one (see `isReadOnly`).
+     */
+    canLock: boolean | null;
     lockSwitchLabel: string;
 
     // Form state
     formValues: FormValues;
-    formStatus: 'init' | 'valid' | 'invalid';
     /**
      * Whether the author has tried to save or publish at least once.
      *
@@ -107,7 +153,7 @@ export interface EditContentState {
      * immediately, which is the intent — the editor has moved from "being filled in" to
      * "being corrected".
      *
-     * Deliberately separate from `formStatus`: after one field is fixed the form can still be
+     * Deliberately not a form-wide status: after one field is fixed the form can still be
      * invalid because of another, yet the fixed field must clear on its own.
      */
     hasAttemptedSubmit: boolean;
@@ -181,6 +227,12 @@ export interface EditContentState {
      * Used to pre-fill form fields (e.g., folderPath for Host or Folder).
      */
     queryParams: EditContentQueryParams;
+
+    /**
+     * The experiment variant the editor was opened on, from the host's identity (#38303). Every
+     * workflow action fires in it; `null` means the default variant.
+     */
+    variantName: string | null;
 }
 
 /**
@@ -219,6 +271,15 @@ export const initialRootState: EditContentState = {
         error: null
     },
     workflowActionSuccess: null,
+    workflowAssign: {
+        contentTypeId: null,
+        options: [],
+        optionsStatus: ComponentStatus.INIT,
+        status: ComponentStatus.IDLE,
+        denied: false
+    },
+    canAccessWorkflowSchemes: null,
+    canEditContentTypes: null,
 
     // User state
     currentUser: null,
@@ -232,6 +293,7 @@ export const initialRootState: EditContentState = {
         isBetaMessageVisible: true,
         localeSelectorTab: 'all'
     },
+    sidebarOpenOverride: null,
 
     // Information state
     information: {
@@ -243,12 +305,11 @@ export const initialRootState: EditContentState = {
     // Lock state
     lockError: null,
     lockStatus: ComponentStatus.IDLE,
-    canLock: false,
+    canLock: null,
     lockSwitchLabel: 'edit.content.unlocked',
 
     // Form state
     formValues: {},
-    formStatus: 'init',
     hasAttemptedSubmit: false,
 
     // Locales state
@@ -296,7 +357,10 @@ export const initialRootState: EditContentState = {
     hiddenFields: {} as Record<string, boolean>,
 
     // Query params from URL
-    queryParams: {}
+    queryParams: {},
+
+    // Experiment variant from the host identity
+    variantName: null
 };
 
 /**
@@ -312,7 +376,20 @@ export const DotEditContentStore = signalStore(
     withWorkflow(),
     withSidebar(),
     withInformation(),
-    withLock(),
+    // Grouped because signalStore() has a typed limit on the number of features. The workflow
+    // selection reads the read-only and lock-permission computeds, so it comes after withLock.
+    signalStoreFeature(
+        {
+            state: type<EditContentState>(),
+            props: type<{
+                isLoaded: Signal<boolean>;
+                getResetWorkflowAction: Signal<DotCMSWorkflowAction | undefined>;
+            }>(),
+            methods: type<{ openSidebarTemporarily(): void }>()
+        },
+        withLock(),
+        withWorkflowSelection()
+    ),
     withForm(),
     withFieldVisibility(),
     withLocales(),
@@ -331,10 +408,11 @@ export const DotEditContentStore = signalStore(
          * Initializes the editor from the identity resolved by the host — the
          * route params in full-screen, the dialog config in overlay mode. This is
          * the single, presentation-agnostic entry point (there is no separate
-         * route-vs-dialog path). Called once by the layout after the store exists.
+         * route-vs-dialog path). Called once by the layout after the store exists. The experiment
+         * variant, when the host names one, is kept so every save fires in it.
          */
         initialize(): void {
-            const { inode, contentTypeId, folderPath } = host.resolveIdentity();
+            const { inode, contentTypeId, folderPath, variantName } = host.resolveIdentity();
 
             // Store query params first (synchronous) so they are available when the
             // async content initialization completes and the form reads them.
@@ -343,7 +421,10 @@ export const DotEditContentStore = signalStore(
                 supportedQueryParams.folderPath = folderPath;
             }
 
-            patchState(store, { queryParams: supportedQueryParams });
+            patchState(store, {
+                queryParams: supportedQueryParams,
+                variantName: variantName ?? null
+            });
 
             if (inode) {
                 store.initializeExistingContent({ inode, depth: DotContentletDepths.TWO });

@@ -5,15 +5,19 @@ import static com.dotcms.rest.ResponseEntityView.OK;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource.InitBuilder;
-import com.dotcms.rest.api.v1.maintenance.JVMInfoResource;
+import com.dotcms.util.ObfuscationUtil;
 import com.dotcms.rest.api.v1.pagescanner.PageScannerResource;
+import com.dotcms.config.SystemTableConfigSource;
 import com.dotmarketing.util.StringUtils;
+import com.google.common.annotations.VisibleForTesting;
+import com.dotcms.rest.api.v1.drive.export.ContentDriveExportHelper;
 import com.google.common.collect.ImmutableSet;
 import com.liferay.util.StringPool;
 import io.vavr.Tuple2;
 
 import java.io.Serializable;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -94,7 +98,6 @@ public class ConfigurationResource implements Serializable {
             FeatureFlagName.FEATURE_FLAG_UVE_TOGGLE_LOCK,
             FeatureFlagName.FEATURE_FLAG_UVE_STYLE_EDITOR,
             FeatureFlagName.FEATURE_FLAG_PAGE_SCANNER,
-            FeatureFlagName.FEATURE_FLAG_UVE_LEGACY_SCRIPT_INJECTION,
             FeatureFlagName.FEATURE_FLAG_NEW_BLOCK_EDITOR,
             FeatureFlagName.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED,
             FeatureFlagName.FEATURE_FLAG_EDIT_CONTENT_SIDE_PANEL,
@@ -103,9 +106,19 @@ public class ConfigurationResource implements Serializable {
             FeatureFlagName.FEATURE_FLAG_DOTAI_CONFIG_UI,
             FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET);
 
-	private static final Set<String> WHITE_LIST = ImmutableSet.copyOf(
+	/**
+	 * Keys readable whatever {@code CONFIGURATION_WHITE_LIST} says, because a part of the UI
+	 * mirrors their server value and must never disagree with it. Setting the property replaces
+	 * the defaults below, so these are added to whatever it holds.
+	 */
+	private static final Set<String> ALWAYS_ALLOWED = ImmutableSet.of(
+			// Content Drive export selection limit (#37900, FR-004a): the Export button reads it
+			ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY);
+
+	private static final Set<String> WHITE_LIST = whiteList(
 			Config.getStringArrayProperty("CONFIGURATION_WHITE_LIST",
-					new String[] {"EMAIL_SYSTEM_ADDRESS", "WYSIWYG_IMAGE_URL_PATTERN", "CHARSET","CONTENT_PALETTE_HIDDEN_CONTENT_TYPES", "DEFAULT_CONTAINER",
+					new String[] {"EMAIL_SYSTEM_ADDRESS",
+							"WYSIWYG_IMAGE_URL_PATTERN", "CHARSET","CONTENT_PALETTE_HIDDEN_CONTENT_TYPES", "DEFAULT_CONTAINER",
 							FeatureFlagName.FEATURE_FLAG_EXPERIMENTS, FeatureFlagName.DOTFAVORITEPAGE_FEATURE_ENABLE, FeatureFlagName.FEATURE_FLAG_TEMPLATE_BUILDER_2,
 					"SHOW_VIDEO_THUMBNAIL", "EXPERIMENTS_MIN_DURATION", "EXPERIMENTS_MAX_DURATION", "EXPERIMENTS_DEFAULT_DURATION", FeatureFlagName.FEATURE_FLAG_SEO_IMPROVEMENTS,
 							FeatureFlagName.FEATURE_FLAG_SEO_PAGE_TOOLS, FeatureFlagName.FEATURE_FLAG_EDIT_URL_CONTENT_MAP, FeatureFlagName.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED, "CONTENT_EDITOR2_CONTENT_TYPE",
@@ -113,7 +126,6 @@ public class ConfigurationResource implements Serializable {
 							FeatureFlagName.FEATURE_FLAG_UVE_PREVIEW_MODE, FeatureFlagName.FEATURE_FLAG_UVE_TOGGLE_LOCK, FeatureFlagName.FEATURE_FLAG_UVE_STYLE_EDITOR,
 							FeatureFlagName.FEATURE_FLAG_PAGE_SCANNER,
 							PageScannerResource.API_URL_PROPERTY,
-                            FeatureFlagName.FEATURE_FLAG_UVE_LEGACY_SCRIPT_INJECTION,
                             FeatureFlagName.FEATURE_FLAG_NEW_BLOCK_EDITOR,
                             REPORT_ISSUE_INCLUDE_USER_PII,
                             FeatureFlagName.FEATURE_FLAG_REPORT_ISSUE_ENABLED,
@@ -126,8 +138,20 @@ public class ConfigurationResource implements Serializable {
                             // response and the frontend reads the switch as enabled.
                             FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET }));
 
+	/**
+	 * The keys the configuration endpoint may return: the configured whitelist plus
+	 * {@link #ALWAYS_ALLOWED}.
+	 *
+	 * @param configured the keys of {@code CONFIGURATION_WHITE_LIST}, or its defaults
+	 * @return the allowed keys
+	 */
+	@VisibleForTesting
+	static Set<String> whiteList(final String[] configured) {
+		return ImmutableSet.<String>builder().add(configured).addAll(ALWAYS_ALLOWED).build();
+	}
+
 	private boolean isOnBlackList(final String key) {
-		return null != JVMInfoResource.obfuscatePattern ? JVMInfoResource.obfuscatePattern.matcher(key).find() : false;
+		return ObfuscationUtil.matchesCustomPattern(key);
 	}
 
 	/**
@@ -306,10 +330,16 @@ public class ConfigurationResource implements Serializable {
 	}
 
 	/**
-	 * Set value to config properties in runtime
+	 * Sets configuration properties at runtime. Keys the server reads from the environment or
+	 * the properties file only are refused as a whole request, before any value is set, since a
+	 * runtime value for them would have no effect after a restart and must not differ from what
+	 * was provisioned.
 	 *
-	 * @param request
-	 * @return
+	 * @param request    the HTTP request
+	 * @param response   the HTTP response
+	 * @param properties the keys and values to set
+	 * @return 200 once every property is set
+	 * @throws BadRequestException if any key is a provisioning key
 	 */
 	@PUT
 	@JSONP
@@ -327,11 +357,33 @@ public class ConfigurationResource implements Serializable {
 				.rejectWhenNoUser(true)
 				.init();
 
+		rejectProvisioningKeys(properties.keySet());
 		for (Map.Entry<String, String> entry : properties.entrySet()) {
 			Config.setProperty(entry.getKey(), entry.getValue());
 		}
 
 		return Response.ok().build();
+	}
+
+	/**
+	 * Refuses the request when any of the given keys is a provisioning key (see
+	 * {@link SystemTableConfigSource#PROVISIONING_KEYS}), before any value is set, so a request
+	 * is applied whole or not at all.
+	 *
+	 * @param keys the keys the request wants to set; {@code null} passes
+	 * @throws BadRequestException if any key is a provisioning key, however it is spelled
+	 */
+	@VisibleForTesting
+	static void rejectProvisioningKeys(final Collection<String> keys) {
+		if (keys == null) {
+			return;
+		}
+		for (final String key : keys) {
+			if (SystemTableConfigSource.isProvisioningKey(key)) {
+				throw new BadRequestException("Key not allowed: " + key
+						+ " is set in the environment or the properties file only");
+			}
+		}
 	}
 
 	/**

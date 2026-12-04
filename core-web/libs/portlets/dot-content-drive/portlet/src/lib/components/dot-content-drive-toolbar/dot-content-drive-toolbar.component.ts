@@ -20,7 +20,7 @@ import { ToolbarModule } from 'primeng/toolbar';
 import { TooltipModule } from 'primeng/tooltip';
 
 import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
-import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
+import { DotCMSBaseTypesContentTypes, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import {
     DotFolderTreeNodeContentData,
     LOAD_MORE_NODE_TYPE
@@ -38,6 +38,7 @@ import {
     DotUploadButtonComponent
 } from '@dotcms/ui';
 
+import { DotContentDriveExportButtonComponent } from './components/dot-content-drive-export-button/dot-content-drive-export-button.component';
 import { DotContentDriveSearchInputComponent } from './components/dot-content-drive-search-input/dot-content-drive-search-input.component';
 import { DotContentDriveTreeTogglerComponent } from './components/dot-content-drive-tree-toggler/dot-content-drive-tree-toggler.component';
 import { DotContentDriveWorkflowActionsComponent } from './components/dot-content-drive-workflow-actions/dot-content-drive-workflow-actions.component';
@@ -121,6 +122,7 @@ interface ToolbarAnimationState {
         DotMessagePipe,
         DotUploadButtonComponent,
         DotContentDriveTreeTogglerComponent,
+        DotContentDriveExportButtonComponent,
         DotContentTypeFilterChipComponent,
         DotContentDriveSearchInputComponent,
         DotLanguageFilterChipComponent,
@@ -196,6 +198,15 @@ export class DotContentDriveToolbarComponent {
     readonly #store = inject(DotContentDriveStore);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
+
+    /**
+     * Content Drive's own labels for base types in the content type filter. The server and the
+     * AssetPicker call the dotAsset base type "DotAsset"; Content Drive calls it "Asset", as its New
+     * menu and upload dialog do (#38379).
+     */
+    protected readonly BASE_TYPE_LABELS: Partial<Record<string, string>> = {
+        [DotCMSBaseTypesContentTypes.DOTASSET]: 'content-drive.base-type.dotasset'
+    };
 
     // Emits the click event so the shell can anchor the upload-type popover to the button.
     $upload = output<MouseEvent>({ alias: 'upload' });

@@ -1,12 +1,12 @@
 import { Subject } from 'rxjs';
 
-import { DatePipe } from '@angular/common';
+import { DatePipe, DOCUMENT } from '@angular/common';
 import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
-import { MenuItem } from 'primeng/api';
+import { MenuItem, MessageService } from 'primeng/api';
 import { AvatarModule } from 'primeng/avatar';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
@@ -25,9 +25,20 @@ import { debounceTime, distinctUntilChanged, take } from 'rxjs/operators';
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
 import { ComponentStatus, DotEnvironment } from '@dotcms/dotcms-models';
-import { DotAddToBundleComponent, DotMessagePipe } from '@dotcms/ui';
+import {
+    DIALOG_SIZE_TRANSITION,
+    DotAddToBundleComponent,
+    DotMessagePipe,
+    DotToastComponent,
+    prefersReducedMotion
+} from '@dotcms/ui';
 
+import {
+    DotUsersDialogMaximizeIconComponent,
+    DotUsersDialogMinimizeIconComponent
+} from './components/dot-users-dialog-fullscreen-icon/dot-users-dialog-fullscreen-icon.component';
 import { DotUsersFilterByComponent } from './components/dot-users-filter-by/dot-users-filter-by.component';
+import { DotUsersFilterStatusComponent } from './components/dot-users-filter-status/dot-users-filter-status.component';
 import { DotUsersListStore } from './store/dot-users-list.store';
 
 import { DotUsersReplacementPickerComponent } from '../components/dot-users-replacement-picker/dot-users-replacement-picker.component';
@@ -63,12 +74,15 @@ const USER_ASSET_PREFIX = 'user_';
         ToolbarModule,
         DotAddToBundleComponent,
         DotMessagePipe,
+        DotToastComponent,
         DotUsersFilterByComponent,
+        DotUsersFilterStatusComponent,
         DotUsersReplacementPickerComponent
     ],
     templateUrl: './dot-users-list.component.html',
     styleUrl: './dot-users-list.component.scss',
-    providers: [DotUsersListStore, DialogService],
+    // MessageService is the list's own toast stream (rendered by `<dot-toast>`), as Content Drive does
+    providers: [DotUsersListStore, DialogService, MessageService],
     host: { class: 'flex flex-col h-full min-h-0' }
 })
 export class DotUsersListComponent {
@@ -79,6 +93,7 @@ export class DotUsersListComponent {
     readonly #pushPublishDialogService = inject(DotPushPublishDialogService);
     readonly #destroyRef = inject(DestroyRef);
     readonly #route = inject(ActivatedRoute);
+    readonly #document = inject(DOCUMENT);
 
     readonly #searchSubject = new Subject<string>();
 
@@ -89,6 +104,20 @@ export class DotUsersListComponent {
      * access to the enum).
      */
     protected readonly $isLoading = computed(() => this.store.status() === ComponentStatus.LOADING);
+
+    /** Placeholder rows shown on the first load, before the table has any users to render. */
+    protected readonly $skeletonRows = Array.from({ length: 5 });
+
+    /**
+     * The sort the table starts with, read from the store once. After that
+     * the table owns its sort and reports it through `onLazyLoad`; binding
+     * `[sortField]`/`[sortOrder]` to the live store would echo every change
+     * back, and PrimeNG answers a changed sort input on a lazy table with
+     * another `onLazyLoad` — three requests per sort click. Nothing outside
+     * the table changes the sort, so there is nothing to sync back.
+     */
+    protected readonly initialSortField = this.store.sortField();
+    protected readonly initialSortOrder = this.store.sortOrder() === 'DESC' ? -1 : 1;
 
     protected readonly $bulkDeleteVisible = signal(false);
     protected readonly $bulkReplacementUser = signal<DotUserListItem | null>(null);
@@ -259,7 +288,11 @@ export class DotUsersListComponent {
      * Permissions, API Tokens) plus a legacy JSP iframe for
      * Permissions, so it opens at the "Special" width bucket
      * documented in `libs/portlets/CLAUDE.md` — much wider than the
-     * standard 700px form dialog.
+     * standard 700px form dialog. `maximizable` adds a full-screen
+     * toggle to the header; PrimeNG's `.p-dialog-maximized` rule uses
+     * `!important`, so it wins over the inline width/height below.
+     *
+     * @param user the user to edit; omit to open the dialog in create mode
      */
     private openUserDialog(user?: DotUserListItem): void {
         // Edit mode: show the user's name in the dialog title so the
@@ -275,13 +308,27 @@ export class DotUsersListComponent {
                 this.#dotMessageService.get('users.edit.header'));
         const ref = this.#dialogService.open(DotUsersCreateComponent, {
             header: user ? editHeader : this.#dotMessageService.get('users.create.header'),
-            width: 'min(92vw, 75rem)',
-            height: 'min(90vh, 48rem)',
+            width: 'min(95vw, 90rem)',
+            height: 'min(92vh, 70rem)',
             data: user ? { user } : undefined,
             closable: true,
             closeOnEscape: true,
+            maximizable: true,
+            // Swap PrimeNG's window icons for the Material Symbols every
+            // other full-screen dialog in the app uses.
+            templates: {
+                maximizeicon: DotUsersDialogMaximizeIconComponent,
+                minimizeicon: DotUsersDialogMinimizeIconComponent
+            },
             draggable: false,
             position: 'center',
+            // PrimeNG's maximize button only toggles `.p-dialog-maximized`,
+            // so without a transition the dialog snaps to full screen. Same
+            // grow/shrink animation as the Image Editor and the Relationship
+            // picker; skipped when the user asked for reduced motion.
+            style: prefersReducedMotion(this.#document)
+                ? {}
+                : { transition: DIALOG_SIZE_TRANSITION },
             contentStyle: { padding: '0', overflow: 'hidden' },
             styleClass: 'p-dialog-content-flush'
         });

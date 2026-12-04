@@ -30,7 +30,11 @@ import { ComponentStatus, DotCMSWorkflow, DotContentletDepths } from '@dotcms/do
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { parseCurrentActions } from '../../../utils/workflows.utils';
+import {
+    getContentletStateFromStatus,
+    parseCurrentActions,
+    rememberWorkflowScheme
+} from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
 /**
@@ -90,18 +94,6 @@ export function withWorkflow() {
             resetActionState: computed(() => !store.currentStep()),
 
             /**
-             * Computed property that determines if the workflow selection warning should be shown.
-             * Shows warning when content is new AND no workflow scheme has been selected yet.
-             *
-             * @returns {boolean} True if warning should be shown, false otherwise
-             */
-            showSelectWorkflowWarning: computed(() => {
-                const currentSchemeId = store.currentSchemeId();
-
-                return !currentSchemeId;
-            }),
-
-            /**
              * Gets the first workflow action that has reset capability and is shown on EDITING.
              *
              * @returns {DotCMSWorkflowAction | undefined} First workflow action with reset capability shown on EDITING
@@ -131,14 +123,14 @@ export function withWorkflow() {
             }),
 
             /**
-             * Computed property that transforms the workflow schemes into dropdown options
+             * Computed property that transforms the workflow schemes into dropdown options,
+             * sorted by name like the assign multiselect (#38648).
              * @returns Array of options with value (scheme id) and label (scheme name)
              */
-            workflowSchemeOptions: computed<SelectItem[]>(() =>
-                Object.entries(store.schemes()).map(([id, data]) => ({
-                    value: id,
-                    label: data.scheme.name
-                }))
+            workflowSelectOptions: computed<SelectItem[]>(() =>
+                Object.entries(store.schemes())
+                    .map(([id, data]) => ({ value: id, label: data.scheme.name }))
+                    .sort((a, b) => a.label.localeCompare(b.label))
             ),
 
             /**
@@ -180,10 +172,18 @@ export function withWorkflow() {
                  * For new content, it sets the current scheme ID, parses and sets the workflow actions,
                  * and sets the first step of the selected scheme.
                  * For existing content, it only updates the current scheme ID and first step.
+                 * The pick is remembered for the content type in this browser, so the editor
+                 * pre-selects it next time (#38648).
                  *
                  * @param {string} currentSchemeId - The ID of the workflow scheme to be selected
                  */
                 setSelectedWorkflow: (currentSchemeId: string) => {
+                    const contentTypeId = store.contentType()?.id;
+
+                    if (contentTypeId) {
+                        rememberWorkflowScheme(contentTypeId, currentSchemeId);
+                    }
+
                     const schemes = store.schemes();
                     const currentScheme = schemes[currentSchemeId];
                     const actions = currentScheme.actions;
@@ -213,6 +213,8 @@ export function withWorkflow() {
                  * host to navigate to the saved content (the host decides how: router
                  * navigation full-screen, in-place/no-op in a dialog).
                  * In case of an error, it updates the state with an error message.
+                 * Every action fires in the experiment variant the editor was opened on, when
+                 * there is one (#38303).
                  *
                  * @param options The options required to fire the workflow action.
                  */
@@ -234,8 +236,13 @@ export function withWorkflow() {
                                 )
                             });
                         }),
-                        switchMap((options) => {
+                        switchMap((actionOptions) => {
                             const currentContentlet = store.contentlet();
+                            const variantName = store.variantName();
+                            // No key at all for the default variant, so nothing is sent for it.
+                            const options = variantName
+                                ? { ...actionOptions, variantName }
+                                : actionOptions;
 
                             // Delete/Destroy remove the content, so the post-action refetch
                             // below would 404. Leave the editor instead of reloading it.
@@ -345,6 +352,11 @@ export function withWorkflow() {
                                                 contentlet,
                                                 currentContentActions: parsedCurrentActions,
                                                 currentSchemeId: store.currentSchemeId(),
+                                                // The saved content, as loading it would read it: a
+                                                // host that does not reload (the dialog) must not
+                                                // keep treating it as new, a copy or reset (#38648).
+                                                initialContentletState:
+                                                    getContentletStateFromStatus(workflowStatus),
                                                 state: ComponentStatus.LOADED,
                                                 currentStep: step,
                                                 error: null,

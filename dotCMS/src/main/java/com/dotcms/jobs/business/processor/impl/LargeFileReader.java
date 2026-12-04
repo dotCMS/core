@@ -21,7 +21,7 @@ import javax.enterprise.context.Dependent;
  * This class reads a large file and prints the content to the log.
  * It is here for the sole purpose of demonstrating the job queue system.
  */
-@Queue("demo")
+@Queue(value = "demo", genericEntry = true)
 @Dependent
 public class LargeFileReader implements JobProcessor, Cancellable {
 
@@ -33,7 +33,7 @@ public class LargeFileReader implements JobProcessor, Cancellable {
     public void process(Job job) {
         // Retrieve job parameters
         working = true;
-        Logger.info(this.getClass(), "Processing job: " + job.id());
+        Logger.debug(this.getClass(), () -> "Processing job: " + job.id());
         Map<String, Object> params = job.parameters();
 
         Optional<DotTempFile> tempFile = JobUtil.retrieveTempFile(job);
@@ -66,7 +66,7 @@ public class LargeFileReader implements JobProcessor, Cancellable {
             Logger.error(this.getClass(), "No lines in the file or unable to count lines: " + dotTempFile.file.getName());
             return;
         }
-        Logger.info(this.getClass(), "Total lines in the file: " + totalCount);
+        Logger.debug(this.getClass(), () -> "Total lines in the file: " + totalCount);
         final Optional<ProgressTracker> progressTracker = job.progressTracker();
         try (BufferedReader reader = new BufferedReader(new FileReader(dotTempFile.file))) {
 
@@ -74,8 +74,8 @@ public class LargeFileReader implements JobProcessor, Cancellable {
                 int lineCount = 0;
                 int readCount = 0;
 
-                Logger.info(this.getClass(),
-                        "Starting to read the file: " + dotTempFile.file.getName());
+                Logger.debug(this.getClass(),
+                        () -> "Starting to read the file: " + dotTempFile.file.getName());
 
                 while (working && (line = reader.readLine()) != null) {
                     lineCount++;
@@ -90,7 +90,7 @@ public class LargeFileReader implements JobProcessor, Cancellable {
                     final float progressPercentage = ((float) readCount / totalCount);
                     progressTracker.ifPresent(tracker -> tracker.updateProgress(progressPercentage));
                     if (readCount >= maxLines) {
-                        Logger.info(this.getClass(), "Max lines reached. Stopping the job.");
+                        Logger.debug(this.getClass(), "Max lines reached. Stopping the job.");
                         break;
                     }
                 }
@@ -112,7 +112,7 @@ public class LargeFileReader implements JobProcessor, Cancellable {
         try (BufferedReader reader = new BufferedReader(new FileReader(dotTempFile.file))) {
             totalCount = reader.lines().count();
             if (totalCount == 0) {
-                Logger.info(this.getClass(), "No lines in the file: " + dotTempFile.file.getName());
+                Logger.debug(this.getClass(), () -> "No lines in the file: " + dotTempFile.file.getName());
             }
         } catch (Exception e) {
             Logger.error(this.getClass(), "Unexpected error during processing: " + e.getMessage());

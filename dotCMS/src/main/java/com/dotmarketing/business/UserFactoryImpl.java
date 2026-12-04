@@ -6,6 +6,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.util.SQLUtil;
 import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.util.Config;
@@ -26,6 +27,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
@@ -149,26 +151,55 @@ public class UserFactoryImpl implements UserFactory {
         dbLookupCount.set(0);
     }
 
+    /**
+     * Returns the user with the given id, from the user cache when it holds the record and from
+     * the data source otherwise. The id is trimmed before the cache is read or filled, as the data
+     * source lookup ignores surrounding spaces too, so one record never has more than one cache
+     * entry whatever spelling a caller used, and every eviction made under the stored id reaches
+     * it.
+     *
+     * @param userId the id of the user to load
+     * @return the {@link User} record
+     * @throws DotDataException   when the data source cannot be read
+     * @throws NoSuchUserException when no user has that id
+     */
     @Override
     public User loadUserById(final String userId) throws DotDataException, NoSuchUserException {
-        User user = userCache.get(userId);
+        final String key = null != userId ? userId.trim() : null;
+        User user = userCache.get(key);
         if (!UtilMethods.isSet(user)) {
 
             if (user == null) {
-                final DotConnect dc = new DotConnect();
-                dc.setSQL("select * from user_ where userid=?");
-                dc.addParam(userId.trim().toLowerCase());
-                List<Map<String, Object>> list = dc.loadObjectResults();
+                user = readFromDataSource(key);
                 incrementDbLookupCount();
-                if(list.isEmpty()) {
+                if (user == null) {
                     throw new NoSuchUserException(userId);
-                }else{
-                    user = TransformerLocator.createUserTransformer(list).findFirst();
-                    userCache.add(userId, user);
                 }
+                userCache.add(key, user);
             }
         }
         return user;
+    }
+
+    /**
+     * Reads the user's row from the data source, without looking at or filling the cache.
+     *
+     * @return the stored {@link User}, or {@code null} when no row has that id
+     */
+    private User readFromDataSource(final String userId) throws DotDataException {
+        final List<Map<String, Object>> rows = new DotConnect()
+                .setSQL("select * from user_ where userid=?")
+                .addParam(userId.trim().toLowerCase())
+                .loadObjectResults();
+        return rows.isEmpty() ? null : TransformerLocator.createUserTransformer(rows).findFirst();
+    }
+
+    @Override
+    public Optional<User> loadStoredUser(final String userId) throws DotDataException {
+        if (!UtilMethods.isSet(userId)) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(readFromDataSource(userId));
     }
 
     @Override
@@ -212,6 +243,17 @@ public class UserFactoryImpl implements UserFactory {
         return getCountUsersByName(filter, roles, new UserAPI.FilteringParams.Builder().build());
     }
 
+    /**
+     * Counts the users matching the same criteria as {@link #getUsersByName(String, List, int, int,
+     * UserAPI.FilteringParams)}: name filter, Roles, the include flags and the account status in
+     * {@link UserAPI.FilteringParams#active()}, so the total always agrees with the listed rows.
+     *
+     * @param filter          Text the user ID, names or email must contain, or empty for all.
+     * @param roles           Roles the users must hold any of, or empty for no Role filter.
+     * @param filteringParams The remaining criteria.
+     *
+     * @return The number of matching users.
+     */
     @Override
     public long getCountUsersByName(final String filter, final List<Role> roles,
                                     final UserAPI.FilteringParams filteringParams) {
@@ -226,6 +268,7 @@ public class UserFactoryImpl implements UserFactory {
         if (isFilteredByName) {
             appendUserFilter(baseSql);
         }
+        appendActiveFilter(baseSql, filteringParams.active());
 
         baseSql.append(AND_DELETE_IN_PROGRESS);
         baseSql.append(DbConnectionFactory.getDBFalse());
@@ -275,6 +318,28 @@ public class UserFactoryImpl implements UserFactory {
     private static void addUserFilterParams(final DotConnect dotConnect, final String filter) {
         final String likeParam = "%" + filter.toLowerCase() + "%";
         userFilterExpressions().forEach(expression -> dotConnect.addParam(likeParam));
+    }
+
+    /**
+     * Appends the condition restricting results to one account status. The value is chosen by the
+     * caller's code, never taken from user text, so it is written as the database's boolean literal
+     * (like the {@code delete_in_progress} condition) and needs no bound parameter. A NULL
+     * {@code active_} counts as inactive, the way the user loads and the list shows it, so the active
+     * and inactive results always add up to the unfiltered list.
+     *
+     * @param sql    The query being built.
+     * @param active {@code true} for active users only, {@code false} for inactive users only, or
+     *               {@code null} to append nothing.
+     */
+    private static void appendActiveFilter(final StringBuilder sql, final Boolean active) {
+        if (null == active) {
+            return;
+        }
+        if (active) {
+            sql.append(" AND active_ = ").append(DbConnectionFactory.getDBTrue());
+        } else {
+            sql.append(" AND (active_ = ").append(DbConnectionFactory.getDBFalse()).append(" OR active_ IS NULL)");
+        }
     }
 
     /**
@@ -394,6 +459,21 @@ public class UserFactoryImpl implements UserFactory {
         return getUsersByName(filter, roles, start, limit, new UserAPI.FilteringParams.Builder().build());
     }
 
+    /**
+     * Returns a page of users matching the name filter, the Roles, the include flags and the account
+     * status in {@link UserAPI.FilteringParams#active()}, in the order the filtering params ask for.
+     * {@link #getCountUsersByName(String, List, UserAPI.FilteringParams)} applies the same criteria.
+     *
+     * @param filter          Text the user ID, names or email must contain, or empty for all.
+     * @param roles           Roles the users must hold any of, or empty for no Role filter.
+     * @param start           First row to return, or {@code -1} for the first.
+     * @param limit           Maximum number of rows, or {@code -1} for no limit.
+     * @param filteringParams The remaining criteria.
+     *
+     * @return The matching users.
+     *
+     * @throws DotDataException If the users cannot be read.
+     */
     @Override
     public List<User> getUsersByName(final String filter, final List<Role> roles, final int start,
                                      final int limit, final UserAPI.FilteringParams filteringParams) throws DotDataException {
@@ -409,6 +489,7 @@ public class UserFactoryImpl implements UserFactory {
         if (isFilteredByName) {
             appendUserFilter(baseSql);
         }
+        appendActiveFilter(baseSql, filteringParams.active());
         baseSql.append(AND_DELETE_IN_PROGRESS).append(DbConnectionFactory.getDBFalse());
 
         baseSql.append(" order by ").append(buildOrderByClause(filteringParams, userFullName));
@@ -465,6 +546,111 @@ public class UserFactoryImpl implements UserFactory {
         return user;
     }
 
+    /**
+     * Writes only the {@code skinid} column, which holds the user's login token id. A login JWT is
+     * accepted only while its id ({@code jti}) equals this value, so a value no earlier token
+     * carries rejects every login JWT issued before the call. {@link #save(User)} leaves the
+     * column alone, so saving a {@link User} loaded before this call cannot put the old value back.
+     * <p>
+     * The user is evicted from the cache twice, under the same normalized id: right away, and again
+     * once the surrounding transaction commits. Until the commit, other connections still read the
+     * old value and a request on any node can cache it again; the second eviction drops that entry.
+     * With no transaction open, the second eviction runs immediately.
+     *
+     * @throws DotDataException if {@code userId} is blank or the update fails
+     */
+    @Override
+    public void updateRememberMeToken(final String userId, final String rememberMeToken)
+            throws DotDataException {
+        if (!UtilMethods.isSet(userId)) {
+            throw new DotDataException("Can't change the login token id of a user without a userId");
+        }
+        final String id = userId.trim().toLowerCase();
+        new DotConnect().setSQL("update user_ set skinid = ? where userid = ?")
+                .addParam(rememberMeToken)
+                .addParam(id)
+                .loadResult();
+        userCache.remove(id);
+        HibernateUtil.addSyncCommitListener(() -> userCache.remove(id));
+    }
+
+    @Override
+    public boolean clearIcqId(final String userId, final String expectedValue)
+            throws DotDataException {
+        if (!UtilMethods.isSet(userId)) {
+            throw new DotDataException("Can't update a user without a userId");
+        }
+        final String id = userId.trim().toLowerCase();
+        final int updated = new DotConnect().executeUpdate(
+                "update user_ set icqid = '' where userid = ? and icqid = ?", id, expectedValue);
+        userCache.remove(id);
+        HibernateUtil.addSyncCommitListener(() -> userCache.remove(id));
+        return updated > 0;
+    }
+
+    /**
+     * Runs one atomic increment, so concurrent failed logins each add one. The user is evicted from the cache
+     * right away and again once the surrounding transaction commits, as in
+     * {@link #updateRememberMeToken(String, String)}.
+     */
+    @Override
+    public int incrementFailedLoginAttempts(final String userId) throws DotDataException {
+        final String id = storedUserId(userId);
+        final List<Map<String, Object>> rows = new DotConnect()
+                .setSQL("update user_ set failedloginattempts = coalesce(failedloginattempts, 0) + 1"
+                        + " where userid = ? returning failedloginattempts")
+                .addParam(id)
+                .loadObjectResults();
+        evictNowAndOnCommit(id);
+        return rows.isEmpty() ? 0 : ((Number) rows.get(0).get("failedloginattempts")).intValue();
+    }
+
+    /**
+     * The user is evicted from the cache right away and again once the surrounding transaction commits, as in
+     * {@link #updateRememberMeToken(String, String)}.
+     */
+    @Override
+    public void resetFailedLoginAttempts(final String userId) throws DotDataException {
+        final String id = storedUserId(userId);
+        new DotConnect().executeUpdate("update user_ set failedloginattempts = 0 where userid = ?", id);
+        evictNowAndOnCommit(id);
+    }
+
+    /**
+     * The user is evicted from the cache right away and again once the surrounding transaction commits, as in
+     * {@link #updateRememberMeToken(String, String)}.
+     */
+    @Override
+    public void requirePasswordReset(final String userId) throws DotDataException {
+        final String id = storedUserId(userId);
+        // Bound through addParam: executeUpdate(sql, true, id) would take the true as its logException argument
+        new DotConnect().setSQL("update user_ set passwordreset = ? where userid = ?")
+                .addParam(true)
+                .addParam(id)
+                .loadResult();
+        evictNowAndOnCommit(id);
+    }
+
+    /**
+     * @return the user id trimmed and lower-cased, the way ids are stored
+     * @throws DotDataException if {@code userId} is blank
+     */
+    private static String storedUserId(final String userId) throws DotDataException {
+        if (!UtilMethods.isSet(userId)) {
+            throw new DotDataException("Can't update a user without a userId");
+        }
+        return userId.trim().toLowerCase();
+    }
+
+    /**
+     * Evicts the user from the cache now, and again once the surrounding transaction commits (right away when none
+     * is open), so no node keeps a copy read before the commit.
+     */
+    private void evictNowAndOnCommit(final String id) throws DotDataException {
+        userCache.remove(id);
+        HibernateUtil.addSyncCommitListener(() -> userCache.remove(id));
+    }
+
     private User createUser(final User user) throws DotDataException {
 
         final DotConnect dotConnect = new DotConnect();
@@ -488,7 +674,7 @@ public class UserFactoryImpl implements UserFactory {
         dotConnect.addParam(user.getUserId().trim().toLowerCase());
 
         try {
-            setDotConnectParamsForSave(dotConnect, user);
+            setDotConnectParamsForSave(dotConnect, user, true);
         } catch (JsonProcessingException e) {
             throw new DotDataException(e.getMessage(), e);
         }
@@ -523,7 +709,7 @@ public class UserFactoryImpl implements UserFactory {
                 .append("middlename=?, lastname=?, nickname=?, male=?, birthday=?, emailaddress=?, ")
                 .append("smsid=?, aimid=?, icqid=?, msnid=?, ymid=?, favoriteactivity=?, ")
                 .append("favoritebibleverse=?, favoritefood=?, favoritemovie=?, favoritemusic=?, ")
-                .append("languageid=?, timezoneid=?, skinid=?, dottedskins=?, roundedskins=?, ")
+                .append("languageid=?, timezoneid=?, dottedskins=?, roundedskins=?, ")
                 .append("greeting=?, resolution=?, refreshrate=?, layoutids=?, comments=?, ")
                 .append("logindate=?, loginip=?, lastlogindate=?, lastloginip=?, ")
                 .append("failedloginattempts=?, agreedtotermsofuse=?, active_=?, ")
@@ -534,7 +720,7 @@ public class UserFactoryImpl implements UserFactory {
         dotConnect.setSQL(query.toString());
 
         try {
-            setDotConnectParamsForSave(dotConnect, user);
+            setDotConnectParamsForSave(dotConnect, user, false);
         } catch (JsonProcessingException e) {
             throw new DotDataException(e.getMessage(), e);
         }
@@ -550,8 +736,17 @@ public class UserFactoryImpl implements UserFactory {
         return user;
     }
 
-    private void setDotConnectParamsForSave(final DotConnect dotConnect, final User user)
-            throws JsonProcessingException {
+    /**
+     * Adds the user's column values, in the column order of the insert and update statements.
+     *
+     * @param dotConnect          the statement to add the values to
+     * @param user                the user whose values are written
+     * @param withRememberMeToken whether to include {@code skinid}, the login token id; only the
+     *                            insert writes it, later changes go through
+     *                            {@link #updateRememberMeToken(String, String)}
+     */
+    private void setDotConnectParamsForSave(final DotConnect dotConnect, final User user,
+            final boolean withRememberMeToken) throws JsonProcessingException {
 
         dotConnect.addParam(user.getCompanyId()).addParam(user.getCreateDate())
                 .addParam(user.getModificationDate()).addParam(user.getPassword()).addParam(user.getPasswordEncrypted())
@@ -562,8 +757,11 @@ public class UserFactoryImpl implements UserFactory {
                 .addParam(user.getIcqId()).addParam(user.getMsnId()).addParam(user.getYmId())
                 .addParam(user.getFavoriteActivity()).addParam(user.getFavoriteBibleVerse())
                 .addParam(user.getFavoriteFood()).addParam(user.getFavoriteMovie())
-                .addParam(user.getFavoriteMusic()).addParam(user.getLanguageId()).addParam(user.getTimeZoneId())
-                .addParam(user.getSkinId()).addParam(user.getDottedSkins()).addParam(user.getRoundedSkins())
+                .addParam(user.getFavoriteMusic()).addParam(user.getLanguageId()).addParam(user.getTimeZoneId());
+        if (withRememberMeToken) {
+            dotConnect.addParam(user.getRememberMeToken());
+        }
+        dotConnect.addParam(user.getDottedSkins()).addParam(user.getRoundedSkins())
                 .addParam(user.getGreeting()).addParam(user.getResolution()).addParam(user.getRefreshRate())
                 .addParam(user.getLayoutIds()).addParam(user.getComments()).addParam(user.getLoginDate())
                 .addParam(user.getLoginIP()).addParam(user.getLastLoginDate()).addParam(user.getLastLoginIP())
@@ -927,5 +1125,8 @@ public class UserFactoryImpl implements UserFactory {
         dotConnect.setSQL("delete from user_ where userid = ?");
         dotConnect.addParam(userToDelete.getUserId());
         dotConnect.loadResult();
+        // Login lockout state (see com.dotcms.auth.LoginLockout) belongs to the user and goes with them
+        new DotConnect().setSQL("delete from login_lockout where user_id = ?")
+                .addParam(userToDelete.getUserId()).loadResult();
     }
 }

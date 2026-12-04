@@ -37,7 +37,12 @@ export interface DotUserListItem {
     emailAddress: string;
     gravitar: string;
     active: boolean;
-    admin: boolean;
+    /**
+     * Whether the user is a CMS Administrator. Only returned to viewers
+     * who are CMS Administrators or have access to both the Roles and
+     * Users portlets; `undefined` for anyone else.
+     */
+    admin?: boolean;
     backendUser: boolean;
     frontendUser: boolean;
     hasConsoleAccess: boolean;
@@ -90,13 +95,18 @@ export interface DotUserDetail extends DotUserListItem {
  *   with Access-toggle deltas applied, so membership is preserved on
  *   every save — omitting `roles` (the alternative "don't touch" mode)
  *   is not used by this UI.
+ * - `active` and `male` follow the "absent means do not touch" rule:
+ *   the backend leaves the stored status/gender alone when the field is
+ *   missing. On an edit we only send `active` when the user actually
+ *   moved the toggle, so an otherwise unrelated save cannot reinstate a
+ *   user another administrator deactivated while the dialog was open.
  */
 export interface DotUserFormPayload {
     userId?: string;
     firstName: string;
     lastName: string;
     email: string;
-    active: boolean;
+    active?: boolean;
     password?: string;
     middleName?: string;
     nickName?: string;
@@ -171,10 +181,8 @@ export interface DotApiTokenCreatePayload {
 
 /**
  * Response envelope for POST /api/v1/apitoken. The `jwt` field is the
- * initial signed value returned alongside the created token record;
- * the caller can re-mint an equivalent JWT later via `getApiTokenJwt`,
- * so this is not a one-shot secret — it's just the convenient first
- * one so the UI doesn't need a second round-trip.
+ * signed value returned alongside the created token record. This is
+ * the only time it is available: it can't be retrieved again later.
  */
 export interface DotApiTokenCreateResult {
     jwt: string;
@@ -201,9 +209,16 @@ export interface DotUsersPaginatedParams {
      * System role key to constrain the result set to users who hold that role
      * (e.g. `DOTCMS_BACK_END_USER`, `DOTCMS_FRONT_END_USER`). The backend
      * accepts it repeatably or as a comma-separated list; the FE currently
-     * uses a single value from the "Filter by" chip.
+     * uses a single value from the "Role" chip.
      */
     roleKey?: string;
+    /**
+     * Account status to constrain the result set to: `active` users can
+     * sign in, `inactive` users were deactivated. Omit for both. The
+     * backend accepts it from CMS Administrators and users with the Users
+     * portlet (403 otherwise).
+     */
+    status?: 'active' | 'inactive';
     /**
      * Ask the backend to inline each row's directly assigned roles as
      * `roles: DotUserListRole[]` (#37236). Additive — omitting the flag
@@ -234,6 +249,7 @@ export class DotUsersService {
             ['includeanonymous', params.includeAnonymous ? 'true' : undefined],
             ['includedefault', params.includeDefault ? 'true' : undefined],
             ['roleKey', params.roleKey],
+            ['status', params.status],
             ['includeRoles', params.includeRoles ? 'true' : undefined]
         ];
 
@@ -324,41 +340,14 @@ export class DotUsersService {
     }
 
     /**
-     * Mints a new API token for the target user. The JWT string in the
-     * response is a convenience — the tab surfaces it inline so the
-     * admin doesn't need a second call — but any later reveal minted
-     * via `getApiTokenJwt` signs an equivalent JWT over the same
-     * record. Listings only return metadata.
+     * Mints a new API token for the target user. The response carries
+     * the token's JWT, which the tab shows once; it can't be retrieved
+     * again later. Listings only return metadata.
      */
     createApiToken(payload: DotApiTokenCreatePayload): Observable<DotApiTokenCreateResult> {
         return this.#http
             .post<DotApiTokenCreateResponse>('/api/v1/apitoken', payload)
             .pipe(map((response) => response.entity));
-    }
-
-    /**
-     * Mints a fresh JWT for an existing token id. Stateless: the token
-     * record itself is unchanged and previously-issued JWTs stay valid
-     * until the token is revoked or expires — revoke is the only
-     * mechanism that kills a leaked JWT. Backend refuses this on
-     * revoked/expired tokens (400).
-     */
-    getApiTokenJwt(tokenId: string): Observable<string> {
-        return this.#http
-            .get<{ entity: { jwt: string } }>(`/api/v1/apitoken/${encodeURIComponent(tokenId)}/jwt`)
-            .pipe(
-                map((response) => {
-                    const jwt = response.entity?.jwt;
-                    // Throwing here surfaces a malformed response
-                    // through the tab's httpErrorManager instead of
-                    // leaving the reveal dialog spinning on `''`.
-                    if (typeof jwt !== 'string' || jwt.length === 0) {
-                        throw new Error('Malformed JWT response');
-                    }
-
-                    return jwt;
-                })
-            );
     }
 
     /**

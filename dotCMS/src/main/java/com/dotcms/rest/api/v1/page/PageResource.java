@@ -38,16 +38,10 @@ import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.collections.keyvalue.MultiKey;
 import org.glassfish.jersey.server.JSONP;
 
-import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.content.index.domain.ContentSearchResults;
 import com.dotcms.contenttype.business.ContentTypeAPI;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
-import com.dotcms.ema.EMAConfigurationEntry;
-import com.dotcms.ema.EMAConfigurations;
-import com.dotcms.ema.EMAWebInterceptor;
-import com.dotcms.ema.resolver.EMAConfigStrategy;
-import com.dotcms.ema.resolver.EMAConfigStrategyResolver;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityBooleanView;
 import com.dotcms.rest.ResponseEntityMapView;
@@ -62,8 +56,8 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
+import com.dotcms.util.ContentSearchLimit;
 import com.dotcms.util.ConversionUtils;
-import com.dotcms.util.HttpRequestDataUtil;
 import com.dotcms.util.PaginationUtil;
 import com.dotcms.util.TimeMachineUtil;
 import com.dotcms.util.pagination.ContentTypesPaginator;
@@ -75,6 +69,7 @@ import com.dotcms.variant.VariantAPI;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.MultiTree;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.PermissionLevel;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.web.HostWebAPI;
@@ -85,6 +80,7 @@ import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.exception.StalePageSaveException;
+import com.dotmarketing.factories.PageTreeReadFilter;
 import com.dotmarketing.portlets.containers.model.Container;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.exception.ExceptionUtil;
@@ -107,10 +103,12 @@ import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.LuceneQueryUtils;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.StringUtils;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
+import com.dotmarketing.util.json.JSONObject;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -157,6 +155,9 @@ public class PageResource {
     public static final String TM_HOST = "tm_host";
     public static final String DOT_CACHE = "dotcache";
     public static final String IS_PAGE_RESOURCE = "pageResource";
+
+    /** Most pages the path search returns in one call. */
+    static final int PAGE_SEARCH_LIMIT = 10;
 
     private final PageResourceHelper pageResourceHelper;
     private final WebResource webResource;
@@ -467,9 +468,7 @@ public class PageResource {
             description = "Returns the metadata of an HTML Page including its rendered HTML code and container content "
                     + "in JSON format based on the specified URI. If the URI maps to a Vanity URL, a 200 Forward returns "
                     + "the actual rendered page, while a 301/302 redirect returns an empty page JSON with Vanity URL properties. "
-                    + "Supports Time Machine via the publishDate parameter (ISO 8601 format). "
-                    + "For EMA (Enterprise Marketing Automation) requests, this may delegate to the JSON endpoint when "
-                    + "the rendered attribute is not required.\n\n"
+                    + "Supports Time Machine via the publishDate parameter (ISO 8601 format).\n\n"
                     + "The URI must be a plain page path (no embedded host). To render a page on a NON-default site, "
                     + "pass the `host_id` query parameter (backend users only); without it the current/default site "
                     + "is used. The `//host/uri` path form is NOT supported."
@@ -506,15 +505,6 @@ public class PageResource {
             @Parameter(description = "Time Machine date in ISO 8601 format to view page as it was at a specific point in time")
             @QueryParam(PUBLISH_DATE) final String timeMachineDateAsISO8601
     ) throws DotSecurityException, DotDataException {
-        if (Boolean.TRUE.equals(HttpRequestDataUtil.getAttribute(originalRequest, EMAWebInterceptor.EMA_REQUEST_ATTR, false))
-                && !this.includeRenderedAttrFromEMA(originalRequest, uri)) {
-            final String depth = HttpRequestDataUtil.getAttribute(originalRequest, EMAWebInterceptor.DEPTH_PARAM, null);
-            if (UtilMethods.isSet(depth)) {
-                HttpServletRequestThreadLocal.INSTANCE.getRequest().setAttribute(WebKeys.HTMLPAGE_DEPTH, depth);
-            }
-            return this.loadJson(originalRequest, response, uri, hostId, modeParam, personaId, languageId
-                    , deviceInode, timeMachineDateAsISO8601);
-        }
         Logger.debug(this, () -> String.format(
                 "Rendering page: uri -> %s , mode -> %s , language -> %s , persona -> %s , device_inode -> %s , timeMachineDate -> %s",
                 uri, modeParam, languageId, personaId, deviceInode, timeMachineDateAsISO8601));
@@ -1245,15 +1235,21 @@ public class PageResource {
     }
 
     /**
-     * Return all the page that contains the path parameter
+     * Returns the pages whose path contains the given text. At most {@value #PAGE_SEARCH_LIMIT}
+     * pages are returned.
      *
-     * @param request
-     * @param path path to filter, if it start with '//' then the path contains the site name
-     * @param liveQueryParam if it is true then return page only with live version, if it is false return both live and working version
-     * @param onlyLiveSites if it is true then filter page only from live sites
-     * @return
-     * @throws DotDataException throw if a DotDataException occur
-     * @throws DotSecurityException throw if the user don't have the right permissions
+     * @param request the current request
+     * @param response the current response
+     * @param path text the page path must contain; when it starts with {@code //}, the segment
+     *             after it is the site name and the rest is the path text. Required.
+     * @param liveQueryParam if true, only live versions are returned; if false, both live and
+     *                       working versions; when absent, the current page mode decides
+     * @param onlyLiveSites if true, only pages from live sites are returned
+     * @return the matching pages, as printable contentlet maps
+     * @throws DotDataException if the search fails
+     * @throws DotSecurityException if the user is not allowed to run the search
+     * @throws BadRequestException if {@code path} is missing or blank, or names no site after
+     *                             {@code //}
      */
     @Operation(
             operationId = "searchPages",
@@ -1266,6 +1262,7 @@ public class PageResource {
             @ApiResponse(responseCode = "200", description = "Pages matching the search criteria",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ResponseEntityContentletMapsView.class))),
+            @ApiResponse(responseCode = "400", description = "The path is missing or blank, or names no site after '//'"),
             @ApiResponse(responseCode = "401", description = "Authentication required"),
             @ApiResponse(responseCode = "403", description = "User does not have required permissions")
     })
@@ -1289,6 +1286,10 @@ public class PageResource {
         final User user = initData.getUser();
 
         final boolean live = (liveQueryParam == null) ? PageMode.get(request).showLive : liveQueryParam;
+
+        if (!UtilMethods.isSet(path)) {
+            throw new BadRequestException("The 'path' query parameter is required");
+        }
 
         final String esQuery = getPageByPathESQuery(path);
 
@@ -1355,28 +1356,32 @@ public class PageResource {
     }
 
     /**
-     * Returns the tree associated to the page
-     * @param request
-     * @param response
-     * @param pageId
-     * @return Response, pair with
-     * @throws DotDataException
-     * @throws DotSecurityException
+     * Returns the tree associated to the page. The caller must be a back-end user with READ
+     * permission on the page. Only rows whose contentlet the caller can read are returned; see
+     * {@link PageTreeReadFilter}.
+     *
+     * @param request  the current request
+     * @param response the current response
+     * @param pageId   identifier of the page
+     * @return the page's multi-tree rows
+     * @throws DotDataException      if the page or its tree cannot be loaded
+     * @throws DoesNotExistException if no page has the given identifier, or the user cannot read it
      */
     @Operation(
             operationId = "getPageContentTree",
             summary = "Get the multi-tree content structure of a page",
             description = "Returns the multi-tree data associated with a page, which represents the mapping "
                     + "between containers, contentlets, and their positions on the page. Each entry includes "
-                    + "the page ID, container ID, contentlet ID, relation type, tree order, personalization, and variant ID."
+                    + "the page ID, container ID, contentlet ID, relation type, tree order, personalization, and variant ID. "
+                    + "Only entries whose contentlet the user can read are returned; entries whose contentlet "
+                    + "cannot be loaded are returned to CMS administrators only."
     )
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Content tree retrieved successfully",
+            @ApiResponse(responseCode = "200", description = "Content tree retrieved successfully, limited to the entries the user can read",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ResponseEntityMulitreeView.class))),
-            @ApiResponse(responseCode = "401", description = "Authentication required"),
-            @ApiResponse(responseCode = "403", description = "User does not have required permissions"),
-            @ApiResponse(responseCode = "404", description = "Page not found")
+            @ApiResponse(responseCode = "401", description = "Authentication required, or the user is not a back-end user"),
+            @ApiResponse(responseCode = "404", description = "Page not found, or the user cannot read it")
     })
     @GET
     @Path("/{pageId}/content/tree")
@@ -1388,11 +1393,14 @@ public class PageResource {
                                                    @Parameter(description = "Identifier of the HTML Page", required = true)
                                                    @PathParam("pageId") final String  pageId) throws SystemException, PortalException, DotDataException, DotSecurityException {
 
-        final User user = this.webResource.init(request, response, true).getUser();
+        final User user = new WebResource.InitBuilder(webResource).requestAndResponse(request, response)
+                .rejectWhenNoUser(true).requiredBackendUser(true).init().getUser();
+        checkPageReadPermission(pageId, user);
 
         Logger.debug(this, ()-> "Getting multitree per page: " + pageId);
 
-        final List<MultiTree> multiTrees = APILocator.getMultiTreeAPI().getMultiTrees(pageId);
+        final List<MultiTree> multiTrees = new PageTreeReadFilter(user).filter(
+                APILocator.getMultiTreeAPI().getMultiTrees(pageId));
 
         final List<MulitreeView> mulitreeViews = null != multiTrees? multiTrees.stream().map(multiTree ->
                 new MulitreeView(multiTree.getHtmlPage(), multiTree.getContainer(),
@@ -1401,32 +1409,35 @@ public class PageResource {
                 Collections.emptyList();
 
         return new ResponseEntityView<>(mulitreeViews);
-    } // getPersonalizedPersonasOnPage
+    } // getContentTree
 
     /**
      * Returns the list of personas with a flag that determine if the persona has been customized on a page or not.
      * { persona:Persona, personalized:boolean, pageId:String  }
-     * @param request
-     * @param response
-     * @param pageId
-     * @return Response, pair with
-     * @throws DotDataException
-     * @throws DotSecurityException
+     * The caller must be a back-end user with READ permission on the page. The page size is capped
+     * by {@link ContentSearchLimit} before the page offset and the pagination headers are worked out.
+     *
+     * @param request  the current request
+     * @param response the current response
+     * @param perPage  the page size asked for
+     * @param pageId   identifier of the page
+     * @return paginated personas with their personalization flag for the page
+     * @throws DotDataException      if the page or the personas cannot be loaded
+     * @throws DoesNotExistException if no page has the given identifier, or the user cannot read it
      */
     @Operation(
             operationId = "getPersonalizedPersonasOnPage",
             summary = "Get personalized personas for a page",
             description = "Returns a paginated list of personas with a flag indicating whether each persona has been "
                     + "customized (personalized) on the specified page. Useful for identifying which personas have "
-                    + "page-specific content variations."
+                    + "page-specific content variations. Only content the user can read counts towards the flag."
     )
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Personas with personalization flags retrieved successfully",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ResponseEntityListPersonalizationPersonaPageView.class))),
-            @ApiResponse(responseCode = "401", description = "Authentication required"),
-            @ApiResponse(responseCode = "403", description = "User does not have required permissions"),
-            @ApiResponse(responseCode = "404", description = "Page not found")
+            @ApiResponse(responseCode = "401", description = "Authentication required, or the user is not a back-end user"),
+            @ApiResponse(responseCode = "404", description = "Page not found, or the user cannot read it")
     })
     @GET
     @Path("/{pageId}/personas")
@@ -1439,7 +1450,8 @@ public class PageResource {
             @QueryParam(PaginationUtil.FILTER)   final String filter,
             @Parameter(description = "Page number for pagination (zero-based)")
             @QueryParam(PaginationUtil.PAGE)     final int page,
-            @Parameter(description = "Number of results per page")
+            @Parameter(description = "Number of results per page. Values above the configured maximum "
+                    + "(10000 by default) are lowered to it")
             @QueryParam(PaginationUtil.PER_PAGE) final int perPage,
             @Parameter(description = "Field to order results by (default: title)")
             @DefaultValue("title") @QueryParam(PaginationUtil.ORDER_BY) final String orderbyParam,
@@ -1452,7 +1464,9 @@ public class PageResource {
             @Parameter(description = "Whether to respect front-end roles for permission checks")
             @QueryParam("respectFrontEndRoles") Boolean respectFrontEndRolesParams) throws SystemException, PortalException, DotDataException, DotSecurityException {
 
-        final User user = this.webResource.init(request, response, true).getUser();
+        final User user = new WebResource.InitBuilder(webResource).requestAndResponse(request, response)
+                .rejectWhenNoUser(true).requiredBackendUser(true).init().getUser();
+        checkPageReadPermission(pageId, user);
         final boolean respectFrontEndRoles = respectFrontEndRolesParams != null ? respectFrontEndRolesParams : PageMode.get(request).respectAnonPerms;
 
         Logger.debug(this, ()-> "Getting page personas per page: " + pageId);
@@ -1466,32 +1480,91 @@ public class PageResource {
 
         final PaginationUtil paginationUtil = new PaginationUtil(new PersonalizationPersonaPageViewPaginator());
 
-        return paginationUtil.getPage(request, user, filter, page, perPage, orderbyParam,
+        return paginationUtil.getPage(request, user, filter, page, ContentSearchLimit.cap(perPage), orderbyParam,
                 OrderDirection.valueOf(direction), extraParams);
     } // getPersonalizedPersonasOnPage
 
+    /**
+     * Confirms that a page with the given identifier exists and that the user can read it. A page
+     * the user cannot read gets the same answer as an identifier that matches no page. The page is
+     * looked up by identifier in any language, working and archived versions included, so pages
+     * that have not been published yet, or have been archived, are handled the same way as
+     * published ones. Front-end roles are not taken into account, as these endpoints are for
+     * back-end users.
+     *
+     * @param pageId identifier of the page
+     * @param user   the user making the request
+     * @throws DoesNotExistException if no page has the given identifier, or the user does not have
+     *                               READ permission on it
+     * @throws DotDataException      if the page or its permissions cannot be loaded
+     */
+    private void checkPageReadPermission(final String pageId, final User user)
+            throws DotDataException {
+
+        final Contentlet page = UtilMethods.isSet(pageId) ?
+                APILocator.getContentletAPI().findContentletByIdentifierAnyLanguage(pageId, true) : null;
+        if (null == page || !Boolean.TRUE.equals(page.isHTMLPage())
+                || !APILocator.getPermissionAPI().doesUserHavePermission(
+                        page, PermissionAPI.PERMISSION_READ, user, false)) {
+            throw new DoesNotExistException("Page not found");
+        }
+    }
+
+    /**
+     * Builds the content index request that finds the pages whose path contains the given text.
+     * <p>
+     * A value starting with {@code //} names a site first: {@code //demo.dotcms.com/about-us}
+     * matches pages of {@code demo.dotcms.com} whose path contains {@code about-us}. Both parts
+     * are matched as literal text, and the request always asks for the first
+     * {@value #PAGE_SEARCH_LIMIT} hits.
+     *
+     * @param pathParam the path text, optionally prefixed with {@code //<site name>/}
+     * @return the request body, as JSON
+     * @throws BadRequestException if the value starts with {@code //} but names no site
+     */
     private String getPageByPathESQuery(final String pathParam) {
-        String hostFilter = "";
+        String hostName = null;
         String path;
 
         if (pathParam.startsWith("//")) {
             final String[] pathSplit = pathParam.split("/");
-            final String hostName = pathSplit[2];
-            hostFilter = String.format("+conhostName:%s", hostName);
+            if (pathSplit.length < 3 || !UtilMethods.isSet(pathSplit[2])) {
+                throw new BadRequestException("The 'path' query parameter names no site after '//'");
+            }
+            hostName = pathSplit[2];
             path = String.join("/", Arrays.copyOfRange(pathSplit, 3, pathSplit.length));
         } else {
             path = pathParam;
         }
 
-        path = path.replace("/", "\\\\/");
+        final StringBuilder luceneQuery = new StringBuilder("+basetype:5 +path:*")
+                .append(literalTerm(path)).append("* ");
+        if (null != hostName) {
+            luceneQuery.append("+conhostName:").append(literalTerm(hostName)).append(' ');
+        }
+        luceneQuery.append("languageid:1^10");
 
-        return String.format("{"
-                + "query: {"
-                + "query_string: {"
-                + "query: \"+basetype:5 +path:*%s* %s languageid:1^10\""
-                + "}"
-                + "}"
-                + "}", path, hostFilter);
+        return new JSONObject()
+                .put("query", new JSONObject()
+                        .put("query_string", new JSONObject().put("query", luceneQuery.toString())))
+                .put("size", PAGE_SEARCH_LIMIT)
+                .put("from", 0)
+                .toString();
+    }
+
+    /**
+     * Turns a value into a single literal term of a {@code query_string} query, so it is matched
+     * as plain text: {@code <} and {@code >} are left out, because the query syntax reads them as
+     * range signs and offers no way to keep them literal, and every other character with a
+     * meaning in the query syntax, and every whitespace character, is preceded by a backslash.
+     * Neither sign can appear in a page path or a site name.
+     *
+     * @param value the text to match
+     * @return the value, ready to place after {@code field:} in the query
+     */
+    private static String literalTerm(final String value) {
+        return LuceneQueryUtils.escape(value.replaceAll("[<>]", ""))
+                .replaceAll("(\\s)", "\\\\$1");
     }
 
     private Collection<Contentlet> applyFilters(
@@ -1546,39 +1619,10 @@ public class PageResource {
     }
 
     /**
-     * Checks whether the {@code rendered} attribute in the JSON data must be posted to the EMA service or not.
-     * <p>
-     * When dotCMS executes a POST to the EMA Service, it is sending the {@code page.rendered} property as part of the
-     * JSON payload. This is not required, and dotCMS should not do it. However, if the user needs it anyway, it can be
-     * re-added to the response via UI in the {@code Configuration Data} JSON field in the EMA APP configuration
-     * portlet.
-     * </p>
-     *
-     * @param request The current instance of the {@link HttpServletRequest} object.
-     * @param uri     The URI to the HTML Page that will be sent to the EMA Service.
-     * @return If the {@code rendered} attribute must be added to the JSON data, return {@code true}. Otherwise, return {@code false}.
-     */
-    private boolean includeRenderedAttrFromEMA(final HttpServletRequest request, final String uri) {
-        Host currentSite = null;
-        try {
-            currentSite = WebAPILocator.getHostWebAPI().getCurrentHost(request);
-            final Optional<EMAConfigStrategy> configStrategy = new EMAConfigStrategyResolver().get(currentSite);
-            final Optional<EMAConfigurations> emaConfig = configStrategy.flatMap(EMAConfigStrategy::resolveConfig);
-            final Optional<EMAConfigurationEntry> config = emaConfig.isPresent()
-                                                                   ? emaConfig.get().byUrl(uri)
-                                                                   : Optional.empty();
-            return config.isPresent() && config.get().isIncludeRendered();
-        } catch (final DotDataException | DotSecurityException | SystemException | PortalException e) {
-            final String siteName = null != currentSite ? currentSite.getHostname() : "N/A";
-            Logger.debug(this, String.format("An error occurred when checking the 'rendered' attribute in site '%s' " +
-                                                     "for URI '%s': %s", siteName, uri, e.getMessage()));
-        }
-        return false;
-    }
-
-    /**
      * Copy the contentlet sent over the CopyContentletForm
      * The contentlet should be part of the multitree on the page sent in the form, also the content should exists to be copied.
+     * In the returned copy, Story Block references to contentlets the user cannot read keep only
+     * the keys that identify them.
      * @param request {@link HttpServletRequest}
      * @param response {@link HttpServletResponse}
      * @param copyContentletForm {@link CopyContentletForm}
@@ -1626,7 +1670,11 @@ public class PageResource {
         final User user               = initData.getUser();
         final Language language       = WebAPILocator.getLanguageWebAPI().getLanguage(request); // todo: not sure if this should be received on the form.
         final Contentlet copiedContentlet = this.pageResourceHelper.copyContentlet(copyContentletForm, user, pageMode, language);
-        final Map<String, Object> entity = (Map<String, Object>)new DotTransformerBuilder().defaultOptions().content(copiedContentlet).build()
+        // The copy holds the Story Block references as stored; the caller only gets the ones they
+        // can read
+        final Contentlet readerCopy = (Contentlet) APILocator.getStoryBlockAPI()
+                .limitReferencesToReader(new Contentlet(copiedContentlet), user, pageMode.respectAnonPerms).getValue();
+        final Map<String, Object> entity = (Map<String, Object>)new DotTransformerBuilder().defaultOptions().content(readerCopy).build()
                 .toMaps().stream().findFirst().orElse(Collections.emptyMap());
         return new ResponseEntityView<>(entity);
     }

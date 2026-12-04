@@ -1,6 +1,20 @@
 package com.dotmarketing.servlets;
 
 import com.dotcms.auth.providers.jwt.beans.ApiToken;
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
+import com.dotcms.datagen.VariantDataGen;
+import com.dotcms.enterprise.publishing.bundlers.HTMLPageAsContentBundler;
+import com.dotcms.enterprise.publishing.bundlers.HTMLPageAsContentWrapper;
+import com.dotcms.enterprise.publishing.bundlers.ShortyBundler;
+import com.dotcms.mock.request.MockParameterRequest;
+import com.dotcms.publishing.BundlerStatus;
+import com.dotcms.publishing.BundlerUtil;
+import com.dotcms.publishing.DotBundleException;
+import com.dotcms.publishing.PublisherConfig;
+import com.dotcms.publishing.output.DirectoryBundleOutput;
+import com.dotcms.variant.VariantAPI;
+import com.dotcms.variant.model.Variant;
+import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.datagen.FolderDataGen;
@@ -18,15 +32,19 @@ import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.mock.response.MockHttpStatusResponse;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
+import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import static com.dotmarketing.business.Role.DOTCMS_BACK_END_USER;
 import static com.dotmarketing.business.Role.DOTCMS_FRONT_END_USER;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.portlets.contentlet.business.exporter.ImageFilterExporter;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
+import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
 import com.dotmarketing.portlets.contentlet.model.IndexPolicy;
 import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -36,28 +54,40 @@ import com.liferay.portal.util.WebKeys;
 import com.tngtech.java.junit.dataprovider.DataProvider;
 import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import com.tngtech.java.junit.dataprovider.UseDataProvider;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import javax.imageio.ImageIO;
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
+import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang.RandomStringUtils;
-import java.util.Base64;
 import org.junit.AfterClass;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import org.junit.BeforeClass;
 import org.junit.Ignore;
@@ -65,10 +95,16 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @RunWith(DataProviderRunner.class)
 public class BinaryExporterServletTest {
+
+    /** Name of the session attribute the legacy edit screen used for its uploaded files. */
+    private static final String LEGACY_TEMP_BINARY_LIST_ATTRIBUTE = "tempBinaryImageInodesList";
 
     // Temporary binary png file
     private static class TmpBinaryFile implements Closeable {
@@ -290,10 +326,7 @@ public class BinaryExporterServletTest {
                     + (byIdentifier ? fileAsset.getIdentifier() : fileAsset.getInode())
                     + "/fileAsset/";
             final MockHeaderRequest request = new MockHeaderRequest(mockServletRequest(fileURI));
-            if (AUTH_WITH_CREDENTIALS.equals(authType)) {
-                request.setHeader("Authorization",
-                        "Basic " + Base64.getEncoder().encodeToString(userEmailAndPassword.getBytes()));
-            } else if (AUTH_WITH_TOKEN.equals(authType)) {
+            if (AUTH_WITH_CREDENTIALS.equals(authType) || AUTH_WITH_TOKEN.equals(authType)) {
                 request.setHeader("Authorization",
                         "Bearer " + APILocator.getApiTokenAPI().getJWT(apiToken, user));
             }
@@ -369,6 +402,43 @@ public class BinaryExporterServletTest {
         }
     }
 
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: An authenticated user without READ permission on a file asset requests it
+     * by inode, and the user's session holds that inode under
+     * {@code tempBinaryImageInodesList}.
+     * Expected result: 403 Forbidden. The file is served according to the user's permissions
+     * only, whatever the session holds.
+     */
+    @Test
+    public void requestBinaryFileByInode_authenticatedUserWithoutPermission_returns403()
+            throws DotDataException, DotSecurityException, ServletException, IOException {
+
+        final User frontEndUser = new UserDataGen()
+                .roles(APILocator.getRoleAPI().loadRoleByKey(DOTCMS_FRONT_END_USER))
+                .nextPersisted();
+
+        try (TmpBinaryFile tmpTargetFile = new TmpBinaryFile(false)) {
+
+            final String fileURI = "/contentAsset/raw-data/"
+                    + sharedFileAssetWithPerms.getInode() + "/fileAsset/";
+            final MockHeaderRequest request = new MockHeaderRequest(mockServletRequest(fileURI));
+            request.setAttribute(WebKeys.USER, frontEndUser);
+            request.getSession(true).setAttribute(LEGACY_TEMP_BINARY_LIST_ATTRIBUTE,
+                    new ArrayList<>(List.of(sharedFileAssetWithPerms.getInode())));
+
+            final HttpServletResponse response = mockServletResponse(tmpTargetFile);
+
+            sendRequest(request, response);
+
+            assertEquals(HttpServletResponse.SC_FORBIDDEN, response.getStatus());
+            assertEquals("No file content should be written", 0,
+                    Files.size(tmpTargetFile.getPath()));
+        } finally {
+            UserDataGen.remove(frontEndUser);
+        }
+    }
+
     @Test
     @Ignore("This test is failing because a difference with m1 mac native library")
     public void requestGifFile()
@@ -382,7 +452,7 @@ public class BinaryExporterServletTest {
 
         final String fileURI = "/contentAsset/image/"+fileContentlet.getInode()+"/fileAsset/byInode/true/quality_q/30/resize_w/200";
         final HttpServletRequest request = mockServletRequest(fileURI);
-        request.setAttribute(WebKeys.USER, APILocator.systemUser());
+        request.setAttribute(WebKeys.USER, com.dotcms.datagen.TestUserUtils.getAdminUser());
 
         TmpBinaryFile tmpTargetFile = new TmpBinaryFile(false);
         final HttpServletResponse response = mockServletResponse(tmpTargetFile);
@@ -452,7 +522,7 @@ public class BinaryExporterServletTest {
                 + "/fileAsset/byInode/true/quality_q/75/resize_w/600/quality_q/75/quality_q/75";
         final HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getHeader("user-agent")).thenReturn(userAgent);
-        when(request.getAttribute(WebKeys.USER)).thenReturn(APILocator.systemUser());
+        when(request.getAttribute(WebKeys.USER)).thenReturn(com.dotcms.datagen.TestUserUtils.getAdminUser());
         when(request.getRequestURI()).thenReturn(fileURI);
         when(request.getServletPath()).thenReturn("/contentAsset");
         when(Config.CONTEXT.getMimeType(matches(".*\\.webp")))
@@ -471,6 +541,106 @@ public class BinaryExporterServletTest {
 
         assertEquals(expectedContentType, response.getContentType());
 
+    }
+
+    /** Full generation capacity rejects cache misses across exporters, but not cached or raw reads. */
+    @Test
+    public void busyImageGenerationReturns503() throws Exception {
+        final BinaryExporterServlet first = new BinaryExporterServlet();
+        first.init();
+        final BinaryExporterServlet second = new BinaryExporterServlet();
+        second.init();
+        final String asset = sharedFileAsset.getInode() + "/fileAsset/byInode/true";
+        final String image = "/contentAsset/image/" + asset;
+        final int cachedWidth = 32;
+        final String cached = image + "/resize_w/" + cachedWidth;
+        final String uncached = image + "/resize_w/48";
+
+        final byte[] rendition = captureBinary(first, cached, HttpServletResponse.SC_OK);
+        final BufferedImage rendered = ImageIO.read(new ByteArrayInputStream(rendition));
+        assertEquals(cachedWidth, rendered.getWidth());
+
+        // Reserve all permits without concurrent requests or real image-processing load.
+        final Field field = ImageFilterExporter.class.getDeclaredField("semaphore");
+        field.setAccessible(true);
+        final Semaphore permits = (Semaphore) field.get(first.exportersByPathMapping.get("image"));
+        final int reserved = permits.drainPermits();
+        try {
+            assertEquals("A busy response must not include the original image", 0,
+                    captureBinary(second, uncached, HttpServletResponse.SC_SERVICE_UNAVAILABLE).length);
+            assertArrayEquals(rendition, captureBinary(second, cached, HttpServletResponse.SC_OK));
+            assertArrayEquals(ShortyServletAndTitleImageTest.pngPixel,
+                    captureBinary(second, "/contentAsset/raw-data/" + asset, HttpServletResponse.SC_OK));
+        } finally {
+            permits.release(reserved);
+        }
+    }
+
+    /** Static publishing must fail rather than bundle an empty image on generation overload. */
+    @Test
+    public void busyImageGenerationFailsBundle() throws Exception {
+        final String uri = "/dA/" + sharedFileAsset.getInode() + "/fileAsset/64w";
+        final long language = sharedFileAsset.getLanguageId();
+        final String bundleImage = "live/" + host.getHostname() + "/" + language + uri;
+        final PublisherConfig config = new PublisherConfig();
+        config.setOperation(PublisherConfig.Operation.PUBLISH);
+        final ShortyBundler bundler = new ShortyBundler();
+        bundler.setConfig(config);
+
+        final HTMLPageAsset page = new HTMLPageAsset();
+        page.setInode(UUID.randomUUID().toString());
+        page.setLanguageId(language);
+        final ContentletVersionInfo version = new ContentletVersionInfo();
+        version.setLiveInode(page.getInode());
+        final Identifier identifier = new Identifier();
+        identifier.setHostId(host.getIdentifier());
+        final HTMLPageAsContentWrapper wrapper = new HTMLPageAsContentWrapper();
+        wrapper.setAsset(page);
+        wrapper.setInfo(version);
+        wrapper.setId(identifier);
+
+        final Path bundle = Files.createTempDirectory("busy-image-bundle-");
+        try (DirectoryBundleOutput output = new DirectoryBundleOutput(config, bundle.toFile())) {
+            Files.writeString(bundle.resolve("index"), "<img src=\"" + uri + "\">");
+            final Path metadata = bundle.resolve("index" + HTMLPageAsContentBundler.HTMLPAGE_ASSET_EXTENSION);
+            try (var stream = Files.newOutputStream(metadata)) {
+                BundlerUtil.objectToXML(wrapper, stream);
+            }
+
+            final Field field = ImageFilterExporter.class.getDeclaredField("semaphore");
+            field.setAccessible(true);
+            final Semaphore permits = (Semaphore) field.get(null);
+            final int reserved = permits.drainPermits();
+            try {
+                final DotBundleException failure = assertThrows(DotBundleException.class, () -> {
+                    try {
+                        bundler.generate(output, new BundlerStatus(bundler.getName()));
+                    } finally {
+                        assertFalse("An overloaded image must not leave a bundle entry", output.exists(bundleImage));
+                    }
+                });
+                assertTrue(failure.getMessage(), failure.getMessage().contains(
+                        Integer.toString(HttpServletResponse.SC_SERVICE_UNAVAILABLE)));
+            } finally {
+                permits.release(reserved);
+            }
+        } finally {
+            FileUtils.deleteDirectory(bundle.toFile());
+        }
+    }
+
+    /** Invoke the servlet in-process and capture its status and bytes. */
+    private byte[] captureBinary(final BinaryExporterServlet servlet, final String uri,
+            final int expectedStatus) throws ServletException, IOException {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        final HttpServletResponse response = spy(new MockHttpStatusResponse(
+                new MockHttpCaptureResponse(mock(HttpServletResponse.class), bytes)));
+        servlet.doGet(mockServletRequest(uri), response);
+        assertEquals(expectedStatus, response.getStatus());
+        if (expectedStatus == HttpServletResponse.SC_SERVICE_UNAVAILABLE) {
+            verify(response, never()).sendError(expectedStatus);
+        }
+        return bytes.toByteArray();
     }
 
     public static boolean equalsIgnoreNewlineStyle(String s1, String s2) {
@@ -505,5 +675,150 @@ public class BinaryExporterServletTest {
 
     }
 
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: a published file asset that also has a published version on a named variant, carrying
+     * different bytes, requested by identifier by an anonymous caller who puts the variant name in the URL.
+     * Expected result: the bytes of the default variant are served. The variant name in the URL is the only
+     * thing distinguishing the two requests, so a caller without back-end access must not be able to pick the
+     * version the servlet resolves with it.
+     */
+    @Test
+    public void requestBinaryFile_anonymousUserNamingAVariant_servesTheDefaultVariant()
+            throws Exception {
+
+        final Variant variant = new VariantDataGen().nextPersisted();
+        final Path defaultBytesPath = Files.createTempFile("variant-default-", ".png");
+        final Path variantBytesPath = Files.createTempFile("variant-named-", ".png");
+        Files.write(defaultBytesPath, ShortyServletAndTitleImageTest.pngPixel);
+        // A distinct payload, so the assertion reads which version was served rather than that one exists
+        Files.write(variantBytesPath, concat(ShortyServletAndTitleImageTest.pngPixel,
+                "named-variant".getBytes(StandardCharsets.UTF_8)));
+
+        Contentlet onDefaultVariant = null;
+        try {
+            onDefaultVariant = new FileAssetDataGen(sharedFolder, defaultBytesPath.toFile())
+                    .setPolicy(IndexPolicy.WAIT_FOR).nextPersisted();
+            ContentletDataGen.publish(onDefaultVariant);
+
+            final Contentlet onNamedVariant = ContentletDataGen.createNewVersion(onDefaultVariant,
+                    variant, Map.of(FileAssetAPI.BINARY_FIELD, variantBytesPath.toFile()));
+            ContentletDataGen.publish(onNamedVariant);
+
+            final byte[] served = fetchAsAnonymous(onDefaultVariant.getIdentifier(), variant.name());
+            assertArrayEquals("a caller without back-end access must not be able to choose the version "
+                            + "the servlet resolves by naming a variant in the URL",
+                    ShortyServletAndTitleImageTest.pngPixel, served);
+        } finally {
+            if (onDefaultVariant != null) {
+                ContentletDataGen.destroy(onDefaultVariant);
+            }
+            Files.deleteIfExists(defaultBytesPath);
+            Files.deleteIfExists(variantBytesPath);
+        }
+    }
+
+    /**
+     * Requests a file asset by identifier as an anonymous caller, with the given variant name in the URL,
+     * and returns the bytes the servlet wrote.
+     *
+     * @param identifier the file asset identifier
+     * @param variantName the value of the variantName request parameter
+     * @return the bytes written to the response
+     * @throws Exception if the request fails
+     */
+    private byte[] fetchAsAnonymous(final String identifier, final String variantName)
+            throws Exception {
+        try (TmpBinaryFile captured = new TmpBinaryFile(false)) {
+            final String fileURI = "/contentAsset/raw-data/" + identifier + "/fileAsset/";
+            final HttpServletRequest request = new MockParameterRequest(mockServletRequest(fileURI),
+                    Map.of(VariantAPI.VARIANT_KEY, variantName));
+            final HttpServletResponse response = mockServletResponse(captured);
+
+            // The servlet reads the current variant off the thread-local request, which a filter sets in
+            // production and nothing sets here
+            HttpServletRequestThreadLocal.INSTANCE.setRequest(request);
+            try {
+                sendRequest(request, response);
+            } finally {
+                HttpServletRequestThreadLocal.INSTANCE.setRequest(null);
+            }
+            return Files.readAllBytes(captured.getPath());
+        }
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: the same two published versions, requested by an anonymous caller that names the inode
+     * of the version living on the named variant. An inode names one exact version, so nothing is resolved
+     * here and the request carries no variant name.
+     * Expected result: the request is answered as a miss. The control runs first: the inode of the
+     * default-variant version is served through the very same call, so a failure below is about the variant
+     * and not about inodes being unreachable.
+     */
+    @Test
+    public void requestBinaryFile_anonymousUserNamingTheVariantInode_isAnsweredNotFound()
+            throws Exception {
+
+        final Variant variant = new VariantDataGen().nextPersisted();
+        final Path defaultBytesPath = Files.createTempFile("variant-inode-default-", ".png");
+        final Path variantBytesPath = Files.createTempFile("variant-inode-named-", ".png");
+        Files.write(defaultBytesPath, ShortyServletAndTitleImageTest.pngPixel);
+        Files.write(variantBytesPath, concat(ShortyServletAndTitleImageTest.pngPixel,
+                "named-variant".getBytes(StandardCharsets.UTF_8)));
+
+        Contentlet onDefaultVariant = null;
+        try {
+            onDefaultVariant = new FileAssetDataGen(sharedFolder, defaultBytesPath.toFile())
+                    .setPolicy(IndexPolicy.WAIT_FOR).nextPersisted();
+            ContentletDataGen.publish(onDefaultVariant);
+
+            final Contentlet onNamedVariant = ContentletDataGen.createNewVersion(onDefaultVariant,
+                    variant, Map.of(FileAssetAPI.BINARY_FIELD, variantBytesPath.toFile()));
+            ContentletDataGen.publish(onNamedVariant);
+
+            assertEquals("fixture problem: a version is not served by inode at all, so refusing another "
+                            + "one proves nothing", HttpServletResponse.SC_OK,
+                    fetchByInodeAsAnonymous(onDefaultVariant.getInode()));
+
+            assertEquals("a caller without back-end access must not reach a version on another variant "
+                            + "by naming its inode", HttpServletResponse.SC_NOT_FOUND,
+                    fetchByInodeAsAnonymous(onNamedVariant.getInode()));
+        } finally {
+            if (onDefaultVariant != null) {
+                ContentletDataGen.destroy(onDefaultVariant);
+            }
+            Files.deleteIfExists(defaultBytesPath);
+            Files.deleteIfExists(variantBytesPath);
+        }
+    }
+
+    /**
+     * Requests a file asset by inode as an anonymous caller and returns the status the servlet answered
+     * with.
+     *
+     * @param inode the version's inode
+     * @return the response status
+     * @throws Exception if the request fails
+     */
+    private int fetchByInodeAsAnonymous(final String inode) throws Exception {
+        try (TmpBinaryFile captured = new TmpBinaryFile(false)) {
+            final HttpServletRequest request = mockServletRequest(
+                    "/contentAsset/raw-data/" + inode + "/fileAsset/");
+            final HttpServletResponse response = mockServletResponse(captured);
+            sendRequest(request, response);
+            return response.getStatus();
+        }
+    }
+
+    /**
+     * @return the two arrays joined, used to build a payload that differs from a known one
+     */
+    private static byte[] concat(final byte[] first, final byte[] second) {
+        final byte[] joined = new byte[first.length + second.length];
+        System.arraycopy(first, 0, joined, 0, first.length);
+        System.arraycopy(second, 0, joined, first.length, second.length);
+        return joined;
+    }
 
 }

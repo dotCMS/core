@@ -231,16 +231,26 @@ public class SiteResource implements Serializable {
     }
 
     /**
-     * Return the list of sites paginated
-     * @param httpServletRequest
-     * @param httpServletResponse
-     * @param filterParam
-     * @param showArchived
-     * @param showLive
-     * @param showSystem
-     * @param page
-     * @param perPage
-     * @return
+     * Returns one page of the sites the logged-in user can read. With neither {@code archive} nor
+     * {@code live} set, the page holds live sites only; unpublished (stopped) sites need
+     * {@code archive=false}.
+     *
+     * @param httpServletRequest  the current request, used to authenticate the user
+     * @param httpServletResponse the current response
+     * @param filterParam         part of the site name to match; a trailing {@code *} is ignored,
+     *                            and {@code all} or no value matches every site
+     * @param showArchived        {@code null} returns live sites only, {@code false} returns every
+     *                            site that is not archived (live and unpublished), {@code true}
+     *                            returns archived sites only
+     * @param showLive            {@code true} returns live sites only, {@code false} returns live
+     *                            and unpublished sites (not unpublished alone). With
+     *                            {@code archive=true}, {@code false} returns archived sites and
+     *                            {@code true} returns none
+     * @param showSystem          {@code true} to include the System Host in the results
+     * @param page                the page to return; pages start at 1, and 0 or less is
+     *                            served as page 1
+     * @param perPage             the number of sites per page
+     * @return the paginated list of {@link com.dotmarketing.beans.Host} sites
      */
     @GET
     @JSONP
@@ -249,7 +259,9 @@ public class SiteResource implements Serializable {
     @Operation(operationId = "getSites",
             summary = "List sites with pagination",
             description = "Returns a paginated list of sites that the currently logged-in user has access to. " +
-                    "Supports filtering by name, archived status, live status, and system site inclusion.")
+                    "Supports filtering by name, archived status, live status, and system site inclusion. " +
+                    "Without archive or live, the list holds live sites only; send archive=false to include " +
+                    "unpublished (stopped) sites.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Paginated list of sites retrieved successfully",
                     content = @Content(mediaType = "application/json",
@@ -262,13 +274,17 @@ public class SiteResource implements Serializable {
             @Context final HttpServletResponse httpServletResponse,
             @Parameter(description = "Filter string for site names. Use '*' suffix for wildcard matching, or 'all' to return all sites")
             @QueryParam(PaginationUtil.FILTER)   final String filterParam,
-            @Parameter(description = "Include archived sites in the results")
+            @Parameter(description = "Filters by archive status; it does not add archived sites to the list. " +
+                    "Omitted: live sites only. false: every site that is not archived, live and unpublished " +
+                    "(stopped). true: archived sites only.")
             @QueryParam(SitePaginator.ARCHIVED_PARAMETER_NAME) final Boolean showArchived,
-            @Parameter(description = "Filter to show only live sites")
+            @Parameter(description = "Filters by live status. true: live sites only. false: live and unpublished " +
+                    "(stopped) sites, not unpublished sites alone. With archive=false it behaves the same; " +
+                    "with archive=true, live=false returns archived sites and live=true returns none.")
             @QueryParam(SitePaginator.LIVE_PARAMETER_NAME) final Boolean showLive,
             @Parameter(description = "Include the system site in the results")
             @QueryParam(SitePaginator.SYSTEM_PARAMETER_NAME) final Boolean showSystem,
-            @Parameter(description = "Page number for pagination (zero-based)")
+            @Parameter(description = "Page number for pagination. Pages start at 1; 0 is treated as 1.")
             @QueryParam(PaginationUtil.PAGE) final int page,
             @Parameter(description = "Number of results per page")
             @QueryParam(PaginationUtil.PER_PAGE) final int perPage
@@ -305,11 +321,14 @@ public class SiteResource implements Serializable {
     } // sites.
 
     /**
-     * Switch to a site
-     * @param httpServletRequest
-     * @param httpServletResponse
-     * @param hostId
-     * @return
+     * Switches the user's current site in the session. The user needs READ on the site as a
+     * back-end user; front-end roles (such as anonymous access to a public site) do not count.
+     *
+     * @param httpServletRequest  The HTTP request
+     * @param httpServletResponse The HTTP response
+     * @param hostId              Identifier of the site to switch to
+     * @return 200 when the site was switched, 404 when it does not exist; 403 when the user cannot
+     *         read it
      */
     @PUT
     @Path ("/switch/{id}")
@@ -319,7 +338,8 @@ public class SiteResource implements Serializable {
     @Operation(operationId = "switchSiteById",
             summary = "Switch to a specific site",
             description = "Switches the current user's active site to the specified site. " +
-                    "The 'id' path parameter represents the site identifier (also referred to as 'siteId' or 'hostId' in the API).")
+                    "The 'id' path parameter represents the site identifier (also referred to as 'siteId' or 'hostId' in the API). " +
+                    "The user needs READ permission on the site as a back-end user.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Site switched successfully",
                     content = @Content(mediaType = "application/json",
@@ -348,8 +368,8 @@ public class SiteResource implements Serializable {
 
             if (UtilMethods.isSet(hostId)) {
 
-                // we verified if the host id pass by parameter is one of the user's hosts
-                hostFound = siteHelper.getSite( user, hostId);
+                // the user must be able to read the site as a back-end user
+                hostFound = siteHelper.getSiteNoFrontEndRoles(user, hostId);
 
                 if (hostFound != null) {
                     siteHelper.switchSite(httpServletRequest, hostId);
@@ -406,7 +426,7 @@ public class SiteResource implements Serializable {
           .rejectWhenNoUser(true)
           .init().getUser();
 
-        Logger.debug(this, "Switching to default host for user: " + user.getUserId());
+        Logger.debug(this, () -> "Switching to default host for user: " + user.getUserId());
 
         try {
             final Host host = siteHelper.switchToDefaultHost(request, user);
@@ -638,7 +658,7 @@ public class SiteResource implements Serializable {
                 .requiredPortlet(PortletID.SITES.toString())
                 .init().getUser();
 
-        Logger.debug(this, "Archiving site: " + siteId);
+        Logger.debug(this, () -> "Archiving site: " + siteId);
 
         final PageMode      pageMode      = PageMode.get(httpServletRequest);
         final Host site = pageMode.respectAnonPerms? this.siteHelper.getSite(user, siteId):
@@ -1080,7 +1100,7 @@ public class SiteResource implements Serializable {
             throw new IllegalArgumentException("Invalid site name format");
         }
 
-        Logger.debug(this, "Creating the site: " + newSiteForm);
+        Logger.debug(this, () -> "Creating the site: " + newSiteForm);
         newSite.setHostname(newSiteForm.getSiteName());
         if (UtilMethods.isSet(newSiteForm.getSiteThumbnail())) {
 
@@ -1446,7 +1466,7 @@ public class SiteResource implements Serializable {
             throw new IllegalArgumentException("siteName can not be Null");
         }
 
-        Logger.debug(this, "Updating the site: " + siteIdentifier +
+        Logger.debug(this, () -> "Updating the site: " + siteIdentifier +
                 ", with: " + newSiteForm);
 
         //Property need to update the siteName

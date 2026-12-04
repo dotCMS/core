@@ -17,6 +17,26 @@ when libvips can't do the job.
 | `IMAGE_API_USE_LIBVIPS` | `true` | Use the libvips engine for the image exporter chain. Set to `false` to force the legacy Java2D engine. Even when `true`, the engine only activates if the native libvips library is present. |
 | `IMAGE_API_LIBVIPS_FALLBACK` | `true` | If a libvips op fails (corrupt image, missing delegate), run the legacy filter instead of erroring. |
 
+### Resize, thumbnail, and generation limits (both engines)
+
+| Property | Default | Environment override |
+|----------|---------|----------------------|
+| `image.resize.max.width` | 5,000 px | `DOT_IMAGE_RESIZE_MAX_WIDTH` |
+| `image.resize.max.height` | 5,000 px | `DOT_IMAGE_RESIZE_MAX_HEIGHT` |
+| `image.resize.max.pixels` | 16,000,000 pixels per frame | `DOT_IMAGE_RESIZE_MAX_PIXELS` |
+| `IMAGE_GENERATION_SIMULTANEOUS_REQUESTS` | 10 generations per instance | `DOT_IMAGE_GENERATION_SIMULTANEOUS_REQUESTS` |
+
+Resize, scale, and thumbnail fit oversized outputs proportionally. For thumbnails the
+limit applies to the padded canvas. `IMAGE_MAX_PIXEL_SIZE` (5,000 px by default) remains
+an additional ceiling on both axes. Requests for the same effective size and otherwise
+identical transform settings share a rendition. Older renditions may be regenerated once
+after upgrading.
+
+The generation limit is shared across exporters and is read at startup. At capacity,
+new generations return `503` without queueing; cache hits and original downloads are
+unaffected. In shared-completed storage, a chain that resizes an earlier transform
+may need to regenerate that intermediate on a cold node before it can locate its rendition.
+
 ### Operation-cache tuning (optional)
 
 libvips keeps a global cache of operation *results*. dotCMS already caches finished
@@ -100,11 +120,20 @@ Requires **JDK 23+** (FFM); dotCMS runs on Java 25.
 
 ## Parameter contract
 
-Identical to the legacy engine. Every filter subclasses the legacy `ImageFilter`,
-reusing its cache-file naming, `overwrite()` short-circuit and prefix parsing, so
-URLs like `…/filter=resize,jpeg/resize_w/800/jpeg_q/70` work unchanged. The only
-difference is the pixels (libvips lanczos3 vs jhlabs/TwelveMonkeys) — so cached
-renditions regenerate once when the flag flips.
+Static libvips Resize/Scale inputs are normalised to their displayed EXIF orientation before
+applying size constraints. A 2016×1512 JPEG with orientation 6 is displayed as 1512×2016, so
+`resize_w/500` produces 500×666 rather than stretching it into 500×375. Supplying both width
+and height still forces those exact dimensions. The dimension-query API continues returning
+stored header dimensions, matching the legacy contract.
+
+Parameter names and URL syntax match the legacy engine. Every filter subclasses the legacy
+`ImageFilter`, reusing its cache-file naming, `overwrite()` short-circuit and prefix parsing, so
+URLs like `…/filter=resize,jpeg/resize_w/800/jpeg_q/70` work unchanged. Pixel output differs
+(libvips lanczos3 vs jhlabs/TwelveMonkeys). EXIF-oriented Resize/Scale geometry also differs:
+with `DOT_IMAGE_API_USE_LIBVIPS=false`, or when `IMAGE_API_LIBVIPS_FALLBACK` invokes the legacy
+filter, sizing uses stored dimensions without normalising orientation (500×375 in the example
+above). Cached renditions are not automatically invalidated by this fix; clear affected generated
+renditions and CDN entries before retesting, leaving original assets untouched.
 
 ## Filter coverage
 

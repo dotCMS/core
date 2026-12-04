@@ -261,7 +261,7 @@ public class CacheMetrics implements MeterBinder {
             }
             return 0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get total cache regions: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get total cache regions: " + e.getMessage());
             return 0;
         }
     }
@@ -275,7 +275,7 @@ public class CacheMetrics implements MeterBinder {
             }
             return 0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get total cache providers: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get total cache providers: " + e.getMessage());
             return 0;
         }
     }
@@ -292,7 +292,7 @@ public class CacheMetrics implements MeterBinder {
             }
             return 0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get total cache hits: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get total cache hits: " + e.getMessage());
             return 0;
         }
     }
@@ -309,7 +309,7 @@ public class CacheMetrics implements MeterBinder {
             }
             return 0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get total cache size: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get total cache size: " + e.getMessage());
             return 0;
         }
     }
@@ -337,7 +337,7 @@ public class CacheMetrics implements MeterBinder {
             }
             return 0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate overall hit rate: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to calculate overall hit rate: " + e.getMessage());
             return 0;
         }
     }
@@ -385,16 +385,19 @@ public class CacheMetrics implements MeterBinder {
                 return getStatDoubleValue(stats, CacheStats.REGION_CONFIGURED_SIZE);
             }
         } catch (Exception e) {
-            Logger.debug(this, "Failed to parse configured size from value '" + stats.getStatValue(CacheStats.REGION_CONFIGURED_SIZE) + "': " + e.getMessage());
+            Logger.debug(this, () -> "Failed to parse configured size from value '" + stats.getStatValue(CacheStats.REGION_CONFIGURED_SIZE) + "': " + e.getMessage());
         }
         return 0.0;
     }
     
     /**
-     * Get memory bytes value, handling pretty-formatted values like "1.2 MB"
+     * Returns memory bytes, excluding legacy aliases of cumulative serialized write volume.
      */
     private double getMemoryBytesValue(CacheStats stats) {
         try {
+            if (stats.getStatValue(CacheStats.REGION_BYTES_WRITTEN) != null) {
+                return 0.0;
+            }
             // Try REGION_MEM_TOTAL first, then fall back to REGION_MEM_TOTAL_PRETTY
             String value = stats.getStatValue(CacheStats.REGION_MEM_TOTAL);
             if (!UtilMethods.isSet(value)) {
@@ -407,16 +410,19 @@ public class CacheMetrics implements MeterBinder {
             
             return parsePrettyByteValue(value);
         } catch (Exception e) {
-            Logger.debug(this, "Failed to parse memory bytes value: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to parse memory bytes value: " + e.getMessage());
             return 0.0;
         }
     }
     
     /**
-     * Get memory per object bytes value, handling pretty-formatted values
+     * Returns memory per object, excluding legacy aliases of serialized write averages.
      */
     private double getMemoryPerObjectBytesValue(CacheStats stats) {
         try {
+            if (stats.getStatValue(CacheStats.REGION_AVG_SERIALIZED_SIZE) != null) {
+                return 0.0;
+            }
             String value = stats.getStatValue(CacheStats.REGION_MEM_PER_OBJECT);
             if (!UtilMethods.isSet(value)) {
                 value = stats.getStatValue(CacheStats.REGION_MEM_PER_OBJECT_PRETTY);
@@ -428,7 +434,7 @@ public class CacheMetrics implements MeterBinder {
             
             return parsePrettyByteValue(value);
         } catch (Exception e) {
-            Logger.debug(this, "Failed to parse memory per object bytes value: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to parse memory per object bytes value: " + e.getMessage());
             return 0.0;
         }
     }
@@ -541,10 +547,10 @@ public class CacheMetrics implements MeterBinder {
             return Double.isNaN(result) || Double.isInfinite(result) ? 0.0 : result;
             
         } catch (NumberFormatException e) {
-            Logger.debug(this, "Failed to parse numeric value '" + stats.getStatValue(key) + "' for key '" + key + "': " + e.getMessage());
+            Logger.debug(this, () -> "Failed to parse numeric value '" + stats.getStatValue(key) + "' for key '" + key + "': " + e.getMessage());
             return 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get stat value for key '" + key + "': " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get stat value for key '" + key + "': " + e.getMessage());
             return 0.0;
         }
     }

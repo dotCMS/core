@@ -373,6 +373,11 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
 
   }
 
+  /**
+   * {@inheritDoc}
+   * <p>When the user cannot read the content type, the {@link DotSecurityException} names the user
+   * and the content type by id only, as REST endpoints may return its message to the caller.</p>
+   */
   @Override
   @CloseDBIfOpened
   public ContentType find(final String inodeOrVar) throws DotSecurityException, DotDataException {
@@ -386,9 +391,16 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
       return type;
     }
 
-    throw new DotSecurityException("User " + user + " does not have READ permissions on ContentType " + type);
+    throw new DotSecurityException(String.format("User %s does not have READ permission on content type %s",
+            null == user ? "anonymous" : user.getUserId(), type.id()));
   }
 
+  /**
+   * {@inheritDoc}
+   * <p>
+   * The offset and limit are applied by the query after it sorts every matching type, so a page
+   * follows the requested order across the whole list, and a page past the end is empty.
+   */
   @CloseDBIfOpened
   @Override
   public List<ContentType> find(final List<String> varNames, final String filter, final int offset, final int limit,
@@ -404,10 +416,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
     if (UtilMethods.isSet(filter)) {
       contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, filter.toLowerCase(), offset, limit, orderBy);
     } else if (offset > 0 || limit > 0) {
-      int adjustedLimit = offset + limit;
-      adjustedLimit = Math.min(adjustedLimit, lowercaseVarNames.size());
-      final List<String> varNamesSubList = lowercaseVarNames.subList(offset, adjustedLimit);
-      contentTypeList = this.contentTypeFactory.find(varNamesSubList, null, internalOffset, internalLimit, orderBy);
+      contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, null, offset, limit, orderBy);
     } else {
       contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, null, internalOffset, internalLimit, orderBy);
     }
@@ -650,10 +659,22 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
     }
   }
 
+  /**
+   * Makes the given content type the default one. The user needs EDIT_PERMISSIONS on it in the
+   * permissions stored for the content type, counting front-end roles as this API does.
+   *
+   * @param type the {@link ContentType} to make the default one
+   * @return the content type, now the default one
+   * @throws DotDataException     if the default content type cannot be updated
+   * @throws DotSecurityException if the user has no EDIT_PERMISSIONS on the content type
+   */
   @WrapInTransaction
   @Override
   public ContentType setAsDefault(ContentType type) throws DotDataException, DotSecurityException {
-    perms.checkPermission(type, PermissionLevel.READ, user);
+    if (!perms.doesUserHavePermission((Permissionable) type, PermissionAPI.PERMISSION_EDIT_PERMISSIONS,
+            user, respectFrontendRoles)) {
+      throw new DotSecurityException("User is not allowed to make this content type the default one");
+    }
     return contentTypeFactory.setAsDefault(type);
 
   }
@@ -1148,12 +1169,23 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
         }
       }
     } catch (NotFoundInDbException notThere) {
-      Logger.info(this, "Content type not found with given id: " + contentType.id() + ". Continuing...");
+      Logger.debug(this, "Content type not found with given id: " + contentType.id() + ". Continuing...");
     }
 
     return transactionalSave(newFields, newFieldVariables, contentType);
   }
 
+  /**
+   * Persists the content type with its fields and field variables in one transaction. When the
+   * save changes the type's publish or expire date var, {@link IdentifierDateJob} is scheduled to
+   * copy the new dates onto the identifiers of the type's contentlets. The job is scheduled after
+   * the transaction commits, so it never runs against a save that rolls back or has not committed.
+   *
+   * @param newFields         the fields to save with the type
+   * @param newFieldVariables the field variables to save with the type
+   * @param contentTypeToSave the content type to persist
+   * @return the saved content type
+   */
   @WrapInTransaction
   private ContentType transactionalSave(final List<Field> newFields,
                                         final List<FieldVariable> newFieldVariables,
@@ -1176,11 +1208,16 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
 
     if (oldType != null) {
 
-      final ContentType oldOldType = oldType;
       if (fireUpdateIdentifiers(oldType.expireDateVar(), contentTypeToSave.expireDateVar())
               || fireUpdateIdentifiers(oldType.publishDateVar(),
               contentTypeToSave.publishDateVar())) {
-        IdentifierDateJob.triggerJobImmediately(oldOldType, user);
+        // The job copies the type's publish/expire date vars onto each identifier, so it must get
+        // the saved type: the previous one still has the old (possibly empty) date vars. It runs
+        // on a Quartz thread, so it is scheduled only after this transaction commits; otherwise it
+        // could start before the type and its fields are committed, or act on a save that rolls back.
+        final ContentType typeForDateJob = contentTypeToSave;
+        HibernateUtil.addCommitListener(
+                () -> IdentifierDateJob.triggerJobImmediately(typeForDateJob, user));
       }
       perms.resetPermissionReferences(contentTypeToSave);
     }
@@ -1212,7 +1249,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
 
             fieldAPI.delete(oldField);
           } else {
-            Logger.info(this, "Can't delete Field because is fixed: " + oldField.name() + " with ID: " + oldField.id()
+            Logger.debug(this, "Can't delete Field because is fixed: " + oldField.name() + " with ID: " + oldField.id()
                 + ", from Content Type: " + contentTypeToSave.name());
             varNamesCantDelete.put(oldField.variable(), oldField);
           }
