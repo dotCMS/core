@@ -1084,6 +1084,82 @@ public class SchedulerJobResourceTest {
         }
     }
 
+    /**
+     * Method to test: {@link SchedulerJobResource#createJob}
+     * Given: a job named with the text "null", which Quartz accepts as a name
+     * Expected: the job is created
+     */
+    @Test
+    public void test_createJob_nameNull_shouldBeScheduled() throws Exception {
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form("null", LISTED));
+            assertTrue("the job must be created", exists("null"));
+        } finally {
+            remove("null");
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#updateJob}
+     * Given: an existing job named with the text "null"
+     * Expected: the update is applied
+     */
+    @Test
+    public void test_updateJob_nameNull_shouldSaveTheNewSettings() throws Exception {
+        try {
+            QuartzUtils.scheduleTask(task("null", NEVER, Map.of()));
+
+            resource.updateJob(requestFor(admin), new MockHttpResponse().response(), "null",
+                    SchedulerJobForm.builder().from(form("null", LISTED))
+                            .cronExpression("0 0 2 1 1 ? 2099").build());
+
+            assertEquals("0 0 2 1 1 ? 2099",
+                    ((com.dotmarketing.quartz.CronScheduledTask) saved("null")).getCronExpression());
+        } finally {
+            remove("null");
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#deleteJob}
+     * Given: an existing job named with the text "null"
+     * Expected: the job is deleted
+     */
+    @Test
+    public void test_deleteJob_nameNull_shouldRemoveJob() throws Exception {
+        try {
+            QuartzUtils.scheduleTask(task("null", NEVER, Map.of()));
+
+            resource.deleteJob(requestFor(admin), new MockHttpResponse().response(), "null");
+
+            assertFalse("the job must be deleted", exists("null"));
+        } finally {
+            remove("null");
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#createJob}, {@link SchedulerJobResource#updateJob}
+     * and {@link SchedulerJobResource#deleteJob}
+     * Given: a job name that is blank, which Quartz refuses as a name
+     * Expected: 400 to create, 404 to update and to delete, and nothing is saved
+     */
+    @Test
+    public void test_blankJobName_shouldBeRefused() {
+        for (final String blank : new String[] {"", " ", "   "}) {
+            try {
+                assertStatus(Response.Status.BAD_REQUEST, () -> resource.createJob(requestFor(admin),
+                        new MockHttpResponse().response(), form(blank, LISTED)));
+                assertStatus(Response.Status.NOT_FOUND, () -> resource.updateJob(requestFor(admin),
+                        new MockHttpResponse().response(), blank, form(blank, LISTED)));
+                assertStatus(Response.Status.NOT_FOUND, () -> resource.deleteJob(requestFor(admin),
+                        new MockHttpResponse().response(), blank));
+            } finally {
+                remove(blank);
+            }
+        }
+    }
+
     private static SchedulerJobForm form(final String jobName, final String javaClass) {
         return SchedulerJobForm.builder()
                 .jobName(jobName)

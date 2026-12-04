@@ -65,6 +65,7 @@ import org.quartz.CronTrigger;
 import org.quartz.Job;
 import org.quartz.ObjectAlreadyExistsException;
 import org.quartz.SchedulerException;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * Saves and deletes the jobs people schedule from the Scheduler portlet, in its {@code User Job}
@@ -186,7 +187,7 @@ public class SchedulerJobResource {
         final User user = init(request, response);
         final String jobName = form == null ? null : form.jobName();
         // Quartz names the trigger <name>_trigger, and both names must fit an 80-character column
-        if (!UtilMethods.isSet(jobName) || characters(jobName + "_trigger") > NAME_LIMIT) {
+        if (StringUtils.isBlank(jobName) || characters(jobName + "_trigger") > NAME_LIMIT) {
             throw refused(Response.Status.BAD_REQUEST, user, "message.Scheduler.invalidJobName");
         }
         // An early answer only: the create-only save is what keeps a concurrent create from overwriting
@@ -247,7 +248,7 @@ public class SchedulerJobResource {
 
         final User user = init(request, response);
         // An early answer only: the update-only save is what keeps a concurrent delete from being undone
-        if (!UtilMethods.isSet(jobName) || !exists(jobName, user)) {
+        if (StringUtils.isBlank(jobName) || !exists(jobName, user)) {
             throw refused(Response.Status.NOT_FOUND, user, "message.Scheduler.jobNotFound");
         }
         // A job record without a trigger may have a name too long for the trigger Quartz creates
@@ -303,7 +304,7 @@ public class SchedulerJobResource {
         final User user = init(request, response);
         final String javaClass;
         try {
-            javaClass = UtilMethods.isSet(jobName) ? storedJavaClass(jobName) : null;
+            javaClass = StringUtils.isBlank(jobName) ? null : storedJavaClass(jobName);
         } catch (final DotDataException e) {
             // The cause can carry database details, so it goes to the log and not the response
             Logger.error(SchedulerJobResource.class, "Unable to look up the job " + jobName + " for deletion", e);
