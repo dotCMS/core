@@ -227,16 +227,19 @@ public interface BundleAPI {
 	 * Checks that a user may upload a bundle archive stored under the given id. An upload replaces
 	 * the archive and the audit record of the bundle with that id, so when a bundle with that id
 	 * exists here, listed as a publishing job or not, only its owner or a CMS Administrator may
-	 * (see {@link #checkCanModifyBundle(Bundle, User)}). An id that no bundle on this server uses
-	 * is always accepted, which is how a bundle generated on another server is received, and why
-	 * a user can upload the same received archive again to retry. Call it before anything of the
-	 * upload is written.
+	 * (see {@link #checkCanModifyBundle(Bundle, User)}). A bundle that has no bundle record but
+	 * has an audit record, as an earlier upload leaves, may only be replaced by the user the
+	 * record names as its uploader, which is why that user can upload the same archive again to
+	 * retry, or by a CMS Administrator. An id with neither is always accepted, which is how a
+	 * bundle generated on another server is received. Call it before anything of the upload is
+	 * written.
 	 *
 	 * @param bundleId the id the uploaded archive would be stored under
 	 * @param user     {@link User} uploading
-	 * @throws DotDataException     when the bundle or the user's roles cannot be read
-	 * @throws DotSecurityException when the id belongs to a bundle the user neither owns nor may
-	 *                              change as a CMS Administrator
+	 * @throws DotDataException     when the bundle, its audit record or the user's roles cannot
+	 *                              be read
+	 * @throws DotSecurityException when the id belongs to a bundle the user neither owns, nor
+	 *                              uploaded, nor may change as a CMS Administrator
 	 */
 	void checkCanUploadBundle(String bundleId, User user) throws DotDataException, DotSecurityException;
 

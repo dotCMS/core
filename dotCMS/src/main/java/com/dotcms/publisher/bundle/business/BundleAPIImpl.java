@@ -242,7 +242,46 @@ public class BundleAPIImpl implements BundleAPI {
 		final Bundle existing = bundleFactory.getBundleById(bundleId);
 		if (null != existing) {
 			checkCanModifyBundle(existing, user);
+			return;
 		}
+		// no bundle record: the id may still belong to an earlier upload, which leaves an audit
+		// record whose endpoints are keyed by the id of the user who uploaded it
+		final PublishAuditStatus audit = getAuditStatusOf(bundleId);
+		if (null != audit && !userAPI.isCMSAdmin(user) && !isRecordedUploader(audit, user)) {
+			final String message = "User: " + (null == user ? null : user.getUserId())
+					+ " is not an admin or the user who uploaded the bundle " + bundleId;
+			SecurityLogger.logInfo(this.getClass(), message);
+			throw new DotSecurityException(message);
+		}
+	}
+
+	/**
+	 * Reads the audit record of a bundle.
+	 *
+	 * @param bundleId identifier of the bundle
+	 * @return the audit record, or {@code null} if the bundle has none
+	 * @throws DotDataException when the record cannot be read
+	 */
+	private PublishAuditStatus getAuditStatusOf(final String bundleId) throws DotDataException {
+		try {
+			return publishAuditAPI.getPublishAuditStatus(bundleId);
+		} catch (final DotPublisherException e) {
+			throw new DotDataException(e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Tells whether the stored audit record of a bundle names the user as the one who uploaded
+	 * it. An upload records the uploader's id as the key of the record's endpoints, so that is
+	 * what is read here, never anything sent with the request.
+	 *
+	 * @param audit the stored audit record of the bundle
+	 * @param user  the user to look for
+	 * @return {@code true} if the record's endpoints include the user's id
+	 */
+	private boolean isRecordedUploader(final PublishAuditStatus audit, final User user) {
+		return null != user && null != audit.getStatusPojo()
+				&& audit.getStatusPojo().getEndpointsMap().containsKey(user.getUserId());
 	}
 
 	// no mark as a wrap in transaction, it is one trax per bundle to delete.

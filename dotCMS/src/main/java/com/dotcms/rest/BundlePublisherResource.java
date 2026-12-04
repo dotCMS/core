@@ -10,6 +10,7 @@ import com.dotcms.publisher.business.PublishAuditStatus.Status;
 import com.dotcms.publisher.business.PublisherQueueJob;
 import com.dotcms.publisher.pusher.AuthCredentialPushPublishUtil;
 import com.dotcms.publisher.receiver.BundleOrigin;
+import com.dotcms.publisher.receiver.BundlePublisher;
 import com.dotcms.repackage.org.apache.commons.httpclient.HttpStatus;
 import com.dotcms.util.EnterpriseFeature;
 import com.dotcms.util.PathContainmentUtil;
@@ -154,8 +155,8 @@ public class BundlePublisherResource {
 		try (InputStream bundleStream = request.getInputStream()) {
 
 			final String bundlePath         = ConfigUtils.getBundlePath()+ File.separator + MY_TEMP;
-			final String bundleFolder       = PathContainmentUtil
-					.plainSegmentBeforeSuffix(fileName, BUNDLE_EXTENSION)
+			final String bundleFolder       = BundlePublisher
+					.bundleIdOf(fileName)
 					.orElseThrow(() -> new DotRuntimeException(
 							"Bundle file name is not a valid plain file name: " + fileName));
 			final PublishAuditStatus status = PublishAuditAPI.getInstance().updateAuditTable(
@@ -201,17 +202,16 @@ public class BundlePublisherResource {
 	}
 
 	/**
-	 * Checks that the file name sent with a bundle can be used as it is: a single plain file name
-	 * that ends in {@code .tar.gz}, has something before that extension which is itself a plain
-	 * segment (so it can be used on its own as the bundle identifier), and resolves to a file
-	 * located directly inside the bundles directory.
+	 * Checks that the file name sent with a bundle can be used as it is: a name the importer
+	 * accepts (see {@link BundlePublisher#bundleIdOf(String)}), which resolves to a file located
+	 * directly inside the bundles directory.
 	 *
 	 * @param fileName The file name received in the request.
 	 *
 	 * @return {@code true} if the file name is acceptable, {@code false} otherwise.
 	 */
 	private boolean isValidBundleFileName(final String fileName) {
-		if (PathContainmentUtil.plainSegmentBeforeSuffix(fileName, BUNDLE_EXTENSION).isEmpty()) {
+		if (BundlePublisher.bundleIdOf(fileName).isEmpty()) {
 			return false;
 		}
 		final File bundlesDir = new File(ConfigUtils.getBundlePath());
