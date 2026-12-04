@@ -520,8 +520,9 @@ drifting rows" parameter: the readiness count gap is a net difference (`MISSING 
   whole call, so it holds a read lock on `contentlet_version_info`, `identifier` and
   `dist_reindex_journal` until the call ends. A concurrent `ALTER TABLE` on one of them (e.g. a startup
   task on another node during a rolling upgrade) waits, and later reads and writes of that table queue
-  behind it — content saves included — for at most the per-call deadline (FR-037: 10 s by default, never
-  more than 30 s). Only operations that need the table exclusively (`ALTER TABLE`, `DROP`, `TRUNCATE`,
+  behind it — content saves included — for at most the per-call deadline plus one statement limit
+  (FR-037: about 15 s with the defaults, never more than 60 s, since the deadline is capped at 30 s and the
+  statement limit at the deadline). Only operations that need the table exclusively (`ALTER TABLE`, `DROP`, `TRUNCATE`,
   `VACUUM FULL`, a non-concurrent `REINDEX`) conflict with drift's reads; ordinary reads and writes never
   wait on it. Accepted and to be
   documented in the migration guide; the alternative (short per-step transactions under a session-level

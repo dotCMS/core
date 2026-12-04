@@ -892,13 +892,24 @@ or after it and skips the index-to-database half entirely, because an `EXTRA` do
 `version_ts`. A filter never makes a step read more: the database window is still 1000 keys, filtered
 in memory, so a filter that matches little only means more calls.
 
-**It cannot hurt the instance.** The endpoint only reads. One call runs at a time across the
+**What it costs the instance.** The endpoint only reads. One call runs at a time across the
 cluster: a node-local permit turns away a concurrent call on the node before it takes a connection,
 and `pg_try_advisory_xact_lock(38752, 1)` inside one `READ ONLY` transaction turns away a call on any
 other node. Both answer 429. The transaction shows as `application_name = 'dotcms-index-drift'` in
 `pg_stat_activity` and the lock disappears with it. Every call is bounded by the three
 `INDEX_DRIFT_*` limits in [Configuration](#configuration); OpenSearch searches read no `_source` and
 carry `cancel_after_time_interval`; only the orphan count (a `size: 0` search) tracks total hits.
+
+**It can hold up schema maintenance.** The call's transaction keeps a read lock on
+`contentlet_version_info`, `identifier` and `dist_reindex_journal` until the call ends. Ordinary
+reads and writes never wait on it, but an operation that needs one of those tables exclusively —
+`ALTER TABLE`, `DROP`, `TRUNCATE`, `VACUUM FULL`, a non-concurrent `REINDEX` — waits for the call,
+and every later read and write of that table, content saves included, queues behind that operation
+while it waits. The wait is at most the deadline plus one statement limit: about 15 s with the
+defaults (`INDEX_DRIFT_DEADLINE_MILLIS` 10 s, `INDEX_DRIFT_STATEMENT_TIMEOUT_MILLIS` 5 s) and at most
+60 s at the ceilings (the deadline never exceeds 30 s and the statement limit never exceeds the
+deadline). Do not run the report during a rolling upgrade or schema maintenance: a startup task on
+another node that alters one of these tables is exactly the operation that would wait.
 
 | Status | When |
 |---|---|
