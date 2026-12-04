@@ -197,3 +197,4 @@ Release-25.07.10 LTS
 191. https://github.com/dotCMS/private-issues/issues/1047 : Legacy content editor writes the content title and content type name unencoded into a JavaScript string (edit_contentlet.jsp) #38464 #1047
 192. https://github.com/dotCMS/private-issues/issues/1121 : GET /api/v1/page/search: an unescaped path value lets any logged-in user add size, from and aggregations to the index request #38658 #1121
 193. https://github.com/dotCMS/private-issues/issues/904 : DWR FieldVariableAjax / FieldAPIImpl: any back-end user can read, create, overwrite and delete field variables of any content type field (6.3 Medium) #38558 #904
+194. https://github.com/dotCMS/private-issues/issues/908 : Struts DirectorAction: container and link unlock subcommands run as the system user with no permission check (5.4 Medium) #38559 #908

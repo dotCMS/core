@@ -24,7 +24,8 @@ import org.junit.platform.suite.api.Suite;
     com.dotmarketing.portlets.links.action.PublishLinksActionIT.class,
     com.dotmarketing.portal.struts.PublishWebAssetActionIT.class,
     com.dotcms.rendering.velocity.viewtools.DotCMSMacroWebAPIGalleryTest.class,
-    com.dotcms.rest.api.v1.contenttype.FieldVariableResourceDeleteTest.class
+    com.dotcms.rest.api.v1.contenttype.FieldVariableResourceDeleteTest.class,
+    com.dotmarketing.portlets.links.action.EditLinkActionTest.class
 })
 public class Junit5Suite1 {
 
