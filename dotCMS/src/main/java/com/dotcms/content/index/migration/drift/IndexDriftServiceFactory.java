@@ -49,7 +49,7 @@ public final class IndexDriftServiceFactory {
         return new IndexDriftService(
                 MigrationPhase::current,
                 slot -> activeOsIndex(slots, slot),
-                name -> indexExists(client, name),
+                index::exists,
                 () -> fullReindexInProgress(
                         () -> APILocator.getContentletIndexAPI().isInFullReindex(),
                         e -> Logger.warnAndDebug(IndexDriftServiceFactory.class,
@@ -72,21 +72,6 @@ public final class IndexDriftServiceFactory {
         }
         final SlotPointers pointers = slot == DriftSlot.LIVE ? lookup.live() : lookup.working();
         return Optional.ofNullable(pointers.os());
-    }
-
-    /**
-     * Whether the index exists. A failure to ask is not an answer: it fails the call instead of being
-     * read as "missing", which would report the whole slot as drifting.
-     */
-    private static boolean indexExists(final OpenSearchClient client, final String name) {
-        try {
-            return client.indices().exists(e -> e.index(name)).value();
-        } catch (Exception e) {
-            Logger.warn(IndexDriftServiceFactory.class,
-                    "Could not check whether " + name + " exists: " + e.getMessage(), e);
-            throw new DriftException(DriftException.Kind.UNAVAILABLE,
-                    "OpenSearch could not be reached; try again later.", e);
-        }
     }
 
     /**

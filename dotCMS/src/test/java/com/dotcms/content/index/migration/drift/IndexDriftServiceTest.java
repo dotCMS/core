@@ -303,6 +303,31 @@ class IndexDriftServiceTest {
         assertTrue(e.getMessage().contains("400"), e.getMessage());
     }
 
+    /**
+     * The existence check runs after the call's budget has started, so it gets a cancel interval
+     * bounded by the deadline instead of holding the guard's transaction for the client's socket
+     * timeout.
+     */
+    @Test
+    void existenceCheck_runsInsideTheBudget() {
+        final DriftBudget budget = new DriftBudget(clock);
+        final List<Duration> cancels = new ArrayList<>();
+        final IndexDriftService service = new IndexDriftService(() -> phase, slot -> activeIndex,
+                name -> {
+                    cancels.add(budget.osCancel());
+                    return true;
+                },
+                () -> fullReindex, pageStep, reverseStep, annotator, PASS_THROUGH, clock, budget);
+        when(pageStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 1000))
+                .thenReturn(new DriftPageStep.Iteration(List.of(), dbKey("z"), true));
+        when(reverseStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 1000))
+                .thenReturn(new DriftReverseStep.Iteration(List.of(), null, true));
+
+        service.run(request(1000, null, DriftFilters.NONE));
+
+        assertEquals(List.of(LIMITS.osCancel()), cancels);
+    }
+
     /** Resuming a reverse cursor whose orphans are done does not report them again. */
     @Test
     void reverseCursor_orphansDone_notRepeated() {

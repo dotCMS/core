@@ -158,8 +158,16 @@ public class IndexDriftService {
                     "The migration has not started, so there is no OpenSearch index to compare.");
         }
         return guard.run(limits -> {
-            final DriftCursor start = startingPoint(request, resume);
-            return walk(request, current, start, budget.start(limits));
+            // The budget starts before the index is resolved, so the existence check is bounded too.
+            final Instant deadline = budget.start(limits);
+            final DriftCursor start;
+            try {
+                start = startingPoint(request, resume);
+            } catch (DriftDeadlineReached e) {
+                throw new DriftException(Kind.UNAVAILABLE,
+                        "The time limit was reached before the walk could start; try again.");
+            }
+            return walk(request, current, start, deadline);
         });
     }
 
@@ -216,7 +224,6 @@ public class IndexDriftService {
                         // EXTRA documents have no version timestamp, so 'since' ends the walk here.
                         complete = filters.hasSince();
                     }
-                    budget.progressMade();
                 } else if (filters.hasSince()) {
                     complete = true;
                 } else {
@@ -241,7 +248,6 @@ public class IndexDriftService {
                         orphanRows = orphans.rows().size();
                         orphanTotal = orphans.total();
                         orphansDone = true;
-                        budget.progressMade();
                     }
                     if (rows.size() < request.limit()) {
                         final DriftReverseStep.Iteration it = reverseStep.next(slot, osIndex, os,
@@ -250,7 +256,6 @@ public class IndexDriftService {
                         rows.addAll(annotated);
                         os = it.resumeAfter();
                         complete = it.exhausted();
-                        budget.progressMade();
                     }
                 }
             } catch (DriftDeadlineReached e) {

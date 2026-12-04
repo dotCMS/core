@@ -8,18 +8,18 @@ import java.time.Instant;
  * The time budget of one drift call, consulted before every statement and every OpenSearch request so
  * that no new work starts once the deadline has passed.
  *
- * <p>Until the call has finished one step it is never stopped: every call moves the walk forward, and
- * its overrun is bounded by one statement limit or one OpenSearch cancel interval. After that, work
- * asked for past the deadline is refused with {@link DriftDeadlineReached}, and each OpenSearch request
- * gets a cancel interval strictly shorter than the time left. A request whose interval would be too
- * short for a search to finish is refused as well, since OpenSearch would only cancel it.</p>
+ * <p>From the first request of the call, work asked for past the deadline is refused with
+ * {@link DriftDeadlineReached}, and each OpenSearch request gets a cancel interval strictly shorter
+ * than the time left. A request whose interval would be too short for a search to finish is refused as
+ * well, since OpenSearch would only cancel it. The call's transaction, and the table read locks it
+ * holds, therefore end at most one statement limit after the deadline. A call refused before it
+ * finished a step returns no rows and its unchanged cursor; following the cursor retries it.</p>
  */
 public class DriftBudget {
 
     private final Clock clock;
     private DriftLimits limits;
     private Instant deadline;
-    private boolean progress;
 
     /**
      * Creates the budget of one call.
@@ -39,22 +39,16 @@ public class DriftBudget {
     public Instant start(final DriftLimits limits) {
         this.limits = limits;
         this.deadline = clock.instant().plus(limits.deadline());
-        this.progress = false;
         return deadline;
-    }
-
-    /** Records that a step finished, so from now on the deadline is enforced before new work. */
-    public void progressMade() {
-        progress = true;
     }
 
     /**
      * Called before a statement or a request.
      *
-     * @throws DriftDeadlineReached when the deadline has passed and the call has made progress
+     * @throws DriftDeadlineReached when the deadline has passed
      */
     public void beforeWork() {
-        if (progress && deadline != null && !clock.instant().isBefore(deadline)) {
+        if (deadline != null && !clock.instant().isBefore(deadline)) {
             throw new DriftDeadlineReached();
         }
     }
@@ -63,15 +57,11 @@ public class DriftBudget {
      * The cancel interval for the next OpenSearch request.
      *
      * @return the interval
-     * @throws DriftDeadlineReached when the call has made progress and the interval that fits in the
-     *                              time left is shorter than {@link DriftLimits#minUsefulOsCancel()}
+     * @throws DriftDeadlineReached when the deadline has passed, or the interval that fits in the time
+     *                              left is shorter than {@link DriftLimits#minUsefulOsCancel()}
      */
     public Duration osCancel() {
         beforeWork();
-        if (!progress) {
-            // The first step always runs; its overrun is bounded by one cancel interval.
-            return limits.osCancel();
-        }
         final Duration left = Duration.between(clock.instant(), deadline);
         if (left.minus(DriftLimits.OS_CANCEL_MARGIN).compareTo(limits.minUsefulOsCancel()) < 0) {
             // No interval both fits and lets the search run: refuse rather than send one that

@@ -57,4 +57,12 @@ public interface DriftIndex {
      * @return up to {@code size} of them
      */
     List<Orphan> orphans(String index, DriftFilters filters, int size);
+
+    /**
+     * Whether the physical index exists, asked within the call's time budget.
+     *
+     * @param index the physical index
+     * @return true when OpenSearch has it
+     */
+    boolean exists(String index);
 }

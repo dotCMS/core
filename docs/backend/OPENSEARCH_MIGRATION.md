@@ -26,7 +26,7 @@ with every diagnostic off.
 | `OS_MIGRATION_INDEX_VISIBILITY_ROLE_KEY` | `os_migration_qa` | Role key required — **in addition to** CMS admin — to read the [migration-readiness endpoint](#migration-readiness-endpoint-pre-phase-change-advisory) and the [index drift endpoint](#index-drift-endpoint-which-documents-differ). Anyone without it gets a 403. |
 | `INDEX_DRIFT_DEADLINE_MILLIS` | `10000` | Time budget of one [index drift](#index-drift-endpoint-which-documents-differ) call. Never above `30000`; shortened to one second under PostgreSQL's `idle_in_transaction_session_timeout` when that is set. |
 | `INDEX_DRIFT_STATEMENT_TIMEOUT_MILLIS` | `5000` | Most one drift SQL statement may run (`statement_timeout` for the call's transaction). Never above the deadline. |
-| `INDEX_DRIFT_OS_CANCEL_MILLIS` | `5000` | After how long OpenSearch cancels a drift search on its side (`cancel_after_time_interval`). Kept one second under `OS_SOCKET_TIMEOUT` and never above the time the call has left; once the call has made progress, a search that would get less than 1 s (or this value, when shorter) is not sent and the call stops on its deadline instead. |
+| `INDEX_DRIFT_OS_CANCEL_MILLIS` | `5000` | After how long OpenSearch cancels a drift search on its side (`cancel_after_time_interval`). Kept one second under `OS_SOCKET_TIMEOUT` and never above the time the call has left, from the call's first request (the index existence check included); a search that would get less than 1 s (or this value, when shorter) is not sent and the call stops on its deadline instead. |
 | `SITE_SEARCH_CRAWL_MIN_CONTENT_INDEXED_PERCENT` | `0` (off) | Opt-in diagnostic: warns when a Site Search crawl is about to read a materially incomplete content index. Set to the percentage below which you want the warning — `95` is the intended value. Costs a sequential scan of `contentlet_version_info` plus six engine round-trips **per crawl** while enabled, so turn it on to investigate and back off afterwards. See [the crawl warning](#site-search-mirror-reconciliation-write-path--self-heal-on-crawl). |
 
 Connection settings for the OpenSearch client itself (endpoints, timeouts, retries) are separate and
@@ -884,7 +884,10 @@ the physical index; if the slot points to another index (a reindex switched it),
 answers 409 and the walk must restart. No cursor in the response means the walk is complete.
 `stoppedOnDeadline: true` means the call ran out of time and returned what it had; keep following
 the cursor. A call can stop up to about a second before its deadline: a search that could not finish
-in the time left is not sent, since OpenSearch would only cancel it.
+in the time left is not sent, since OpenSearch would only cancel it. The deadline holds from the
+call's first request, so a call can also come back with no rows and the same cursor; following it
+retries the same step. If that keeps happening, one step does not fit in the deadline: raise
+`INDEX_DRIFT_DEADLINE_MILLIS`.
 
 **Filters.** `contentType` keeps database rows of that type and index documents whose own
 `contenttype` matches (an `EXTRA` document has no database row to ask). `since` keeps rows changed at

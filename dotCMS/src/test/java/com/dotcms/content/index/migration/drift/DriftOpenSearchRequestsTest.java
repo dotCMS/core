@@ -52,6 +52,17 @@ class DriftOpenSearchRequestsTest {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * The existence check is a cheap {@code _search} that matches nothing: it carries the call's
+     * cancel interval like every other drift request, and a missing index answers it with an error.
+     */
+    @Test
+    void existsProbe_shape() {
+        final SearchRequest request = DriftOpenSearchRequests.existsProbe(INDEX, CANCEL);
+        assertCheap(request, 0);
+        assertTrue(request.query().isMatchNone(), "the probe matches no document");
+    }
+
     /** The page step's lookup asks for exactly the given ids and only their indexed inode. */
     @Test
     void idsLookup_shape() {

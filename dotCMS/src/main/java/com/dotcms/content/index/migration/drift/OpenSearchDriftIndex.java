@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.SearchResponse;
 import org.opensearch.client.opensearch.core.search.Hit;
@@ -27,6 +28,9 @@ import org.opensearch.client.opensearch.core.search.Hit;
  */
 public class OpenSearchDriftIndex implements DriftIndex {
 
+    /** The error type OpenSearch answers a search on a missing index with. */
+    private static final String INDEX_NOT_FOUND = "index_not_found_exception";
+
     private final OpenSearchClient client;
     private final Supplier<Duration> cancelAfter;
 
@@ -40,6 +44,37 @@ public class OpenSearchDriftIndex implements DriftIndex {
     public OpenSearchDriftIndex(final OpenSearchClient client, final Supplier<Duration> cancelAfter) {
         this.client = client;
         this.cancelAfter = cancelAfter;
+    }
+
+    /**
+     * Whether the index exists, asked with a {@code _search} that carries the call's cancel interval.
+     * Only {@code index_not_found_exception} means "does not exist"; any other failure fails the call,
+     * since reading it as a missing index would report the whole slot as drifting.
+     *
+     * @param index the physical index
+     * @return true when OpenSearch has it
+     */
+    @Override
+    public boolean exists(final String index) {
+        final SearchRequest request = DriftOpenSearchRequests.existsProbe(index, cancelAfter.get());
+        final SearchResponse<Void> response;
+        try {
+            response = client.search(request, Void.class);
+        } catch (OpenSearchException e) {
+            if (isIndexNotFound(e)) {
+                return false;
+            }
+            throw unavailable(e);
+        } catch (Exception e) {
+            throw unavailable(e);
+        }
+        DriftOpenSearchRequests.checkComplete(Boolean.TRUE.equals(response.timedOut()),
+                response.shards().failed());
+        return true;
+    }
+
+    private static boolean isIndexNotFound(final OpenSearchException e) {
+        return e.error() != null && INDEX_NOT_FOUND.equals(e.error().type());
     }
 
     @Override

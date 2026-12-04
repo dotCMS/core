@@ -97,6 +97,21 @@ public final class DriftOpenSearchRequests {
     }
 
     /**
+     * Asks whether the index exists: a {@code _search} that matches nothing, so it is as cheap and as
+     * cancellable as every other drift request.
+     *
+     * @param index       the physical index
+     * @param cancelAfter how long OpenSearch may run the search before cancelling it
+     * @return the request
+     */
+    public static SearchRequest existsProbe(final String index, final Duration cancelAfter) {
+        // A missing index answers index_not_found; an existing one answers instantly with no hits.
+        return cheapSearch(index, 0, cancelAfter)
+                .query(Query.of(q -> q.matchNone(m -> m)))
+                .build();
+    }
+
+    /**
      * Reads documents without {@code identifier_dotraw}.
      *
      * @param index       the physical index
