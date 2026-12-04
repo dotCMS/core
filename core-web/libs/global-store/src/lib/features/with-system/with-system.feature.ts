@@ -8,7 +8,7 @@ import {
     withState
 } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, Observable, of, pipe, race, timer } from 'rxjs';
+import { EMPTY, Observable, of, pipe } from 'rxjs';
 
 import { computed, inject } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
@@ -18,13 +18,6 @@ import { catchError, filter, map, startWith, switchMap, take, tap } from 'rxjs/o
 import { DotMessageService, DotSystemConfigService } from '@dotcms/data-access';
 import { Auth, LoginService } from '@dotcms/dotcms-js';
 import { DotSystemConfig } from '@dotcms/dotcms-models';
-
-/**
- * How long the first render waits for configuration and translations together, counted from when
- * the configuration request is sent. Past it the UI renders with whatever messages are installed
- * and the user menu re-translates itself when the bundle arrives (#37993).
- */
-export const SESSION_READY_TIMEOUT_MS = 2500;
 
 /**
  * State interface for the System feature.
@@ -41,8 +34,6 @@ export interface SystemState {
     systemConfig: DotSystemConfig | null;
     /** Errors permit authenticated entry with available labels and are retried on navigation. */
     _sessionStatus: 'idle' | 'loading' | 'ready' | 'error';
-    /** Epoch ms after which navigation stops waiting for the current load; null when not loading. */
-    _sessionDeadline: number | null;
 }
 
 /**
@@ -50,8 +41,7 @@ export interface SystemState {
  */
 const initialSystemState: SystemState = {
     systemConfig: null,
-    _sessionStatus: 'idle',
-    _sessionDeadline: null
+    _sessionStatus: 'idle'
 };
 
 /**
@@ -87,11 +77,7 @@ export function withSystem() {
                                 auth?.loginAsUser?.userId || auth?.user?.userId || null
                             );
                             if (!auth?.user) {
-                                patchState(store, {
-                                    systemConfig: null,
-                                    _sessionStatus: 'idle',
-                                    _sessionDeadline: null
-                                });
+                                patchState(store, { systemConfig: null, _sessionStatus: 'idle' });
 
                                 return EMPTY;
                             }
@@ -101,10 +87,7 @@ export function withSystem() {
                                 loginService.currentUserLanguageId ||
                                 auth.sessionLanguageId ||
                                 'default';
-                            patchState(store, {
-                                _sessionStatus: 'loading',
-                                _sessionDeadline: Date.now() + SESSION_READY_TIMEOUT_MS
-                            });
+                            patchState(store, { _sessionStatus: 'loading' });
 
                             return systemConfigService.getSystemConfig().pipe(
                                 take(1),
@@ -149,64 +132,28 @@ export function withSystem() {
         ),
         withMethods((store, loginService = inject(LoginService)) => {
             const status$ = toObservable(store._sessionStatus);
-            // One console warning per load, however many guards hit the same timeout.
-            let warnedDeadline: number | null = null;
-            const isSettled = () =>
-                store._sessionStatus() === 'ready' || store._sessionStatus() === 'error';
 
             return {
                 /** Refreshes configuration and the versioned translations for the current session. */
                 loadSystemConfig(): void {
                     store._loadSession(loginService.auth);
                 },
-                /**
-                 * Waits for post-login loading, retrying a previous failure on later navigation.
-                 * Stops waiting {@link SESSION_READY_TIMEOUT_MS} after the configuration request was
-                 * sent, so a slow translations request cannot hold the UI on an empty screen; the
-                 * load keeps running and installs the bundle when it arrives.
-                 */
+                /** Waits for post-login loading, retrying a previous failure on later navigation. */
                 waitForSessionReady(): Observable<void> {
                     if (store._sessionStatus() === 'idle' || store._sessionStatus() === 'error') {
                         store._loadSession(loginService.auth);
                     }
 
-                    const settled$ = status$.pipe(
+                    return status$.pipe(
                         // Check current state: toObservable may still replay readiness from the previous session.
-                        filter(isSettled),
+                        filter(
+                            () =>
+                                store._sessionStatus() === 'ready' ||
+                                store._sessionStatus() === 'error'
+                        ),
                         take(1),
                         map(() => void 0)
                     );
-                    const deadline = store._sessionDeadline();
-                    if (store._sessionStatus() !== 'loading' || deadline === null) {
-                        return settled$;
-                    }
-
-                    // Always emits once: race() also passes on a completion, so a timeout branch
-                    // that completed without a value would hand the guard an empty observable.
-                    const timeoutAt = (at: number): Observable<void> => {
-                        const remaining = at - Date.now();
-
-                        return (remaining > 0 ? timer(remaining) : of(0)).pipe(
-                            switchMap(() => {
-                                const current = store._sessionDeadline();
-                                // A newer load restarted the clock: wait for its deadline instead.
-                                if (!isSettled() && current !== null && current !== at) {
-                                    return timeoutAt(current);
-                                }
-
-                                if (!isSettled() && warnedDeadline !== at) {
-                                    warnedDeadline = at;
-                                    console.warn(
-                                        `Translations not available within ${SESSION_READY_TIMEOUT_MS} ms; rendering with available messages.`
-                                    );
-                                }
-
-                                return of(void 0);
-                            })
-                        );
-                    };
-
-                    return race(settled$, timeoutAt(deadline)).pipe(take(1));
                 }
             };
         }),
