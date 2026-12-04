@@ -9,17 +9,16 @@ import {
     SpectatorHost,
     SpyObject
 } from '@openng/spectator/vitest';
-import { MockComponent } from 'ng-mocks';
 import { NEVER, Observable, of, Subject } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, signal } from '@angular/core';
-import { fakeAsync, tick } from '@angular/core/testing';
+import { Component, output, signal } from '@angular/core';
+import { fakeAsync, MetadataOverride, tick } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { ConfirmationService, ConfirmEventType, MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialog } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -57,7 +56,6 @@ import {
 
 import { DotEditContentLayoutComponent } from './dot-edit-content.layout.component';
 
-import { FormValues } from '../../models/dot-edit-content-form.interface';
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import {
@@ -76,12 +74,6 @@ import { DotEditContentFormComponent } from '../dot-edit-content-form/dot-edit-c
 import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-edit-content-sidebar.component';
 
 const MOCK_LANGUAGES = [{ id: 1, isoCode: 'en-us', defaultLanguage: false }] as DotLanguage[];
-
-const MOCK_FORM_VALUES: FormValues = {
-    title: 'Test Title',
-    content: 'Test Content',
-    language: 'en-us'
-};
 
 // Controllable trail for the host mock. A real signal so the component's
 // `$relatedNavItems` computed reacts when it changes.
@@ -107,6 +99,29 @@ const mockEditContentHost = {
     goToCrumb: vi.fn()
 };
 
+/**
+ * Stand-ins for the form and the sidebar. Hand-written instead of ng-mocks' `MockComponent`:
+ * mocking a standalone component makes ng-mocks stub its whole import tree for the TestBed,
+ * PrimeNG's ConfirmDialog included, and the layout's unsaved-changes prompt is tested through the
+ * real one (#38858 defect 2).
+ */
+@Component({ selector: 'dot-edit-content-form', template: '' })
+class FormStubComponent {}
+
+@Component({ selector: 'dot-edit-content-sidebar', template: '' })
+class SidebarStubComponent {
+    readonly workflowActionFired = output<DotCMSWorkflowAction>();
+}
+
+/** Swaps the real form and sidebar for the stubs above in every layout factory below. */
+const CHILD_STUBS_OVERRIDE: [typeof DotEditContentLayoutComponent, MetadataOverride<Component>] = [
+    DotEditContentLayoutComponent,
+    {
+        remove: { imports: [DotEditContentFormComponent, DotEditContentSidebarComponent] },
+        add: { imports: [FormStubComponent, SidebarStubComponent] }
+    }
+];
+
 describe('EditContentLayoutComponent', () => {
     let spectator: Spectator<DotEditContentLayoutComponent>;
 
@@ -118,13 +133,8 @@ describe('EditContentLayoutComponent', () => {
 
     const createComponent = createComponentFactory({
         component: DotEditContentLayoutComponent,
-        imports: [
-            MessageModule,
-            ButtonModule,
-            MockComponent(DotEditContentFormComponent),
-            MockComponent(DotEditContentSidebarComponent),
-            DotMessagePipe
-        ],
+        imports: [MessageModule, ButtonModule, DotMessagePipe],
+        overrideComponents: [CHILD_STUBS_OVERRIDE],
         componentProviders: [
             DotEditContentStore,
             mockProvider(DotWorkflowsActionsService),
@@ -378,16 +388,6 @@ describe('EditContentLayoutComponent', () => {
     });
 
     describe('Component Methods', () => {
-        describe('onFormChange()', () => {
-            it('should call store.onFormChange with provided form values', () => {
-                const onFormChangeSpy = vi.spyOn(store, 'onFormChange');
-
-                spectator.component.onFormChange(MOCK_FORM_VALUES);
-
-                expect(onFormChangeSpy).toHaveBeenCalledWith(MOCK_FORM_VALUES);
-            });
-        });
-
         describe('onWorkflowActionFired()', () => {
             it('should delegate to the form with params built from the store', () => {
                 const fireWorkflowActionSpy = vi.fn();
@@ -451,24 +451,39 @@ describe('EditContentLayoutComponent', () => {
         });
     });
 
+    // #38858: dirty is read from the store's value-based form state, never from the FormGroup.
     describe('Unsaved Changes Support', () => {
-        it('should return false from hasUnsavedChanges when the form ref is undefined', () => {
-            // No content has been initialized, so the inner form viewChild is empty.
+        beforeEach(() => {
+            store.initFormState({ title: 'saved' }, 'id-1');
+        });
+
+        it('should have no unsaved changes when the values match the baseline', () => {
             expect(spectator.component.hasUnsavedChanges()).toBe(false);
         });
 
-        it('should return true from hasUnsavedChanges when the form is dirty', () => {
-            const fakeForm = { dirty: true, markAsPristine: vi.fn() };
+        it('should ignore the FormGroup dirty flag that load-time writes set', () => {
             vi.spyOn(spectator.component, '$editContentForm').mockReturnValue({
-                form: fakeForm
+                form: { dirty: true }
             } as unknown as DotEditContentFormComponent);
+
+            expect(spectator.component.hasUnsavedChanges()).toBe(false);
+        });
+
+        it('should have unsaved changes when an edited field differs from the baseline', () => {
+            store.markFieldEdited('title');
+            store.onFormChange({ title: 'edited' });
 
             expect(spectator.component.hasUnsavedChanges()).toBe(true);
         });
 
-        it('should not crash markFormPristine when the form ref is undefined', () => {
-            // No content has been initialized, so the inner form viewChild is empty.
-            expect(() => spectator.component.markFormPristine()).not.toThrow();
+        it('should make the current values the saved ones on markFormPristine', () => {
+            store.markFieldEdited('title');
+            store.onFormChange({ title: 'edited' });
+
+            spectator.component.markFormPristine();
+
+            expect(spectator.component.hasUnsavedChanges()).toBe(false);
+            expect(store.form().baseline).toEqual({ title: 'edited' });
         });
     });
 
@@ -1114,13 +1129,8 @@ describe('EditContentLayoutComponent - In-place (dialog) host', () => {
 
     const createComponent = createComponentFactory({
         component: DotEditContentLayoutComponent,
-        imports: [
-            MessageModule,
-            ButtonModule,
-            MockComponent(DotEditContentFormComponent),
-            MockComponent(DotEditContentSidebarComponent),
-            DotMessagePipe
-        ],
+        imports: [MessageModule, ButtonModule, DotMessagePipe],
+        overrideComponents: [CHILD_STUBS_OVERRIDE],
         componentProviders: [
             DotEditContentStore,
             mockProvider(DotWorkflowsActionsService),
@@ -1335,13 +1345,8 @@ describe('EditContentLayoutComponent - navigation override from an ancestor', ()
     const createHost = createHostFactory({
         component: DotEditContentLayoutComponent,
         host: OpenerComponent,
-        imports: [
-            MessageModule,
-            ButtonModule,
-            MockComponent(DotEditContentFormComponent),
-            MockComponent(DotEditContentSidebarComponent),
-            DotMessagePipe
-        ],
+        imports: [MessageModule, ButtonModule, DotMessagePipe],
+        overrideComponents: [CHILD_STUBS_OVERRIDE],
         componentProviders: [
             DotEditContentStore,
             mockProvider(DotWorkflowsActionsService),
@@ -1470,13 +1475,8 @@ describe.each([
 
         const createComponent = createComponentFactory({
             component: DotEditContentLayoutComponent,
-            imports: [
-                MessageModule,
-                ButtonModule,
-                MockComponent(DotEditContentFormComponent),
-                MockComponent(DotEditContentSidebarComponent),
-                DotMessagePipe
-            ],
+            imports: [MessageModule, ButtonModule, DotMessagePipe],
+            overrideComponents: [CHILD_STUBS_OVERRIDE],
             componentProviders: [
                 DotEditContentStore,
                 mockProvider(DotWorkflowsActionsService),

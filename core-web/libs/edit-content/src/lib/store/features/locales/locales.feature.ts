@@ -335,7 +335,8 @@ export function withLocales() {
                                             initialContentletState: 'copy',
                                             isManualTranslation: copyType === 'manual',
                                             error: null,
-                                            formValues: null,
+                                            // A new translation starts on the first tab (#38858).
+                                            activeTab: 0,
                                             translationSourceInode,
                                             contentlet:
                                                 copyType === 'populate'

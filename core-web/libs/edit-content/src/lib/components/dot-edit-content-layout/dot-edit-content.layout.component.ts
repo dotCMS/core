@@ -30,7 +30,6 @@ import {
 import { ComponentStatus, DotCMSWorkflowAction, DotContentletDepths } from '@dotcms/dotcms-models';
 import { DotCollapseBreadcrumbComponent, DotMessagePipe } from '@dotcms/ui';
 
-import { FormValues } from '../../models/dot-edit-content-form.interface';
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import {
     EDIT_CONTENT_HOST,
@@ -277,13 +276,17 @@ export class DotEditContentLayoutComponent {
                 return;
             }
 
-            this.markFormPristine();
+            // Untracked: marking the form saved reads and writes the store's form state, which
+            // must not become a dependency of this effect.
+            untracked(() => {
+                this.markFormPristine();
 
-            // Report the save to the host: full-screen ignores it (URL is the
-            // source of truth), the dialog forwards it to whoever opened it.
-            this.#host.reportSaved(success);
+                // Report the save to the host: full-screen ignores it (URL is the
+                // source of truth), the dialog forwards it to whoever opened it.
+                this.#host.reportSaved(success);
 
-            this.$store.clearWorkflowActionSuccess();
+                this.$store.clearWorkflowActionSuccess();
+            });
         });
     }
 
@@ -394,12 +397,22 @@ export class DotEditContentLayoutComponent {
         }
     }
 
+    /**
+     * Whether the form holds values that differ from the saved ones. Read from the store, which
+     * decides dirty by value, never from the FormGroup's `dirty` flag (load-time writes set it).
+     *
+     * @returns True when the author has unsaved edits
+     */
     hasUnsavedChanges(): boolean {
-        return this.$editContentForm()?.form?.dirty ?? false;
+        return this.$store.isFormDirty();
     }
 
+    /**
+     * Makes the form's current values the saved ones: after a save lands, or when the author
+     * chooses "Discard changes".
+     */
     markFormPristine(): void {
-        this.$editContentForm()?.form?.markAsPristine();
+        this.$store.markFormSaved();
     }
 
     /**
@@ -415,9 +428,8 @@ export class DotEditContentLayoutComponent {
      */
     confirmClose(onProceed: () => void): void {
         // While the content is still loading/saving the form is disabled, so the user cannot have
-        // edited anything — close without prompting. (Async field CVAs that transiently mark the
-        // form dirty during load are already handled by the form's `#userTouched` gate, which keeps
-        // it pristine until a real interaction.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
+        // edited anything — close without prompting. (Load-time writes from async field CVAs never
+        // make the form dirty: the store adopts them as the baseline.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
         // which also waits on the sidebar and would leave a window where the form is visible and
         // editable but the guard is still bypassed, discarding a real edit silently.
         if (
@@ -474,15 +486,6 @@ export class DotEditContentLayoutComponent {
             languageId: currentLocale ? currentLocale.id.toString() : '',
             identifier: this.$store.currentIdentifier()
         });
-    }
-
-    /**
-     * Handles form value changes and updates the store.
-     *
-     * @param value - The updated form values
-     */
-    onFormChange(value: FormValues) {
-        this.$store.onFormChange(value);
     }
 
     /**

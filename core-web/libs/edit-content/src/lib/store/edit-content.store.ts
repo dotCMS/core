@@ -39,7 +39,7 @@ import { withWorkflowSelection } from './features/workflow/workflow-selection.fe
 import { withWorkflow } from './features/workflow/workflow.feature';
 
 import { CurrentContentActionsWithScheme } from '../models/dot-edit-content-field.type';
-import { FormValues } from '../models/dot-edit-content-form.interface';
+import { EditContentFormState } from '../models/dot-edit-content-form.interface';
 import {
     Activity,
     DotContentletState,
@@ -142,18 +142,18 @@ export interface EditContentState {
      * answered, so an unchecked lock is never mistaken for a denied one (see `isReadOnly`).
      */
     canLock: boolean | null;
-    lockSwitchLabel: string;
 
     // Form state
-    formValues: FormValues;
+    /** Values, saved baseline and edited fields of the form; the source of truth for dirty. */
+    form: EditContentFormState;
     /**
      * Whether the author has tried to save or publish at least once.
      *
      * Required-field errors are gated on this rather than on the control's `touched` flag, so
      * tabbing through an empty required field no longer turns it red before the author has
-     * attempted anything. One-way: once a save has been attempted, later errors surface
-     * immediately, which is the intent — the editor has moved from "being filled in" to
-     * "being corrected".
+     * attempted anything. One-way for the item: once a save has been attempted, later errors
+     * surface immediately, which is the intent — the editor has moved from "being filled in" to
+     * "being corrected". Reset only when the form is built for another item (`initFormState`).
      *
      * Deliberately not a form-wide status: after one field is fixed the form can still be
      * invalid because of another, yet the fixed field must clear on its own.
@@ -301,13 +301,11 @@ export const initialRootState: EditContentState = {
     },
 
     // Lock state
-    lockError: null,
     lockStatus: ComponentStatus.IDLE,
     canLock: null,
-    lockSwitchLabel: 'edit.content.unlocked',
 
     // Form state
-    formValues: {},
+    form: { values: {}, baseline: {}, editedFields: {}, itemKey: null },
     hasAttemptedSubmit: false,
 
     // Locales state

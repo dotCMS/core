@@ -103,6 +103,7 @@
                                                 [contentType]="contentType"
                                                 [contentlet]="contentlet"
                                                 [field]="field"
+                                                [attr.data-field-variable]="field.variable"
                                                 [class.hidden]="hiddenFields[field.variable]"
                                                 (disabledWYSIWYGChange)="
                                                     onDisabledWYSIWYGChange($event)

@@ -1,33 +1,154 @@
-import { patchState, signalStoreFeature, type, withMethods } from '@ngrx/signals';
+import { patchState, signalStoreFeature, type, withComputed, withMethods } from '@ngrx/signals';
+
+import { computed } from '@angular/core';
 
 import { FormValues } from '../../../models/dot-edit-content-form.interface';
 import { EditContentState } from '../../edit-content.store';
 
-export interface FormState {
-    formValues: FormValues;
+/**
+ * Deep equality for form values: primitives, dates (by time), arrays and plain objects.
+ * Form values are compared by value so a CVA re-emitting the same content is not a change.
+ *
+ * @param a First value
+ * @param b Second value
+ * @returns True when both values hold the same content
+ */
+export function areFormValuesEqual(a: unknown, b: unknown): boolean {
+    if (Object.is(a, b)) {
+        return true;
+    }
+
+    if (a instanceof Date || b instanceof Date) {
+        return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
+    }
+
+    if (Array.isArray(a) || Array.isArray(b)) {
+        return (
+            Array.isArray(a) &&
+            Array.isArray(b) &&
+            a.length === b.length &&
+            a.every((item, index) => areFormValuesEqual(item, b[index]))
+        );
+    }
+
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+        const aRecord = a as Record<string, unknown>;
+        const bRecord = b as Record<string, unknown>;
+        const keys = new Set([...Object.keys(aRecord), ...Object.keys(bRecord)]);
+
+        return [...keys].every((key) => areFormValuesEqual(aRecord[key], bRecord[key]));
+    }
+
+    return false;
 }
 
 /**
- * Feature that handles the form's state.
+ * Feature that owns the form's state: the values the form holds, the values that count as saved
+ * (the baseline) and the fields the author has really edited. Dirty is decided from these values,
+ * never from the FormGroup's `dirty` flag, which load-time writes (async CVAs, the custom-field
+ * bridge) set without any edit.
  *
  * @returns {SignalStoreFeature} The feature object.
  */
 export function withForm() {
     return signalStoreFeature(
         { state: type<EditContentState>() },
+        withComputed(({ form }) => ({
+            /**
+             * True when any field's current value differs from its baseline.
+             */
+            isFormDirty: computed((): boolean => {
+                const { values, baseline } = form();
+                const keys = new Set([...Object.keys(values), ...Object.keys(baseline)]);
+
+                return [...keys].some((key) => !areFormValuesEqual(values[key], baseline[key]));
+            })
+        })),
         withMethods((store) => ({
             /**
-             * Handles the form change event and stores the form values.
+             * Starts the form state from the values the form was just built or re-applied with:
+             * they are both the current values and the baseline, and no field is edited.
              *
-             * @param {FormValues} formValues
+             * `hasAttemptedSubmit` is reset when the form is for another item (a different
+             * identifier, or new content) and kept when the same item is rebuilt (after a save).
+             *
+             * @param {FormValues} values The processed values of the built form
+             * @param {string | null} itemKey Identifier of the item, `null` for new content
              * @memberof withForm
              */
-            onFormChange: (formValues: FormValues) => {
-                patchState(store, { formValues });
+            initFormState: (values: FormValues, itemKey: string | null): void => {
+                const isSameItem = itemKey !== null && itemKey === store.form().itemKey;
+
+                patchState(store, {
+                    form: { values, baseline: values, editedFields: {}, itemKey },
+                    ...(isSameItem ? {} : { hasAttemptedSubmit: false })
+                });
+            },
+            /**
+             * Records that the author interacted with a field, so its later value changes are
+             * edits instead of load-time writes.
+             *
+             * @param {string} variable The field's variable
+             * @memberof withForm
+             */
+            markFieldEdited: (variable: string): void => {
+                const form = store.form();
+                if (form.editedFields[variable]) {
+                    return;
+                }
+
+                patchState(store, {
+                    form: { ...form, editedFields: { ...form.editedFields, [variable]: true } }
+                });
+            },
+            /**
+             * Takes the form's new values. A changed field the author has edited only updates the
+             * current value, so the form becomes dirty. A changed field nobody edited is a load-time
+             * write (an async CVA, a custom field script, a relationship or site load), however late
+             * it lands: it updates the baseline too, so it never makes the form dirty.
+             *
+             * @param {FormValues} values The processed form values
+             * @param {boolean} isUserEvent True when the change happens while a user event is being
+             * handled (a custom field script writing to another field); every changed field then
+             * counts as edited
+             * @memberof withForm
+             */
+            onFormChange: (values: FormValues, isUserEvent = false): void => {
+                const form = store.form();
+                const baseline = { ...form.baseline };
+                const editedFields = { ...form.editedFields };
+
+                for (const key of Object.keys(values)) {
+                    if (areFormValuesEqual(values[key], form.values[key])) {
+                        continue;
+                    }
+
+                    if (isUserEvent) {
+                        editedFields[key] = true;
+                    }
+
+                    if (!editedFields[key]) {
+                        baseline[key] = values[key];
+                    }
+                }
+
+                patchState(store, { form: { ...form, values, baseline, editedFields } });
+            },
+            /**
+             * Makes the current values the saved ones: after a save lands, or when the author
+             * discards the changes.
+             *
+             * @memberof withForm
+             */
+            markFormSaved: (): void => {
+                const form = store.form();
+
+                patchState(store, { form: { ...form, baseline: form.values, editedFields: {} } });
             },
             /**
              * Records that a save or publish has been attempted, which is what allows required
-             * errors to surface. One-way — nothing resets it while the editor is open.
+             * errors to surface. Reset only when the form is built for another item (see
+             * `initFormState`).
              *
              * @memberof withForm
              */
