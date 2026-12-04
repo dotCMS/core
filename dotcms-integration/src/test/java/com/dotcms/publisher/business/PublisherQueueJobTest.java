@@ -44,6 +44,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.mockito.Mockito;
@@ -1376,6 +1377,161 @@ public class PublisherQueueJobTest {
             }
             mixed.cleanUp();
         }
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} audit-status pass for a bundle that has sat in a
+     * pending receiver status for longer than {@code PUBLISHER_QUEUE_STALLED_TIMEOUT_MINUTES}
+     * (issue #38109).
+     * <p>
+     * Given scenario: the bundle is in {@link Status#RECEIVED_BUNDLE},
+     * {@link Status#PUBLISHING_BUNDLE} or {@link Status#WAITING_FOR_PUBLISHING}, its
+     * {@code status_updated} is older than the timeout and its receiver cannot be reached, so the
+     * status never changes and {@code numTries} never moves.
+     * <p>
+     * Expected result: the bundle is finalized as {@link Status#FAILED_TO_PUBLISH}, taken out of
+     * the {@code publishing_queue} and can be retried.
+     */
+    @Test
+    public void test_stalledBundle_pastTimeout_isFailedAndRetryable() throws Exception {
+        for (final Status stalled : List.of(Status.RECEIVED_BUNDLE, Status.PUBLISHING_BUNDLE,
+                Status.WAITING_FOR_PUBLISHING)) {
+            runStalledBundle(stalled, 10, "1", bundle -> {
+                assertEquals("A bundle stalled in " + stalled + " must be finalized",
+                        Status.FAILED_TO_PUBLISH, statusOf(bundle.getId()));
+                assertFalse("The finalized bundle leaves the publishing queue",
+                        isBundleQueued(bundle.getId()));
+                assertTrue("The finalized bundle can be retried",
+                        com.dotcms.publishing.BundlerUtil.isRetryable(statusOf(bundle.getId())));
+            });
+        }
+    }
+
+    /**
+     * Method to test: same pass as above, for a bundle still inside the timeout.
+     * <p>
+     * Expected result: the bundle keeps its pending status; a slow install is not failed early.
+     */
+    @Test
+    public void test_stalledBundle_insideTimeout_isLeftAlone() throws Exception {
+        runStalledBundle(Status.WAITING_FOR_PUBLISHING, 1, "120", bundle -> assertEquals(
+                Status.WAITING_FOR_PUBLISHING, statusOf(bundle.getId())));
+    }
+
+    /**
+     * Method to test: same pass as above with the timeout set to {@code 0}.
+     * <p>
+     * Expected result: the safety net is off, so even a very old bundle is left alone.
+     */
+    @Test
+    public void test_stalledBundle_timeoutDisabled_isLeftAlone() throws Exception {
+        runStalledBundle(Status.WAITING_FOR_PUBLISHING, 100_000, "0", bundle -> assertEquals(
+                Status.WAITING_FOR_PUBLISHING, statusOf(bundle.getId())));
+    }
+
+    /**
+     * Method to test: {@link PublisherQueueJob} status calculation for an endpoint whose audit is
+     * {@link Status#RECEIVED_BUNDLE} (the receiver restarted while installing, issue #38109).
+     * <p>
+     * Expected result: the endpoint counts as still publishing, instead of falling into the
+     * "keep waiting" branch that rewrote {@link Status#WAITING_FOR_PUBLISHING} on every pass.
+     */
+    @Test
+    public void test_status_receivedBundleEndpoint_countsAsPublishing() throws Exception {
+        assertStatusForOneStaticEndpoint(Status.RECEIVED_BUNDLE, Status.PUBLISHING_BUNDLE);
+    }
+
+    /**
+     * Method to test: {@link PublishAuditAPI#updatePublishAuditStatus(String, Status, PublishAuditHistory)}
+     * and the stalled-bundle clock (issue #38109).
+     * <p>
+     * Given scenario: a bundle whose audit is 10 minutes old and still bundling or sending, so it is not
+     * yet in a receiver-pending status.
+     * <p>
+     * Expected result: the clock restarts when the bundle enters {@link Status#WAITING_FOR_PUBLISHING},
+     * so time spent bundling or sending is not counted against the receiver. It does not restart when
+     * the bundle moves between pending statuses, otherwise a receiver flipping between them would never
+     * time out. The audit's {@code create_date} is not touched.
+     */
+    @Test
+    public void test_stalledClock_startsWhenBundleEntersPendingStatus() throws Exception {
+        final User user = TestUserUtils.getAdminUser();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), Status.BUNDLE_SENT_SUCCESSFULLY));
+            final PublishAuditAPI auditAPI = APILocator.getPublishAuditAPI();
+            final PublishAuditHistory history = auditAPI.getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            final Date created = auditAPI.getPublishAuditStatus(bundle.getId()).getCreateDate();
+            backdateStatusUpdated(bundle, 10);
+
+            auditAPI.updatePublishAuditStatus(bundle.getId(), Status.WAITING_FOR_PUBLISHING, history);
+            final long enteredPending = auditAPI.getPublishAuditStatus(bundle.getId()).getStatusUpdated().getTime();
+            assertTrue("Entering a pending status restarts the clock",
+                    System.currentTimeMillis() - enteredPending < TimeUnit.MINUTES.toMillis(1));
+            assertEquals("The creation date is left alone", created.getTime(),
+                    auditAPI.getPublishAuditStatus(bundle.getId()).getCreateDate().getTime());
+
+            backdateStatusUpdated(bundle, 10);
+            auditAPI.updatePublishAuditStatus(bundle.getId(), Status.PUBLISHING_BUNDLE, history);
+            final long stillPending = auditAPI.getPublishAuditStatus(bundle.getId()).getStatusUpdated().getTime();
+            assertTrue("Moving between pending statuses keeps the clock running",
+                    System.currentTimeMillis() - stillPending >= TimeUnit.MINUTES.toMillis(9));
+        } finally {
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    private void backdateStatusUpdated(final Bundle bundle, final int ageMinutes) throws Exception {
+        new DotConnect().setSQL("update publishing_queue_audit set status_updated = ? where bundle_id = ?")
+                .addParam(new Date(System.currentTimeMillis() - ageMinutes * 60_000L))
+                .addParam(bundle.getId()).loadResult();
+    }
+
+    /**
+     * Seeds a bundle with one unreachable endpoint in the given pending status, makes its
+     * {@code status_updated} the given number of minutes old, runs one audit pass with the stalled
+     * timeout set to {@code timeoutMinutes}, and hands the bundle to the assertions.
+     */
+    private void runStalledBundle(final Status status, final int ageMinutes, final String timeoutMinutes,
+            final ThrowingConsumer<Bundle> assertions) throws Exception {
+        final String timeoutKey = "PUBLISHER_QUEUE_STALLED_TIMEOUT_MINUTES";
+        final String previous = Config.getStringProperty(timeoutKey, null);
+        final User user = TestUserUtils.getAdminUser();
+        final Environment environment = PublisherTestUtil.createEnvironment(user, true);
+        // createEndpoint points at 127.0.0.1:999, which refuses the connection.
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        final Bundle bundle = PublisherTestUtil.createBundle("bundle-" + System.nanoTime(), user, environment);
+        try {
+            Config.setProperty(timeoutKey, timeoutMinutes);
+            seedAudit(bundle, environment, Map.of(endpoint.getId(), status));
+            final PublishAuditHistory history =
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus(bundle.getId()).getStatusPojo();
+            APILocator.getPublishAuditAPI().updatePublishAuditStatus(bundle.getId(), status, history);
+            new DotConnect().setSQL("update publishing_queue_audit set status_updated = ? where bundle_id = ?")
+                    .addParam(new Date(System.currentTimeMillis() - ageMinutes * 60_000L))
+                    .addParam(bundle.getId()).loadResult();
+            PublisherAPI.getInstance().publishBundleAssets(bundle.getId(), new Date());
+
+            invokeUpdateAuditStatus(PublisherAPI.getInstance().getQueueBundleIdsToProcess());
+
+            assertions.accept(bundle);
+        } finally {
+            if (previous == null) {
+                Config.setProperty(timeoutKey, null);
+            } else {
+                Config.setProperty(timeoutKey, previous);
+            }
+            cleanUpAudit(bundle);
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingConsumer<T> {
+        void accept(T value) throws Exception;
     }
 
     private void assertStatusForTwoStaticEndpoints(final Status first, final Status second,

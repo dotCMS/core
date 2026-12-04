@@ -42,6 +42,14 @@ public class PublishAuditAPIImpl extends PublishAuditAPI {
 			"WHERE status = ? or status = ? or status = ? or status = ? or status = ? or status = ?";
 	private static final String INSERT_PUBLISHING_QUEUE_AUDIT ="insert into publishing_queue_audit(bundle_id, status, status_pojo, status_updated, create_date) values(?,?,?,?,?)";
 	private static final String UPDATE_STATUS_STATUSPOJO_BY_BUNDLEID ="update publishing_queue_audit set status = ?, status_pojo = ?  where bundle_id = ? ";
+	/**
+	 * Same as {@link #UPDATE_STATUS_STATUSPOJO_BY_BUNDLEID}, and it also stamps {@code status_updated} when the
+	 * bundle comes from a status that is not receiver-pending (the three codes bound to the {@code in (?,?,?)}).
+	 * Moving between pending statuses leaves the stamp as it was.
+	 */
+	private static final String UPDATE_STATUS_STATUSPOJO_AND_PENDING_SINCE_BY_BUNDLEID = "update publishing_queue_audit " +
+			"set status = ?, status_pojo = ?, " +
+			"status_updated = case when status in (?,?,?) then status_updated else ? end where bundle_id = ? ";
 	private static final String UPDATE_ALL_BY_BUNDLEID ="update publishing_queue_audit set status = ?, status_pojo = ?, create_date = ?, status_updated = ? where bundle_id = ? ";
 	private static final String DELETE_BY_BUNDLEID ="delete from publishing_queue_audit where bundle_id = ? ";
 	private static final String SELECT_ALL_BY_BUNDLEID = "select * from publishing_queue_audit where bundle_id = ? ";
@@ -133,8 +141,12 @@ public class PublishAuditAPIImpl extends PublishAuditAPI {
 		try{
 			local = HibernateUtil.startLocalTransactionIfNeeded();
 			DotConnect dc = new DotConnect();
+            // Entering a receiver-pending status starts the clock of the stalled-bundle timeout (#38109)
+            final boolean startsPending = !updateDates && isReceiverPending(newStatus);
             if ( updateDates ) {
                 dc.setSQL(UPDATE_ALL_BY_BUNDLEID);
+            } else if ( startsPending ) {
+                dc.setSQL(UPDATE_STATUS_STATUSPOJO_AND_PENDING_SINCE_BY_BUNDLEID);
             } else {
                 dc.setSQL(UPDATE_STATUS_STATUSPOJO_BY_BUNDLEID);
             }
@@ -147,6 +159,11 @@ public class PublishAuditAPIImpl extends PublishAuditAPI {
 			}
             if ( updateDates ) {
                 dc.addParam( new Date() );
+                dc.addParam( new Date() );
+            } else if ( startsPending ) {
+                dc.addParam(Status.RECEIVED_BUNDLE.getCode());
+                dc.addParam(Status.PUBLISHING_BUNDLE.getCode());
+                dc.addParam(Status.WAITING_FOR_PUBLISHING.getCode());
                 dc.addParam( new Date() );
             }
 
@@ -526,6 +543,19 @@ public class PublishAuditAPIImpl extends PublishAuditAPI {
 			dc.setSQL(selectWithoutFilter);
 		}
 		return dc;
+	}
+
+	/**
+	 * Tells whether the status is one a receiver keeps a bundle in while it installs it:
+	 * {@link Status#RECEIVED_BUNDLE}, {@link Status#PUBLISHING_BUNDLE} or
+	 * {@link Status#WAITING_FOR_PUBLISHING}.
+	 *
+	 * @param status the status to check
+	 * @return {@code true} if it is one of the three receiver-pending statuses
+	 */
+	private static boolean isReceiverPending(final Status status) {
+		return status == Status.RECEIVED_BUNDLE || status == Status.PUBLISHING_BUNDLE
+				|| status == Status.WAITING_FOR_PUBLISHING;
 	}
 
 	@Override
