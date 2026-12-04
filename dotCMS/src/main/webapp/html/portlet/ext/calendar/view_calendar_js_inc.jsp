@@ -410,7 +410,7 @@
 			handleAs: 'json',
 			load: function (data) {
 				var tags = (data && data.entity) ? data.entity : [];
-				var seen = {};
+				var seen = Object.create(null);
 				var unique = [];
 				for (var i = 0; i < tags.length; i++) {
 					if (!seen[tags[i].label]) {
