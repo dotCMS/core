@@ -37,6 +37,44 @@ import {
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
+/** Status of a request that never got an answer: blocked, offline, aborted or timed out. */
+const NO_RESPONSE_STATUS = 0;
+
+/**
+ * Tells the author a workflow action failed. Drops the "processing" spinner toast and hands the
+ * error to {@link DotHttpErrorManagerService}, which shows the server's answer. A request that
+ * never reached the server has no answer and the manager shows nothing for it, so this says the
+ * changes were not applied (#38858 QA-4.2).
+ *
+ * @param error The failed request.
+ * @param services The services that show the messages.
+ */
+function showFailedAction(
+    error: HttpErrorResponse,
+    {
+        messageService,
+        dotHttpErrorManagerService,
+        dotMessageService
+    }: {
+        messageService: MessageService;
+        dotHttpErrorManagerService: DotHttpErrorManagerService;
+        dotMessageService: DotMessageService;
+    }
+): void {
+    messageService.clear();
+    dotHttpErrorManagerService.handle(error);
+
+    if (error.status === NO_RESPONSE_STATUS) {
+        messageService.add({
+            severity: 'error',
+            // Stays until dismissed or the next action, like the error dialog for a server answer.
+            sticky: true,
+            summary: dotMessageService.get('edit.content.error.workflow.unreachable.title'),
+            detail: dotMessageService.get('edit.content.error.workflow.unreachable.message')
+        });
+    }
+}
+
 /**
  * Signal store feature that manages the workflow component state in the edit content sidebar
  * Handles loading states, error handling, and workflow status for the current contentlet
@@ -47,13 +85,6 @@ export function withWorkflow() {
     return signalStoreFeature(
         { state: type<EditContentState>() },
         withComputed((store) => ({
-            /**
-             * Computed property that determines if the workflow component is in a loading state
-             *
-             * @returns {boolean} True if the workflow component is in a loading state, false otherwise
-             */
-            isLoadingWorkflow: computed(() => store.workflow().status === ComponentStatus.LOADING),
-
             /**
              * Computed property that determines if the allowed workflow actions are being
              * re-fetched (e.g. after a lock/unlock toggle), so the UI can disable them while
@@ -212,7 +243,8 @@ export function withWorkflow() {
                  * it updates the store with the new contentlet and actions and asks the
                  * host to navigate to the saved content (the host decides how: router
                  * navigation full-screen, in-place/no-op in a dialog).
-                 * In case of an error, it updates the state with an error message.
+                 * In case of an error, it sets the state back to LOADED with an error message
+                 * (which makes the form editable again) and clears the "processing" toast.
                  * Every action fires in the experiment variant the editor was opened on, when
                  * there is one (#38303).
                  *
@@ -279,11 +311,18 @@ export function withWorkflow() {
                                             host.leaveDeletedContent(currentContentlet.contentType);
                                         },
                                         error: (error: HttpErrorResponse) => {
+                                            // LOADED makes the form editable again
+                                            // (isFormEditable); the content is unchanged, so
+                                            // the author's edits stay in the form.
                                             patchState(store, {
                                                 state: ComponentStatus.LOADED,
                                                 error: 'Error firing workflow action'
                                             });
-                                            dotHttpErrorManagerService.handle(error);
+                                            showFailedAction(error, {
+                                                messageService,
+                                                dotHttpErrorManagerService,
+                                                dotMessageService
+                                            });
                                         }
                                     })
                                 );
@@ -390,11 +429,20 @@ export function withWorkflow() {
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
+                                        // LOADED makes the form editable again (isFormEditable);
+                                        // the content is unchanged, so the author's edits stay
+                                        // in the form. When the action succeeded but the refetch
+                                        // failed, this still reports a failure: telling them
+                                        // apart needs a load/save status split (deferred, #38858).
                                         patchState(store, {
                                             state: ComponentStatus.LOADED,
                                             error: 'Error firing workflow action'
                                         });
-                                        dotHttpErrorManagerService.handle(error);
+                                        showFailedAction(error, {
+                                            messageService,
+                                            dotHttpErrorManagerService,
+                                            dotMessageService
+                                        });
                                     }
                                 })
                             );

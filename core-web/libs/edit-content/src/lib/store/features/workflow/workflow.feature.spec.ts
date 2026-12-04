@@ -1,7 +1,6 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, expect, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
@@ -25,7 +24,8 @@ import {
     ComponentStatus,
     DotCMSContentlet,
     DotCMSContentType,
-    DotCMSWorkflowStatus
+    DotCMSWorkflowStatus,
+    DotContentletDepths
 } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 
@@ -46,14 +46,46 @@ import {
     parseCurrentActions,
     WORKFLOW_SCHEME_STORAGE_KEY
 } from '../../../utils/workflows.utils';
-import { initialRootState } from '../../edit-content.store';
+import { EditContentState, initialRootState } from '../../edit-content.store';
 import { withContent } from '../content/content.feature';
 
 type DeleteFlags = { hasDeleteActionlet?: boolean; hasDestroyActionlet?: boolean };
 
+/**
+ * The workflow feature over the editor's root state (one scheme preloaded) and the content
+ * feature it reads, plus setters the tests use to arrange state.
+ */
+const TestStore = signalStore(
+    // Unprotected so the tests can arrange state with patchState.
+    { protectedState: false },
+    withState<EditContentState>({
+        ...initialRootState,
+        schemes: {
+            [MOCK_WORKFLOW_DATA[0].scheme.id]: {
+                scheme: MOCK_WORKFLOW_DATA[0].scheme,
+                actions: [MOCK_WORKFLOW_DATA[0].action],
+                firstStep: MOCK_WORKFLOW_DATA[0].firstStep
+            }
+        }
+    }),
+    withContent(),
+    withWorkflow(),
+    withMethods((store) => ({
+        updateContent: (content: DotCMSContentlet) => {
+            patchState(store, { contentlet: content });
+        },
+        setCurrentContentActions: (currentContentActions: CurrentContentActionsWithScheme) => {
+            patchState(store, { currentContentActions });
+        },
+        setContentType: (contentType: DotCMSContentType) => {
+            patchState(store, { contentType });
+        }
+    }))
+);
+
 describe('WorkflowFeature', () => {
-    let spectator: SpectatorService<any>;
-    let store: any;
+    let spectator: SpectatorService<InstanceType<typeof TestStore>>;
+    let store: InstanceType<typeof TestStore>;
     let workflowActionService: SpyObject<DotWorkflowsActionsService>;
     let workflowActionsFireService: SpyObject<DotWorkflowActionsFireService>;
     let messageService: SpyObject<MessageService>;
@@ -71,33 +103,7 @@ describe('WorkflowFeature', () => {
     };
 
     const createStore = createServiceFactory({
-        service: signalStore(
-            withState({
-                ...initialRootState,
-                schemes: {
-                    [MOCK_WORKFLOW_DATA[0].scheme.id]: {
-                        scheme: MOCK_WORKFLOW_DATA[0].scheme,
-                        actions: [MOCK_WORKFLOW_DATA[0].action],
-                        firstStep: MOCK_WORKFLOW_DATA[0].firstStep
-                    }
-                }
-            }),
-            withContent(),
-            withWorkflow(),
-            withMethods((store) => ({
-                updateContent: (content: DotCMSContentlet) => {
-                    patchState(store, { contentlet: content });
-                },
-                setCurrentContentActions: (
-                    currentContentActions: CurrentContentActionsWithScheme
-                ) => {
-                    patchState(store, { currentContentActions });
-                },
-                setContentType: (contentType: DotCMSContentType) => {
-                    patchState(store, { contentType });
-                }
-            }))
-        ),
+        service: TestStore,
         mocks: [
             DotEditContentService,
             DotWorkflowsActionsService,
@@ -142,7 +148,7 @@ describe('WorkflowFeature', () => {
             const mockOptions = {
                 inode: '123',
                 actionId: MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB[0].id,
-                formData: {}
+                data: {}
             };
 
             // The editor fires every action in the experiment variant it was opened on
@@ -152,7 +158,10 @@ describe('WorkflowFeature', () => {
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
                 dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
-                store.initializeExistingContent(MOCK_CONTENTLET_1_TAB.inode);
+                store.initializeExistingContent({
+                    inode: MOCK_CONTENTLET_1_TAB.inode,
+                    depth: DotContentletDepths.TWO
+                });
                 patchState(store, { variantName: 'variant-a' });
 
                 store.fireWorkflowAction(mockOptions);
@@ -169,7 +178,10 @@ describe('WorkflowFeature', () => {
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
                 dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
-                store.initializeExistingContent(MOCK_CONTENTLET_1_TAB.inode);
+                store.initializeExistingContent({
+                    inode: MOCK_CONTENTLET_1_TAB.inode,
+                    depth: DotContentletDepths.TWO
+                });
 
                 store.fireWorkflowAction(mockOptions);
                 tick();
@@ -239,7 +251,10 @@ describe('WorkflowFeature', () => {
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
                 dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
-                store.initializeExistingContent(MOCK_CONTENTLET_1_TAB.inode);
+                store.initializeExistingContent({
+                    inode: MOCK_CONTENTLET_1_TAB.inode,
+                    depth: DotContentletDepths.TWO
+                });
 
                 store.fireWorkflowAction(mockOptions);
                 tick();
@@ -270,6 +285,89 @@ describe('WorkflowFeature', () => {
                 expect(store.state()).toBe(ComponentStatus.LOADED);
                 expect(store.error()).toBe('Error firing workflow action');
             }));
+
+            // #38858 defect 4: the "processing" spinner toast must not outlive a failed save.
+            it('should clear the processing toast when the action fails', () => {
+                const response$ = new Subject<DotCMSContentlet>();
+                workflowActionsFireService.fireTo.mockReturnValue(response$);
+
+                store.fireWorkflowAction(mockOptions);
+                expect(store.state()).toBe(ComponentStatus.SAVING);
+                messageService.clear.mockClear();
+
+                response$.error(new HttpErrorResponse({ status: 500 }));
+
+                expect(messageService.clear).toHaveBeenCalled();
+                expect(store.state()).toBe(ComponentStatus.LOADED);
+                expect(store.error()).toBe('Error firing workflow action');
+            });
+
+            // #38858 QA-4.2: a save that never reaches the server (blocked, offline, aborted,
+            // timed out) comes back with status 0, which DotHttpErrorManagerService shows nothing
+            // for. The author must be told the changes were not applied.
+            describe('when the save never reaches the server', () => {
+                const unreachableToast = {
+                    severity: 'error',
+                    sticky: true,
+                    summary: 'edit.content.error.workflow.unreachable.title',
+                    detail: 'edit.content.error.workflow.unreachable.message'
+                };
+
+                beforeEach(() => {
+                    dotMessageService.get.mockImplementation((key: string) => key);
+                });
+
+                it('should show an error and keep the form editable', () => {
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+                    store.fireWorkflowAction(mockOptions);
+
+                    response$.error(new HttpErrorResponse({ status: 0 }));
+
+                    expect(messageService.add).toHaveBeenLastCalledWith(
+                        expect.objectContaining(unreachableToast)
+                    );
+                    expect(store.state()).toBe(ComponentStatus.LOADED);
+                    expect(store.error()).toBe('Error firing workflow action');
+                });
+
+                it('should show an error when a delete never reaches the server', () => {
+                    store.updateContent({ ...MOCK_CONTENTLET_1_TAB, inode: '123' });
+                    store.setCurrentContentActions({
+                        'scheme-1': [
+                            {
+                                ...MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB[0],
+                                hasDeleteActionlet: true
+                            }
+                        ]
+                    });
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+                    store.fireWorkflowAction(mockOptions);
+
+                    response$.error(new HttpErrorResponse({ status: 0 }));
+
+                    expect(messageService.add).toHaveBeenLastCalledWith(
+                        expect.objectContaining(unreachableToast)
+                    );
+                    expect(mockHost.leaveDeletedContent).not.toHaveBeenCalled();
+                });
+
+                it('should leave a server answer to the error manager, with no extra toast', () => {
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+                    store.fireWorkflowAction(mockOptions);
+                    messageService.add.mockClear();
+                    const serverError = new HttpErrorResponse({ status: 500 });
+
+                    response$.error(serverError);
+
+                    expect(
+                        spectator.inject(DotHttpErrorManagerService).handle
+                    ).toHaveBeenCalledWith(serverError);
+                    expect(messageService.add).not.toHaveBeenCalled();
+                });
+            });
 
             it('should handle reset action correctly', fakeAsync(() => {
                 // Initialize contentlet first
@@ -354,6 +452,20 @@ describe('WorkflowFeature', () => {
                     expect(store.error()).toBe('Error firing workflow action');
                     expect(mockHost.leaveDeletedContent).not.toHaveBeenCalled();
                 }));
+
+                it('should clear the processing toast when the delete fails (#38858)', () => {
+                    withDeletingAction({ hasDeleteActionlet: true });
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+
+                    store.fireWorkflowAction(mockOptions);
+                    messageService.clear.mockClear();
+
+                    response$.error(new HttpErrorResponse({ status: 500 }));
+
+                    expect(messageService.clear).toHaveBeenCalled();
+                    expect(store.state()).toBe(ComponentStatus.LOADED);
+                });
 
                 it('should keep the reload path for actions that do not delete the content', fakeAsync(() => {
                     withDeletingAction({ hasDeleteActionlet: false, hasDestroyActionlet: false });
@@ -455,7 +567,7 @@ describe('WorkflowFeature', () => {
             const mockOptions = {
                 inode: '123',
                 actionId: MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB[0].id,
-                formData: {}
+                data: {}
             };
 
             it('should show processing message when action starts', fakeAsync(() => {
@@ -494,7 +606,7 @@ describe('WorkflowFeature', () => {
                 store.fireWorkflowAction({
                     inode: '123',
                     actionId: MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB[0].id,
-                    formData: {}
+                    data: {}
                 });
                 tick();
 

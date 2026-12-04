@@ -1,19 +1,19 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { signalStore, signalStoreFeature, withState } from '@ngrx/signals';
+import { signalStore, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService } from '@openng/spectator/vitest';
 
 import { withFieldVisibility } from './field-visibility.feature';
 
-import { initialRootState } from '../../edit-content.store';
+import { EditContentState, initialRootState } from '../../edit-content.store';
+
+/** The feature over the editor's full root state, as the real store composes it. */
+const TestStore = signalStore(withState<EditContentState>(initialRootState), withFieldVisibility());
 
 describe('FieldVisibilityFeature', () => {
-    let spectator: SpectatorService<any>;
-    let store: any;
-
-    const withTest = () => signalStoreFeature(withState({ ...initialRootState }));
+    let spectator: SpectatorService<InstanceType<typeof TestStore>>;
+    let store: InstanceType<typeof TestStore>;
 
     const createStore = createServiceFactory({
-        service: signalStore(withTest(), withFieldVisibility())
+        service: TestStore
     });
 
     beforeEach(() => {

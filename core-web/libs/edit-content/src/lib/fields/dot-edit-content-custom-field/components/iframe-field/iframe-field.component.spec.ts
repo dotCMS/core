@@ -1,5 +1,5 @@
 import { byTestId, createHostFactory, SpectatorHost } from '@openng/spectator/vitest';
-import { vi } from 'vitest';
+import { Mock, vi } from 'vitest';
 
 import { DeferBlockState } from '@angular/core/testing';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -8,6 +8,11 @@ import { WINDOW } from '@dotcms/utils';
 import { createFakeContentlet, createFakeCustomField } from '@dotcms/utils-testing';
 
 import { IframeFieldComponent } from './iframe-field.component';
+
+import {
+    FIELD_INTERACTION_EVENT,
+    FieldInteractionDetail
+} from '../../../../models/dot-edit-content-form.interface';
 
 const MOCK_CONTENT_TYPE_NAME = 'test';
 const MOCK_INODE = 'test-inode';
@@ -542,6 +547,90 @@ describe('IframeFieldComponent', () => {
             expect(spectator.component.$variables()).toEqual({
                 customFieldOptions: '{"showAsModal": true,"width": "398px", "height": "650px"}'
             });
+        });
+    });
+
+    // #38858 T-D1b: events inside the iframe never reach the edit-content form, so the field
+    // forwards them on its own element, where the form's per-field latch sees them.
+    describe('Interactions inside the iframe (#38858)', () => {
+        let received: Mock<(detail: FieldInteractionDetail) => void>;
+
+        const iframeDocument = () =>
+            (spectator.query(byTestId('custom-field-iframe')) as HTMLIFrameElement)
+                .contentDocument as Document;
+
+        /** An input inside the custom field's own document, as its VTL renders one. */
+        const inputInIframe = (doc: Document = iframeDocument()) => {
+            // jsdom never loads the iframe's `src`, so its document is still empty.
+            const root = doc.documentElement ?? doc.appendChild(doc.createElement('html'));
+            const input = doc.createElement('input');
+            root.appendChild(input);
+
+            return input;
+        };
+
+        beforeEach(() => {
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-iframe-field
+                        [field]="field"
+                        [contentlet]="contentlet"
+                        [contentType]="contentTypeVariable" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            [CUSTOM_FIELD_WITHOUT_MODAL.variable]: new FormControl('')
+                        }),
+                        field: CUSTOM_FIELD_WITHOUT_MODAL,
+                        contentlet: createFakeContentlet({ inode: MOCK_INODE }),
+                        contentTypeVariable: MOCK_CONTENT_TYPE_NAME
+                    }
+                }
+            );
+            spectator.detectChanges();
+
+            received = vi.fn<(detail: FieldInteractionDetail) => void>();
+            spectator.element.addEventListener(FIELD_INTERACTION_EVENT, (event) =>
+                received((event as CustomEvent<FieldInteractionDetail>).detail)
+            );
+        });
+
+        it('should forward an input inside the iframe to the field element, bubbling', () => {
+            spectator.component.onIframeLoad();
+
+            inputInIframe().dispatchEvent(new Event('input', { bubbles: true }));
+
+            expect(received).toHaveBeenCalledWith({ type: 'input' });
+        });
+
+        it('should forward the key of a keydown, so navigation keys can be told apart', () => {
+            spectator.component.onIframeLoad();
+
+            inputInIframe().dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'a', bubbles: true })
+            );
+
+            expect(received).toHaveBeenCalledWith({ type: 'keydown', key: 'a' });
+        });
+
+        it('should forward each event once after the iframe loads again', () => {
+            spectator.component.onIframeLoad();
+            spectator.component.onIframeLoad();
+
+            inputInIframe().dispatchEvent(new Event('pointerdown', { bubbles: true }));
+
+            expect(received).toHaveBeenCalledTimes(1);
+        });
+
+        it('should stop forwarding once the field is destroyed', () => {
+            spectator.component.onIframeLoad();
+            const input = inputInIframe();
+
+            spectator.component.ngOnDestroy();
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+
+            expect(received).not.toHaveBeenCalled();
         });
     });
 
