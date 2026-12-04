@@ -262,6 +262,15 @@ export const ACTION_CENTER_DIALOG_CLASS =
  */
 export const IMPORT_DIALOG_CLASS = 'w-175 max-w-[92vw] max-h-[80vh]! overflow-hidden';
 
+/**
+ * Root classes for the content type selector: room for about four cards per row, and a height of
+ * at most 46rem or 80vh. With {@link ACTION_CENTER_DIALOG_CONTENT_STYLE} on its content box the
+ * card list scrolls and the Cancel / Create buttons stay pinned below it, inside the dialog, however
+ * short the window is.
+ */
+export const CONTENT_TYPE_SELECTOR_DIALOG_CLASS =
+    'w-152 max-w-[92vw] h-[min(80vh,46rem)] max-h-[80vh]! overflow-hidden';
+
 export const ACTION_CENTER_DIALOG_CONTENT_STYLE = {
     display: 'flex',
     'flex-direction': 'column',
@@ -328,6 +337,26 @@ export const SUCCESS_MESSAGE_LIFE = 4500;
  */
 export const WARNING_MESSAGE_LIFE = 7000;
 export const ERROR_MESSAGE_LIFE = 4500;
+
+/**
+ * How long an exported file stays in memory after its download starts (#37900). Releasing it at
+ * once can abort a large download in some browsers; after this the browser has it.
+ */
+export const EXPORT_DOWNLOAD_URL_LIFETIME = 10_000;
+
+/**
+ * The default selection limit for an export, mirroring the server's default. The real limit is
+ * `CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`, read through the export state; this value is only used
+ * until that read answers, or when the key is missing or not a positive whole number. Changing it
+ * does not move the server's limit.
+ */
+export const MAX_SELECTION_ITEMS = 60;
+
+/**
+ * The configuration key holding the export selection limit; the server enforces the same value
+ * (#37900).
+ */
+export const MAX_SELECTED_ITEMS_KEY = 'CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS';
 export const MOVE_TO_FOLDER_WORKFLOW_ACTION_ID = 'dd4c4b7c-e9d3-4dc0-8fbf-36102f9c6324';
 
 /**

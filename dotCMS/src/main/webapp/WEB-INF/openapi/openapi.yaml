@@ -113,6 +113,8 @@ tags:
   name: Categories
 - description: Cluster nodes and distributed system management
   name: Cluster Management
+- description: Content Drive browsing and export
+  name: Content Drive
 - description: Content reporting and analytics
   name: Content Report
 - description: Publishing environment management and configuration
@@ -220,7 +222,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/PublishingBundleUploadSchema"
+        description: "A .tar.gz publishing bundle. Send it as a part named file, and\
+          \ include a filename that contains .tar.gz. The first part that has a filename\
+          \ is the one imported."
+        required: true
       responses:
         default:
           content:
@@ -381,7 +387,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/PublishingBundleUploadSchema"
+        description: "A .tar.gz publishing bundle. Send it as a part named file, and\
+          \ include a filename that contains .tar.gz. The first part that has a filename\
+          \ is the one imported."
+        required: true
       responses:
         default:
           content:
@@ -1972,7 +1982,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -1994,7 +2009,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2016,7 +2036,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2105,7 +2130,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2133,7 +2163,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2161,7 +2196,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2328,7 +2368,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/OsgiBundleUploadSchema"
+        description: "One or more plugin JAR files. Repeat the part named file once\
+          \ per JAR. Only parts named file are read, and only files whose names end\
+          \ in .jar are kept. A different part name is ignored, and the call can still\
+          \ return 200 with an empty list."
+        required: true
       responses:
         default:
           content:
@@ -2526,6 +2571,10 @@ paths:
           content:
             application/json: {}
           description: Unauthorized - backend user authentication required
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -2561,6 +2610,10 @@ paths:
           content:
             application/json: {}
           description: Unauthorized - backend user authentication required
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -2600,7 +2653,7 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - insufficient permissions
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -4107,7 +4160,10 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/AppDescriptorUploadSchema"
+        description: One or more YAML app descriptors. Repeat the part named file
+          for each file. Only parts named file are read.
+        required: true
       responses:
         default:
           content:
@@ -4139,7 +4195,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/AppSecretsImportSchema"
+        description: "An encrypted app-secrets export and the password it was encrypted\
+          \ with. Send the password as a part named json whose value is a JSON object,\
+          \ and the export as a part named file."
+        required: true
       responses:
         default:
           content:
@@ -4384,7 +4444,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/BulkUploadMultipartSchema"
+        description: "One JSON part named form, plus one or more parts named files.\
+          \ The form names the target folder or site and the base type. The files\
+          \ are created in the order they are sent."
+        required: true
       responses:
         "202":
           content:
@@ -10487,7 +10551,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/DotAuthSecretsImportSchema"
+        description: "An encrypted export containing only OAuth, OIDC, SAML, and headless\
+          \ dotAuth secrets, plus the password it was encrypted with. Send the password\
+          \ as a part named json whose value is a JSON object. The password must be\
+          \ 14 to 32 characters. Send the export as a part named file."
+        required: true
       responses:
         "200":
           content:
@@ -10723,6 +10792,88 @@ paths:
       summary: Save (upsert) the dotAuth configuration for a site
       tags:
       - dotAuth
+  /v1/drive/export:
+    post:
+      description: |-
+        Exports content from Content Drive in the CSV format the Content Search export writes and the content import reads.
+
+        **Filter mode** (no `selection`): send `query`, the same body the Drive listing sends to `/api/v1/drive/search`, filtered to exactly one content type. Every contentlet the listing matches, across all pages, is returned as one CSV. Paging, sorting, `showFolders`, `showLinks` and `live` are ignored.
+
+        **Selection mode** (`selection` with folders or contentlets, at most `CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS` in all (default 60), plus `siteId`): the selected contentlets in their selected language and every contentlet under the selected folders, in every language, as one CSV when they are all of one content type, otherwise as a zip with one CSV per content type.
+
+        Only the working version of each contentlet is exported, and only what the user can read. Forms and sites are never exported. More than `CONTENT_DRIVE_EXPORT_MAX_ROWS` rows (default 100,000) is refused with a 400. The response headers `X-Export-Contentlets` and `X-Export-Files` give the rows and the CSVs written.
+      operationId: postDriveExport
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DriveExportRequestForm"
+        description: "What to export: a listing query (filter mode) or a selection\
+          \ of folders and contentlets"
+        required: true
+      responses:
+        "200":
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+          description: "The export file: one CSV in filter mode or for a one-type\
+            \ selection, otherwise a zip of CSVs"
+          headers:
+            Content-Disposition:
+              description: "attachment, with the file name: `<ContentType>_contents_<M_d_yyyy>.csv`\
+                \ for one CSV, `<SiteName>_export_<M_d_yyyy>.zip` for a zip"
+              schema:
+                type: string
+              style: simple
+            X-Export-Contentlets:
+              description: "The number of rows written, across every CSV"
+              schema:
+                type: integer
+              style: simple
+            X-Export-Files:
+              description: "The number of CSV files written: 1 for a CSV, the CSVs\
+                \ inside a zip"
+              schema:
+                type: integer
+              style: simple
+        "204":
+          description: Nothing readable matched the request; no file
+        "400":
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Error body: errors[0].message holds the reason"
+          description: "Invalid request: nothing to export, not exactly one readable\
+            \ content type, a Form or Host type, a selection with no site, too many\
+            \ selected items, an invalid entry, or more rows than the limit"
+        "401":
+          content:
+            application/json: {}
+          description: Unauthorized access
+        "404":
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Error body: errors[0].message holds the reason"
+          description: The site or a selected folder was not found
+        "500":
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Error body: errors[0].message holds a generic message"
+          description: The export failed
+      summary: Export Content Drive content to CSV
+      tags:
+      - Content Drive
   /v1/ema:
     get:
       operationId: getDetails
@@ -14188,7 +14339,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/OsgiBundleUploadSchema"
+        description: "One or more plugin JAR files. Repeat the part named file once\
+          \ per JAR. Only parts named file are read, and only files whose names end\
+          \ in .jar are kept. A different part name is ignored, and the call can still\
+          \ return 200 with an empty list."
+        required: true
       responses:
         "200":
           content:
@@ -15891,13 +16047,11 @@ paths:
       - Portlets
   /v1/portlet/_catalog:
     get:
-      description: "Every portlet that can be added to a section, with the same inclusion\
-        \ rules as the legacy Roles & Tools tool picker: portlets excluded from layouts\
-        \ are omitted, and the old Languages tool is omitted while FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET\
-        \ is on. Sorted by title ignoring letter case. Each row carries the id, the\
-        \ localized title and an isCustom flag that is true only for tools an admin\
-        \ created through New Tool. Requires an authenticated back-end user with access\
-        \ to the tools portlet, or the CMS Administrator role."
+      description: "Every portlet that can be added to a section: portlets excluded\
+        \ from layouts are omitted. Sorted by title ignoring letter case. Each row\
+        \ carries the id, the localized title and an isCustom flag that is true only\
+        \ for tools an admin created through New Tool. Requires an authenticated back-end\
+        \ user with access to the tools portlet, or the CMS Administrator role."
       operationId: getToolsCatalog
       responses:
         "200":
@@ -15918,7 +16072,7 @@ paths:
     post:
       description: "Creates a custom content tool that lists the given base types\
         \ and/or content types. Requires an authenticated back-end user with access\
-        \ to the roles, roles-legacy or tools portlet, or the CMS Administrator role."
+        \ to the roles or tools portlet, or the CMS Administrator role."
       operationId: saveNew
       requestBody:
         content:
@@ -15941,8 +16095,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
       summary: Create a custom content tool
       tags:
       - Portlets
@@ -15951,7 +16104,7 @@ paths:
         \ of an existing custom content tool. Refuses, with 404 and no change, an\
         \ id that is not a custom content tool: tools shipped with the product cannot\
         \ be rewritten this way. Requires an authenticated back-end user with access\
-        \ to the roles, roles-legacy or tools portlet, or the CMS Administrator role."
+        \ to the roles or tools portlet, or the CMS Administrator role."
       operationId: updatePortlet
       requestBody:
         content:
@@ -15969,8 +16122,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
         "404":
           content:
             application/json: {}
@@ -15984,8 +16136,8 @@ paths:
       description: "Removes the custom content tool and takes it out of every navigation\
         \ section that contained it. Refuses, with 404 and no change, any id that\
         \ is not a custom content tool: tools shipped with the product cannot be removed\
-        \ this way. Requires an authenticated back-end user with access to the roles,\
-        \ roles-legacy or tools portlet, or the CMS Administrator role."
+        \ this way. Requires an authenticated back-end user with access to the roles\
+        \ or tools portlet, or the CMS Administrator role."
       operationId: deleteCustomPortlet
       parameters:
       - description: "Stored id of the custom tool, c_ prefix included"
@@ -16005,8 +16157,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
         "404":
           content:
             application/json: {}
@@ -16724,7 +16875,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ReportIssueFormSchema"
+        description: "The issue description, optional client metadata, and an optional\
+          \ screenshot. Send description, metadata, and anonymous as text parts. Send\
+          \ at most one image, as a part named screenshot (a part named file is accepted\
+          \ as the same image). The image must be PNG, JPEG, or WebP."
+        required: true
       responses:
         "200":
           content:
@@ -16747,7 +16903,10 @@ paths:
       - Workflow
   /v1/roles:
     get:
-      description: Loads the root roles with optional children roles
+      description: "Loads the root roles with optional children roles, or with the\
+        \ whole hierarchy when fullHierarchy is true. Requires the Roles or Users\
+        \ portlet, or EDIT_PERMISSIONS on the asset named by permissionable. A caller\
+        \ admitted through permissionable gets 0 for every user count."
       operationId: loadRootRoles
       parameters:
       - description: Load children roles
@@ -16756,6 +16915,20 @@ paths:
         schema:
           type: boolean
           default: true
+      - description: "Load every descendant of the root roles at any depth, instead\
+          \ of their direct children only"
+        in: query
+        name: fullHierarchy
+        schema:
+          type: boolean
+          default: false
+      - description: Id of an asset whose permissions the caller is editing. A caller
+          without the Roles or Users portlet may read roles when they hold EDIT_PERMISSIONS
+          on this asset
+        in: query
+        name: permissionable
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -16770,7 +16943,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - backend user required
+          description: "Forbidden - backend user with the Roles or Users portlet,\
+            \ or EDIT_PERMISSIONS on the permissionable asset, required"
       summary: Load root roles
       tags:
       - Roles
@@ -16814,7 +16988,8 @@ paths:
   /v1/roles/_search:
     get:
       description: "Search and filter roles by name, key, or ID with pagination support.\
-        \ Includes options to filter by workflow roles."
+        \ Includes options to filter by workflow roles. Requires the Roles or Users\
+        \ portlet."
       operationId: searchRoles
       parameters:
       - description: Value to filter by role name
@@ -16867,6 +17042,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseEntitySmallRoleView"
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - backend user with the Roles or Users portlet required
       summary: Search Roles
       tags:
       - Roles
@@ -17109,7 +17288,10 @@ paths:
       tags:
       - Roles
     get:
-      description: Load role based on the role id with optional children roles
+      description: "Load role based on the role id with optional children roles. Requires\
+        \ the Roles or Users portlet, or EDIT_PERMISSIONS on the asset named by permissionable.\
+        \ A caller admitted through permissionable may not read personal roles or\
+        \ their root, and gets 0 for every user count."
       operationId: loadRoleByRoleId
       parameters:
       - description: Role ID
@@ -17124,6 +17306,13 @@ paths:
         schema:
           type: boolean
           default: true
+      - description: Id of an asset whose permissions the caller is editing. A caller
+          without the Roles or Users portlet may read roles when they hold EDIT_PERMISSIONS
+          on this asset
+        in: query
+        name: permissionable
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -17142,7 +17331,9 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - backend user required
+          description: "Forbidden - backend user with the Roles or Users portlet,\
+            \ or EDIT_PERMISSIONS on the permissionable asset, required; personal\
+            \ roles take the Roles or Users portlet"
         "404":
           content:
             application/json: {}
@@ -17511,7 +17702,8 @@ paths:
     get:
       description: "Returns a paginated list of sites that the currently logged-in\
         \ user has access to. Supports filtering by name, archived status, live status,\
-        \ and system site inclusion."
+        \ and system site inclusion. Without archive or live, the list holds live\
+        \ sites only; send archive=false to include unpublished (stopped) sites."
       operationId: getSites
       parameters:
       - description: "Filter string for site names. Use '*' suffix for wildcard matching,\
@@ -17520,12 +17712,17 @@ paths:
         name: filter
         schema:
           type: string
-      - description: Include archived sites in the results
+      - description: "Filters by archive status; it does not add archived sites to\
+          \ the list. Omitted: live sites only. false: every site that is not archived,\
+          \ live and unpublished (stopped). true: archived sites only."
         in: query
         name: archive
         schema:
           type: boolean
-      - description: Filter to show only live sites
+      - description: "Filters by live status. true: live sites only. false: live and\
+          \ unpublished (stopped) sites, not unpublished sites alone. With archive=false\
+          \ it behaves the same; with archive=true, live=false returns archived sites\
+          \ and live=true returns none."
         in: query
         name: live
         schema:
@@ -17535,7 +17732,8 @@ paths:
         name: system
         schema:
           type: boolean
-      - description: Page number for pagination (zero-based)
+      - description: Page number for pagination. Pages start at 1; 0 is treated as
+          1.
         in: query
         name: page
         schema:
@@ -18990,7 +19188,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/TagImportFileSchema"
+        description: "A CSV file of tags, sent as a part named file. Each line is\
+          \ a tag name, then a site id. An optional header line Tag Name,Host ID is\
+          \ skipped. Only that part is read."
+        required: true
       responses:
         "200":
           content:
@@ -24979,8 +25181,10 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
-        description: "CSV file with tag data in format: tag_name,host_id"
+              $ref: "#/components/schemas/TagImportFileSchema"
+        description: "A CSV file of tags, sent as a part named file. Each line is\
+          \ a tag name, then a site id. An optional header line Tag Name,Host ID is\
+          \ skipped. Only that part is read."
         required: true
       responses:
         "200":
@@ -26172,7 +26376,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26194,7 +26403,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26216,7 +26430,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26305,7 +26524,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26333,7 +26557,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26361,7 +26590,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26648,6 +26882,38 @@ components:
           type: boolean
         userId:
           type: string
+    AppDescriptorUploadSchema:
+      type: object
+      description: Upload of one or more YAML app descriptors. Repeat the part named
+        file for each descriptor.
+      properties:
+        file:
+          type: array
+          description: YAML app descriptor files.
+          items:
+            type: string
+            format: binary
+      required:
+      - file
+    AppSecretsImportSchema:
+      type: object
+      description: "Import of an encrypted app-secrets export. The password is a JSON\
+        \ part named json, and the export is a part named file."
+      properties:
+        file:
+          type: array
+          description: Encrypted app-secrets export files.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: JSON object carrying the password the export was encrypted
+            with.
+          example: "{\"password\":\"the-export-password\"}"
+      required:
+      - file
+      - json
     AssetArchiveRequestForm:
       type: object
       properties:
@@ -27167,6 +27433,26 @@ components:
         successCount:
           type: integer
           format: int64
+    BulkUploadMultipartSchema:
+      type: object
+      description: "Bulk asset upload. A JSON form part names the target, and one\
+        \ or more files parts carry the binaries."
+      properties:
+        files:
+          type: array
+          description: "Files to create as assets, in the order they should be reported."
+          items:
+            type: string
+            format: binary
+        form:
+          type: string
+          description: JSON object naming the target. baseType is DOTASSET or FILEASSET.
+            Set exactly one of folderId or siteId.
+          example: "{\"baseType\":\"FILEASSET\",\"siteId\":\"8a7d5e23-da1e-420a-b4f0-471e7da8ea2d\"\
+            ,\"totalSizeBytes\":1024}"
+      required:
+      - files
+      - form
     BulkUploadSubmitResponse:
       type: object
       properties:
@@ -29660,6 +29946,25 @@ components:
           type: object
           additionalProperties:
             type: object
+    DotAuthSecretsImportSchema:
+      type: object
+      description: "Import of an encrypted dotAuth secrets export. The password is\
+        \ a JSON part named json, and the export is a part named file."
+      properties:
+        file:
+          type: array
+          description: Encrypted dotAuth secrets export files.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: JSON object carrying the export password. The password must
+            be 14 to 32 characters.
+          example: "{\"password\":\"the-export-password\"}"
+      required:
+      - file
+      - json
     DotAuthSitesView:
       type: object
       properties:
@@ -29693,6 +29998,135 @@ components:
           type: string
         thumbnailUrl:
           type: string
+    DriveExportRequestForm:
+      type: object
+      properties:
+        query:
+          $ref: "#/components/schemas/DriveRequestForm"
+        selection:
+          $ref: "#/components/schemas/ExportSelectionForm"
+        siteId:
+          type: string
+          description: "Identifier of the site being browsed. Required with a selection;\
+            \ ignored in filter mode, where the site comes from the query's asset\
+            \ path."
+          example: 48190c8c-42c4-46af-8d1a-0cd5db894797
+    DriveRequestForm:
+      type: object
+      description: "The listing request exactly as Drive sends it to `/api/v1/drive/search`\
+        \ (filter mode). It must filter to exactly one content type; paging, sorting,\
+        \ `showFolders`, `showLinks` and `live` are ignored."
+      properties:
+        archived:
+          type: boolean
+        assetPath:
+          type: string
+        baseTypes:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        browseScope:
+          type: string
+          enum:
+          - ALL
+          - ROOT
+          - SYSTEM_HOST
+        contentCursor:
+          type: integer
+          format: int32
+        contentTypes:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        filters:
+          $ref: "#/components/schemas/QueryFilters"
+        folderCursor:
+          type: integer
+          format: int32
+        includeSystemHost:
+          type: boolean
+        language:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        linkCursor:
+          type: integer
+          format: int32
+        live:
+          type: boolean
+        maxResults:
+          type: integer
+          format: int32
+        mimeTypes:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        offset:
+          type: integer
+          format: int32
+        showFolders:
+          type: boolean
+        showLinks:
+          type: boolean
+        sortBy:
+          type: string
+        status:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        userSearchable:
+          type: object
+          additionalProperties:
+            type: object
+          properties:
+            empty:
+              type: boolean
+        workflow:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowFilterForm"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/WorkflowFilterForm"
+            last:
+              $ref: "#/components/schemas/WorkflowFilterForm"
     DropOldVersionsResultView:
       type: object
       properties:
@@ -30266,6 +30700,21 @@ components:
             for the site. Absent when configured.
           enum:
           - analytics_disabled
+    ExportContentletRefForm:
+      type: object
+      properties:
+        identifier:
+          type: string
+          description: The contentlet identifier.
+          example: e7ceee89-3cc5-4e35-9795-5927ac88ad89
+        languageId:
+          type: integer
+          format: int64
+          description: The language of the selected version.
+          example: 1
+      required:
+      - identifier
+      - languageId
     ExportSecretForm:
       type: object
       properties:
@@ -30292,6 +30741,43 @@ components:
       - appKeysBySite
       - exportAll
       - password
+    ExportSelectionForm:
+      type: object
+      description: The selected folders and contentlets (selection mode). Absent or
+        empty for filter mode.
+      properties:
+        contentlets:
+          type: array
+          description: "Selected contentlets, one entry per selected language version."
+          items:
+            $ref: "#/components/schemas/ExportContentletRefForm"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/ExportContentletRefForm"
+            last:
+              $ref: "#/components/schemas/ExportContentletRefForm"
+        folders:
+          type: array
+          description: "Selected folders as asset paths on the browsed site. Each\
+            \ exports every contentlet below it, at any depth, in every language,\
+            \ archived included."
+          example:
+          - //demo.dotcms.com/blog/
+          items:
+            type: string
+            description: "Selected folders as asset paths on the browsed site. Each\
+              \ exports every contentlet below it, at any depth, in every language,\
+              \ archived included."
+            example: "[\"//demo.dotcms.com/blog/\"]"
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
     ExtraPackagesForm:
       type: object
       properties:
@@ -32506,6 +32992,18 @@ components:
           $ref: "#/components/schemas/EnvironmentDetailView"
         last:
           $ref: "#/components/schemas/EnvironmentDetailView"
+    ImmutableListExportContentletRefForm:
+      type: array
+      description: "Selected contentlets, one entry per selected language version."
+      items:
+        $ref: "#/components/schemas/ExportContentletRefForm"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/ExportContentletRefForm"
+        last:
+          $ref: "#/components/schemas/ExportContentletRefForm"
     ImmutableListJob:
       type: array
       items:
@@ -32618,6 +33116,17 @@ components:
           $ref: "#/components/schemas/VariantResult"
         last:
           $ref: "#/components/schemas/VariantResult"
+    ImmutableListWorkflowFilterForm:
+      type: array
+      items:
+        $ref: "#/components/schemas/WorkflowFilterForm"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/WorkflowFilterForm"
+        last:
+          $ref: "#/components/schemas/WorkflowFilterForm"
     ImmutableListWorkflowScheme:
       type: array
       description: Workflow schemes associated with the content type
@@ -33725,6 +34234,19 @@ components:
       properties:
         path:
           type: string
+    OsgiBundleUploadSchema:
+      type: object
+      description: "OSGi plugin upload. Repeat the part named file once per JAR. Only\
+        \ that part name is read, and only files whose names end in .jar are kept."
+      properties:
+        file:
+          type: array
+          description: Plugin JAR files. Repeat this part for each JAR.
+          items:
+            type: string
+            format: binary
+      required:
+      - file
     PageCheckPermissionForm:
       type: object
       properties:
@@ -34434,6 +34956,17 @@ components:
             - EMBEDDINGS
             - IMAGE
           uniqueItems: true
+    PublishingBundleUploadSchema:
+      type: object
+      description: Publishing bundle upload. Send one .tar.gz file as a part named
+        file.
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The .tar.gz publishing bundle. The filename must contain .tar.gz.
+      required:
+      - file
     PublishingEndPoint:
       type: object
       properties:
@@ -34821,6 +35354,18 @@ components:
         quantile:
           type: number
           format: double
+    QueryFilters:
+      type: object
+      properties:
+        filterFolders:
+          type: boolean
+        searchScope:
+          type: string
+          enum:
+          - ALL_FIELDS
+          - TITLE
+        text:
+          type: string
     RadioField:
       type: object
       allOf:
@@ -35078,6 +35623,30 @@ components:
               type: string
       required:
       - assetIds
+    ReportIssueFormSchema:
+      type: object
+      description: "A UI issue report. description is required. screenshot is an optional\
+        \ PNG, JPEG, or WebP image."
+      properties:
+        anonymous:
+          type: string
+          description: "When true, the report omits the signed-in user's identity.\
+            \ Ignored when the server is configured not to include that identity."
+          example: "false"
+        description:
+          type: string
+          description: What went wrong.
+        metadata:
+          type: string
+          description: "Optional JSON object of client context, sent as text."
+          example: "{\"url\":\"/dotAdmin/\"}"
+        screenshot:
+          type: string
+          format: binary
+          description: "Optional screenshot. PNG, JPEG, or WebP. A part named file\
+            \ is treated as this same image. Only one image is accepted."
+      required:
+      - description
     ResetAssetPermissionsView:
       type: object
       properties:
@@ -40091,7 +40660,9 @@ components:
           format: int32
           description: "Number of users directly granted this role, matching the totals\
             \ of the role users listing: inherited grants and hidden users (system,\
-            \ anonymous, default, flagged for deletion) are not included"
+            \ anonymous, default, flagged for deletion) are not included. 0 when the\
+            \ caller reads roles only through an asset's permissions (the permissionable\
+            \ parameter)"
           example: 12
           minimum: 0
       required:
@@ -40288,6 +40859,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WorkflowScheme"
+    ScriptingMultipartSchema:
+      type: object
+      description: "Multipart body for a scripted endpoint. A JSON part is passed\
+        \ to the script as its body, and file parts are passed as uploads."
+      properties:
+        file:
+          type: array
+          description: Files the script receives. Repeat the part named file for each
+            file.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: "JSON object the script receives as its request body. Send\
+            \ it as a part named json, or as a part with media type application/json."
+          example: "{\"title\":\"Hello\"}"
     SearchAndReplaceForm:
       type: object
       description: Database-wide search and replace parameters
@@ -41257,6 +41845,17 @@ components:
           type: string
       required:
       - name
+    TagImportFileSchema:
+      type: object
+      description: "Tag import. One CSV file, sent as a part named file."
+      properties:
+        file:
+          type: string
+          format: binary
+          description: "CSV file: each line is a tag name, then a site id. An optional\
+            \ header line Tag Name,Host ID is skipped."
+      required:
+      - file
     TagInode:
       type: object
       properties:
@@ -44146,6 +44745,13 @@ components:
           $ref: "#/components/schemas/WorkflowStep"
         scheme:
           $ref: "#/components/schemas/WorkflowScheme"
+    WorkflowFilterForm:
+      type: object
+      properties:
+        scheme:
+          type: string
+        step:
+          type: string
     WorkflowFormEntry:
       type: object
       properties:

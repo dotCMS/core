@@ -616,7 +616,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
                 } else {
                     // In a cluster, the job may be running on another server
                     Logger.debug(this,
-                            "Job cancellation requested. No processor found for job " + job.id());
+                            () -> "Job cancellation requested. No processor found for job " + job.id());
                 }
             } else {
                 Logger.warn(this, "Job " + job.id() + " is not in a cancellable state. "
@@ -796,7 +796,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
             }
         }
         
-        Logger.debug(this, "Job processing thread exiting (interrupted: " + 
+        Logger.debug(this, () -> "Job processing thread exiting (interrupted: " + 
             Thread.currentThread().isInterrupted() + ", shuttingDown: " + isShuttingDown + ")");
     }
     
@@ -849,7 +849,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
         if (ShutdownCoordinator.isShutdownStarted()) {
             Logger.debug(this, "System shutdown detected - using immediate executor termination");
             var cancelledTasks = executor.shutdownNow();
-            Logger.debug(this, "Cancelled " + cancelledTasks.size() + " pending tasks during immediate shutdown");
+            Logger.debug(this, () -> "Cancelled " + cancelledTasks.size() + " pending tasks during immediate shutdown");
         } else {
             executor.shutdown();
         }
@@ -871,7 +871,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
                 
                 // Interrupt all threads to break out of blocking operations
                 var cancelledTasks = executor.shutdownNow();
-                Logger.debug(this, "Cancelled " + cancelledTasks.size() + " pending tasks during forced shutdown");
+                Logger.debug(this, () -> "Cancelled " + cancelledTasks.size() + " pending tasks during forced shutdown");
                 
                 // Give forced shutdown a brief moment to complete
                 if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
@@ -935,7 +935,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
                     processJob(job.incrementRetry());
                 } else {
 
-                    Logger.debug(this, "Job " + job.id() + " is not ready for retry, "
+                    Logger.debug(this, () -> "Job " + job.id() + " is not ready for retry, "
                             + "putting back in queue.");
                     try {
                         // Put the job back in the queue for later retry
@@ -998,7 +998,7 @@ public class JobQueueManagerAPIImpl implements JobQueueManagerAPI {
 
         // Skip job processing if shutdown is in progress
         if (isShuttingDown) {
-            Logger.debug(this, "Skipping job processing for job " + job.id() + " due to shutdown");
+            Logger.debug(this, () -> "Skipping job processing for job " + job.id() + " due to shutdown");
             return;
         }
 

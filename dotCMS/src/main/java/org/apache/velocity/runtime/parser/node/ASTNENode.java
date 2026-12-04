@@ -112,7 +112,7 @@ public class ASTNENode extends SimpleNode
         {
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"Both right (" + getLiteral(false) + " and left "
+                Logger.debug(this,() -> "Both right (" + getLiteral(false) + " and left "
                           + getLiteral(true) + " sides of '!=' operation returned null."
                           + "If references, they may not be in the context."
                           + getLocation(context));

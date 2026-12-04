@@ -107,7 +107,7 @@ public class DotPortletAction extends PortletAction {
 
 		// Checking permissions
 		if (!perAPI.doesUserHavePermission(webAsset, PERMISSION_WRITE, user)) {
-			Logger.debug(DotPortletAction.class, "_checkUserPermissions: user does not have permissions ( " + PERMISSION_WRITE + " ) over this asset: " + webAsset);
+			Logger.debug(DotPortletAction.class, () -> "_checkUserPermissions: user does not have permissions ( " + PERMISSION_WRITE + " ) over this asset: " + webAsset);
 			List<Role> roles = perAPI.getRoles(webAsset.getPermissionId(), PermissionAPI.PERMISSION_PUBLISH, "CMS Owner", 0, -1);
 			
 			Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
@@ -373,7 +373,7 @@ public class DotPortletAction extends PortletAction {
 		try
 		{
 			WebAsset webAsset = (WebAsset) req.getAttribute(formWebKey);
-			Logger.debug(this, "WEB ASSET " + webAsset.getType() + " TO PUBLISH=" + webAsset.getInode());
+			Logger.debug(this, () -> "WEB ASSET " + webAsset.getType() + " TO PUBLISH=" + webAsset.getInode());
 
 			// The publish itself requires PUBLISH on the asset, front-end roles aside; refuse here,
 			// before anything is touched or logged, so the screen gets the permission message
@@ -650,7 +650,7 @@ public class DotPortletAction extends PortletAction {
 
 			// Gets roles
 			Role[] roles = (Role[]) com.dotmarketing.business.APILocator.getRoleAPI().loadRolesForUser(user.getUserId()).toArray(new Role[0]);
-			Logger.debug(this, "Inside _viewWebAssets Roles=" + roles.length);
+			Logger.debug(this, () -> "Inside _viewWebAssets Roles=" + roles.length);
 
 			String showDeleted = req.getParameter("showDeleted");
 			boolean showDel;
@@ -813,10 +813,10 @@ public class DotPortletAction extends PortletAction {
 		String redirect = req.getParameter("redirect");
 
 		if (UtilMethods.isSet(referer)) {
-			Logger.debug(this, "\n\nGoing to redirect to referer: " + referer);
+			Logger.debug(this, () -> "\n\nGoing to redirect to referer: " + referer);
 			res.sendRedirect(SecurityUtils.stripReferer(httpReq, referer));
 		} else if (UtilMethods.isSet(redirect)) {
-			Logger.debug(this, "\n\nGoing to redirect to redirect : " + redirect);
+			Logger.debug(this, () -> "\n\nGoing to redirect to redirect : " + redirect);
 			res.sendRedirect(SecurityUtils.stripReferer(httpReq, redirect));
 		}
 		Logger.debug(this, "End of _sendToReferral");

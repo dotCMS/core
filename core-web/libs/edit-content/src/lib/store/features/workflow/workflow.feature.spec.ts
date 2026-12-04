@@ -2,7 +2,7 @@
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { NEVER, of, throwError } from 'rxjs';
-import { expect, vi } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -21,7 +21,12 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCMSContentlet } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCMSContentlet,
+    DotCMSContentType,
+    DotCMSWorkflowStatus
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 
 import { withWorkflow } from './workflow.feature';
@@ -35,7 +40,12 @@ import {
     MOCK_WORKFLOW_DATA,
     MOCK_WORKFLOW_STATUS
 } from '../../../utils/edit-content.mock';
-import { parseCurrentActions } from '../../../utils/workflows.utils';
+import { CONTENT_TYPE_MOCK } from '../../../utils/mocks';
+import {
+    getRememberedWorkflowScheme,
+    parseCurrentActions,
+    WORKFLOW_SCHEME_STORAGE_KEY
+} from '../../../utils/workflows.utils';
 import { initialRootState } from '../../edit-content.store';
 import { withContent } from '../content/content.feature';
 
@@ -82,6 +92,9 @@ describe('WorkflowFeature', () => {
                     currentContentActions: CurrentContentActionsWithScheme
                 ) => {
                     patchState(store, { currentContentActions });
+                },
+                setContentType: (contentType: DotCMSContentType) => {
+                    patchState(store, { contentType });
                 }
             }))
         ),
@@ -165,6 +178,61 @@ describe('WorkflowFeature', () => {
                 const [options] = workflowActionsFireService.fireTo.mock.calls[0];
                 expect(options).not.toHaveProperty('variantName');
             }));
+
+            // Developer, 2026-12-01 (bug 1): the dialog host doesn't reload after an action, so
+            // the editor itself must stop treating the content as new / a copy / reset once it
+            // is in a workflow step; otherwise the scheme switch stays on screen.
+            describe('content state after the action', () => {
+                const fireOn = (initialContentletState: 'new' | 'copy' | 'reset') => {
+                    const savedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
+                    dotEditContentService.getContentById.mockReturnValue(of(savedContentlet));
+                    workflowActionsFireService.fireTo.mockReturnValue(of(savedContentlet));
+                    patchState(store, { initialContentletState });
+
+                    store.fireWorkflowAction(mockOptions);
+                    tick();
+                    flush();
+                };
+
+                it('should be existing for new content now in a workflow step', fakeAsync(() => {
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+
+                    fireOn('new');
+
+                    expect(store.initialContentletState()).toBe('existing');
+                }));
+
+                it('should be existing for a translation copy now in a workflow step', fakeAsync(() => {
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+
+                    fireOn('copy');
+
+                    expect(store.initialContentletState()).toBe('existing');
+                }));
+
+                it('should be existing for reset content now in a workflow step', fakeAsync(() => {
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+
+                    fireOn('reset');
+
+                    expect(store.initialContentletState()).toBe('existing');
+                }));
+
+                it('should be reset when the content is still in no workflow step', fakeAsync(() => {
+                    // The API answers `null` scheme and step for content outside any workflow;
+                    // the model types them as always present.
+                    const statusWithoutStep = {
+                        ...MOCK_WORKFLOW_STATUS,
+                        scheme: null,
+                        step: null
+                    } as unknown as DotCMSWorkflowStatus;
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(statusWithoutStep));
+
+                    fireOn('new');
+
+                    expect(store.initialContentletState()).toBe('reset');
+                }));
+            });
 
             it('should fire workflow action successfully', fakeAsync(() => {
                 const updatedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
@@ -311,10 +379,66 @@ describe('WorkflowFeature', () => {
                 store.setSelectedWorkflow(newSchemeId);
                 expect(store.currentSchemeId()).toBe(newSchemeId);
             });
+
+            // Developer review 2026-12-01 (AC-011): the pick is remembered per content type.
+            describe('remembering the pick', () => {
+                afterEach(() => localStorage.clear());
+
+                it('should remember the scheme for the content type', () => {
+                    const schemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
+                    store.setContentType(CONTENT_TYPE_MOCK);
+
+                    store.setSelectedWorkflow(schemeId);
+
+                    expect(getRememberedWorkflowScheme(CONTENT_TYPE_MOCK.id)).toBe(schemeId);
+                });
+
+                it('should remember nothing without a content type', () => {
+                    store.setSelectedWorkflow(MOCK_WORKFLOW_DATA[0].scheme.id);
+
+                    expect(localStorage.getItem(WORKFLOW_SCHEME_STORAGE_KEY)).toBeNull();
+                });
+            });
         });
     });
 
     describe('computed properties', () => {
+        // Options of the single select shown when 2+ schemes are usable (#38648).
+        describe('workflowSelectOptions', () => {
+            // Developer, 2026-12-01 (bug 2): the same order as the assign multiselect, which the
+            // backend sends sorted by name; the actions endpoint sends them in its own order.
+            it('should list the schemes by name', () => {
+                const [data] = MOCK_WORKFLOW_DATA;
+                const entry = (id: string, name: string) => ({
+                    scheme: { ...data.scheme, id, name },
+                    actions: [],
+                    firstStep: data.firstStep
+                });
+                patchState(store, {
+                    schemes: {
+                        system: entry('system', 'System Workflow'),
+                        blogs: entry('blogs', 'Blogs'),
+                        reload: entry('reload', 'Reload Test Workflow')
+                    }
+                });
+
+                expect(store.workflowSelectOptions()).toEqual([
+                    { value: 'blogs', label: 'Blogs' },
+                    { value: 'reload', label: 'Reload Test Workflow' },
+                    { value: 'system', label: 'System Workflow' }
+                ]);
+            });
+
+            it('should list the schemes of the parsed actions as value and label', () => {
+                expect(store.workflowSelectOptions()).toEqual([
+                    {
+                        value: MOCK_WORKFLOW_DATA[0].scheme.id,
+                        label: MOCK_WORKFLOW_DATA[0].scheme.name
+                    }
+                ]);
+            });
+        });
+
         describe('getScheme', () => {
             it('should return undefined when no scheme is selected', () => {
                 expect(store.getScheme()).toBeUndefined();

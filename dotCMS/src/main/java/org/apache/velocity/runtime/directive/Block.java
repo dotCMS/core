@@ -148,7 +148,7 @@ public abstract class Block extends Directive
                  * use recursive block definitions and having problems
                  * pulling it off properly.
                  */
-                Logger.debug(this,"Max recursion depth reached for " + parent.id(context)
+                Logger.debug(this,() -> "Max recursion depth reached for " + parent.id(context)
                     + " at " + VelocityException.formatFileString(parent));
                 depth--;
                 return false;

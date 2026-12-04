@@ -83,7 +83,7 @@ public class UserPaginatorTest extends UnitTestBase {
         layoutAPI = mock(LayoutAPI.class);
         when(layoutAPI.doesUserHaveAccessToPortlet(eq(PortletID.USERS.toString()), any())).thenReturn(true);
         // doesUserHaveAccessToUsersPortlet is a default method on the interface: run the real one so it
-        // delegates to the per-portlet stubs below (USERS / USERS_LEGACY) rather than the mock's default false.
+        // delegates to the USERS stub above rather than the mock's default false.
         when(layoutAPI.doesUserHaveAccessToUsersPortlet(any())).thenCallRealMethod();
         userPaginator = new UserPaginator(userAPI, roleAPI, () -> layoutAPI);
     }
@@ -407,31 +407,6 @@ public class UserPaginatorTest extends UnitTestBase {
         final User caller = mock(User.class);
         when(caller.isAdmin()).thenReturn(false);
         when(layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS.toString(), caller)).thenReturn(true);
-
-        final PaginatedArrayList<Map<String, Object>> items = userPaginator.getItems(caller, "filter", 5, 0,
-                null, null, Map.of());
-
-        // a fresh map: the stubbed toMap() hands out one instance, which the paginator trims in place
-        assertEquals(fullUserMap().keySet(), items.get(0).keySet());
-    }
-
-    /**
-     * <ul>
-     *     <li><b>Method to test:</b> {@link UserPaginator#getItems(User, String, int, int, String, OrderDirection, Map)}</li>
-     *     <li><b>Given Scenario:</b> The caller is not a CMS Administrator and lacks the {@code users} portlet,
-     *     but holds the old Users screen kept as {@code users-legacy}, which lists users through the same
-     *     paginator.</li>
-     *     <li><b>Expected Result:</b> Each item carries the complete data map, so the screen's own columns
-     *     ({@code active}, {@code lastLoginDate}) keep rendering.</li>
-     * </ul>
-     */
-    @Test
-    public void testGetItemsWithUsersLegacyPortletKeepsFullMap() throws Exception {
-        listedUserWithFullMap();
-        final User caller = mock(User.class);
-        when(caller.isAdmin()).thenReturn(false);
-        when(layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS.toString(), caller)).thenReturn(false);
-        when(layoutAPI.doesUserHaveAccessToPortlet(PortletID.USERS_LEGACY.toString(), caller)).thenReturn(true);
 
         final PaginatedArrayList<Map<String, Object>> items = userPaginator.getItems(caller, "filter", 5, 0,
                 null, null, Map.of());

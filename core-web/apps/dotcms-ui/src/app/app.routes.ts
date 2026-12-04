@@ -279,6 +279,14 @@ const PORTLETS_ANGULAR: Route[] = [
             import('@dotcms/portlets/dot-tools/portlet').then((m) => m.dotToolsRoutes)
     },
     {
+        path: 'network-beta',
+        canActivate: [MenuGuardService],
+        canActivateChild: [MenuGuardService],
+        data: { reuseRoute: false },
+        loadChildren: () =>
+            import('@dotcms/portlets/dot-network/portlet').then((m) => m.dotNetworkRoutes)
+    },
+    {
         // Deliberately NO `data: { reuseRoute: false }`. The route has no path params, so the flag
         // only ever rebuilt the page on a navigation to the Query Tool itself, which in practice is
         // browser Back: the router answers every Back with a navigation (`onSameUrlNavigation:

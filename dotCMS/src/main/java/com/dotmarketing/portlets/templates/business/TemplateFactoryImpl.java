@@ -69,7 +69,7 @@ public class TemplateFactoryImpl implements TemplateFactory {
 					.addParam(inode)
 					.loadObjectResults();
 			if (templateResults.isEmpty()) {
-				Logger.debug(this, "Template with inode: " + inode + " not found");
+				Logger.debug(this, () -> "Template with inode: " + inode + " not found");
 				return null;
 			}
 

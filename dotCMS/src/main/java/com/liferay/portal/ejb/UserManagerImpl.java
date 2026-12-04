@@ -586,7 +586,7 @@ public class UserManagerImpl extends PrincipalBean implements UserManager {
             this.checkUserStatus(user);
             if (user.getFailedLoginAttempts() > 0) {
                 // User authenticated, reset failed attempts
-                Logger.debug(this, String.format("Setting failed login attempts for user '%s' to zero.",
+                Logger.debug(this, () -> String.format("Setting failed login attempts for user '%s' to zero.",
                         user.getUserId()));
                 try {
                     FactoryLocator.getUserFactory().resetFailedLoginAttempts(user.getUserId());
@@ -710,7 +710,7 @@ public class UserManagerImpl extends PrincipalBean implements UserManager {
      */
     private void checkPasswordExpiration(final String login, final User user) throws SystemException {
         if (null != user && user.isPasswordExpired()) {
-            Logger.debug(this, String.format("Password for user '%s' has expired.", login));
+            Logger.debug(this, () -> String.format("Password for user '%s' has expired.", login));
             try {
                 FactoryLocator.getUserFactory().requirePasswordReset(user.getUserId());
                 // A password rehash later in this login saves this instance, so it has to carry the flag too
@@ -753,7 +753,7 @@ public class UserManagerImpl extends PrincipalBean implements UserManager {
     private void processFailedLogin(final User user, final String login, final String companyId,
                                     final boolean byEmailAddress, final LoginLockout.Attempt attempt,
                                     final boolean refused) {
-        Logger.debug(this, String.format("Authentication for user '%s' has failed.", login));
+        Logger.debug(this, () -> String.format("Authentication for user '%s' has failed.", login));
         if (!refused) {
             // Recorded first, before the delay below, so the lock state is up to date as soon as possible
             LoginLockout.getInstance().failed(attempt);
@@ -797,7 +797,7 @@ public class UserManagerImpl extends PrincipalBean implements UserManager {
             throws SystemException {
         this.delayFailedLogin(user, login, attempt);
         final int maxFailures = GetterUtil.get(PropsUtil.get(PropsUtil.AUTH_MAX_FAILURES_LIMIT), 0);
-        Logger.debug(this, String.format("Maximum failed login attempts is %s", maxFailures));
+        Logger.debug(this, () -> String.format("Maximum failed login attempts is %s", maxFailures));
         final boolean startOverAtLimit = maxFailures != 0 && LoginLockout.getInstance().isEnabled(maxFailures);
         final int failedLoginAttempts;
         try {
@@ -816,10 +816,10 @@ public class UserManagerImpl extends PrincipalBean implements UserManager {
         } catch (final Exception e) {
             throw new SystemException(e);
         }
-        Logger.debug(this, String.format("Failed login attempts for user '%s' is now %s", login,
+        Logger.debug(this, () -> String.format("Failed login attempts for user '%s' is now %s", login,
                 failedLoginAttempts));
         if ((failedLoginAttempts >= maxFailures) && (maxFailures != 0)) {
-            Logger.debug(this, String.format("User '%s' failed to authenticate via '%s' after %s failed attempts",
+            Logger.debug(this, () -> String.format("User '%s' failed to authenticate via '%s' after %s failed attempts",
                     login, byEmailAddress ? "email" : "user ID", failedLoginAttempts));
         }
     }
@@ -833,7 +833,7 @@ public class UserManagerImpl extends PrincipalBean implements UserManager {
      */
     private void delayFailedLogin(final User user, final String login, final LoginLockout.Attempt attempt) {
         if (Config.getBooleanProperty(WebKeys.AUTH_FAILED_ATTEMPTS_DELAY_STRATEGY_ENABLED, true)) {
-            Logger.debug(this, String.format("Delaying login attempts for user '%s'", login));
+            Logger.debug(this, () -> String.format("Delaying login attempts for user '%s'", login));
             this.delayRequest(this.delaySeed(user, attempt));
         }
     }

@@ -133,7 +133,7 @@ public class WfStepAjax extends WfBaseAction {
 
 			final User user   = this.userWebAPI.getUser(request);
 
-			Logger.debug(this, "Adding the action: " + actionId +
+			Logger.debug(this, () -> "Adding the action: " + actionId +
 							", to the step: " + stepId);
 			
 			

@@ -86,7 +86,6 @@
 		<param name="exclude" value="userId"/>
 	</convert>
 	<convert converter="bean" match="com.dotmarketing.tag.model.TagInode"/>
-	<convert converter="bean" match="com.dotmarketing.portlets.languagesmanager.model.LanguageKey"/>
 	<convert converter="bean" match="com.dotmarketing.portlets.htmlpageviews.factories.HTMLPageViewFactory$StatisticBetweenDates"/>
 	<convert converter="bean" match="com.dotmarketing.portlets.dashboard.model.DashboardSummaryVisits"/>
 	<convert converter="bean" match="com.dotmarketing.portlets.dashboard.model.DashboardSummaryPeriod"/>

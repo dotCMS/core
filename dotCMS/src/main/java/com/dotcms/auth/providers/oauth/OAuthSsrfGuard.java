@@ -75,7 +75,7 @@ public final class OAuthSsrfGuard {
             // Fail closed: an unresolvable name must not slip past the guard,
             // since it may resolve to an internal address at fetch time.
             Logger.debug(OAuthSsrfGuard.class,
-                    "SSRF guard rejecting unresolvable host '" + host + "': " + e.getMessage());
+                    () -> "SSRF guard rejecting unresolvable host '" + host + "': " + e.getMessage());
             return true;
         }
     }

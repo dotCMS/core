@@ -31,7 +31,7 @@ public class DefaultOrphanEventSubscriber implements EventSubscriber<OrphanEvent
 
             Logger.info(this, "The Event: " + event + ", has not any subscribers associated");
         } else {
-            Logger.debug(this, "The Event: " + event + ", has not any subscribers associated");
+            Logger.debug(this, () -> "The Event: " + event + ", has not any subscribers associated");
         }
     } // notify.
 } // E:O:F:DefaultOrphanEventSubscriber.

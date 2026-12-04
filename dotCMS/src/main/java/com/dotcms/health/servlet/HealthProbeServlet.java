@@ -96,7 +96,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
 
         // Extract the actual endpoint from the request
         String endpoint = request.getServletPath();
-        Logger.debug(this, "HealthProbeServlet.doManagementGet called with endpoint: " + endpoint + ", URI: " + request.getRequestURI());
+        Logger.debug(this, () -> "HealthProbeServlet.doManagementGet called with endpoint: " + endpoint + ", URI: " + request.getRequestURI());
         
         // Handle management health probe endpoints
         if (HealthEndpointConstants.Endpoints.LIVENESS.equals(endpoint)) {
@@ -149,7 +149,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
             
             // Check if user is authenticated (not anonymous)
             if (user == null || APILocator.getUserAPI().getAnonymousUser().equals(user)) {
-                Logger.debug(this, "Anonymous user attempted to access detailed health endpoint: " + request.getRequestURI());
+                Logger.debug(this, () -> "Anonymous user attempted to access detailed health endpoint: " + request.getRequestURI());
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("text/plain");
                 response.setCharacterEncoding(CHARSET_UTF8);
@@ -157,7 +157,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
                 return false;
             }
             
-            Logger.debug(this, "Authenticated user accessing detailed health endpoint: " + user.getEmailAddress());
+            Logger.debug(this, () -> "Authenticated user accessing detailed health endpoint: " + user.getEmailAddress());
             return true;
             
         } catch (Exception e) {
@@ -234,7 +234,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
             Logger.info(this, "CDI integration successfully enabled for health checks");
         } catch (IllegalStateException e) {
             // CDI container not available - this is expected during early startup
-            Logger.debug(this, "CDI container not available (early startup): " + e.getMessage());
+            Logger.debug(this, () -> "CDI container not available (early startup): " + e.getMessage());
         } catch (Exception e) {
             // Unexpected error during CDI integration
             Logger.warn(this, "Unexpected error during CDI integration setup: " + e.getMessage(), e);
@@ -334,7 +334,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
      * Writes a minimal response for Kubernetes probes to avoid response size limitations.
      */
     private void writeMinimalResponse(HttpServletResponse response, String status) throws IOException {
-        Logger.debug(this, "writeMinimalResponse called with status: " + status);
+        Logger.debug(this, () -> "writeMinimalResponse called with status: " + status);
         
         response.setContentType("text/plain");
         response.setCharacterEncoding(CHARSET_UTF8);
@@ -345,7 +345,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
         try (PrintWriter writer = response.getWriter()) {
             writer.write(status);
             writer.flush();
-            Logger.debug(this, "Successfully wrote minimal response with status: " + status);
+            Logger.debug(this, () -> "Successfully wrote minimal response with status: " + status);
         } catch (Exception e) {
             Logger.error(this, "Failed to write minimal response: " + e.getMessage(), e);
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
@@ -392,7 +392,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
                 // Check if HealthStateManager has already logged first success
                 if (hasEverSucceeded) {
                     // HealthStateManager already achieved and logged first success - don't duplicate
-                    Logger.debug(this, "Liveness probe: First probe request after system startup success (check #" + livenessCheckCount + ") [STARTUP PHASE - " + startupAge + "]");
+                    Logger.debug(this, () -> "Liveness probe: First probe request after system startup success (check #" + livenessCheckCount + ") [STARTUP PHASE - " + startupAge + "]");
                 } else {
                     // This is truly the first success in the system
                     String phaseInfo = isStartupPhase ? "[STARTUP PHASE - " + startupAge + "]" : "[OPERATIONAL]";
@@ -407,7 +407,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
                 if (isStartupPhase && !hasEverSucceeded && livenessCheckCount <= 2) {
                     // This is the expected startup race condition - suppress or use DEBUG level
                     String failureDetails = getFailureDetails(health, "liveness");
-                    Logger.debug(this, "Liveness probe: Initial startup check waiting for system readiness - " + 
+                    Logger.debug(this, () -> "Liveness probe: Initial startup check waiting for system readiness - " + 
                         failureDetails + " (check #" + livenessCheckCount + ") [STARTUP PHASE - " + startupAge + " - EXPECTED]");
                 } else {
                     // Unexpected failure or persistent failure - log normally
@@ -448,7 +448,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
                 } else {
                     // HealthStateManager already logged first success, this is just probe catching up
                     // Don't log as recovery since it's just the probe servlet catching up to reality
-                    Logger.debug(this, "Liveness probe: Probe successful after system startup (check #" + livenessCheckCount + ") [STARTUP PHASE - " + startupAge + "]");
+                    Logger.debug(this, () -> "Liveness probe: Probe successful after system startup (check #" + livenessCheckCount + ") [STARTUP PHASE - " + startupAge + "]");
                 }
             } else {
                 // Transition from healthy to failed
@@ -502,7 +502,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
                 // Check if HealthStateManager has already logged first success
                 if (hasEverSucceeded) {
                     // HealthStateManager already achieved and logged first success - don't duplicate
-                    Logger.debug(this, "Readiness probe: First probe request after system startup success (check #" + readinessCheckCount + ") [STARTUP PHASE - " + startupAge + "]");
+                    Logger.debug(this, () -> "Readiness probe: First probe request after system startup success (check #" + readinessCheckCount + ") [STARTUP PHASE - " + startupAge + "]");
                 } else {
                     // This is truly the first success in the system
                     String phaseInfo = isStartupPhase ? "[STARTUP PHASE - " + startupAge + "]" : "[OPERATIONAL]";
@@ -517,7 +517,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
                 if (isStartupPhase && !hasEverSucceeded && readinessCheckCount <= 3) {
                     // Expected startup failure - use DEBUG level to reduce noise
                     String failureDetails = getFailureDetails(health, "readiness");
-                    Logger.debug(this, "Readiness probe: Initial startup check waiting for dependencies - " + 
+                    Logger.debug(this, () -> "Readiness probe: Initial startup check waiting for dependencies - " + 
                         failureDetails + " (check #" + readinessCheckCount + ") [STARTUP PHASE - " + startupAge + " - EXPECTED]");
                 } else {
                     // Unexpected or persistent failure - log normally
@@ -558,7 +558,7 @@ public class HealthProbeServlet extends AbstractManagementServlet {
                 } else {
                     // HealthStateManager already logged first success, this is just probe catching up
                     // Don't log as recovery since it's just the probe servlet catching up to reality
-                    Logger.debug(this, "Readiness probe: Probe successful after system startup (check #" + readinessCheckCount + ") [STARTUP PHASE - " + startupAge + "]");
+                    Logger.debug(this, () -> "Readiness probe: Probe successful after system startup (check #" + readinessCheckCount + ") [STARTUP PHASE - " + startupAge + "]");
                 }
             } else {
                 // Transition from ready to not ready

@@ -111,7 +111,7 @@ public class EditLinkAction extends DotPortletAction implements DotPortletAction
 			referer = URLDecoder.decode(referer, UtilMethods.getCharsetConfiguration());
 		}
 
-		Logger.debug(this, "EditLinkAction cmd=" + cmd);
+		Logger.debug(this, () -> "EditLinkAction cmd=" + cmd);
 
 		HibernateUtil.startTransaction();
 

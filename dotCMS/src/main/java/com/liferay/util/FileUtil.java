@@ -268,11 +268,11 @@ public class FileUtil {
 				Logger.warn(FileUtil.class, String.format("Can't create hardLink. source: [%s] , destination: [%s].", source.getAbsolutePath(), destination.getAbsolutePath() ));
 			}
 		}  catch (FileAlreadyExistsException e1) {
-			Logger.debug(FileUtil.class, String.format("Source File: [%s] already exists on the destination: [%s]",
+			Logger.debug(FileUtil.class, () -> String.format("Source File: [%s] already exists on the destination: [%s]",
 					source.getAbsolutePath(), destination.getAbsolutePath()));
 		} catch (IOException e2 ){
 			hardLinks = false; // setting to false will execute the fallback
-			Logger.debug(FileUtil.class, String.format("Could not created the hard link, will try copy for source: [%s], destination:[%s]. Error message: [%s]",
+			Logger.debug(FileUtil.class, () -> String.format("Could not created the hard link, will try copy for source: [%s], destination:[%s]. Error message: [%s]",
 					source.getAbsolutePath(), destination.getAbsolutePath(),e2.getMessage()));
 		}
 		return hardLinks;
@@ -369,7 +369,7 @@ public class FileUtil {
 			Files.deleteIfExists(f.toPath());
 			return true;
 		} catch (IOException e) {
-			Logger.debug(FileUtil.class, String.format("Fail to delete file/dir [%s]", f), e);
+			Logger.debug(FileUtil.class, e, () -> String.format("Fail to delete file/dir [%s]", f));
 		}
 		return false;
 	}

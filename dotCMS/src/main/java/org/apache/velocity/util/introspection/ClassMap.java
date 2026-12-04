@@ -64,7 +64,7 @@ public class ClassMap
         if (debugReflection && Logger.isDebugEnabled(this.getClass()))
         {
             Logger.debug(this,"=================================================================");
-            Logger.debug(this,"== Class: " + clazz);
+            Logger.debug(this,() -> "== Class: " + clazz);
         }
         
         methodCache = createMethodCache();
@@ -155,7 +155,7 @@ public class ClassMap
     {
         if (debugReflection && Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"Reflecting " + classToReflect);
+            Logger.debug(this,() -> "Reflecting " + classToReflect);
         }
 
         try
@@ -174,7 +174,7 @@ public class ClassMap
         {
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"While accessing methods of " + classToReflect + ": ", se);
+                Logger.debug(this,se, () -> "While accessing methods of " + classToReflect + ": ");
             }
         }
     }
@@ -284,7 +284,7 @@ public class ClassMap
                 methodMap.add(method);
                 if (debugReflection && Logger.isDebugEnabled(this.getClass()))
                 {
-                    Logger.debug(this,"Adding " + method);
+                    Logger.debug(this,() -> "Adding " + method);
                 }
             }
         }
