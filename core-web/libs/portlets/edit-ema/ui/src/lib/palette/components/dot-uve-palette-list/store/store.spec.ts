@@ -23,14 +23,21 @@ vi.mock('../../../utils', async () => {
 });
 
 import {
+    DOT_STORAGE,
     DotESContentService,
     DotFavoriteContentTypeService,
-    DotLocalstorageService,
-    DotPageContentTypeService
+    DotPageContentTypeService,
+    dotStorage,
+    setDotStorageContext
 } from '@dotcms/data-access';
-import { DEFAULT_VARIANT_ID, DotCMSContentlet, DotCMSContentType } from '@dotcms/dotcms-models';
+import {
+    DEFAULT_PALETTE_SORT,
+    DEFAULT_VARIANT_ID,
+    DotCMSContentlet,
+    DotCMSContentType
+} from '@dotcms/dotcms-models';
 
-import { DOT_PALETTE_PERSIST_PREFERENCES, DotPaletteListStore } from './store';
+import { DotPaletteListStore } from './store';
 
 import {
     BASE_TYPES_FOR_CONTENT_DRIVE,
@@ -87,7 +94,6 @@ describe('DotPaletteListStore', () => {
     let pageContentTypeService: Mocked<DotPageContentTypeService>;
     let dotESContentService: Mocked<DotESContentService>;
     let dotFavoriteContentTypeService: Mocked<DotFavoriteContentTypeService>;
-    let dotLocalstorageService: Mocked<DotLocalstorageService>;
 
     // ===== Test Helper Functions =====
 
@@ -159,27 +165,22 @@ describe('DotPaletteListStore', () => {
 
     const createService = createServiceFactory({
         service: DotPaletteListStore,
-        providers: [
-            DotPaletteListStore,
-            {
-                provide: DotLocalstorageService,
-                useValue: {
-                    getItem: vi.fn().mockReturnValue(null),
-                    setItem: vi.fn().mockReturnValue(undefined)
-                }
-            }
-        ],
+        providers: [DotPaletteListStore],
         mocks: [DotPageContentTypeService, DotESContentService, DotFavoriteContentTypeService]
     });
 
     beforeEach(() => {
+        // Real browser storage for a known user, empty, so the store starts from its defaults.
+        localStorage.clear();
+        setDotStorageContext({ userId: 'u1', loginAs: false });
+
         spectator = createService();
+        spectator.flushEffects();
         store = spectator.service;
 
         pageContentTypeService = spectator.inject(DotPageContentTypeService);
         dotESContentService = spectator.inject(DotESContentService);
         dotFavoriteContentTypeService = spectator.inject(DotFavoriteContentTypeService);
-        dotLocalstorageService = spectator.inject(DotLocalstorageService);
 
         // Setup default mock return values
         pageContentTypeService.get.mockReturnValue(
@@ -209,6 +210,8 @@ describe('DotPaletteListStore', () => {
             expect(store.currentView()).toBe(DotUVEPaletteListView.CONTENT_TYPES);
             expect(store.status()).toBe(DotPaletteListStatus.LOADING);
             expect(store.layoutMode()).toBe('grid');
+            expect(store.sort()).toEqual(DEFAULT_PALETTE_SORT);
+            expect(store.favorites()).toEqual([]);
         });
 
         it('should initialize search params with correct defaults', () => {
@@ -220,10 +223,15 @@ describe('DotPaletteListStore', () => {
             expect(searchParams.variantId).toBe(DEFAULT_VARIANT_ID);
             expect(searchParams.listType).toBe(DotUVEPaletteListTypes.CONTENT);
             expect(searchParams.selectedContentType).toBe('');
-            expect(searchParams.orderby).toBe('name');
-            expect(searchParams.direction).toBe('ASC');
             expect(searchParams.page).toBe(1);
             expect(searchParams.filter).toBe('');
+        });
+
+        it('should keep the sort out of the search params', () => {
+            const searchParams = store.searchParams();
+
+            expect(searchParams).not.toHaveProperty('orderby');
+            expect(searchParams).not.toHaveProperty('direction');
         });
     });
 
@@ -336,8 +344,8 @@ describe('DotPaletteListStore', () => {
                 expect(sort.direction).toBe('ASC');
             });
 
-            it('should update when sort parameters change', () => {
-                store.getContentTypes({ orderby: 'usage', direction: 'DESC' });
+            it('should update when the sort changes', () => {
+                store.setSort({ orderby: 'usage', direction: 'DESC' });
 
                 const sort = store.$currentSort();
 
@@ -570,10 +578,14 @@ describe('DotPaletteListStore', () => {
                 );
             });
 
-            it('should fetch favorites for FAVORITES list type', () => {
+            it('should build the FAVORITES list from the stored favorites', () => {
+                dotStorage.set(DOT_STORAGE.uve.palette.favorites, mockContentTypes);
+                spectator.flushEffects();
+
                 store.getContentTypes({ listType: DotUVEPaletteListTypes.FAVORITES });
 
-                expect(dotFavoriteContentTypeService.getAll).toHaveBeenCalled();
+                expect(store.favorites()).toEqual(mockContentTypes);
+                expect(dotFavoriteContentTypeService.getAll).not.toHaveBeenCalled();
                 expect(store.contenttypes()).toEqual(
                     mockContentTypes.map(
                         (ct) => ({ ...ct, disabled: true }) as DotCMSPaletteContentType
@@ -584,17 +596,41 @@ describe('DotPaletteListStore', () => {
             it('should update search params with provided values', () => {
                 store.getContentTypes({
                     filter: 'test',
-                    page: 2,
-                    orderby: 'usage',
-                    direction: 'DESC'
+                    page: 2
                 });
 
                 const searchParams = store.searchParams();
 
                 expect(searchParams.filter).toBe('test');
                 expect(searchParams.page).toBe(2);
-                expect(searchParams.orderby).toBe('usage');
-                expect(searchParams.direction).toBe('DESC');
+            });
+
+            it('should send the sort from store.sort() with page-scoped requests', () => {
+                store.setSort({ orderby: 'usage', direction: 'DESC' });
+
+                store.getContentTypes();
+
+                expect(pageContentTypeService.get).toHaveBeenCalledWith(
+                    expect.objectContaining({ orderby: 'usage', direction: 'DESC' })
+                );
+            });
+
+            it('should send the sort from store.sort() with global requests', () => {
+                store.setSort({ orderby: 'usage', direction: 'DESC' });
+
+                store.getContentTypes({ listType: DotUVEPaletteListTypes.WIDGET });
+
+                expect(pageContentTypeService.getAllContentTypes).toHaveBeenCalledWith(
+                    expect.objectContaining({ orderby: 'usage', direction: 'DESC' })
+                );
+            });
+
+            it('should send the default sort when none was chosen', () => {
+                store.getContentTypes({ listType: DotUVEPaletteListTypes.ALL_CONTENT_TYPES });
+
+                expect(pageContentTypeService.getAllContentTypes).toHaveBeenCalledWith(
+                    expect.objectContaining({ orderby: 'name', direction: 'ASC' })
+                );
             });
 
             it('should always reset selectedContentType to empty string', () => {
@@ -927,8 +963,7 @@ describe('DotPaletteListStore', () => {
                 store.getContentTypes({
                     host: 'demo.dotcms.com',
                     pagePathOrId: 'test-page',
-                    language: 2,
-                    orderby: 'usage'
+                    language: 2
                 });
 
                 store.getContentlets({ selectedContentType: 'Blog' });
@@ -938,7 +973,6 @@ describe('DotPaletteListStore', () => {
                 expect(searchParams.host).toBe('demo.dotcms.com');
                 expect(searchParams.pagePathOrId).toBe('test-page');
                 expect(searchParams.language).toBe(2);
-                expect(searchParams.orderby).toBe('usage');
                 expect(searchParams.selectedContentType).toBe('Blog');
             });
         });
@@ -967,7 +1001,8 @@ describe('DotPaletteListStore', () => {
             expect(pageContentTypeService.getAllContentTypes).toHaveBeenCalled();
 
             store.getContentTypes({ listType: DotUVEPaletteListTypes.FAVORITES });
-            expect(dotFavoriteContentTypeService.getAll).toHaveBeenCalled();
+            expect(store.$isFavoritesList()).toBe(true);
+            expect(dotFavoriteContentTypeService.getAll).not.toHaveBeenCalled();
         });
 
         it('should handle pagination across multiple pages', () => {
@@ -1050,60 +1085,21 @@ describe('DotPaletteListStore', () => {
         });
     });
 
-    describe('LocalStorage Integration (withHooks)', () => {
-        describe('onInit - Loading from localStorage', () => {
-            it('should call getItem for layoutMode on initialization', () => {
-                // Verify localStorage was queried for layout mode
-                expect(dotLocalstorageService.getItem).toHaveBeenCalledWith(
-                    'dot-uve-palette-layout-mode'
-                );
+    describe('Layout and sort state', () => {
+        describe('setSort', () => {
+            it('should update the sort', () => {
+                expect(store.sort()).toEqual(DEFAULT_PALETTE_SORT);
 
-                // When null is returned, defaults to grid
-                expect(store.layoutMode()).toBe('grid');
+                store.setSort({ orderby: 'usage', direction: 'DESC' });
+
+                expect(store.sort()).toEqual({ orderby: 'usage', direction: 'DESC' });
             });
 
-            it('should call getItem for sort options on initialization', () => {
-                // Verify localStorage was queried for sort options
-                expect(dotLocalstorageService.getItem).toHaveBeenCalledWith(
-                    'dot-uve-palette-sort-options'
-                );
+            it('should not fetch by itself', () => {
+                store.setSort({ orderby: 'usage', direction: 'DESC' });
 
-                // When null is returned, uses defaults
-                expect(store.searchParams().orderby).toBe('name');
-                expect(store.searchParams().direction).toBe('ASC');
-            });
-        });
-
-        describe('State Management: Layout and Sort', () => {
-            it('should update layoutMode state when changed', () => {
-                expect(store.layoutMode()).toBe('grid');
-
-                store.setLayoutMode('list');
-
-                expect(store.layoutMode()).toBe('list');
-            });
-
-            it('should update sort params when orderby changes', () => {
-                expect(store.searchParams().orderby).toBe('name');
-
-                store.getContentTypes({ orderby: 'usage' });
-
-                expect(store.searchParams().orderby).toBe('usage');
-            });
-
-            it('should update sort params when direction changes', () => {
-                expect(store.searchParams().direction).toBe('ASC');
-
-                store.getContentTypes({ direction: 'DESC' });
-
-                expect(store.searchParams().direction).toBe('DESC');
-            });
-
-            it('should update both orderby and direction together', () => {
-                store.getContentTypes({ orderby: 'usage', direction: 'DESC' });
-
-                expect(store.searchParams().orderby).toBe('usage');
-                expect(store.searchParams().direction).toBe('DESC');
+                expect(pageContentTypeService.get).not.toHaveBeenCalled();
+                expect(pageContentTypeService.getAllContentTypes).not.toHaveBeenCalled();
             });
         });
 
@@ -1127,44 +1123,97 @@ describe('DotPaletteListStore', () => {
     });
 });
 
-// Separate suite (own TestBed) so the persistence-off token can be provided at module setup —
-// it can't be overridden after the default suite has already instantiated the store.
-describe('DotPaletteListStore — persistence disabled (transient consumers, e.g. Content Drive)', () => {
+// Separate suite (own TestBed) so storage can be seeded before the store is created: the store
+// reads its saved values when it is created.
+describe('DotPaletteListStore — saved view, sort and favorites (DOT_STORAGE.uve.palette)', () => {
     let spectator: SpectatorService<InstanceType<typeof DotPaletteListStore>>;
-    let dotLocalstorageService: Mocked<DotLocalstorageService>;
+
+    const { layout, sort, favorites } = DOT_STORAGE.uve.palette;
+    const savedFavorites = [mockContentTypes[0]];
 
     const createService = createServiceFactory({
         service: DotPaletteListStore,
-        providers: [
-            DotPaletteListStore,
-            { provide: DOT_PALETTE_PERSIST_PREFERENCES, useValue: false },
-            {
-                provide: DotLocalstorageService,
-                useValue: {
-                    getItem: vi.fn().mockReturnValue(null),
-                    setItem: vi.fn().mockReturnValue(undefined)
-                }
-            }
-        ],
+        providers: [DotPaletteListStore],
         mocks: [DotPageContentTypeService, DotESContentService, DotFavoriteContentTypeService]
     });
 
-    beforeEach(() => {
+    /** Creates the store and lets its storage effects run. */
+    const createStore = () => {
         spectator = createService();
-        dotLocalstorageService = spectator.inject(DotLocalstorageService);
-    });
-
-    it('should not read view-mode/sort preferences from localStorage on init', () => {
-        expect(dotLocalstorageService.getItem).not.toHaveBeenCalled();
-        // Falls back to the in-code defaults (cards-only grid, name ASC).
-        expect(spectator.service.layoutMode()).toBe('grid');
-        expect(spectator.service.searchParams().orderby).toBe('name');
-    });
-
-    it('should not write preferences when the layout changes', () => {
-        spectator.service.setLayoutMode('list');
         spectator.flushEffects();
 
-        expect(dotLocalstorageService.setItem).not.toHaveBeenCalled();
+        return spectator.service;
+    };
+
+    beforeEach(() => {
+        localStorage.clear();
+        setDotStorageContext({ userId: 'u1', loginAs: false });
+    });
+
+    afterEach(() => {
+        localStorage.clear();
+    });
+
+    it('should start from the saved view, sort and favorites', () => {
+        dotStorage.set(layout, 'list');
+        dotStorage.set(sort, { orderby: 'usage', direction: 'DESC' });
+        dotStorage.set(favorites, savedFavorites);
+
+        const store = createStore();
+
+        expect(store.layoutMode()).toBe('list');
+        expect(store.sort()).toEqual({ orderby: 'usage', direction: 'DESC' });
+        expect(store.favorites()).toEqual(savedFavorites);
+    });
+
+    it('should save the view when it changes', () => {
+        const store = createStore();
+
+        store.setLayoutMode('list');
+        spectator.flushEffects();
+
+        expect(dotStorage.get(layout)).toBe('list');
+        expect(localStorage.getItem('dotcms:u=u1:uve.palette.layout')).not.toBeNull();
+    });
+
+    it('should save the sort when it changes', () => {
+        const store = createStore();
+
+        store.setSort({ orderby: 'usage', direction: 'DESC' });
+        spectator.flushEffects();
+
+        expect(dotStorage.get(sort)).toEqual({ orderby: 'usage', direction: 'DESC' });
+        expect(localStorage.getItem('dotcms:u=u1:uve.palette.sort')).not.toBeNull();
+    });
+
+    it('should follow favorites saved elsewhere, such as by the favorites service', () => {
+        const store = createStore();
+
+        dotStorage.set(favorites, savedFavorites);
+        spectator.flushEffects();
+
+        expect(store.favorites()).toEqual(savedFavorites);
+    });
+
+    it('should neither read nor write the old pre-change storage keys', () => {
+        localStorage.setItem('dot-uve-palette-layout-mode', JSON.stringify('list'));
+        localStorage.setItem(
+            'dot-uve-palette-sort-options',
+            JSON.stringify({ orderby: 'usage', direction: 'DESC' })
+        );
+
+        const store = createStore();
+
+        expect(store.layoutMode()).toBe('grid');
+        expect(store.sort()).toEqual(DEFAULT_PALETTE_SORT);
+
+        store.setLayoutMode('grid');
+        store.setSort({ orderby: 'name', direction: 'DESC' });
+        spectator.flushEffects();
+
+        expect(localStorage.getItem('dot-uve-palette-layout-mode')).toBe(JSON.stringify('list'));
+        expect(localStorage.getItem('dot-uve-palette-sort-options')).toBe(
+            JSON.stringify({ orderby: 'usage', direction: 'DESC' })
+        );
     });
 });
