@@ -1,0 +1,110 @@
+import { mockProvider } from '@openng/spectator/vitest';
+import { Subject } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { ApplicationInitStatus } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+
+import { Auth, LoginService, User } from '@dotcms/dotcms-js';
+
+import { setDotStorageContext } from './dot-storage.core';
+import { provideDotStorage } from './provide-dot-storage';
+
+// Spy on the context setter while keeping the real core, so each test can see exactly which
+// context the initializer set.
+vi.mock('./dot-storage.core', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./dot-storage.core')>();
+
+    return { ...actual, setDotStorageContext: vi.fn(actual.setDotStorageContext) };
+});
+
+const setContext = vi.mocked(setDotStorageContext);
+
+/** A user with the fields `Auth` requires. */
+function fakeUser(userId: string): User {
+    return {
+        userId,
+        admin: false,
+        emailAddress: `${userId}@dotcms.com`,
+        firstName: userId,
+        lastName: 'Test'
+    };
+}
+
+/** An `Auth` as `LoginService` reports it: `user` is the person actually signed in. */
+function fakeAuth(userId: string, loginAsUserId?: string): Auth {
+    return {
+        user: fakeUser(userId),
+        loginAsUser: loginAsUserId ? fakeUser(loginAsUserId) : null,
+        isLoginAs: !!loginAsUserId
+    };
+}
+
+/**
+ * Sets up the app providers with `LoginService` reporting `auth` now, and runs the app
+ * initializers. Returns the subject standing in for `LoginService.auth$`.
+ */
+async function init(auth: Auth | undefined): Promise<Subject<Auth>> {
+    const auth$ = new Subject<Auth>();
+
+    TestBed.configureTestingModule({
+        providers: [
+            provideDotStorage(),
+            mockProvider(LoginService, { auth, auth$: auth$.asObservable() })
+        ]
+    });
+
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+
+    return auth$;
+}
+
+/**
+ * The app sets the storage context from the signed-in user (spec User Story 2, FR-007).
+ */
+describe('provideDotStorage', () => {
+    afterEach(() => {
+        setContext.mockClear();
+    });
+
+    it('sets the context from the user already signed in at startup', async () => {
+        await init(fakeAuth('u1'));
+
+        expect(setContext).toHaveBeenLastCalledWith({ userId: 'u1', loginAs: false });
+    });
+
+    it('sets the context from the first sign-in when no user is known at startup', async () => {
+        const auth$ = await init(undefined);
+
+        expect(setContext.mock.calls.every(([context]) => context.userId === null)).toBe(true);
+
+        auth$.next(fakeAuth('u2'));
+
+        expect(setContext).toHaveBeenLastCalledWith({ userId: 'u2', loginAs: false });
+    });
+
+    it('switches the context when a different user signs in', async () => {
+        const auth$ = await init(fakeAuth('u1'));
+
+        auth$.next(fakeAuth('u2'));
+
+        expect(setContext).toHaveBeenLastCalledWith({ userId: 'u2', loginAs: false });
+    });
+
+    it('takes the user id from the signed-in user, never from the Login As user', async () => {
+        await init(fakeAuth('admin', 'impersonated'));
+
+        expect(setContext).toHaveBeenLastCalledWith({ userId: 'admin', loginAs: true });
+        expect(setContext).not.toHaveBeenCalledWith(
+            expect.objectContaining({ userId: 'impersonated' })
+        );
+    });
+
+    it('treats Login As as active only when isLoginAs is true', async () => {
+        const auth$ = await init(fakeAuth('admin'));
+
+        auth$.next({ user: fakeUser('admin'), loginAsUser: null });
+
+        expect(setContext).toHaveBeenLastCalledWith({ userId: 'admin', loginAs: false });
+    });
+});

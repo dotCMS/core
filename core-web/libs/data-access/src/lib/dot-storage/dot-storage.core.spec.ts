@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { dotStorage, setDotStorageContext } from './dot-storage.core';
 import { oneOf, preference } from './dot-storage.entries';
@@ -179,6 +179,112 @@ describe('dotStorage: typed reads and writes', () => {
             expect(() => dotStorage.set(view, 'list')).not.toThrow();
             expect(() => dotStorage.set(flag, true)).not.toThrow();
             expect(() => dotStorage.remove(view)).not.toThrow();
+        });
+    });
+});
+
+/** A stored value in the format dot-storage writes, for seeding storage directly. */
+function envelope(data: unknown): string {
+    return JSON.stringify({ v: 1, at: 1, d: data });
+}
+
+/**
+ * Values belong to the signed-in user (spec User Story 2, FR-007).
+ */
+describe('dotStorage: identity', () => {
+    const USER_A = 'user-a';
+    const USER_B = 'user-b';
+    const KEY_A = `dotcms:u=${USER_A}:spec.core.view`;
+
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    describe('while the user is not known', () => {
+        beforeEach(() => {
+            setDotStorageContext({ userId: null, loginAs: false });
+        });
+
+        it('get returns the default, even when another user has a stored value', () => {
+            localStorage.setItem(KEY_A, envelope('list'));
+
+            expect(dotStorage.get(view)).toBe('grid');
+        });
+
+        it('set writes nothing to storage, but get returns the new value for this session', () => {
+            const setItem = vi.spyOn(Storage.prototype, 'setItem');
+
+            dotStorage.set(view, 'list');
+
+            expect(setItem).not.toHaveBeenCalled();
+            expect(Object.keys(localStorage)).toEqual([]);
+            expect(dotStorage.get(view)).toBe('list');
+        });
+
+        it('still reads and writes app-scope entries', () => {
+            dotStorage.set(flag, true);
+
+            expect(localStorage.getItem(FLAG_KEY)).not.toBeNull();
+            expect(dotStorage.get(flag)).toBe(true);
+        });
+    });
+
+    describe('switching users', () => {
+        it("shows the next user the default and keeps the previous user's value", () => {
+            setDotStorageContext({ userId: USER_A, loginAs: false });
+            dotStorage.set(view, 'list');
+
+            setDotStorageContext({ userId: USER_B, loginAs: false });
+
+            expect(dotStorage.get(view)).toBe('grid');
+            expect(localStorage.getItem(KEY_A)).not.toBeNull();
+        });
+
+        it("returns the previous user's value when they come back", () => {
+            setDotStorageContext({ userId: USER_A, loginAs: false });
+            dotStorage.set(view, 'list');
+            setDotStorageContext({ userId: USER_B, loginAs: false });
+
+            setDotStorageContext({ userId: USER_A, loginAs: false });
+
+            expect(dotStorage.get(view)).toBe('list');
+        });
+    });
+
+    describe('values kept only in memory', () => {
+        it('are cleared when the context changes', () => {
+            setDotStorageContext({ userId: null, loginAs: false });
+            dotStorage.set(view, 'list');
+            expect(dotStorage.get(view)).toBe('list');
+
+            setDotStorageContext({ userId: USER_A, loginAs: false });
+
+            expect(dotStorage.get(view)).toBe('grid');
+            expect(Object.keys(localStorage)).toEqual([]);
+
+            setDotStorageContext({ userId: null, loginAs: false });
+
+            expect(dotStorage.get(view)).toBe('grid');
+        });
+    });
+
+    describe('key encoding', () => {
+        it('encodes a user id that contains a colon', () => {
+            setDotStorageContext({ userId: 'dotcms:user/1', loginAs: false });
+
+            dotStorage.set(view, 'list');
+
+            expect(Object.keys(localStorage)).toEqual([
+                'dotcms:u=dotcms%3Auser%2F1:spec.core.view'
+            ]);
+            expect(dotStorage.get(view)).toBe('list');
         });
     });
 });
