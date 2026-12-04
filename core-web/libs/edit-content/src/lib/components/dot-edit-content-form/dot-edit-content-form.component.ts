@@ -243,7 +243,7 @@ export class DotEditContentFormComponent implements OnInit {
      */
     #userEventInFlight = false;
 
-    #userEventTimeoutId: ReturnType<typeof setTimeout> | null = null;
+    #userEventTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
     /**
      * Subscription for form value changes - using this to manage the listener lifecycle
@@ -286,7 +286,7 @@ export class DotEditContentFormComponent implements OnInit {
         )}`;
     }
 
-    #flushTimeoutId: ReturnType<typeof setTimeout> | null = null;
+    #flushTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
     /**
      * Computed property that determines if the content type has only one tab.

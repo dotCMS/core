@@ -1,4 +1,12 @@
-import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    type,
+    withComputed,
+    withMethods,
+    withState
+} from '@ngrx/signals';
 import { createServiceFactory, SpectatorService } from '@openng/spectator/vitest';
 
 import { computed } from '@angular/core';
@@ -13,29 +21,33 @@ import { EditContentState, initialRootState } from '../../edit-content.store';
  * Stands in for `withLock`: the two lock computeds the feature reads, driven by plain state so
  * each row of the truth table can set them directly.
  */
+function withTestLock() {
+    return signalStoreFeature(
+        { state: type<EditContentState>() },
+        withState({ testIsReadOnly: false, testIsPermissionsSettled: true }),
+        withComputed((store) => ({
+            isReadOnly: computed(() => store.testIsReadOnly()),
+            isPermissionsSettled: computed(() => store.testIsPermissionsSettled())
+        })),
+        withMethods((store) => ({
+            setScenario(scenario: {
+                state: EditContentState['state'];
+                isReadOnly: boolean;
+                isPermissionsSettled: boolean;
+            }): void {
+                patchState(store, {
+                    state: scenario.state,
+                    testIsReadOnly: scenario.isReadOnly,
+                    testIsPermissionsSettled: scenario.isPermissionsSettled
+                });
+            }
+        }))
+    );
+}
+
 const TestStore = signalStore(
-    withState({
-        ...initialRootState,
-        testIsReadOnly: false,
-        testIsPermissionsSettled: true
-    }),
-    withComputed((store) => ({
-        isReadOnly: computed(() => store.testIsReadOnly()),
-        isPermissionsSettled: computed(() => store.testIsPermissionsSettled())
-    })),
-    withMethods((store) => ({
-        setScenario(scenario: {
-            state: EditContentState['state'];
-            isReadOnly: boolean;
-            isPermissionsSettled: boolean;
-        }): void {
-            patchState(store, {
-                state: scenario.state,
-                testIsReadOnly: scenario.isReadOnly,
-                testIsPermissionsSettled: scenario.isPermissionsSettled
-            });
-        }
-    })),
+    withState<EditContentState>(initialRootState),
+    withTestLock(),
     withFormEditability()
 );
 

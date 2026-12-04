@@ -232,8 +232,8 @@ describe('DotEditContentFormComponent: edits survive Lock / Unlock (#38858)', ()
             of({
                 ...SAVED_CONTENTLET,
                 locked: false,
-                lockedBy: null,
-                lockedByName: null
+                lockedBy: undefined,
+                lockedByName: undefined
             } as DotCMSContentlet)
         );
         workflowActionsFireService.fireTo.mockReturnValue(of(SAVED_CONTENTLET));

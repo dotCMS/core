@@ -76,8 +76,8 @@ describe('withForm', () => {
         it('should adopt a change to a field the user has not edited as the baseline', () => {
             store.onFormChange({ title: 'A', related: 'x,y', tags: [] });
 
-            expect(store.form().values.related).toBe('x,y');
-            expect(store.form().baseline.related).toBe('x,y');
+            expect(store.form().values['related']).toBe('x,y');
+            expect(store.form().baseline['related']).toBe('x,y');
             expect(store.isFormDirty()).toBe(false);
         });
 
@@ -86,8 +86,8 @@ describe('withForm', () => {
 
             store.onFormChange({ title: 'B', related: '', tags: [] });
 
-            expect(store.form().values.title).toBe('B');
-            expect(store.form().baseline.title).toBe('A');
+            expect(store.form().values['title']).toBe('B');
+            expect(store.form().baseline['title']).toBe('A');
             expect(store.isFormDirty()).toBe(true);
         });
 
@@ -114,7 +114,7 @@ describe('withForm', () => {
         it('should count every changed field as edited during a user event', () => {
             store.onFormChange({ title: 'A', related: 'set-by-script', tags: [] }, true);
 
-            expect(store.form().baseline.related).toBe('');
+            expect(store.form().baseline['related']).toBe('');
             expect(store.form().editedFields).toEqual({ related: true });
             expect(store.isFormDirty()).toBe(true);
         });

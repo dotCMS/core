@@ -252,10 +252,10 @@ export const getTabErrorCounts = (
 /**
  * Transforms the form data by filtering out specific field types and organizing the content into tabs.
  *
- * @param formData - The original form data to be transformed.
+ * @param contentType - The content type whose layout is turned into tabs; `null` (not loaded yet) gives no tabs.
  * @returns The transformed form data with filtered fields and organized tabs.
  */
-export const transformFormDataFn = (contentType: DotCMSContentType): Tab[] => {
+export const transformFormDataFn = (contentType: DotCMSContentType | null): Tab[] => {
     if (!contentType) {
         return [];
     }

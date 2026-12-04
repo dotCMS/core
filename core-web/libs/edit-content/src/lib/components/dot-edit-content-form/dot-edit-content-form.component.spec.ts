@@ -1,4 +1,5 @@
 import { patchState } from '@ngrx/signals';
+import { unprotected } from '@ngrx/signals/testing';
 import {
     byTestId,
     createComponentFactory,
@@ -1304,7 +1305,7 @@ describe('DotFormComponent', () => {
             expect(component.form).toBe(formBefore);
             expect(component.form.controls['text1']).toBe(text1Before);
             expect(bridge.get('text1')).toBe('moved by the action');
-            expect(store.form().values.text1).toBe('moved by the action');
+            expect(store.form().values['text1']).toBe('moved by the action');
             expect(store.isFormDirty()).toBe(false);
 
             // An edit through the old bridge reaches the store.
@@ -1313,7 +1314,7 @@ describe('DotFormComponent', () => {
             );
             bridge.set('text1', 'edited through the bridge');
 
-            expect(store.form().values.text1).toBe('edited through the bridge');
+            expect(store.form().values['text1']).toBe('edited through the bridge');
             expect(store.isFormDirty()).toBe(true);
             bridge.destroy();
         });
@@ -1484,28 +1485,28 @@ describe('DotFormComponent', () => {
             });
 
             it('should disable every field while saving', () => {
-                patchState(store, { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { state: ComponentStatus.SAVING });
                 spectator.detectChanges();
 
                 expectEditableState(false);
             });
 
             it('should re-enable every non-read-only field after LOADED -> SAVING -> LOADED', () => {
-                patchState(store, { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { state: ComponentStatus.SAVING });
                 spectator.detectChanges();
-                patchState(store, { state: ComponentStatus.LOADED });
+                patchState(unprotected(store), { state: ComponentStatus.LOADED });
                 spectator.detectChanges();
 
                 expectEditableState(true);
             });
 
             it('should re-enable every non-read-only field even when the group status is stale', () => {
-                patchState(store, { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { state: ComponentStatus.SAVING });
                 spectator.detectChanges();
                 forceStaleGroupStatus();
                 expect(component.form.disabled).toBe(false);
 
-                patchState(store, { state: ComponentStatus.LOADED });
+                patchState(unprotected(store), { state: ComponentStatus.LOADED });
                 spectator.detectChanges();
 
                 expectEditableState(true);
@@ -1519,7 +1520,7 @@ describe('DotFormComponent', () => {
                 spectator.detectChanges();
 
                 store.fireWorkflowAction({
-                    actionId: MOCK_SINGLE_WORKFLOW_ACTIONS[0].id,
+                    actionId: MOCK_SINGLE_WORKFLOW_ACTIONS[0].action.id,
                     inode: store.contentlet()?.inode ?? '',
                     data: { contentlet: { contentType: 'TestMock' } }
                 });
@@ -2584,7 +2585,7 @@ describe('DotFormComponent', () => {
 
         it('should start clean, with the built values as the baseline', () => {
             expect(store.isFormDirty()).toBe(false);
-            expect(store.form().values.text1).toBe(MOCK_CONTENTLET_1_OR_2_TABS.text1);
+            expect(store.form().values['text1']).toBe(MOCK_CONTENTLET_1_OR_2_TABS['text1']);
             expect(store.form().baseline).toEqual(store.form().values);
         });
 
@@ -2596,7 +2597,7 @@ describe('DotFormComponent', () => {
             it('should not mark the form dirty when it lands before any interaction', () => {
                 write('text1', 'loaded value');
 
-                expect(store.form().values.text1).toBe('loaded value');
+                expect(store.form().values['text1']).toBe('loaded value');
                 expect(store.isFormDirty()).toBe(false);
             });
 
@@ -2608,7 +2609,7 @@ describe('DotFormComponent', () => {
                 tick(1);
                 write('text1', 'loaded value');
 
-                expect(store.form().values.text1).toBe('loaded value');
+                expect(store.form().values['text1']).toBe('loaded value');
                 expect(store.isFormDirty()).toBe(false);
             }));
 
@@ -2620,7 +2621,7 @@ describe('DotFormComponent', () => {
                 tab.dispatchEvent(new Event('pointerdown', { bubbles: true }));
                 tab.dispatchEvent(new Event('click', { bubbles: true }));
 
-                expect(store.form().values.text1).toBe('loaded value');
+                expect(store.form().values['text1']).toBe('loaded value');
                 expect(store.isFormDirty()).toBe(false);
             });
 
@@ -2638,7 +2639,7 @@ describe('DotFormComponent', () => {
 
             bridgeSet('text1', 'slow 3G value');
 
-            expect(store.form().values.text1).toBe('slow 3G value');
+            expect(store.form().values['text1']).toBe('slow 3G value');
             expect(store.isFormDirty()).toBe(false);
         }));
 
@@ -2652,7 +2653,7 @@ describe('DotFormComponent', () => {
             tick(1);
             cvaOnChange('text1', 'loaded value');
 
-            expect(store.form().values.text1).toBe('loaded value');
+            expect(store.form().values['text1']).toBe('loaded value');
             expect(store.isFormDirty()).toBe(false);
         }));
 
@@ -2689,7 +2690,7 @@ describe('DotFormComponent', () => {
                 tick(1);
                 bridgeSet('text1', 'loaded by the script');
 
-                expect(store.form().values.text1).toBe('loaded by the script');
+                expect(store.form().values['text1']).toBe('loaded by the script');
                 expect(store.isFormDirty()).toBe(false);
             }));
         });
@@ -2700,7 +2701,7 @@ describe('DotFormComponent', () => {
 
             customField.dispatchEvent(new Event('click', { bubbles: true }));
 
-            expect(store.form().editedFields.text1).toBe(true);
+            expect(store.form().editedFields['text1']).toBe(true);
             expect(store.isFormDirty()).toBe(true);
         });
 
@@ -2711,7 +2712,7 @@ describe('DotFormComponent', () => {
             );
             spectator.detectChanges();
 
-            expect(store.form().values.text2).toBe('typed');
+            expect(store.form().values['text2']).toBe('typed');
             expect(store.isFormDirty()).toBe(true);
         });
 
@@ -2741,6 +2742,9 @@ describe('DotFormComponent', () => {
 
         const related = (identifier: string) => ({ identifier }) as DotCMSContentlet;
 
+        const [firstRow] = MOCK_CONTENTTYPE_1_TAB.layout;
+        const [firstColumn, ...otherColumns] = firstRow.columns ?? [];
+
         const contentType: DotCMSContentType = {
             ...MOCK_CONTENTTYPE_1_TAB,
             fields: [
@@ -2750,17 +2754,17 @@ describe('DotFormComponent', () => {
             ],
             layout: [
                 {
-                    ...MOCK_CONTENTTYPE_1_TAB.layout[0],
+                    ...firstRow,
                     columns: [
                         {
-                            ...MOCK_CONTENTTYPE_1_TAB.layout[0].columns[0],
+                            ...firstColumn,
                             fields: [
-                                ...MOCK_CONTENTTYPE_1_TAB.layout[0].columns[0].fields,
+                                ...firstColumn.fields,
                                 RELATIONSHIP_FIELD_MOCK,
                                 HOST_FOLDER_TEXT_MOCK
                             ]
                         },
-                        ...MOCK_CONTENTTYPE_1_TAB.layout[0].columns.slice(1)
+                        ...otherColumns
                     ]
                 },
                 ...MOCK_CONTENTTYPE_1_TAB.layout.slice(1)
@@ -2854,14 +2858,14 @@ describe('DotFormComponent', () => {
         it('should not mark the form dirty when the Relationship field loads its items', () => {
             relationshipLoads([related('rel-1'), related('rel-2')]);
 
-            expect(store.form().values.relationshipField).toBe('rel-1,rel-2');
+            expect(store.form().values['relationshipField']).toBe('rel-1,rel-2');
             expect(store.isFormDirty()).toBe(false);
         });
 
         it('should not mark the form dirty when the Host/Folder field resolves its site', () => {
             hostFolderLoads([site('demo.dotcms.com')]);
 
-            expect(store.form().values.siteOrFolder).toBe('demo.dotcms.com:/');
+            expect(store.form().values['siteOrFolder']).toBe('demo.dotcms.com:/');
             expect(store.isFormDirty()).toBe(false);
         });
 
@@ -2870,8 +2874,8 @@ describe('DotFormComponent', () => {
             relationshipLoads([related('rel-1')]);
             hostFolderLoads([site('demo.dotcms.com')]);
 
-            expect(store.form().values.relationshipField).toBe('rel-1');
-            expect(store.form().values.siteOrFolder).toBe('demo.dotcms.com:/');
+            expect(store.form().values['relationshipField']).toBe('rel-1');
+            expect(store.form().values['siteOrFolder']).toBe('demo.dotcms.com:/');
             expect(store.isFormDirty()).toBe(false);
         }));
 
@@ -2884,7 +2888,7 @@ describe('DotFormComponent', () => {
             relationshipField().store.setData([related('rel-1'), related('rel-2')]);
             spectator.detectChanges();
 
-            expect(store.form().values.relationshipField).toBe('rel-1,rel-2');
+            expect(store.form().values['relationshipField']).toBe('rel-1,rel-2');
             expect(store.isFormDirty()).toBe(true);
         }));
 
@@ -2898,7 +2902,7 @@ describe('DotFormComponent', () => {
             hostFolderField().store.commit();
             spectator.detectChanges();
 
-            expect(store.form().values.siteOrFolder).toBe('other.dotcms.com:/');
+            expect(store.form().values['siteOrFolder']).toBe('other.dotcms.com:/');
             expect(store.isFormDirty()).toBe(true);
         }));
     });
@@ -3083,13 +3087,13 @@ describe('DotFormComponent', () => {
                 // The translation scenario, where categories is an empty string
                 component.form.addControl('categories', new FormControl(''));
 
-                expect(store.form().values.categories).toEqual([]);
+                expect(store.form().values['categories']).toEqual([]);
             });
 
             it('should preserve array category values in processed form values', () => {
                 component.form.addControl('categories', new FormControl(['inode1', 'inode2']));
 
-                expect(store.form().values.categories).toEqual(['inode1', 'inode2']);
+                expect(store.form().values['categories']).toEqual(['inode1', 'inode2']);
             });
         });
     });
