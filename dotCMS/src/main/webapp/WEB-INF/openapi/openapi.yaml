@@ -16047,12 +16047,11 @@ paths:
       - Portlets
   /v1/portlet/_catalog:
     get:
-      description: "Every portlet that can be added to a section, with the same inclusion\
-        \ rules as the legacy Roles & Tools tool picker: portlets excluded from layouts\
-        \ are omitted. Sorted by title ignoring letter case. Each row carries the\
-        \ id, the localized title and an isCustom flag that is true only for tools\
-        \ an admin created through New Tool. Requires an authenticated back-end user\
-        \ with access to the tools portlet, or the CMS Administrator role."
+      description: "Every portlet that can be added to a section: portlets excluded\
+        \ from layouts are omitted. Sorted by title ignoring letter case. Each row\
+        \ carries the id, the localized title and an isCustom flag that is true only\
+        \ for tools an admin created through New Tool. Requires an authenticated back-end\
+        \ user with access to the tools portlet, or the CMS Administrator role."
       operationId: getToolsCatalog
       responses:
         "200":
@@ -16073,7 +16072,7 @@ paths:
     post:
       description: "Creates a custom content tool that lists the given base types\
         \ and/or content types. Requires an authenticated back-end user with access\
-        \ to the roles, roles-legacy or tools portlet, or the CMS Administrator role."
+        \ to the roles or tools portlet, or the CMS Administrator role."
       operationId: saveNew
       requestBody:
         content:
@@ -16096,8 +16095,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
       summary: Create a custom content tool
       tags:
       - Portlets
@@ -16106,7 +16104,7 @@ paths:
         \ of an existing custom content tool. Refuses, with 404 and no change, an\
         \ id that is not a custom content tool: tools shipped with the product cannot\
         \ be rewritten this way. Requires an authenticated back-end user with access\
-        \ to the roles, roles-legacy or tools portlet, or the CMS Administrator role."
+        \ to the roles or tools portlet, or the CMS Administrator role."
       operationId: updatePortlet
       requestBody:
         content:
@@ -16124,8 +16122,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
         "404":
           content:
             application/json: {}
@@ -16139,8 +16136,8 @@ paths:
       description: "Removes the custom content tool and takes it out of every navigation\
         \ section that contained it. Refuses, with 404 and no change, any id that\
         \ is not a custom content tool: tools shipped with the product cannot be removed\
-        \ this way. Requires an authenticated back-end user with access to the roles,\
-        \ roles-legacy or tools portlet, or the CMS Administrator role."
+        \ this way. Requires an authenticated back-end user with access to the roles\
+        \ or tools portlet, or the CMS Administrator role."
       operationId: deleteCustomPortlet
       parameters:
       - description: "Stored id of the custom tool, c_ prefix included"
@@ -16160,8 +16157,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
         "404":
           content:
             application/json: {}
