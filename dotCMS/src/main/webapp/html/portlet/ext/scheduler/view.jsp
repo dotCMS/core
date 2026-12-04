@@ -14,6 +14,8 @@
 %>
 
 <script language="javascript">
+// showDotCMSErrorMessage writes its text as HTML, so server text is escaped first
+const asPlainText = (text) => new Option(String(text)).innerHTML;
 
 	// Deletes a user job through the scheduler REST endpoint, one at a time, then shows the list again
 	let deletingJob = false;
@@ -31,10 +33,10 @@
 			}
 			const body = await response.json().catch(() => ({}));
 			deletingJob = false;
-			showDotCMSErrorMessage((body.errors && body.errors.length) ? body.errors[0].message : response.statusText);
+			showDotCMSErrorMessage(asPlainText((body.errors && body.errors.length) ? body.errors[0].message : response.statusText));
 		}).catch((error) => {
 			deletingJob = false;
-			showDotCMSErrorMessage(String(error));
+			showDotCMSErrorMessage(asPlainText(error));
 		});
 	}
 

@@ -8,6 +8,7 @@ import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.jobs.business.processor.JobQueueEntryPoint;
 import com.dotcms.listeners.SessionMonitor;
 import com.google.common.annotations.VisibleForTesting;
+import com.dotcms.rest.ErrorEntity;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityStringView;
 import com.dotcms.rest.ResponseEntityView;
@@ -43,6 +44,7 @@ import com.dotmarketing.util.SecurityLogger;
 import com.dotmarketing.util.StringUtils;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.starter.ExportStarterUtil;
+import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Portlet;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.PortalUtil;
@@ -1906,7 +1908,13 @@ public class MaintenanceResource implements Serializable {
         } catch (Exception e) {
             Logger.error(this, "Failed to delete Quartz job name=" + name + " group=" + group
                     + ": " + e.getMessage(), e);
-            throw new DotRuntimeException("Failed to delete Quartz job: " + e.getMessage(), e);
+            // The cause can carry database details, so it stays in the log and the response is generic
+            final String messageKey = "message.Scheduler.deleteFailed";
+            throw new WebApplicationException(Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(new ResponseEntityView<>(List.of(new ErrorEntity(messageKey,
+                            Try.of(() -> LanguageUtil.get(user, messageKey)).getOrElse(messageKey)))))
+                    .type(MediaType.APPLICATION_JSON_TYPE)
+                    .build());
         }
 
         if (!removed) {

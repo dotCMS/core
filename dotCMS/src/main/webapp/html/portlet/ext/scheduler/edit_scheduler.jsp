@@ -37,6 +37,8 @@
 }
 </style>
 <script language="Javascript">
+// showDotCMSErrorMessage writes its text as HTML, so server text is escaped first
+const asPlainText = (text) => new Option(String(text)).innerHTML;
 
 
 
@@ -98,10 +100,10 @@ function submitfm(form) {
 		}
 		const body = await response.json().catch(() => ({}));
 		delete form.dataset.saving;
-		showDotCMSErrorMessage((body.errors && body.errors.length) ? body.errors[0].message : response.statusText);
+		showDotCMSErrorMessage(asPlainText((body.errors && body.errors.length) ? body.errors[0].message : response.statusText));
 	}).catch((error) => {
 		delete form.dataset.saving;
-		showDotCMSErrorMessage(String(error));
+		showDotCMSErrorMessage(asPlainText(error));
 	});
 }
 
@@ -128,10 +130,10 @@ function deleteSchedule(form) {
 			}
 			const body = await response.json().catch(() => ({}));
 			delete form.dataset.saving;
-			showDotCMSErrorMessage((body.errors && body.errors.length) ? body.errors[0].message : response.statusText);
+			showDotCMSErrorMessage(asPlainText((body.errors && body.errors.length) ? body.errors[0].message : response.statusText));
 		}).catch((error) => {
 			delete form.dataset.saving;
-			showDotCMSErrorMessage(String(error));
+			showDotCMSErrorMessage(asPlainText(error));
 		});
 	}
 }

@@ -27,6 +27,8 @@
 %>
 <%@ include file="/html/common/uservalidation.jsp"%>
 <script type="text/javascript">
+// showDotCMSErrorMessage writes its text as HTML, so server text is escaped first
+const asPlainText = (text) => new Option(String(text)).innerHTML;
 // Deletes a job that cannot be loaded, one at a time, then shows the list again
 let deletingSystemJob = false;
 function deleteJobWithError(name, group) {
@@ -48,11 +50,11 @@ function deleteJobWithError(name, group) {
 		}
 		const body = await response.json().catch(() => ({}));
 		deletingSystemJob = false;
-		showDotCMSErrorMessage((body.errors && body.errors.length) ? body.errors[0].message
-			: (body.message || response.statusText));
+		showDotCMSErrorMessage(asPlainText((body.errors && body.errors.length) ? body.errors[0].message
+			: (body.message || response.statusText)));
 	}).catch((error) => {
 		deletingSystemJob = false;
-		showDotCMSErrorMessage(String(error));
+		showDotCMSErrorMessage(asPlainText(error));
 	});
 }
 </script>
