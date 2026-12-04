@@ -37,6 +37,44 @@ import {
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
+/** Status of a request that never got an answer: blocked, offline, aborted or timed out. */
+const NO_RESPONSE_STATUS = 0;
+
+/**
+ * Tells the author a workflow action failed. Drops the "processing" spinner toast and hands the
+ * error to {@link DotHttpErrorManagerService}, which shows the server's answer. A request that
+ * never reached the server has no answer and the manager shows nothing for it, so this says the
+ * changes were not applied (#38858 QA-4.2).
+ *
+ * @param error The failed request.
+ * @param services The services that show the messages.
+ */
+function showFailedAction(
+    error: HttpErrorResponse,
+    {
+        messageService,
+        dotHttpErrorManagerService,
+        dotMessageService
+    }: {
+        messageService: MessageService;
+        dotHttpErrorManagerService: DotHttpErrorManagerService;
+        dotMessageService: DotMessageService;
+    }
+): void {
+    messageService.clear();
+    dotHttpErrorManagerService.handle(error);
+
+    if (error.status === NO_RESPONSE_STATUS) {
+        messageService.add({
+            severity: 'error',
+            // Stays until dismissed or the next action, like the error dialog for a server answer.
+            sticky: true,
+            summary: dotMessageService.get('edit.content.error.workflow.unreachable.title'),
+            detail: dotMessageService.get('edit.content.error.workflow.unreachable.message')
+        });
+    }
+}
+
 /**
  * Signal store feature that manages the workflow component state in the edit content sidebar
  * Handles loading states, error handling, and workflow status for the current contentlet
@@ -280,9 +318,11 @@ export function withWorkflow() {
                                                 state: ComponentStatus.LOADED,
                                                 error: 'Error firing workflow action'
                                             });
-                                            // Drop the "processing" spinner toast.
-                                            messageService.clear();
-                                            dotHttpErrorManagerService.handle(error);
+                                            showFailedAction(error, {
+                                                messageService,
+                                                dotHttpErrorManagerService,
+                                                dotMessageService
+                                            });
                                         }
                                     })
                                 );
@@ -398,9 +438,11 @@ export function withWorkflow() {
                                             state: ComponentStatus.LOADED,
                                             error: 'Error firing workflow action'
                                         });
-                                        // Drop the "processing" spinner toast.
-                                        messageService.clear();
-                                        dotHttpErrorManagerService.handle(error);
+                                        showFailedAction(error, {
+                                            messageService,
+                                            dotHttpErrorManagerService,
+                                            dotMessageService
+                                        });
                                     }
                                 })
                             );

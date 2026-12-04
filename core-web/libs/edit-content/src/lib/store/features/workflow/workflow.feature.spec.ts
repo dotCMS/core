@@ -302,6 +302,73 @@ describe('WorkflowFeature', () => {
                 expect(store.error()).toBe('Error firing workflow action');
             });
 
+            // #38858 QA-4.2: a save that never reaches the server (blocked, offline, aborted,
+            // timed out) comes back with status 0, which DotHttpErrorManagerService shows nothing
+            // for. The author must be told the changes were not applied.
+            describe('when the save never reaches the server', () => {
+                const unreachableToast = {
+                    severity: 'error',
+                    sticky: true,
+                    summary: 'edit.content.error.workflow.unreachable.title',
+                    detail: 'edit.content.error.workflow.unreachable.message'
+                };
+
+                beforeEach(() => {
+                    dotMessageService.get.mockImplementation((key: string) => key);
+                });
+
+                it('should show an error and keep the form editable', () => {
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+                    store.fireWorkflowAction(mockOptions);
+
+                    response$.error(new HttpErrorResponse({ status: 0 }));
+
+                    expect(messageService.add).toHaveBeenLastCalledWith(
+                        expect.objectContaining(unreachableToast)
+                    );
+                    expect(store.state()).toBe(ComponentStatus.LOADED);
+                    expect(store.error()).toBe('Error firing workflow action');
+                });
+
+                it('should show an error when a delete never reaches the server', () => {
+                    store.updateContent({ ...MOCK_CONTENTLET_1_TAB, inode: '123' });
+                    store.setCurrentContentActions({
+                        'scheme-1': [
+                            {
+                                ...MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB[0],
+                                hasDeleteActionlet: true
+                            }
+                        ]
+                    });
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+                    store.fireWorkflowAction(mockOptions);
+
+                    response$.error(new HttpErrorResponse({ status: 0 }));
+
+                    expect(messageService.add).toHaveBeenLastCalledWith(
+                        expect.objectContaining(unreachableToast)
+                    );
+                    expect(mockHost.leaveDeletedContent).not.toHaveBeenCalled();
+                });
+
+                it('should leave a server answer to the error manager, with no extra toast', () => {
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+                    store.fireWorkflowAction(mockOptions);
+                    messageService.add.mockClear();
+                    const serverError = new HttpErrorResponse({ status: 500 });
+
+                    response$.error(serverError);
+
+                    expect(
+                        spectator.inject(DotHttpErrorManagerService).handle
+                    ).toHaveBeenCalledWith(serverError);
+                    expect(messageService.add).not.toHaveBeenCalled();
+                });
+            });
+
             it('should handle reset action correctly', fakeAsync(() => {
                 // Initialize contentlet first
                 const mockContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '123' };
