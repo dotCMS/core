@@ -16,6 +16,7 @@ import com.dotcms.publisher.environment.bean.Environment;
 import com.dotcms.publisher.environment.business.EnvironmentAPI;
 import com.dotcms.publisher.pusher.PushPublisherConfig;
 import com.dotcms.publisher.receiver.BundleOrigin;
+import com.dotcms.publisher.receiver.BundlePublisher;
 import com.dotcms.publisher.receiver.BundlePluginAccess;
 import com.dotcms.publisher.util.PublisherUtil;
 import com.dotcms.publishing.BundlerUtil;
@@ -521,7 +522,13 @@ public class RemotePublishAjaxAction extends AjaxAction {
             InputStream bundle = items.get( 0 ).getInputStream();
             bundleName = BundlerUtil.sanitizeBundleName(items.get(0).getName());
             String bundlePath = ConfigUtils.getBundlePath() + File.separator;
-            String bundleFolder = bundleName.substring( 0, bundleName.indexOf( ".tar.gz" ) );
+            // the id the importer will use, so the id that is checked is the id that is imported
+            final String bundleFolder = BundlePublisher.bundleIdOf(bundleName).orElse(null);
+            if (bundleFolder == null) {
+                Logger.warn(RemotePublishAjaxAction.class, "Bundle upload refused: the file name is not acceptable as a bundle archive name");
+                response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+                return;
+            }
             String endpointId = getUser().getUserId();
             response.setContentType( "text/html; charset=utf-8" );
 

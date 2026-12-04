@@ -23,6 +23,7 @@ import com.dotcms.publisher.business.PublishQueueElementTransformer;
 import com.dotcms.publisher.business.PublisherAPIImpl;
 import com.dotcms.publisher.receiver.BundleOrigin;
 import com.dotcms.publisher.receiver.BundlePluginAccess;
+import com.dotcms.publisher.receiver.BundlePublisher;
 import com.dotcms.publishing.BundlerUtil;
 import com.dotcms.publishing.FilterDescriptor;
 import com.dotcms.publishing.PublisherConfig;
@@ -514,6 +515,20 @@ public class BundleResource {
 					entryPoint, user.getUserId(), bundle.getId()));
 			throw new ForbiddenException(e, e.getMessage());
 		}
+	}
+
+	/**
+	 * Derives the bundle id from an uploaded file name with the rule the importer applies (see
+	 * {@link BundlePublisher#bundleIdOf(String)}), so the id that is checked is the id that is
+	 * imported.
+	 *
+	 * @param bundleName the sanitized name of the uploaded file
+	 * @return the bundle id
+	 * @throws BadRequestException if the name is not acceptable as a bundle archive name
+	 */
+	private String bundleIdOf(final String bundleName) {
+		return BundlePublisher.bundleIdOf(bundleName)
+				.orElseThrow(() -> new BadRequestException("Invalid bundle file name"));
 	}
 
 	/**
@@ -1118,8 +1133,9 @@ public class BundleResource {
 
     /**
      * Receives a bundle file and processes it right away. The caller needs access to the
-     * publishing queue, through either the legacy or the new portlet; if the bundle carries plugins
-     * the caller also needs access to the plugins portlet. A file named after a bundle that exists
+     * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
+     * to the plugins portlet. The file name must be a plain bundle id followed by
+     * {@code .tar.gz}, or the request is answered with 400. A file named after a bundle that exists
      * here is refused with 403 unless the caller owns that bundle or is a CMS Administrator,
      * whether or not the bundle has been sent, before anything is written.
      *
@@ -1142,8 +1158,7 @@ public class BundleResource {
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
-                .requiredPortlet(PortletID.PUBLISHING_QUEUE.toString(),
-                        PortletID.PUBLISHING_QUEUE_BETA.toString())
+                .requiredPortlet(PortletID.PUBLISHING_QUEUE.toString())
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .requireLicense(true)
@@ -1163,7 +1178,7 @@ public class BundleResource {
 
                 final String bundleName = BundlerUtil.sanitizeBundleName(fileName);
                 final String bundlePath = ConfigUtils.getBundlePath() + File.separator;
-                final String bundleFolder = bundleName.substring(0, bundleName.indexOf(".tar.gz"));
+                final String bundleFolder = this.bundleIdOf(bundleName);
 
                 this.checkCanUploadBundle(bundleFolder, initData.getUser());
 
@@ -1198,9 +1213,10 @@ public class BundleResource {
     /**
      * Receives a bundle file and processes it in the background. The caller needs access to the
      * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
-     * to the plugins portlet. A file named after a bundle that exists here is refused with 403
-     * unless the caller owns that bundle or is a CMS Administrator, whether or not the bundle has
-     * been sent, before anything is written.
+     * to the plugins portlet. The file name must be a plain bundle id followed by
+     * {@code .tar.gz}, or the request is answered with 400. A file named after a bundle that
+     * exists here is refused with 403 unless the caller owns that bundle or is a CMS
+     * Administrator, whether or not the bundle has been sent, before anything is written.
      *
      * @param request       The current request.
      * @param response      The current response.
@@ -1239,10 +1255,14 @@ public class BundleResource {
 
                 final String bundleName = BundlerUtil.sanitizeBundleName(fileName);
                 final String bundlePath = ConfigUtils.getBundlePath() + File.separator;
-                final String bundleFolder = bundleName.substring(0, bundleName.indexOf(".tar.gz"));
-
+                final String bundleFolder;
                 try {
+                    bundleFolder = this.bundleIdOf(bundleName);
                     this.checkCanUploadBundle(bundleFolder, initData.getUser());
+                } catch (final BadRequestException e) {
+                    asyncResponse.resume(ExceptionMapperUtil.createResponse("", e.getMessage(),
+                            Response.Status.BAD_REQUEST));
+                    return;
                 } catch (final ForbiddenException e) {
                     asyncResponse.resume(ExceptionMapperUtil.createResponse("", e.getMessage(),
                             Response.Status.FORBIDDEN));

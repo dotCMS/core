@@ -556,6 +556,37 @@ public class AjaxDirectorServletIntegrationTest {
         }
     }
 
+    /**
+     * Given: a back-end user with the Publishing Queue, and the legacy upload action turned on
+     * When: the user uploads a file whose name is not a plain bundle id followed by ".tar.gz"
+     * (here the id would be ".")
+     * Then: 400, and neither the file nor an audit record is written
+     */
+    @Test
+    public void test_uploadBundle_nameThatIsNotABundleId_isBadRequestAndWritesNothing()
+            throws Exception {
+        final User user = publishingQueueUser();
+        final File archive = new File(ConfigUtils.getBundlePath(), "..tar.gz");
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, true);
+        try {
+            new AjaxDirectorServlet(webResourceFor(user)).service(
+                    uploadBundleRequest("..tar.gz", emptyBundleArchive()), response);
+
+            verify(response).sendError(HttpServletResponse.SC_BAD_REQUEST);
+            assertFalse("No file should be written", archive.exists());
+            assertNull("No audit record should be created",
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus("."));
+        } finally {
+            Config.setProperty(OLD_UPLOAD_ENDPOINT_FLAG, false);
+            APILocator.getPublishAuditAPI().deletePublishAuditStatus(".");
+            Files.deleteIfExists(archive.toPath());
+            removeUserAndLayouts(user);
+        }
+    }
+
     /** The property that turns the legacy upload action on. */
     private static final String OLD_UPLOAD_ENDPOINT_FLAG = "ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT";
 

@@ -595,7 +595,12 @@ public class BundleResourceTest {
     }
 
     private static Bundle newUnsentBundle(final User owner) throws DotDataException {
-        final Bundle bundle = new Bundle("unsent-" + System.nanoTime(), null, null, owner.getUserId());
+        return newUnsentBundle(owner, "unsent-" + System.nanoTime());
+    }
+
+    private static Bundle newUnsentBundle(final User owner, final String id) throws DotDataException {
+        final Bundle bundle = new Bundle(id, null, null, owner.getUserId());
+        bundle.setId(id);
         APILocator.getBundleAPI().saveBundle(bundle);
         createdBundleIds.add(bundle.getId());
         return bundle;
@@ -836,13 +841,13 @@ public class BundleResourceTest {
     }
 
     /**
-     * Given: a back-end user who has only the new Publishing Queue portlet
+     * Given: a back-end user who has only the legacy Publishing Queue portlet
      * When:  they post an upload with no files to the synchronous upload endpoint
      * Then:  200, so the portlet check lets them reach the upload
      */
     @Test
-    public void test_uploadBundleSync_newPublishingQueueOnly_isAccepted() throws Exception {
-        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+    public void test_uploadBundleSync_legacyPublishingQueue_isAccepted() throws Exception {
+        final User user = newPublishingQueueUser();
         final FormDataMultiPart multipart = mock(FormDataMultiPart.class);
         when(multipart.getBodyParts()).thenReturn(list());
 
@@ -853,9 +858,25 @@ public class BundleResourceTest {
     }
 
     /**
+     * Given: a back-end user who has only the new Publishing Queue portlet
+     * When:  they post an upload to the synchronous upload endpoint
+     * Then:  the request is refused, as before the new portlet existed: uploads need the legacy
+     *        Publishing Queue portlet
+     */
+    @Test
+    public void test_uploadBundleSync_newPublishingQueueOnly_isRejected() throws Exception {
+        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final FormDataMultiPart multipart = mock(FormDataMultiPart.class);
+        when(multipart.getBodyParts()).thenReturn(list());
+
+        assertThrows(SecurityException.class, () -> bundleResource.uploadBundleSync(
+                mockRequestFor(user), response, multipart));
+    }
+
+    /**
      * Given: a back-end user with neither Publishing Queue portlet
      * When:  they post an upload to the synchronous upload endpoint
-     * Then:  the request is refused because a Publishing Queue portlet is required
+     * Then:  the request is refused because the legacy Publishing Queue portlet is required
      */
     @Test
     public void test_uploadBundleSync_userWithoutPublishingQueue_isRejected() throws Exception {
@@ -869,7 +890,7 @@ public class BundleResourceTest {
 
     /**
      * Given: a generated bundle that has not been sent, owned by one user
-     * When:  another back-end user who has only the new Publishing Queue portlet uploads a file
+     * When:  another back-end user who has the legacy Publishing Queue portlet uploads a file
      *        named after that bundle's id to the synchronous upload endpoint
      * Then:  403, the owner's archive is unchanged, no audit record is created for the bundle,
      *        and the uploader still cannot read or download it
@@ -878,7 +899,7 @@ public class BundleResourceTest {
     public void test_uploadBundleSync_namedAfterUnsentBundleOfAnotherUser_isForbiddenAndChangesNothing()
             throws Exception {
         final Bundle bundle = newGeneratedUnsentBundle(newPublishingQueueUser());
-        final User otherUser = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final User otherUser = newPublishingQueueUser();
         final byte[] archiveBefore = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
         foreignBundleId(otherUser);
 
@@ -911,14 +932,14 @@ public class BundleResourceTest {
     }
 
     /**
-     * Given: a generated bundle that has not been sent, owned by a back-end user who has only the
-     *        new Publishing Queue portlet
+     * Given: a generated bundle that has not been sent, owned by a back-end user who has the
+     *        legacy Publishing Queue portlet
      * When:  the owner uploads its archive back through the synchronous upload endpoint
      * Then:  200, and the bundle is received
      */
     @Test
     public void test_uploadBundleSync_ownUnsentBundle_isAccepted() throws Exception {
-        final User owner = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final User owner = newPublishingQueueUser();
         final Bundle bundle = newGeneratedUnsentBundle(owner);
         final byte[] archive = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
 
@@ -949,13 +970,13 @@ public class BundleResourceTest {
 
     /**
      * Given: a bundle archive generated elsewhere, whose id does not exist on this server
-     * When:  a back-end user who has only the new Publishing Queue portlet uploads it through the
+     * When:  a back-end user who has the legacy Publishing Queue portlet uploads it through the
      *        synchronous upload endpoint
      * Then:  200, the archive is stored under its id and the bundle is listed with an audit record
      */
     @Test
     public void test_uploadBundleSync_bundleIdUnknownHere_isReceived() throws Exception {
-        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final User user = newPublishingQueueUser();
         final String bundleId = foreignBundleId(user);
 
         final Response resp = bundleResource.uploadBundleSync(mockRequestFor(user), response,
@@ -996,7 +1017,7 @@ public class BundleResourceTest {
     public void test_uploadBundleSync_namedAfterListedBundleOfAnotherUser_isForbiddenAndChangesNothing()
             throws Exception {
         final Bundle bundle = newGeneratedUnsentBundle(newPublishingQueueUser());
-        final User otherUser = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final User otherUser = newPublishingQueueUser();
         final byte[] archiveBefore = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
         insertPublishAuditStatus(PublishAuditStatus.Status.SUCCESS, bundle.getId());
         foreignBundleId(otherUser);
@@ -1039,7 +1060,7 @@ public class BundleResourceTest {
     @Test
     public void test_uploadBundleSync_sameUserUploadsUnknownBundleTwice_isAcceptedBothTimes()
             throws Exception {
-        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final User user = newPublishingQueueUser();
         final String bundleId = foreignBundleId(user);
 
         final int first = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
@@ -1053,7 +1074,7 @@ public class BundleResourceTest {
 
     /**
      * Given: another bundle's archive in the bundles directory, and a bundle archive from a user
-     *        with the new Publishing Queue portlet whose entry resolves, from the folder the
+     *        with the legacy Publishing Queue portlet whose entry resolves, from the folder the
      *        upload is extracted into, to that archive's path
      * When:  the user uploads it through the synchronous upload endpoint, which imports it before
      *        answering
@@ -1062,7 +1083,7 @@ public class BundleResourceTest {
     @Test
     public void test_uploadBundleSync_entryResolvesToAnotherBundlesArchive_failsAndChangesNothing()
             throws Exception {
-        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
+        final User user = newPublishingQueueUser();
         final Bundle other = newGeneratedUnsentBundle(newPublishingQueueUser());
         final byte[] otherBefore = Files.readAllBytes(archiveOf(other.getId()).toPath());
         final String bundleId = "traversal-" + System.nanoTime();
@@ -1081,6 +1102,182 @@ public class BundleResourceTest {
             Files.deleteIfExists(archiveOf(bundleId).toPath());
             FileUtils.deleteQuietly(new File(ConfigUtils.getBundlePath(), bundleId));
         }
+    }
+
+    /**
+     * Given: a generated bundle whose id itself ends in ".tar.gz", owned by one user
+     * When:  another back-end user with the legacy Publishing Queue portlet uploads a file named
+     *        after that id plus ".tar.gz" through the synchronous upload endpoint, a name the
+     *        importer reads as that id but that cut at its first ".tar.gz" reads as a shorter one
+     * Then:  403, the owner's archive is unchanged and no audit record is created
+     */
+    @Test
+    public void test_uploadBundleSync_nameWithDoubleExtensionOverBundleOfAnotherUser_isForbidden()
+            throws Exception {
+        final Bundle bundle = newGeneratedUnsentBundle(newUnsentBundle(newPublishingQueueUser(),
+                "double-" + System.nanoTime() + ".tar.gz"));
+        final User otherUser = newPublishingQueueUser();
+        final byte[] archiveBefore = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
+        foreignBundleId(otherUser);
+
+        final int status = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                mockRequestFor(otherUser), response,
+                uploadOf(bundle.getId() + ".tar.gz", foreignArchive))));
+
+        checkUploadChangedNothing(status, bundle, archiveBefore, otherUser);
+    }
+
+    /**
+     * Given: a generated bundle whose id itself ends in ".tar.gz", owned by one user
+     * When:  another back-end user uploads a file named after that id plus ".tar.gz" through the
+     *        asynchronous upload endpoint
+     * Then:  403, the owner's archive is unchanged and no audit record is created
+     */
+    @Test
+    public void test_uploadBundleAsync_nameWithDoubleExtensionOverBundleOfAnotherUser_isForbidden()
+            throws Exception {
+        final Bundle bundle = newGeneratedUnsentBundle(newUnsentBundle(newPublishingQueueUser(),
+                "double-" + System.nanoTime() + ".tar.gz"));
+        final User otherUser = newPublishingQueueUser();
+        final byte[] archiveBefore = Files.readAllBytes(archiveOf(bundle.getId()).toPath());
+        foreignBundleId(otherUser);
+
+        final int status = uploadAsync(otherUser,
+                uploadOf(bundle.getId() + ".tar.gz", foreignArchive));
+
+        checkUploadChangedNothing(status, bundle, archiveBefore, otherUser);
+    }
+
+    /**
+     * Given: a stored archive named "&lt;id&gt;.tar.gz", as the archive of a bundle whose id ends
+     *        in ".tar.gz" would be
+     * When:  a back-end user uploads a file named "&lt;id&gt;.tar.gz.tar.gz" through the synchronous
+     *        upload endpoint, whose work folder would be that archive's path
+     * Then:  400 before anything is written: the stored archive is unchanged, the uploaded file
+     *        is not stored and no audit record is created
+     */
+    @Test
+    public void test_uploadBundleSync_workFolderWouldBeAStoredArchive_isBadRequestAndWritesNothing()
+            throws Exception {
+        final User user = newPublishingQueueUser();
+        final byte[] archive = foreignArchive(user);
+        final String id = "workdir-" + System.nanoTime();
+        final byte[] storedBytes = storedArchiveNamed(id);
+        try {
+            final int status = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                    mockRequestFor(user), response, uploadOf(id + ".tar.gz.tar.gz", archive))));
+
+            checkRefusedWithNothingWritten(status, id, storedBytes);
+        } finally {
+            FileUtils.deleteQuietly(archiveOf(id));
+        }
+    }
+
+    /**
+     * Given: a stored archive named "&lt;id&gt;.tar.gz"
+     * When:  a back-end user uploads a file named "&lt;id&gt;.tar.gz.tar.gz" through the
+     *        asynchronous upload endpoint
+     * Then:  400 before anything is written, as for the synchronous upload
+     */
+    @Test
+    public void test_uploadBundleAsync_workFolderWouldBeAStoredArchive_isBadRequestAndWritesNothing()
+            throws Exception {
+        final User user = newPublishingQueueUser();
+        final byte[] archive = foreignArchive(user);
+        final String id = "workdir-" + System.nanoTime();
+        final byte[] storedBytes = storedArchiveNamed(id);
+        try {
+            final int status = uploadAsync(user, uploadOf(id + ".tar.gz.tar.gz", archive));
+
+            checkRefusedWithNothingWritten(status, id, storedBytes);
+        } finally {
+            FileUtils.deleteQuietly(archiveOf(id));
+        }
+    }
+
+    /**
+     * Stores an archive named "&lt;id&gt;.tar.gz" in the bundles directory and returns its bytes.
+     */
+    private static byte[] storedArchiveNamed(final String id) throws java.io.IOException {
+        final byte[] bytes = "a stored archive".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(archiveOf(id).toPath(), bytes);
+        return bytes;
+    }
+
+    /**
+     * Checks, collecting every failure, that an upload named "&lt;id&gt;.tar.gz.tar.gz" was refused
+     * with 400, left the stored "&lt;id&gt;.tar.gz" as it was, and stored neither the upload nor an
+     * audit record for the bundle id "&lt;id&gt;.tar.gz".
+     */
+    private void checkRefusedWithNothingWritten(final int status, final String id,
+            final byte[] storedBytes) throws Exception {
+        final File stored = archiveOf(id);
+        collector.checkThat("the upload is refused", status, is(Status.BAD_REQUEST.getStatusCode()));
+        collector.checkThat("the stored archive is unchanged", stored.isFile()
+                && Arrays.equals(storedBytes, Files.readAllBytes(stored.toPath())), is(true));
+        collector.checkThat("the uploaded file is not stored",
+                archiveOf(id + ".tar.gz").exists(), is(false));
+        collector.checkThat("no audit record is created",
+                APILocator.getPublishAuditAPI().getPublishAuditStatus(id + ".tar.gz"), nullValue());
+    }
+
+    /**
+     * Given: a back-end user with the legacy Publishing Queue portlet
+     * When:  they upload a file whose name is not a plain bundle id followed by ".tar.gz" (here a
+     *        ".zip" name) through the synchronous upload endpoint
+     * Then:  400, and neither the file nor an audit record is written
+     */
+    @Test
+    public void test_uploadBundleSync_nameThatIsNotABundleId_isBadRequest() throws Exception {
+        final User user = newPublishingQueueUser();
+        final byte[] archive = foreignArchive(user);
+        try {
+            final int status = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                    mockRequestFor(user), response, uploadOf("not-a-bundle.zip", archive))));
+
+            collector.checkThat("the upload is refused", status,
+                    is(Status.BAD_REQUEST.getStatusCode()));
+            collector.checkThat("no file is written",
+                    new File(ConfigUtils.getBundlePath(), "not-a-bundle.zip").exists(), is(false));
+            collector.checkThat("no audit record is written",
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus("not-a-bundle"), nullValue());
+        } finally {
+            Try.run(() -> APILocator.getPublishAuditAPI().deletePublishAuditStatus("not-a-bundle"));
+            Files.deleteIfExists(new File(ConfigUtils.getBundlePath(), "not-a-bundle.zip").toPath());
+        }
+    }
+
+    /**
+     * Given: a back-end user with the legacy Publishing Queue portlet
+     * When:  they upload a file whose name is not a plain bundle id followed by ".tar.gz" through
+     *        the asynchronous upload endpoint
+     * Then:  400, and neither the file nor an audit record is written
+     */
+    @Test
+    public void test_uploadBundleAsync_nameThatIsNotABundleId_isBadRequest() throws Exception {
+        final User user = newPublishingQueueUser();
+        final byte[] archive = foreignArchive(user);
+        try {
+            final int status = uploadAsync(user, uploadOf("not-a-bundle.zip", archive));
+
+            collector.checkThat("the upload is refused", status,
+                    is(Status.BAD_REQUEST.getStatusCode()));
+            collector.checkThat("no file is written",
+                    new File(ConfigUtils.getBundlePath(), "not-a-bundle.zip").exists(), is(false));
+            collector.checkThat("no audit record is written",
+                    APILocator.getPublishAuditAPI().getPublishAuditStatus("not-a-bundle"), nullValue());
+        } finally {
+            Try.run(() -> APILocator.getPublishAuditAPI().deletePublishAuditStatus("not-a-bundle"));
+            Files.deleteIfExists(new File(ConfigUtils.getBundlePath(), "not-a-bundle.zip").toPath());
+        }
+    }
+
+    /**
+     * Archive bytes of a generated bundle that no longer exists, for an upload to carry.
+     */
+    private byte[] foreignArchive(final User owner) throws Exception {
+        foreignBundleId(owner);
+        return foreignArchive;
     }
 
     /**
@@ -1262,7 +1459,10 @@ public class BundleResourceTest {
      * later uploads use to receive bundles.
      */
     private static Bundle newGeneratedUnsentBundle(final User owner) throws DotDataException {
-        final Bundle bundle = newUnsentBundle(owner);
+        return newGeneratedUnsentBundle(newUnsentBundle(owner));
+    }
+
+    private static Bundle newGeneratedUnsentBundle(final Bundle bundle) throws DotDataException {
         createFilter();
         try {
             bundle.setOperation(PushPublisherConfig.Operation.PUBLISH.ordinal());
