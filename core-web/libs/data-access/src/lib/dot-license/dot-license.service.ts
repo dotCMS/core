@@ -94,7 +94,7 @@ export class DotLicenseService {
      *
      * When the license cannot be read (the configuration request failed), answers `false` rather
      * than erroring: the route resolvers that call this would otherwise cancel the navigation and
-     * leave the admin UI blank (#37993). The failure is not cached, so the next check asks again.
+     * leave the admin UI blank. The failure is not cached, so the next check asks again.
      *
      * @returns Observable<boolean>
      * @memberof DotLicenseService

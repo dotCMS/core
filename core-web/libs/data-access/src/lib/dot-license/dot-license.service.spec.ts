@@ -169,7 +169,7 @@ describe('DotLicenseService', () => {
         });
     });
 
-    describe('when the configuration request fails (#37993 AC-004)', () => {
+    describe('when the configuration request fails', () => {
         beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => undefined));
         afterEach(() => vi.restoreAllMocks());
 
