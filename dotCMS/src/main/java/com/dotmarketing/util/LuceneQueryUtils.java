@@ -41,4 +41,31 @@ public class LuceneQueryUtils {
         return removeQueryPrefix(luceneQuery) + " -contentType:host";
     }
 
+    /**
+     * The characters of the Lucene {@code query_string} syntax that must be backslash-escaped to be
+     * treated as literals: {@code \ + - ! ( ) : ^ [ ] " { } ~ * ? | & /}.
+     */
+    public static final String LUCENE_SPECIAL_CHARS = "\\+-!():^[]\"{}~*?|&/";
+
+    /**
+     * Backslash-escapes the Lucene {@code query_string} special characters in the given term, so it
+     * is matched as a literal and cannot change the query. Any {@code *} wildcard a caller wraps
+     * around the term must be added <em>after</em> escaping.
+     *
+     * @param term the raw term to escape; must not be {@code null}
+     *
+     * @return the term with every Lucene special character backslash-escaped
+     */
+    public static String escape(final String term) {
+        final StringBuilder escaped = new StringBuilder(term.length() + 8);
+        for (int i = 0; i < term.length(); i++) {
+            final char c = term.charAt(i);
+            if (LUCENE_SPECIAL_CHARS.indexOf(c) >= 0) {
+                escaped.append('\\');
+            }
+            escaped.append(c);
+        }
+        return escaped.toString();
+    }
+
 }
