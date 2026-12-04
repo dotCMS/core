@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { dotStorage, setDotStorageContext } from './dot-storage.core';
+import { oneOf, preference } from './dot-storage.entries';
+import { defineDotStorage } from './dot-storage.registry';
+
+type View = 'grid' | 'list';
+
+/**
+ * Entries used only by this file. Paths start with `spec.core.` so they can't collide with
+ * real entries in the shared index.
+ */
+const TEST_STORAGE = defineDotStorage({
+    spec: {
+        core: {
+            view: preference<View>('grid', oneOf('grid', 'list')),
+            flag: preference(false, { scope: 'app' })
+        }
+    }
+});
+
+const { view, flag } = TEST_STORAGE.spec.core;
+
+const USER_ID = 'dotcms.org.1';
+const VIEW_KEY = `dotcms:u=${USER_ID}:spec.core.view`;
+const FLAG_KEY = 'dotcms:app:spec.core.flag';
+
+/**
+ * Makes every access to `window.localStorage` throw, the way a browser does when storage is
+ * disabled. Returns a function that puts the real storage back.
+ */
+function blockLocalStorage(): () => void {
+    const original = Object.getOwnPropertyDescriptor(window, 'localStorage');
+
+    Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+            throw new DOMException('The operation is insecure.', 'SecurityError');
+        }
+    });
+
+    return () => {
+        if (original) {
+            Object.defineProperty(window, 'localStorage', original);
+        }
+    };
+}
+
+/**
+ * Typed, never-throwing reads and writes (spec User Story 4, FR-004 to FR-006).
+ */
+describe('dotStorage: typed reads and writes', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        setDotStorageContext({ userId: USER_ID, loginAs: false });
+    });
+
+    afterEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    describe('round trip', () => {
+        it('returns what was set', () => {
+            dotStorage.set(view, 'list');
+
+            expect(dotStorage.get(view)).toBe('list');
+        });
+
+        it('returns the default after remove', () => {
+            dotStorage.set(view, 'list');
+            dotStorage.remove(view);
+
+            expect(dotStorage.get(view)).toBe('grid');
+            expect(localStorage.getItem(VIEW_KEY)).toBeNull();
+        });
+    });
+
+    describe('key format and stored value', () => {
+        it('stores a per-user entry under the user scope, wrapped with its version and write time', () => {
+            const before = Date.now();
+            dotStorage.set(view, 'list');
+            const after = Date.now();
+
+            const stored = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null');
+
+            expect(Object.keys(localStorage)).toEqual([VIEW_KEY]);
+            expect(stored).toEqual({ v: 1, at: expect.any(Number), d: 'list' });
+            expect(stored.at).toBeGreaterThanOrEqual(before);
+            expect(stored.at).toBeLessThanOrEqual(after);
+        });
+
+        it('stores an app-scope entry under the app scope', () => {
+            dotStorage.set(flag, true);
+
+            expect(Object.keys(localStorage)).toEqual([FLAG_KEY]);
+            expect(JSON.parse(localStorage.getItem(FLAG_KEY) ?? 'null')).toEqual({
+                v: 1,
+                at: expect.any(Number),
+                d: true
+            });
+        });
+    });
+
+    describe('get returns the default', () => {
+        it('when nothing is stored', () => {
+            expect(dotStorage.get(view)).toBe('grid');
+        });
+
+        it('when the stored value is not JSON', () => {
+            localStorage.setItem(VIEW_KEY, 'not json');
+
+            expect(() => dotStorage.get(view)).not.toThrow();
+            expect(dotStorage.get(view)).toBe('grid');
+        });
+
+        it('when the stored JSON is not an object', () => {
+            localStorage.setItem(VIEW_KEY, '"list"');
+            expect(dotStorage.get(view)).toBe('grid');
+
+            localStorage.setItem(VIEW_KEY, '42');
+            expect(dotStorage.get(view)).toBe('grid');
+
+            localStorage.setItem(VIEW_KEY, 'null');
+            expect(dotStorage.get(view)).toBe('grid');
+        });
+
+        it('when the version or the write time is missing or not a number', () => {
+            localStorage.setItem(VIEW_KEY, JSON.stringify({ at: 1, d: 'list' }));
+            expect(dotStorage.get(view)).toBe('grid');
+
+            localStorage.setItem(VIEW_KEY, JSON.stringify({ v: 1, d: 'list' }));
+            expect(dotStorage.get(view)).toBe('grid');
+
+            localStorage.setItem(VIEW_KEY, JSON.stringify({ v: '1', at: 1, d: 'list' }));
+            expect(dotStorage.get(view)).toBe('grid');
+        });
+
+        it('when the stored version differs from the entry version, and deletes the stored value', () => {
+            localStorage.setItem(VIEW_KEY, JSON.stringify({ v: 2, at: 1, d: 'list' }));
+
+            expect(dotStorage.get(view)).toBe('grid');
+            expect(localStorage.getItem(VIEW_KEY)).toBeNull();
+        });
+
+        it('when the check rejects the stored data, and deletes the stored value', () => {
+            localStorage.setItem(VIEW_KEY, JSON.stringify({ v: 1, at: 1, d: 'tiles' }));
+
+            expect(dotStorage.get(view)).toBe('grid');
+            expect(localStorage.getItem(VIEW_KEY)).toBeNull();
+        });
+
+        it('but reads a valid stored value written by someone else', () => {
+            localStorage.setItem(VIEW_KEY, JSON.stringify({ v: 1, at: 1, d: 'list' }));
+
+            expect(dotStorage.get(view)).toBe('list');
+        });
+    });
+
+    describe('blocked storage', () => {
+        let unblock: () => void;
+
+        beforeEach(() => {
+            unblock = blockLocalStorage();
+        });
+
+        afterEach(() => {
+            unblock();
+        });
+
+        it('get returns the default without throwing', () => {
+            expect(() => dotStorage.get(view)).not.toThrow();
+            expect(dotStorage.get(view)).toBe('grid');
+            expect(dotStorage.get(flag)).toBe(false);
+        });
+
+        it('set and remove do not throw', () => {
+            expect(() => dotStorage.set(view, 'list')).not.toThrow();
+            expect(() => dotStorage.set(flag, true)).not.toThrow();
+            expect(() => dotStorage.remove(view)).not.toThrow();
+        });
+    });
+});
