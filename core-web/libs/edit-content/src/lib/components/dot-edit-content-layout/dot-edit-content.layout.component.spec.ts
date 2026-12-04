@@ -70,6 +70,7 @@ import { DotEditContentStore } from '../../store/edit-content.store';
 import { MOCK_CONTENTLET_1_TAB, MOCK_WORKFLOW_STATUS } from '../../utils/edit-content.mock';
 import * as utils from '../../utils/functions.util';
 import { CONTENT_TYPE_MOCK } from '../../utils/mocks';
+import { stubOffsetParentForFocus } from '../../utils/unsaved-changes-confirmation.testing';
 import { DotEditContentFormComponent } from '../dot-edit-content-form/dot-edit-content-form.component';
 import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-edit-content-sidebar.component';
 
@@ -516,6 +517,72 @@ describe('EditContentLayoutComponent', () => {
             expect(confirmSpy).toHaveBeenCalledTimes(1);
             expect(onProceed).not.toHaveBeenCalled();
         });
+    });
+
+    // #38858 defect 2: PrimeNG 21 ignores `defaultFocus` and focuses the first footer button,
+    // which is the reject button. That button must be "Keep editing", so Enter never discards.
+    describe('Unsaved-changes dialog default focus (#38858 defect 2)', () => {
+        let restoreOffsetParent: () => void;
+
+        // Lets PrimeNG's real focus code run in jsdom (see stubOffsetParentForFocus).
+        beforeAll(() => {
+            restoreOffsetParent = stubOffsetParentForFocus();
+        });
+
+        afterAll(() => restoreOffsetParent());
+
+        afterEach(() => {
+            spectator.component.confirmationService.close();
+            spectator.detectChanges();
+        });
+
+        const footerButtons = () =>
+            Array.from(document.querySelectorAll<HTMLButtonElement>('.p-dialog-footer button'));
+
+        const openDialog = (onProceed: () => void) => {
+            vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
+            vi.spyOn(store, 'workflowActionSuccess').mockReturnValue(null);
+            vi.spyOn(store, 'isLoading').mockReturnValue(false);
+
+            spectator.component.confirmClose(onProceed);
+            spectator.detectChanges();
+            // The dialog focuses its button after its transition, on a timer.
+            tick(1000);
+        };
+
+        it('should not focus "Discard changes" when the dialog opens', fakeAsync(() => {
+            openDialog(vi.fn());
+
+            const focused = document.activeElement as HTMLElement;
+            expect(footerButtons()).toContain(focused);
+            expect(focused.textContent).toContain('edit.content.unsaved.changes.keep');
+        }));
+
+        it('should keep editing when the focused button is activated (Enter)', fakeAsync(() => {
+            const onProceed = vi.fn();
+            openDialog(onProceed);
+
+            // Enter on a focused button activates it, which is a click.
+            (document.activeElement as HTMLElement).click();
+            spectator.detectChanges();
+            tick(1000);
+
+            expect(onProceed).not.toHaveBeenCalled();
+        }));
+
+        it('should proceed when the author picks "Discard changes"', fakeAsync(() => {
+            const onProceed = vi.fn();
+            openDialog(onProceed);
+
+            const discard = footerButtons().find((button) =>
+                button.textContent?.includes('edit.content.unsaved.changes.discard')
+            );
+            discard?.click();
+            spectator.detectChanges();
+            tick(1000);
+
+            expect(onProceed).toHaveBeenCalledTimes(1);
+        }));
     });
 
     // Isolated to its own describe so that no other component mounted earlier
@@ -1220,9 +1287,9 @@ describe('EditContentLayoutComponent - In-place (dialog) host', () => {
     it('does NOT commit the trail or reload when the user keeps editing (dirty)', () => {
         vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
         const confirm = spectator.inject(ConfirmationService, true);
-        // "Keep editing" == accept → onCancel (no-op). Simulate by invoking accept.
+        // "Keep editing" == reject → onCancel (no-op) (#38858 defect 2).
         vi.spyOn(confirm, 'confirm').mockImplementation((opts) => {
-            opts.accept?.();
+            opts.reject?.();
 
             return confirm;
         });
@@ -1236,9 +1303,9 @@ describe('EditContentLayoutComponent - In-place (dialog) host', () => {
     it('commits the trail and reloads when the user discards changes (dirty)', () => {
         vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
         const confirm = spectator.inject(ConfirmationService, true);
-        // "Discard" == reject with REJECT type → onConfirm (reload).
+        // "Discard" == accept → onConfirm (reload) (#38858 defect 2).
         vi.spyOn(confirm, 'confirm').mockImplementation((opts) => {
-            (opts.reject as (t: ConfirmEventType) => void)?.(ConfirmEventType.REJECT);
+            opts.accept?.();
 
             return confirm;
         });
@@ -1281,7 +1348,7 @@ describe('EditContentLayoutComponent - In-place (dialog) host', () => {
             vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
             const confirm = spectator.inject(ConfirmationService, true);
             vi.spyOn(confirm, 'confirm').mockImplementation((opts) => {
-                opts.accept?.();
+                opts.reject?.();
 
                 return confirm;
             });
@@ -1296,7 +1363,7 @@ describe('EditContentLayoutComponent - In-place (dialog) host', () => {
             vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
             const confirm = spectator.inject(ConfirmationService, true);
             vi.spyOn(confirm, 'confirm').mockImplementation((opts) => {
-                (opts.reject as (t: ConfirmEventType) => void)?.(ConfirmEventType.REJECT);
+                opts.accept?.();
 
                 return confirm;
             });

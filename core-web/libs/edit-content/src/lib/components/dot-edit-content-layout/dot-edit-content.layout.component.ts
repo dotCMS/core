@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { ConfirmationService, ConfirmEventType, MenuItem } from 'primeng/api';
+import { ConfirmationService, MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogModule } from 'primeng/dynamicdialog';
@@ -37,6 +37,7 @@ import {
 } from '../../services/host/edit-content-host.model';
 import { DotRelatedContentNavigationStore } from '../../store/dot-related-content-navigation.store';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { unsavedChangesConfirmation } from '../../utils/unsaved-changes-confirmation';
 import { DotEditContentCompareComponent } from '../dot-edit-content-compare/dot-edit-content-compare.component';
 import { DotEditContentFormComponent } from '../dot-edit-content-form/dot-edit-content-form.component';
 import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-edit-content-sidebar.component';
@@ -336,32 +337,22 @@ export class DotEditContentLayoutComponent {
     }
 
     /**
-     * Shows the unsaved-changes confirmation dialog.
-     * Calls onConfirm when the user chooses "Discard changes",
-     * calls onCancel when the user chooses "Keep editing" or dismisses.
+     * Shows the unsaved-changes prompt (see {@link unsavedChangesConfirmation}). "Discard changes"
+     * marks the form saved and runs `onConfirm`; "Keep editing", X or Escape runs `onCancel`.
+     *
+     * @param onConfirm Runs when the author discards the changes
+     * @param onCancel Runs when the author keeps editing
      */
     #confirmIfDirty(onConfirm: () => void, onCancel: () => void): void {
-        this.confirmationService.confirm({
-            header: this.#dotMessageService.get('edit.content.unsaved.changes.title'),
-            message: this.#dotMessageService.get('edit.content.unsaved.changes.message'),
-            acceptLabel: this.#dotMessageService.get('edit.content.unsaved.changes.keep'),
-            rejectLabel: this.#dotMessageService.get('edit.content.unsaved.changes.discard'),
-            acceptIcon: 'hidden',
-            rejectIcon: 'hidden',
-            rejectButtonStyleClass: 'p-button-outlined',
-            // "Keep editing" → cancel action
-            accept: () => onCancel(),
-            reject: (type?: ConfirmEventType) => {
-                if (type === ConfirmEventType.REJECT) {
-                    // "Discard changes" → proceed
+        this.confirmationService.confirm(
+            unsavedChangesConfirmation(this.#dotMessageService, {
+                onDiscard: () => {
                     this.markFormPristine();
                     onConfirm();
-                } else {
-                    // X / ESC on the confirm dialog itself → keep editing
-                    onCancel();
-                }
-            }
-        });
+                },
+                onKeep: onCancel
+            })
+        );
     }
 
     /**
