@@ -61,6 +61,9 @@ import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import com.liferay.util.LocaleUtil;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vavr.CheckedFunction0;
 import io.vavr.Tuple;
@@ -1153,6 +1156,12 @@ public class BundleResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final Response uploadBundleSync(@Context final HttpServletRequest request,
                                        @Context final HttpServletResponse response,
+                                       @RequestBody(
+                                               description = PublishingBundleUploadSchema.DESCRIPTION,
+                                               required = true,
+                                               content = @Content(
+                                                       mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                       schema = @Schema(implementation = PublishingBundleUploadSchema.class)))
                                        FormDataMultiPart multipart) throws DotPublisherException {
 
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
@@ -1231,6 +1240,12 @@ public class BundleResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     public final void uploadBundleAsync(@Context final HttpServletRequest request, @Context final HttpServletResponse response,
                                        @Suspended final AsyncResponse asyncResponse,
+                                        @RequestBody(
+                                                description = PublishingBundleUploadSchema.DESCRIPTION,
+                                                required = true,
+                                                content = @Content(
+                                                        mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                        schema = @Schema(implementation = PublishingBundleUploadSchema.class)))
                                         FormDataMultiPart multipart) throws DotPublisherException {
 
         final InitDataObject initData = new WebResource.InitBuilder(webResource)

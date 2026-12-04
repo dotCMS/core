@@ -72,7 +72,7 @@ public class URLResourceLoader extends ResourceLoader
                 Method conn = URLConnection.class.getMethod("setConnectTimeout", types);
                 Method read = URLConnection.class.getMethod("setReadTimeout", types);
                 timeoutMethods = new Method[] { conn, read };
-                Logger.debug(this,"URLResourceLoader : timeout set to "+timeout);
+                Logger.debug(this,() -> "URLResourceLoader : timeout set to "+timeout);
             }
             catch (NoSuchMethodException nsme)
             {

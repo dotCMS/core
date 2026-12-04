@@ -184,15 +184,15 @@ public class InitServlet extends HttpServlet {
             Log4jConfig mbean = new Log4jConfig();
             mbs.registerMBean(mbean, name);
         } catch (MalformedObjectNameException e) {
-            Logger.debug(InitServlet.class,"MalformedObjectNameException: " + e.getMessage(),e);
+            Logger.debug(InitServlet.class,e,() -> "MalformedObjectNameException: " + e.getMessage());
         } catch (InstanceAlreadyExistsException e) {
-            Logger.debug(InitServlet.class,"InstanceAlreadyExistsException: " + e.getMessage(),e);
+            Logger.debug(InitServlet.class,e,() -> "InstanceAlreadyExistsException: " + e.getMessage());
         } catch (MBeanRegistrationException e) {
-            Logger.debug(InitServlet.class,"MBeanRegistrationException: " + e.getMessage(),e);
+            Logger.debug(InitServlet.class,e,() -> "MBeanRegistrationException: " + e.getMessage());
         } catch (NotCompliantMBeanException e) {
-            Logger.debug(InitServlet.class,"NotCompliantMBeanException: " + e.getMessage(),e);
+            Logger.debug(InitServlet.class,e,() -> "NotCompliantMBeanException: " + e.getMessage());
         } catch (NullPointerException e) {
-            Logger.debug(InitServlet.class,"NullPointerException: " + e.getMessage(),e);
+            Logger.debug(InitServlet.class,e,() -> "NullPointerException: " + e.getMessage());
         }
 
         //Just get the Engine to make sure it gets inited on time before the first request
@@ -390,12 +390,12 @@ public class InitServlet extends HttpServlet {
             Thread[] threads = new Thread[rootGroup.activeCount()];
             int count = rootGroup.enumerate(threads);
             
-            Logger.debug(InitServlet.class, "=== ACTIVE THREADS BEFORE JVM EXIT (" + count + " threads) ===");
+            Logger.debug(InitServlet.class, () -> "=== ACTIVE THREADS BEFORE JVM EXIT (" + count + " threads) ===");
             
             for (int i = 0; i < count; i++) {
                 Thread thread = threads[i];
                 if (thread != null) {
-                    Logger.debug(InitServlet.class, String.format("Thread: %s | State: %s | Daemon: %s | Alive: %s", 
+                    Logger.debug(InitServlet.class, () -> String.format("Thread: %s | State: %s | Daemon: %s | Alive: %s", 
                         thread.getName(), 
                         thread.getState(), 
                         thread.isDaemon(), 

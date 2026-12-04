@@ -46,7 +46,7 @@ public class SystemEventsJobDelegate extends AbstractJobDelegate {
 
 		try {
 
-			Logger.debug(this, "Getting events, last callback: " + lastCallback);
+			Logger.debug(this, () -> "Getting events, last callback: " + lastCallback);
 			// getEventsSince already returns Collection<SystemEvent>; the previous unchecked cast to
 			// List bought nothing and hid the real type.
 			newEvents = this.systemEventsAPI.getEventsSince(lastCallback);

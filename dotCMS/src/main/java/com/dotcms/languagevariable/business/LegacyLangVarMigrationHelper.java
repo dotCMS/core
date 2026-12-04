@@ -131,7 +131,7 @@ public class LegacyLangVarMigrationHelper {
                     summary.addInvalidFiles(path);
                     return;
                 }
-                Logger.debug(this,String.format("Locale: %s", locale));
+                Logger.debug(this,() -> String.format("Locale: %s", locale));
 
                 final List<Language> matchingLanguage = this.matchWithExistingLanguage(locale.get(), languagesByLocale);
                 if (UtilMethods.isSet(matchingLanguage)) {
@@ -205,7 +205,7 @@ public class LegacyLangVarMigrationHelper {
                         final Contentlet langVarAsContent = this.createLanguageVariableAsContent(key, value, language.getId());
                         try {
                             final Contentlet checkedInContent = this.publishWithSavepoint(langVarAsContent);
-                            Logger.debug(this, String.format("Saved Language Variable with Inode '%s' for language " +
+                            Logger.debug(this, () -> String.format("Saved Language Variable with Inode '%s' for language " +
                                     "'%s_%s'", checkedInContent.getInode(), language.getLanguageCode(), language.getCountryCode()));
                             success.add(checkedInContent.getInode());
                         } catch (final Exception e) {
