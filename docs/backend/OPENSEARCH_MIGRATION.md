@@ -23,7 +23,10 @@ with every diagnostic off.
 |---|---|---|
 | `FEATURE_FLAG_OPEN_SEARCH_PHASE` | `0` | The migration phase, `0`–`3`: which engines receive writes and which serves reads. The one setting that changes behaviour rather than reporting — see [Migration Phases](#migration-phases) and [Phase Transitions](#phase-transitions). An absent or unrecognized value means Phase 0. |
 | `DOTCMS_SHADOW_WRITE_LOG_LEVEL` | `WARN` | Log level for failures of the shadow (non-primary) write leg in Phases 1/2, which are fire-and-forget. The primary leg always logs at `ERROR` regardless. |
-| `OS_MIGRATION_INDEX_VISIBILITY_ROLE_KEY` | `os_migration_qa` | Role key required — **in addition to** CMS admin — to read the [migration-readiness endpoint](#migration-readiness-endpoint-pre-phase-change-advisory). Anyone without it gets a 403. |
+| `OS_MIGRATION_INDEX_VISIBILITY_ROLE_KEY` | `os_migration_qa` | Role key required — **in addition to** CMS admin — to read the [migration-readiness endpoint](#migration-readiness-endpoint-pre-phase-change-advisory) and the [index drift endpoint](#index-drift-endpoint-which-documents-differ). Anyone without it gets a 403. |
+| `INDEX_DRIFT_DEADLINE_MILLIS` | `10000` | Time budget of one [index drift](#index-drift-endpoint-which-documents-differ) call. Never above `30000`; shortened to one second under PostgreSQL's `idle_in_transaction_session_timeout` when that is set. |
+| `INDEX_DRIFT_STATEMENT_TIMEOUT_MILLIS` | `5000` | Most one drift SQL statement may run (`statement_timeout` for the call's transaction). Never above the deadline. |
+| `INDEX_DRIFT_OS_CANCEL_MILLIS` | `5000` | After how long OpenSearch cancels a drift search on its side (`cancel_after_time_interval`). Kept one second under `OS_SOCKET_TIMEOUT` and never above the time the call has left, from the call's first request (the index existence check included); a search that would get less than 1 s (or this value, when shorter) is not sent and the call stops on its deadline instead. |
 | `SITE_SEARCH_CRAWL_MIN_CONTENT_INDEXED_PERCENT` | `0` (off) | Opt-in diagnostic: warns when a Site Search crawl is about to read a materially incomplete content index. Set to the percentage below which you want the warning — `95` is the intended value. Costs a sequential scan of `contentlet_version_info` plus six engine round-trips **per crawl** while enabled, so turn it on to investigate and back off afterwards. See [the crawl warning](#site-search-mirror-reconciliation-write-path--self-heal-on-crawl). |
 
 Connection settings for the OpenSearch client itself (endpoints, timeouts, retries) are separate and
@@ -795,6 +798,131 @@ The durable fix — reconcile-on-activate, rebuilding the counterpart asynchrono
 existing reindex machinery (a synchronous copy of a large index is not viable, and a naive
 point-in-time copy would lose concurrent writes) — is **not implemented**. Until it is, the operational
 rule stands: after activating any pre-migration index, run a full reindex before touching the phase.
+
+#### Endpoints under `/api/v1/index/migration` are hidden and role-gated
+
+Every endpoint under `/api/v1/index/migration` is a support tool, not a public API. Each one is
+`@Hidden` on the class and on the method (absent from `openapi.yaml` and the API playground) and
+admits only users for whom `MigrationReadinessResource.isMigrationSupportUser` is true: a CMS
+administrator who also holds the role named by `OS_MIGRATION_INDEX_VISIBILITY_ROLE_KEY`. A new
+endpoint there reuses that method rather than its own check, so changing the role key moves all of
+them together.
+
+#### Index drift endpoint (which documents differ)
+
+The readiness report says *how many* documents an index lacks; it cannot say *which*.
+`GET /api/v1/index/migration/drift` lists them: the documents on which `contentlet_version_info` and
+the slot's **OpenSearch** index disagree (issue #38752). It compares against OpenSearch only, in
+Phases 1–3; Phase 0 has no OpenSearch target and answers 409.
+
+```bash
+curl -u admin@dotcms.com:admin \
+  "http://localhost:8080/api/v1/index/migration/drift?index=working&limit=200" | jq
+# then pass the returned cursor until none comes back
+curl -u admin@dotcms.com:admin \
+  "http://localhost:8080/api/v1/index/migration/drift?index=working&limit=200&cursor=<cursor>" | jq
+```
+
+| Parameter | Rules |
+|---|---|
+| `index` | `working` or `live` (required) |
+| `limit` | 1–1000 rows per call, default 1000 |
+| `cursor` | the value the previous call returned; absent to start |
+| `contentType` | content type variable, at most 255 characters |
+| `since` | ISO-8601 instant; keeps rows whose `version_ts` is at or after it |
+
+**What a row says.** `status` is one of:
+
+| Status | Meaning |
+|---|---|
+| `MISSING` | The database has the row (on `live`, a live version); the index has no document for it |
+| `EXTRA` | The index has a document whose key has no database row — or, on `live`, whose row has no live version. Also every document with no `identifier_dotraw` |
+| `STALE` | Both have it, but the index holds another inode than the database |
+
+Rows carry keys and inodes only (`identifier`, `languageId`, `variantId`, `documentId`, `inode`,
+`indexedInode`), never field values. The working slot considers every row, archived content included.
+
+**`journal` — what the reindex queue knows.** Each row is annotated from `dist_reindex_journal` for its
+identifier: `parked` (retries exhausted, `ReindexEntry.isParkedPriority`), `retrying`
+(`ReindexQueueFactory.FAILED_PREDICATE` and not parked), `queued` (any other row) or `none`. With
+several rows the most severe wins, and `journalReason` is the `index_val` of the deciding row
+(`retrying` / `parked` only; returned as stored, never logged). What it can tell depends on the phase,
+and the response repeats it as a notice:
+
+| Phase | `none` | `retrying` / `parked` |
+|---|---|---|
+| 1 | The expected outcome of an OpenSearch write failure: the shadow write is fire-and-forget, only logged, and the queue row is removed as done | A failure of either engine; the queue does not say which |
+| 2 | Also a `FORCE` / `WAIT_FOR` save whose synchronous OpenSearch write failed (thrown to the saving user, never retried), or a loss with no trace | A failure of either engine |
+| 3 | A synchronous save whose error only the saving user saw, or a loss with no trace | An OpenSearch failure |
+
+**Repairing what it lists.** The report only reads; the repair goes through the existing reindex
+machinery. Re-run the report afterwards to confirm.
+
+| You see | Do |
+|---|---|
+| `MISSING` or `STALE` rows of one content type | `POST /api/v1/esindex/reindex?contentType=<variable>`: queues every content of that type for reindex |
+| Rows with `journal: parked` | `POST /api/v1/index/failed/retry`: requeues the parked records (after fixing the cause in `journalReason`) |
+| `EXTRA` rows, or drift spread over many types | A full reindex (`POST /api/v1/esindex/reindex` with no `contentType`): builds a new index from the database, so documents with no database row are not carried over. It also deletes the parked records first |
+
+A reindex by content type only queues what the database has, so it never removes an `EXTRA`
+document: there is no row to queue for it.
+
+**How a walk goes.** A walk is a sequence of calls joined by the cursor; nothing is kept on the server.
+It first reads `contentlet_version_info` in primary key order, 1000 keys per window, and looks each
+window up in the index by `_id` (finds `MISSING` and `STALE`). Then it counts and reports the
+documents without `identifier_dotraw` (at most one window of them; `orphansWithoutIdentifier` gives the
+total when there are more). Those documents share no value a cursor could resume from, so they are
+reported as one block: a call with too few rows left ends just before them and the next call reports
+them whole; a `limit` below the block (`min(total, 1000)`) answers 400. Then it pages the index with `search_after` on `identifier_dotraw`,
+`languageid`, `variant`, `inode_dotraw`, looking each page up by primary key (finds `EXTRA`). A page
+never ends inside a group of documents sharing all four values; a group larger than one window cannot
+be paged and fails the call with 503 naming the values.
+
+Each page is a point-in-time view of the rows it read, not a snapshot of the slot: content saved
+during a walk can show up as drift and be gone a minute later. The cursor is tied to the slot and to
+the physical index; if the slot points to another index (a reindex switched it), the next call
+answers 409 and the walk must restart. No cursor in the response means the walk is complete.
+`stoppedOnDeadline: true` means the call ran out of time and returned what it had; keep following
+the cursor. A call can stop up to about a second before its deadline: a search that could not finish
+in the time left is not sent, since OpenSearch would only cancel it. The deadline holds from the
+call's first request, so a call can also come back with no rows and the same cursor; following it
+retries the same step. If that keeps happening, one step does not fit in the deadline: raise
+`INDEX_DRIFT_DEADLINE_MILLIS`.
+
+**Filters.** `contentType` keeps database rows of that type and index documents whose own
+`contenttype` matches (an `EXTRA` document has no database row to ask). `since` keeps rows changed at
+or after it and skips the index-to-database half entirely, because an `EXTRA` document has no
+`version_ts`. A filter never makes a step read more: the database window is still 1000 keys, filtered
+in memory, so a filter that matches little only means more calls.
+
+**What it costs the instance.** The endpoint only reads. One call runs at a time across the
+cluster: a node-local permit turns away a concurrent call on the node before it takes a connection,
+and `pg_try_advisory_xact_lock(38752, 1)` inside one `READ ONLY` transaction turns away a call on any
+other node. Both answer 429. The transaction shows as `application_name = 'dotcms-index-drift'` in
+`pg_stat_activity` and the lock disappears with it. Every call is bounded by the three
+`INDEX_DRIFT_*` limits in [Configuration](#configuration); OpenSearch searches read no `_source` and
+carry `cancel_after_time_interval`; only the orphan count (a `size: 0` search) tracks total hits.
+
+**It can hold up schema maintenance.** The call's transaction keeps a read lock on
+`contentlet_version_info`, `identifier` and `dist_reindex_journal` until the call ends. Ordinary
+reads and writes never wait on it, but an operation that needs one of those tables exclusively —
+`ALTER TABLE`, `DROP`, `TRUNCATE`, `VACUUM FULL`, a non-concurrent `REINDEX` — waits for the call,
+and every later read and write of that table, content saves included, queues behind that operation
+while it waits. The wait is at most the deadline plus one statement limit: about 15 s with the
+defaults (`INDEX_DRIFT_DEADLINE_MILLIS` 10 s, `INDEX_DRIFT_STATEMENT_TIMEOUT_MILLIS` 5 s) and at most
+60 s at the ceilings (the deadline never exceeds 30 s and the statement limit never exceeds the
+deadline). Do not run the report during a rolling upgrade or schema maintenance: a startup task on
+another node that alters one of these tables is exactly the operation that would wait.
+
+| Status | When |
+|---|---|
+| 400 | A bad `index`, `limit`, `since`, `contentType` or cursor; the message names the parameter. Also a `limit` too small for the documents without `identifier_dotraw`, which are reported together; the message gives the smallest `limit` that works |
+| 403 | Not a migration support user; the body is only `Access denied` |
+| 409 | Phase 0; no OpenSearch index recorded for the slot or it does not exist; the cursor's index is no longer the slot's; the Elasticsearch and OpenSearch index stores name different indices for the slot (a switchover whose best-effort copy to the OpenSearch store failed, so the two stores no longer agree on what production reads); a new full reindex realigns them |
+| 429 | Another drift call is running on any node |
+| 503 | A time limit was hit; OpenSearch failed, timed out or lost shards; a tie group larger than one window |
+
+The response is the page itself, with no `ResponseEntityView` envelope.
 
 #### Tag manipulation is the sole responsibility of `IndexTag`
 
