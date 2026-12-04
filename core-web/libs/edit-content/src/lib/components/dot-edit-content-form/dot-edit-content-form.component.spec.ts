@@ -681,6 +681,12 @@ describe('DotFormComponent', () => {
                 workflowActionsService.getWorkFlowActions.mockReturnValue(
                     of(MOCK_SINGLE_WORKFLOW_ACTIONS)
                 );
+                // A fresh contentlet object, as a real response is: re-initializing with the same
+                // reference doesn't re-run the `_canlock` check, so edit permission would stay
+                // pending and the form disabled (`readOnlyReason` 'permissions-pending').
+                dotEditContentService.getContentById.mockReturnValue(
+                    of({ ...MOCK_CONTENTLET_1_OR_2_TABS })
+                );
                 store.initializeExistingContent({
                     inode: 'inode',
                     depth: DotContentletDepths.ONE
@@ -1350,6 +1356,136 @@ describe('DotFormComponent', () => {
             spectator.detectChanges();
 
             expect(component.form.enabled).toBe(true);
+        });
+    });
+
+    describe('Editable state follows isFormEditable (#38858 defects 3, 4)', () => {
+        // text3 is read-only on the content type: it must stay disabled whatever the store says.
+        const CONTENT_TYPE_WITH_READ_ONLY_FIELD: DotCMSContentType = {
+            ...MOCK_CONTENTTYPE_1_TAB,
+            fields: MOCK_CONTENTTYPE_1_TAB.fields.map((field) =>
+                field.variable === 'text3' ? { ...field, readOnly: true } : field
+            )
+        };
+        const EDITABLE_FIELDS = ['text1', 'text2', DISABLED_WYSIWYG_FIELD];
+
+        /**
+         * Leaves the form with every control disabled while the group reports VALID: the stale
+         * status that the old effect (`form.disabled` check) never repaired.
+         */
+        const forceStaleGroupStatus = (): void => {
+            component.form.enable({ emitEvent: false });
+            Object.values(component.form.controls).forEach((control) =>
+                control.disable({ onlySelf: true, emitEvent: false })
+            );
+        };
+
+        const expectEditableState = (editable: boolean): void => {
+            EDITABLE_FIELDS.forEach((variable) =>
+                expect({ variable, enabled: component.form.get(variable)?.enabled }).toEqual({
+                    variable,
+                    enabled: editable
+                })
+            );
+            expect(component.form.get('text3')?.disabled).toBe(true);
+        };
+
+        beforeEach(() => {
+            dotContentTypeService.getContentTypeWithRender.mockReturnValue(
+                of(CONTENT_TYPE_WITH_READ_ONLY_FIELD)
+            );
+            workflowActionsService.getDefaultActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            workflowActionsService.getWorkFlowActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            workflowActionsService.getByInode.mockReturnValue(
+                of(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
+            );
+            dotEditContentService.getContentById.mockReturnValue(of(MOCK_CONTENTLET_1_OR_2_TABS));
+            dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+            dotContentletService.canLock.mockReturnValue(
+                of({ canLock: true } as DotContentletCanLock)
+            );
+        });
+
+        describe.each([
+            [
+                'existing content',
+                () =>
+                    store.initializeExistingContent({
+                        inode: MOCK_CONTENTLET_1_OR_2_TABS.inode,
+                        depth: DotContentletDepths.ONE
+                    })
+            ],
+            ['new content', () => store.initializeNewContent('TestMock')]
+        ])('%s', (_label, initialize) => {
+            beforeEach(() => {
+                initialize();
+                spectator.detectChanges();
+            });
+
+            it('should keep the read-only field disabled once loaded', () => {
+                expect(store.isFormEditable()).toBe(true);
+                expectEditableState(true);
+            });
+
+            it('should disable every field while saving', () => {
+                patchState(store, { state: ComponentStatus.SAVING });
+                spectator.detectChanges();
+
+                expectEditableState(false);
+            });
+
+            it('should re-enable every non-read-only field after LOADED -> SAVING -> LOADED', () => {
+                patchState(store, { state: ComponentStatus.SAVING });
+                spectator.detectChanges();
+                patchState(store, { state: ComponentStatus.LOADED });
+                spectator.detectChanges();
+
+                expectEditableState(true);
+            });
+
+            it('should re-enable every non-read-only field even when the group status is stale', () => {
+                patchState(store, { state: ComponentStatus.SAVING });
+                spectator.detectChanges();
+                forceStaleGroupStatus();
+                expect(component.form.disabled).toBe(false);
+
+                patchState(store, { state: ComponentStatus.LOADED });
+                spectator.detectChanges();
+
+                expectEditableState(true);
+            });
+
+            it('should keep the edits and re-enable the form after a failed save', () => {
+                const messageService = spectator.inject(MessageService);
+                const response$ = new Subject<DotCMSContentlet>();
+                workflowActionsFireService.fireTo.mockReturnValue(response$);
+                component.form.get('text1')?.setValue('edited by the author');
+                spectator.detectChanges();
+
+                store.fireWorkflowAction({
+                    actionId: MOCK_SINGLE_WORKFLOW_ACTIONS[0].id,
+                    inode: store.contentlet()?.inode ?? '',
+                    data: { contentlet: { contentType: 'TestMock' } }
+                });
+                spectator.detectChanges();
+                expectEditableState(false);
+                // The start of the action clears the toasts too; only the clear after the
+                // failure removes the "processing" spinner.
+                (messageService.clear as Mock).mockClear();
+
+                response$.error(new HttpErrorResponse({ status: 500 }));
+                spectator.detectChanges();
+
+                expect(store.error()).toBe('Error firing workflow action');
+                expect(messageService.clear).toHaveBeenCalled();
+                expect(store.isFormEditable()).toBe(true);
+                expectEditableState(true);
+                expect(component.form.getRawValue().text1).toBe('edited by the author');
+            });
         });
     });
 

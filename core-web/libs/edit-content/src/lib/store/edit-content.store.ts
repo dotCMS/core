@@ -28,6 +28,7 @@ import { withActivities } from './features/activities/activities.feature';
 import { withContent } from './features/content/content.feature';
 import { withFieldVisibility } from './features/field-visibility/field-visibility.feature';
 import { withForm } from './features/form/form.feature';
+import { withFormEditability } from './features/form-editability/form-editability.feature';
 import { withHistory } from './features/history/history.feature';
 import { withInformation } from './features/information/information.feature';
 import { withLocales } from './features/locales/locales.feature';
@@ -383,6 +384,8 @@ export const DotEditContentStore = signalStore(
             methods: type<{ openSidebarTemporarily(): void }>()
         },
         withLock(),
+        // The form's single permission model; reads isReadOnly / isPermissionsSettled.
+        withFormEditability(),
         withWorkflowSelection()
     ),
     withForm(),

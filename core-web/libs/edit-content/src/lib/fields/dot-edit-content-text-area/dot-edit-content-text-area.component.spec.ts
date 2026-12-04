@@ -27,6 +27,7 @@ import {
 
 import { DotEditContentMonacoEditorControlComponent } from '../../shared/dot-edit-content-monaco-editor-control/dot-edit-content-monaco-editor-control.component';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { FormReadOnlyReason } from '../../store/features/form-editability/form-editability.feature';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (global as any).monaco = monacoMock;
@@ -73,12 +74,17 @@ describe('DotEditContentTextAreaComponent', () => {
         ]
     });
 
-    describe('read-only user (R4 #38724)', () => {
+    describe('editable state (#38724 R4, #38858)', () => {
         /**
-         * Driven by the store's `isReadOnly`, not by the control's `disabled` flag: the form
-         * is also disabled (silently) during every save, which is not a read-only user.
+         * The dropdown follows the store's `isFormEditable` (no permission, permission pending,
+         * loading or saving). The language-variable selector is hidden only for a user without
+         * permission (`readOnlyReason` 'no-permission'), so it doesn't flicker on every save.
          */
-        const render = (isReadOnly: boolean, controlDisabled = false) => {
+        const render = (
+            isFormEditable: boolean,
+            readOnlyReason: FormReadOnlyReason | null,
+            controlDisabled = !isFormEditable
+        ) => {
             spectator = createHost(
                 `<form [formGroup]="formGroup">
                     <dot-edit-content-text-area [field]="field" [contentlet]="contentlet" />
@@ -98,7 +104,8 @@ describe('DotEditContentTextAreaComponent', () => {
                         {
                             provide: DotEditContentStore,
                             useValue: {
-                                isReadOnly: signal(isReadOnly),
+                                isFormEditable: signal(isFormEditable),
+                                readOnlyReason: signal(readOnlyReason),
                                 hasAttemptedSubmit: signal(false)
                             }
                         }
@@ -108,20 +115,29 @@ describe('DotEditContentTextAreaComponent', () => {
             spectator.detectChanges();
         };
 
-        it('should disable the editor-mode dropdown so the user cannot switch to an editable editor', () => {
-            render(true);
+        it('should disable the dropdown and hide the language-variable selector without permission', () => {
+            render(false, 'no-permission');
 
             expect(spectator.query(Select)?.disabled()).toBe(true);
-        });
-
-        it('should hide the language-variable selector, which only inserts text', () => {
-            render(true);
-
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeNull();
         });
 
-        it('should keep both while an editable form is only disabled for a save (#38724 review)', () => {
-            render(false, true);
+        it('should disable the dropdown but keep the selector while saving', () => {
+            render(false, null);
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
+
+        it('should disable the dropdown but keep the selector while permission is pending', () => {
+            render(false, 'permissions-pending');
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
+
+        it('should enable the dropdown and show the selector when the form is editable', () => {
+            render(true, null);
 
             expect(spectator.query(Select)?.disabled()).toBe(false);
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();

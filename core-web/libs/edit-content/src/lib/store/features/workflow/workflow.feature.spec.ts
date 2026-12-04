@@ -1,6 +1,6 @@
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, expect, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
@@ -286,6 +286,22 @@ describe('WorkflowFeature', () => {
                 expect(store.error()).toBe('Error firing workflow action');
             }));
 
+            // #38858 defect 4: the "processing" spinner toast must not outlive a failed save.
+            it('should clear the processing toast when the action fails', () => {
+                const response$ = new Subject<DotCMSContentlet>();
+                workflowActionsFireService.fireTo.mockReturnValue(response$);
+
+                store.fireWorkflowAction(mockOptions);
+                expect(store.state()).toBe(ComponentStatus.SAVING);
+                messageService.clear.mockClear();
+
+                response$.error(new HttpErrorResponse({ status: 500 }));
+
+                expect(messageService.clear).toHaveBeenCalled();
+                expect(store.state()).toBe(ComponentStatus.LOADED);
+                expect(store.error()).toBe('Error firing workflow action');
+            });
+
             it('should handle reset action correctly', fakeAsync(() => {
                 // Initialize contentlet first
                 const mockContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '123' };
@@ -369,6 +385,20 @@ describe('WorkflowFeature', () => {
                     expect(store.error()).toBe('Error firing workflow action');
                     expect(mockHost.leaveDeletedContent).not.toHaveBeenCalled();
                 }));
+
+                it('should clear the processing toast when the delete fails (#38858)', () => {
+                    withDeletingAction({ hasDeleteActionlet: true });
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+
+                    store.fireWorkflowAction(mockOptions);
+                    messageService.clear.mockClear();
+
+                    response$.error(new HttpErrorResponse({ status: 500 }));
+
+                    expect(messageService.clear).toHaveBeenCalled();
+                    expect(store.state()).toBe(ComponentStatus.LOADED);
+                });
 
                 it('should keep the reload path for actions that do not delete the content', fakeAsync(() => {
                     withDeletingAction({ hasDeleteActionlet: false, hasDestroyActionlet: false });

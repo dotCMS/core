@@ -205,7 +205,8 @@ export function withWorkflow() {
                  * it updates the store with the new contentlet and actions and asks the
                  * host to navigate to the saved content (the host decides how: router
                  * navigation full-screen, in-place/no-op in a dialog).
-                 * In case of an error, it updates the state with an error message.
+                 * In case of an error, it sets the state back to LOADED with an error message
+                 * (which makes the form editable again) and clears the "processing" toast.
                  * Every action fires in the experiment variant the editor was opened on, when
                  * there is one (#38303).
                  *
@@ -272,10 +273,15 @@ export function withWorkflow() {
                                             host.leaveDeletedContent(currentContentlet.contentType);
                                         },
                                         error: (error: HttpErrorResponse) => {
+                                            // LOADED makes the form editable again
+                                            // (isFormEditable); the content is unchanged, so
+                                            // the author's edits stay in the form.
                                             patchState(store, {
                                                 state: ComponentStatus.LOADED,
                                                 error: 'Error firing workflow action'
                                             });
+                                            // Drop the "processing" spinner toast.
+                                            messageService.clear();
                                             dotHttpErrorManagerService.handle(error);
                                         }
                                     })
@@ -383,10 +389,17 @@ export function withWorkflow() {
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
+                                        // LOADED makes the form editable again (isFormEditable);
+                                        // the content is unchanged, so the author's edits stay
+                                        // in the form. When the action succeeded but the refetch
+                                        // failed, this still reports a failure: telling them
+                                        // apart needs a load/save status split (deferred, #38858).
                                         patchState(store, {
                                             state: ComponentStatus.LOADED,
                                             error: 'Error firing workflow action'
                                         });
+                                        // Drop the "processing" spinner toast.
+                                        messageService.clear();
                                         dotHttpErrorManagerService.handle(error);
                                     }
                                 })

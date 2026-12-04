@@ -413,39 +413,14 @@ export class DotEditContentFormComponent implements OnInit {
         });
 
         /**
-         * Effect that enables or disables the form based on the loading state.
-         *
-         * `isViewingHistoricalVersion` was intentionally dropped from the condition for now;
-         * it will be restored once all fields support a disabled state (see the TODO below).
-         *
-         * `contentlet()` is read with `untracked` as a mere existence guard, so the effect is
-         * driven only by `isLoading`: a lock/unlock that replaces the contentlet reference
-         * without changing any field must not re-run it. The enable/disable is also kept
-         * idempotent (toggle only when the current state differs) and uses `{ emitEvent: false }`,
-         * because a redundant `form.enable()` makes async field CVAs (e.g. the date field)
-         * re-emit their value and wrongly mark the form dirty, triggering the unsaved-changes
-         * guard on a plain lock toggle (#35754).
+         * Effect that enables or disables the fields when the store's `isFormEditable` changes
+         * (permission known and granted, and not loading or saving). It is driven by that one
+         * signal only, so a lock/unlock that replaces the contentlet reference doesn't re-run
+         * it, and it runs for new content and manual translation too (no contentlet needed).
          */
         effect(() => {
-            const isLoading = this.$store.isLoading();
-            // A user without EDIT (backend: canLock false + no actions) only reads the
-            // content: every field stays disabled (#38724 R4).
-            const isReadOnly = this.$store.isReadOnly();
-            // const isViewingHistoricalVersion = this.$store.isViewingHistoricalVersion();
-            const hasContentlet = untracked(() => !!this.$store.contentlet());
-
-            // Only apply state changes if form exists
-            if (this.form && hasContentlet) {
-                // TODO: put back isViewingHistoricalVersion in the
-                // condition after all fields have disabled state
-                const shouldDisable = isLoading || isReadOnly;
-
-                if (shouldDisable && this.form.enabled) {
-                    this.form.disable({ emitEvent: false });
-                } else if (!shouldDisable && this.form.disabled) {
-                    this.form.enable({ emitEvent: false });
-                }
-            }
+            this.$store.isFormEditable();
+            this.#applyEditableState();
         });
 
         /**
@@ -782,6 +757,23 @@ export class DotEditContentFormComponent implements OnInit {
         if (untracked(() => this.$store.isReadOnly())) {
             this.form.disable({ emitEvent: false });
         }
+
+        const isFormEditable = untracked(() => this.$store.isFormEditable());
+        const readOnlyFields = new Set(
+            untracked(() => this.$formFields())
+                .filter((field) => field.readOnly)
+                .map((field) => field.variable)
+        );
+
+        Object.entries(this.form.controls).forEach(([variable, control]) => {
+            const shouldDisable = !isFormEditable || readOnlyFields.has(variable);
+
+            if (shouldDisable && !control.disabled) {
+                control.disable({ emitEvent: false });
+            } else if (!shouldDisable && control.disabled) {
+                control.enable({ emitEvent: false });
+            }
+        });
     }
 
     /**
