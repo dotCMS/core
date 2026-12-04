@@ -4539,7 +4539,18 @@ public class ContentletAPITest extends ContentletBaseTest {
                     + DateUtil
                     .toLuceneDateTime(d4);
 
-            final long count = APILocator.getContentletAPI().indexCount(q, user, false);
+            // Poll with the uncached count: indexCount would keep returning the first answer
+            // for q. If the new dates never arrive the failure below still explains why.
+            final String newDatesQuery = q;
+            long count;
+            try {
+                Awaitility.await().atMost(10, TimeUnit.SECONDS)
+                        .pollInterval(250, TimeUnit.MILLISECONDS)
+                        .until(() -> uncachedIndexCount(newDatesQuery) == 1);
+                count = 1;
+            } catch (ConditionTimeoutException e) {
+                count = uncachedIndexCount(newDatesQuery);
+            }
             if (count != 1) {
                 // The recounts read the index through a scroll query, which skips the search
                 // query cache; indexCount would return the cached first answer for q.
