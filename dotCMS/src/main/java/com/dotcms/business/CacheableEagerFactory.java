@@ -120,7 +120,7 @@ public interface CacheableEagerFactory<K, V> {
                 } catch (Exception e) {
                     // If findAll() fails (e.g., database not available), don't retry recursively
                     // This prevents infinite recursion during shutdown or database issues
-                    com.dotmarketing.util.Logger.debug(this, "Failed to load all records from database, returning empty result: " + e.getMessage());
+                    com.dotmarketing.util.Logger.debug(this, () -> "Failed to load all records from database, returning empty result: " + e.getMessage());
                     return Optional.empty();
                 }
             }

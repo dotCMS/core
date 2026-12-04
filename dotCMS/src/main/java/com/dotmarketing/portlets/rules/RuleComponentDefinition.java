@@ -103,7 +103,7 @@ public abstract class RuleComponentDefinition<T extends RuleComponentInstance> i
         long mils = System.currentTimeMillis();
         try {
             if(Logger.isDebugEnabled(this.getClass())) {
-                Logger.debug(this.getClass(), "Evaluating ComponentDefinition " + this.toLogString());
+                Logger.debug(this.getClass(), () -> "Evaluating ComponentDefinition " + this.toLogString());
             }
             boolean result = this.evaluate(request, response, instance);
             logEvalSuccess(mils, result);
@@ -120,7 +120,7 @@ public abstract class RuleComponentDefinition<T extends RuleComponentInstance> i
 
     private void logEvalSuccess(long mils, boolean result) {
         if(Logger.isDebugEnabled(this.getClass())) {
-            Logger.debug(this.getClass(), "Evaluation successful: " + this.toLogString()
+            Logger.debug(this.getClass(), () -> "Evaluation successful: " + this.toLogString()
                                           + " -  Duration (ms): " + (System.currentTimeMillis() - mils)
                                           + " -  Result: " + result);
         }
@@ -128,7 +128,7 @@ public abstract class RuleComponentDefinition<T extends RuleComponentInstance> i
 
     private void logEvalError(long mils) {
         if(Logger.isDebugEnabled(this.getClass())) {
-            Logger.debug(this.getClass(), "Evaluation failed: " + this.toLogString()
+            Logger.debug(this.getClass(), () -> "Evaluation failed: " + this.toLogString()
                                           + " -  Duration (ms): " + (System.currentTimeMillis() - mils));
         }
     }

@@ -495,7 +495,7 @@ public class SamlWebInterceptor implements WebInterceptor {
                             (String) session.getAttribute(ORIGINAL_REQUEST):
                             request.getRequestURI();
 
-                    Logger.debug(this,"SAML, uri: " + uri);
+                    Logger.debug(this,() -> "SAML, uri: " + uri);
 
                     session.removeAttribute(ORIGINAL_REQUEST);
 

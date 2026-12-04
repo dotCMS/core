@@ -69,7 +69,7 @@ public class SdkVersionWebInterceptor implements WebInterceptor {
         } catch (Exception e) {
             // Never let a header-advertisement failure break the actual request, but log it
             // so a systemic failure of the SDK compatibility handshake is discoverable.
-            Logger.debug(this, "Unable to set SDK compatibility headers: " + e.getMessage(), e);
+            Logger.debug(this, e, () -> "Unable to set SDK compatibility headers: " + e.getMessage());
         }
 
         return Result.NEXT;

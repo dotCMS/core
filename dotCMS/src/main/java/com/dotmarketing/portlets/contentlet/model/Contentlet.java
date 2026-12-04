@@ -377,7 +377,7 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 
     	    return title;
 		} catch (Exception e) {
-			Logger.debug(this,"Unable to get title for contentlet, id: " + getIdentifier(), e);
+			Logger.debug(this,e, () -> "Unable to get title for contentlet, id: " + getIdentifier());
 			return  "";
 		}
 	}

@@ -66,7 +66,7 @@ public class CalendarWebAPI implements ViewTool {
 	public List<Event> findRelatedEvents (String parentEvent, Date fromDate, Date toDate) 
 		throws DotDataException, DotSecurityException, PortalException, SystemException {
 		
-		Logger.debug(this, "findRelatedEvents: parentEvent = " + parentEvent + ", fromDate: " + fromDate + ", toDate = " + toDate);
+		Logger.debug(this, () -> "findRelatedEvents: parentEvent = " + parentEvent + ", fromDate: " + fromDate + ", toDate = " + toDate);
 		
 		//Retrieving the current user
 		User user = PortalUtil.getUser(request);

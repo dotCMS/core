@@ -102,7 +102,7 @@ public class GoogleTranslationService extends AbstractTranslationService {
         
 
         try {
-            Logger.debug(this.getClass(), "translating:" + restURL + "params: " + params.toString());
+            Logger.debug(this.getClass(), () -> "translating:" + restURL + "params: " + params.toString());
             Map<String,Object> json = (Map<String,Object>) jsonTool.post(restURL.toString(), 15000,ImmutableMap.of(), new JSONObject(params).toString());
 
             json = (Map<String,Object>)json.get("data");

@@ -170,7 +170,7 @@ public class RealTimeJobMonitor {
 
             watchers.add(jobWatcher);
 
-            Logger.debug(this, String.format(
+            Logger.debug(this, () -> String.format(
                     "Added watcher for job %s. Total watchers: %d", jobId, watchers.size()));
 
             return watchers;
