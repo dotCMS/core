@@ -45,7 +45,7 @@ The kind decides where the value lives, whether it is per user, and what happens
 | `preference(default, check?)` | Choices the user expects to stay: layout, view modes, collapsed panels, dismissed banners | `localStorage` | Per user | Never removed |
 | `history(default, check, { max })` | Recent items: recent queries, last folder. Append new items at the end; `max` keeps the newest | `localStorage` | Per user | Removed oldest first, after every cache entry |
 | `cache(default, check?)` | Data the app can fetch again | `localStorage` | Shared | Removed first, oldest first |
-| `handoff(check)` | A one-time value one screen passes to the next. Read it with `dotStorage.take`, which deletes it | `sessionStorage` | Shared | Never removed (it is deleted when read) |
+| `handoff(check)` | A one-time value one screen passes to the next. Read it with `dotStorage.take`, which deletes it | `sessionStorage` | Shared | Removed oldest first, after every cache and history entry |
 | `contract(rawKey, check?, { area })` | A value older code (JSPs, dotcms-js) reads under a fixed name. Stored raw: text as is, anything else as JSON | As declared | Shared | Never removed |
 
 A contract's `rawKey` must not start with `dotcms:`, and two contracts must not share one. Both mistakes are reported with `console.error` in development.

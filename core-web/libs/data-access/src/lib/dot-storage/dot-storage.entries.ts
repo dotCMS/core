@@ -314,6 +314,7 @@ export function cache<T>(
  * Declares a value passed from one screen to the next in the same tab, such as the folder a
  * dialog should open in. A handoff lives in session storage, is shared by everyone who uses the
  * browser, and is read once: `dotStorage.take` returns it and deletes it. Its default is `null`.
+ * When storage is full, handoff keys are removed oldest first, after cache and history keys.
  *
  * A handoff has no default to choose a check from, so it always takes one.
  */

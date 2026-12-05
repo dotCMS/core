@@ -299,14 +299,15 @@ function trySetItem(storage: Storage, key: string, text: string): SetOutcome {
 
 /**
  * The keys that may be removed to make room in one storage, in removal order (research R7):
- * first `dotcms:` keys whose stored value can't be read, then cache keys oldest first, then
- * history keys oldest first. Preference, handoff and contract keys are never listed, and
+ * first `dotcms:` keys whose stored value can't be read, then cache keys, then history keys,
+ * then handoff keys, each oldest first. Preference and contract keys are never listed, and
  * neither is the key being written.
  */
 function evictionCandidates(storage: Storage, area: StorageArea, writingKey: string): string[] {
     const unreadable: string[] = [];
     const caches: { key: string; at: number }[] = [];
     const histories: { key: string; at: number }[] = [];
+    const handoffs: { key: string; at: number }[] = [];
 
     for (let index = 0; index < storage.length; index++) {
         const key = storage.key(index);
@@ -339,6 +340,8 @@ function evictionCandidates(storage: Storage, area: StorageArea, writingKey: str
             caches.push({ key, at: parsed.at });
         } else if (entry.kind === 'history') {
             histories.push({ key, at: parsed.at });
+        } else if (entry.kind === 'handoff') {
+            handoffs.push({ key, at: parsed.at });
         }
     }
 
@@ -347,7 +350,8 @@ function evictionCandidates(storage: Storage, area: StorageArea, writingKey: str
     return [
         ...unreadable,
         ...caches.sort(oldestFirst).map(({ key }) => key),
-        ...histories.sort(oldestFirst).map(({ key }) => key)
+        ...histories.sort(oldestFirst).map(({ key }) => key),
+        ...handoffs.sort(oldestFirst).map(({ key }) => key)
     ];
 }
 
@@ -471,8 +475,8 @@ function remove(entry: DotStorageEntry<unknown>): void {
  * - `take` is for handoff entries: it returns the value once and deletes it, so the next
  *   `take` returns `null`.
  *
- * When storage is full, `set` makes room by removing cache keys, then history keys, oldest
- * first. Preference, handoff and contract keys are never removed.
+ * When storage is full, `set` makes room by removing cache keys, then history keys, then
+ * handoff keys, each oldest first. Preference and contract keys are never removed.
  */
 export const dotStorage = {
     get<T>(entry: DotStorageEntry<T>): T {

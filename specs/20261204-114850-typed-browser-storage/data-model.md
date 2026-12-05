@@ -66,7 +66,7 @@ Any change to the context clears the overlay and bumps `revision`.
 
 ## Lifecycle
 
-- **Handoff**: `set` puts the value in session storage. The first `take` returns it and deletes it. After that, `take` returns `null`.
+- **Handoff**: `set` puts the value in session storage. The first `take` returns it and deletes it. After that, `take` returns `null`. When storage is full, handoff keys are removed oldest first, after cache and history keys.
 - **History**: each `set` trims the array to the newest `max` items. When storage is full, history keys are removed oldest first, after cache keys.
 - **Version bump**: an old stored value reads as the default and is deleted when read.
 - **Removed or renamed entry**: the startup sweep deletes its keys.
