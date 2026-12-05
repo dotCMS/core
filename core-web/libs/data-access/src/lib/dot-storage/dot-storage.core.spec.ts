@@ -791,8 +791,19 @@ function blockStorage(name: 'localStorage' | 'sessionStorage'): () => void {
 }
 
 /**
+ * Makes every `setItem` throw the error browsers throw when storage is full, however much is
+ * removed. Returns the spy, so the test can restore the real `setItem`.
+ */
+function fillStorageCompletely(): MockInstance<Storage['setItem']> {
+    return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+}
+
+/**
  * Every kind reads safely: missing, corrupt, wrong-shape, older-version and blocked-storage
- * values all read as the default, and nothing throws (spec SC-003, FR-004). Preference entries
+ * values all read as the default; a write to full storage keeps the value for this session; and
+ * nothing throws (spec SC-003, FR-004). Preference entries
  * are covered by the "typed reads and writes" block above.
  */
 describe('dotStorage: every kind reads safely', () => {
@@ -905,6 +916,23 @@ describe('dotStorage: every kind reads safely', () => {
                 expect(() => dotStorage.set(entry(), valid)).not.toThrow();
             });
         });
+
+        describe('when storage is full', () => {
+            let setItem: MockInstance<Storage['setItem']>;
+
+            beforeEach(() => {
+                setItem = fillStorageCompletely();
+            });
+
+            afterEach(() => {
+                setItem.mockRestore();
+            });
+
+            it('set does not throw, and get returns the value just set', () => {
+                expect(() => dotStorage.set(entry(), valid)).not.toThrow();
+                expect(dotStorage.get(entry())).toEqual(valid);
+            });
+        });
     });
 
     describe('contract', () => {
@@ -928,6 +956,23 @@ describe('dotStorage: every kind reads safely', () => {
                 expect(dotStorage.get(matrix().contract)).toBeNull();
                 expect(() => dotStorage.set(matrix().contract, 'value')).not.toThrow();
                 expect(() => dotStorage.remove(matrix().contract)).not.toThrow();
+            });
+        });
+
+        describe('when storage is full', () => {
+            let setItem: MockInstance<Storage['setItem']>;
+
+            beforeEach(() => {
+                setItem = fillStorageCompletely();
+            });
+
+            afterEach(() => {
+                setItem.mockRestore();
+            });
+
+            it('set does not throw, and get returns the value just set', () => {
+                expect(() => dotStorage.set(matrix().contract, 'value')).not.toThrow();
+                expect(dotStorage.get(matrix().contract)).toBe('value');
             });
         });
     });
