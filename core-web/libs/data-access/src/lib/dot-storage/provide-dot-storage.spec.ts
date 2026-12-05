@@ -132,6 +132,21 @@ describe('provideDotStorage', () => {
         expect(localStorage.getItem(UNDECLARED)).toBe(value);
     });
 
+    /**
+     * The sweep must see core-web's entries even when nothing else has loaded the registry yet,
+     * as at startup in dotcms-ui, where the palette that uses them loads lazily. This file
+     * doesn't import `DOT_STORAGE`, so only the provider can have loaded it.
+     */
+    it("keeps DOT_STORAGE's keys at startup, even when nothing else loaded the registry", async () => {
+        const PALETTE_LAYOUT = 'dotcms:u=u1:uve.palette.layout';
+        const value = JSON.stringify({ v: 1, at: 1, d: 'list' });
+        localStorage.setItem(PALETTE_LAYOUT, value);
+
+        await init(fakeAuth('u1'));
+
+        expect(localStorage.getItem(PALETTE_LAYOUT)).toBe(value);
+    });
+
     it('treats Login As as active only when isLoginAs is true', async () => {
         const auth$ = await init(fakeAuth('admin'));
 
