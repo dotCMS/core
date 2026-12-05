@@ -25,12 +25,13 @@ const TEST_STORAGE = defineDotStorage({
     spec: {
         core: {
             view: preference<View>('grid', oneOf('grid', 'list')),
-            flag: preference(false, { scope: 'app' })
+            flag: preference(false, { scope: 'app' }),
+            label: preference('')
         }
     }
 });
 
-const { view, flag } = TEST_STORAGE.spec.core;
+const { view, flag, label } = TEST_STORAGE.spec.core;
 
 const USER_ID = 'dotcms.org.1';
 const VIEW_KEY = `dotcms:u=${USER_ID}:spec.core.view`;
@@ -342,6 +343,42 @@ describe('dotStorage: Login As', () => {
         expect(dotStorage.get(flag)).toBe(true);
     });
 
+    it("remove on a per-user entry deletes nothing, and get returns the default instead of the admin's value", () => {
+        const removeItem = vi.spyOn(Storage.prototype, 'removeItem');
+
+        dotStorage.remove(view);
+
+        expect(removeItem).not.toHaveBeenCalled();
+        expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
+        expect(dotStorage.get(view)).toBe('grid');
+    });
+
+    it('remove on a per-user entry drops a value set during Login As', () => {
+        dotStorage.set(label, 'draft');
+        expect(dotStorage.get(label)).toBe('draft');
+
+        dotStorage.remove(label);
+
+        expect(dotStorage.get(label)).toBe('');
+        expect(Object.keys(localStorage)).toEqual([ADMIN_KEY]);
+    });
+
+    it("ending Login As after a remove shows the admin's saved value again", () => {
+        dotStorage.remove(view);
+
+        setDotStorageContext({ userId: ADMIN, loginAs: false });
+
+        expect(dotStorage.get(view)).toBe('list');
+    });
+
+    it('remove on an app-scope entry still deletes it from storage', () => {
+        dotStorage.set(flag, true);
+
+        dotStorage.remove(flag);
+
+        expect(localStorage.getItem(FLAG_KEY)).toBeNull();
+    });
+
     it("ending Login As drops the in-memory value and shows the admin's saved value", () => {
         dotStorage.set(view, 'grid');
         expect(dotStorage.get(view)).toBe('grid');
@@ -447,6 +484,14 @@ describe('dotStorage: kinds', () => {
 
             expect(localStorage.getItem('spec-kinds-raw-object')).toBe('{"width":320}');
             expect(dotStorage.get(kinds().rawObject)).toEqual({ width: 320 });
+        });
+
+        it('reads text that happens to parse as JSON back as text when there is no check', () => {
+            localStorage.setItem('spec-kinds-raw-text', '42');
+            expect(dotStorage.get(kinds().rawText)).toBe('42');
+
+            localStorage.setItem('spec-kinds-raw-text', 'true');
+            expect(dotStorage.get(kinds().rawText)).toBe('true');
         });
 
         it('reads text that is not JSON back as it is', () => {

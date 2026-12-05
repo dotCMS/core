@@ -336,21 +336,10 @@ describe('DotPaletteListStore', () => {
             });
         });
 
-        describe('$currentSort', () => {
-            it('should return current sort configuration', () => {
-                const sort = store.$currentSort();
-
-                expect(sort.orderby).toBe('name');
-                expect(sort.direction).toBe('ASC');
-            });
-
-            it('should update when the sort changes', () => {
-                store.setSort({ orderby: 'usage', direction: 'DESC' });
-
-                const sort = store.$currentSort();
-
-                expect(sort.orderby).toBe('usage');
-                expect(sort.direction).toBe('DESC');
+        describe('sort', () => {
+            it('is read through sort() only, with no $currentSort alias', () => {
+                expect(store.sort()).toEqual({ orderby: 'name', direction: 'ASC' });
+                expect('$currentSort' in store).toBe(false);
             });
         });
     });
