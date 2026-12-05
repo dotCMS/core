@@ -126,6 +126,15 @@ describe('sweepDotStorage', () => {
 
             expect(remaining(localStorage, malformed)).toEqual([]);
         });
+
+        it('a dotcms: key with an empty scope, a scope and no path, or an empty path', () => {
+            const malformed = ['dotcms::spec.sweep.shared', 'dotcms:app', 'dotcms:app:'];
+            seed(localStorage, malformed);
+
+            sweepDotStorage();
+
+            expect(remaining(localStorage, malformed)).toEqual([]);
+        });
     });
 
     describe('keeps', () => {

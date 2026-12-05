@@ -115,9 +115,9 @@ export function getRegisteredEntry(path: string): DotStorageEntry<unknown> | und
 
 /**
  * The browser storage for an area, or `null` when the browser blocks it. Read on every call,
- * because access can be refused at any time.
+ * because access can be refused at any time. Not part of the public API.
  */
-function storageFor(area: StorageArea): Storage | null {
+export function storageFor(area: StorageArea): Storage | null {
     try {
         return area === 'local' ? globalThis.localStorage : globalThis.sessionStorage;
     } catch {
@@ -146,6 +146,27 @@ function keyFor(entry: DotStorageEntry<unknown>): string | null {
     }
 
     return `${DOT_STORAGE_PREFIX}u=${encodeURIComponent(userId)}:${entry.path}`;
+}
+
+/**
+ * Splits a key built by `keyFor` into its scope (`app` or `u=<userId>`) and its entry path.
+ * `null` when the key doesn't start with `dotcms:` or has no scope before the next `:`. The
+ * user ID is encoded, so the first `:` after the prefix always ends the scope. Not part of the
+ * public API.
+ */
+export function parseKey(key: string): { scope: string; path: string } | null {
+    if (!key.startsWith(DOT_STORAGE_PREFIX)) {
+        return null;
+    }
+
+    const rest = key.slice(DOT_STORAGE_PREFIX.length);
+    const separator = rest.indexOf(':');
+
+    if (separator <= 0) {
+        return null;
+    }
+
+    return { scope: rest.slice(0, separator), path: rest.slice(separator + 1) };
 }
 
 /**
@@ -329,8 +350,8 @@ function evictionCandidates(storage: Storage, area: StorageArea, writingKey: str
             continue;
         }
 
-        const rest = key.slice(DOT_STORAGE_PREFIX.length);
-        const entry = registeredEntries.get(rest.slice(rest.indexOf(':') + 1));
+        const path = parseKey(key)?.path;
+        const entry = path === undefined ? undefined : registeredEntries.get(path);
 
         if (entry?.area !== area) {
             continue;

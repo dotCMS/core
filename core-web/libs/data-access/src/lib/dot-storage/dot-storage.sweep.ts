@@ -1,14 +1,5 @@
-import { DOT_STORAGE_PREFIX, getRegisteredEntry } from './dot-storage.core';
+import { DOT_STORAGE_PREFIX, getRegisteredEntry, parseKey, storageFor } from './dot-storage.core';
 import { StorageArea } from './dot-storage.entries';
-
-/** The browser storage for an area, or `null` when the browser blocks it. */
-function storageFor(area: StorageArea): Storage | null {
-    try {
-        return area === 'local' ? globalThis.localStorage : globalThis.sessionStorage;
-    } catch {
-        return null;
-    }
-}
 
 /**
  * Whether a `dotcms:` key belongs to a declared entry: its path is in the registry, the entry
@@ -16,21 +7,19 @@ function storageFor(area: StorageArea): Storage | null {
  * per-user ones). Contracts never use the prefix, so a prefixed key can't belong to one.
  */
 function isDeclared(key: string, area: StorageArea): boolean {
-    const rest = key.slice(DOT_STORAGE_PREFIX.length);
-    const separator = rest.indexOf(':');
+    const parsed = parseKey(key);
 
-    if (separator <= 0) {
+    if (!parsed) {
         return false;
     }
 
-    const scope = rest.slice(0, separator);
-    const entry = getRegisteredEntry(rest.slice(separator + 1));
+    const entry = getRegisteredEntry(parsed.path);
 
     if (!entry || entry.kind === 'contract' || entry.area !== area) {
         return false;
     }
 
-    return entry.scope === 'app' ? scope === 'app' : /^u=.+/.test(scope);
+    return entry.scope === 'app' ? parsed.scope === 'app' : /^u=.+/.test(parsed.scope);
 }
 
 /** Deletes the undeclared `dotcms:` keys in one storage. */
