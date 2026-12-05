@@ -91,8 +91,7 @@ export const DotPaletteListStore = signalStore(
             $isContentTypesView,
             $isLoading: computed(() => store.status() === DotPaletteListStatus.LOADING),
             $isEmpty: computed(() => store.status() === DotPaletteListStatus.EMPTY),
-            $showListLayout: computed(() => $isListLayout() || $isContentletsView()),
-            $currentSort: computed(() => store.sort())
+            $showListLayout: computed(() => $isListLayout() || $isContentletsView())
         };
     }),
     withMethods((store) => {

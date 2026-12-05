@@ -233,8 +233,10 @@ function readStored<T>(entry: DotStorageEntry<T>): T {
 
 /**
  * Reads a contract's stored value the way the older code that owns it does: JSON when it
- * parses, the raw text otherwise. A value the check rejects reads as the default but is left
- * in place, because the older code may still need it.
+ * parses, the raw text otherwise. When the check rejects the parsed value, the raw text is
+ * tried too, so a text contract holding `42` or `true` reads as that text. A value the check
+ * still rejects reads as the default but is left in place, because the older code may still
+ * need it.
  */
 function readContract<T>(entry: DotStorageEntry<T>, storage: Storage, key: string): T {
     let raw: string | null;
@@ -257,7 +259,7 @@ function readContract<T>(entry: DotStorageEntry<T>, storage: Storage, key: strin
         parsed = raw;
     }
 
-    return entry.check(parsed) ?? entry.defaultValue;
+    return entry.check(parsed) ?? entry.check(raw) ?? entry.defaultValue;
 }
 
 /** Reads an entry: the value kept in memory if there is one, otherwise the stored value. */
@@ -427,8 +429,19 @@ function write<T>(entry: DotStorageEntry<T>, value: T): void {
     bumpRevision();
 }
 
-/** Deletes an entry's stored value and any value kept in memory. */
+/**
+ * Deletes an entry's stored value and any value kept in memory. During Login As, a per-user
+ * entry's stored value belongs to the admin and is left alone: the default is kept in memory
+ * instead, so `get` returns it until the context changes.
+ */
 function remove(entry: DotStorageEntry<unknown>): void {
+    if (isMemoryOnly(entry)) {
+        keepInMemory(entry, entry.defaultValue);
+        bumpRevision();
+
+        return;
+    }
+
     dropFromMemory(entry);
 
     const storage = storageFor(entry.area);
@@ -453,7 +466,8 @@ function remove(entry: DotStorageEntry<unknown>): void {
  *   in memory for this session instead. Values kept in memory are dropped when the context
  *   changes, so ending Login As shows the admin's saved values again.
  * - `remove` deletes the stored value and any value kept in memory, so `get` returns the
- *   default.
+ *   default. During Login As it leaves a per-user stored value alone (it belongs to the
+ *   admin) and keeps the default in memory until the context changes.
  * - `take` is for handoff entries: it returns the value once and deletes it, so the next
  *   `take` returns `null`.
  *
