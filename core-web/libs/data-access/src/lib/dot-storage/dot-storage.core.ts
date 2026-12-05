@@ -252,11 +252,20 @@ function writeStored<T>(entry: DotStorageEntry<T>, value: T): boolean {
 }
 
 /**
- * Writes an entry. When the value can't be saved (the user isn't known, or storage is blocked
- * or refuses it), it is kept in memory so the screen still shows it for this session.
+ * Whether a write to this entry must stay in memory: per-user entries during Login As, so the
+ * admin's saved choices never change while they act as someone else.
+ */
+function isMemoryOnly(entry: DotStorageEntry<unknown>): boolean {
+    return entry.scope !== 'app' && context().loginAs;
+}
+
+/**
+ * Writes an entry. When the value can't be saved (the user isn't known, Login As is active for
+ * a per-user entry, or storage is blocked or refuses it), it is kept in memory so the screen
+ * still shows it for this session.
  */
 function write<T>(entry: DotStorageEntry<T>, value: T): void {
-    if (writeStored(entry, value)) {
+    if (!isMemoryOnly(entry) && writeStored(entry, value)) {
         dropFromMemory(entry);
     } else {
         keepInMemory(entry, value);
@@ -286,8 +295,10 @@ function remove(entry: DotStorageEntry<unknown>): void {
  * Nothing here throws because of what is in storage or whether storage is available:
  * - `get` returns a value that passed the entry's check, or the entry's default. A value set
  *   but not saved during this session is returned first.
- * - `set` saves the value when it can. When it can't (the user isn't known yet, or storage is
- *   blocked or refuses the write), the value is kept in memory for this session instead.
+ * - `set` saves the value when it can. When it can't (the user isn't known yet, Login As is
+ *   active for a per-user entry, or storage is blocked or refuses the write), the value is kept
+ *   in memory for this session instead. Values kept in memory are dropped when the context
+ *   changes, so ending Login As shows the admin's saved values again.
  * - `remove` deletes the stored value and any value kept in memory, so `get` returns the
  *   default.
  */
