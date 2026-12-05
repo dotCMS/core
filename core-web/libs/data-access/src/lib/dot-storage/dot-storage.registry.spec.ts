@@ -1,9 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PALETTE_SORT } from '@dotcms/dotcms-models';
 
-import { preference } from './dot-storage.entries';
+import { contract, DotStorageEntry, DotStorageTree, preference } from './dot-storage.entries';
 import { DOT_STORAGE, defineDotStorage } from './dot-storage.registry';
+
+/** Every contract raw key declared in a registry tree, duplicates included. */
+function contractRawKeys(tree: DotStorageTree): string[] {
+    return Object.values(tree).flatMap((node) => {
+        if (typeof node['kind'] === 'string') {
+            const entry = node as DotStorageEntry<unknown>;
+
+            return entry.kind === 'contract' && entry.rawKey ? [entry.rawKey] : [];
+        }
+
+        return contractRawKeys(node as DotStorageTree);
+    });
+}
 
 /**
  * The registry (spec FR-001, FR-016). Paths used here start with `spec.registry.` so they can't
@@ -36,6 +49,67 @@ describe('dot-storage registry', () => {
             expect(entry.defaultValue).toBe(0);
             expect(entry.scope).toBe('app');
             expect(entry.version).toBe(4);
+        });
+    });
+
+    /**
+     * Two contracts must not share a raw key (spec User Story 5, data-model validation). The
+     * mistake is reported with `console.error`, which is silenced and checked here.
+     */
+    describe('contract raw keys', () => {
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('reports two contracts with the same raw key, once', () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            defineDotStorage({
+                spec: {
+                    registry: {
+                        first: contract('spec-registry-duplicate', { area: 'local' }),
+                        second: contract('spec-registry-duplicate', { area: 'session' })
+                    }
+                }
+            });
+
+            expect(consoleError).toHaveBeenCalledTimes(1);
+        });
+
+        it('reports a raw key already declared by an earlier call, once', () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            defineDotStorage({
+                spec: { registry: { earlier: contract('spec-registry-shared', { area: 'local' }) } }
+            });
+            expect(consoleError).not.toHaveBeenCalled();
+
+            defineDotStorage({
+                spec: { registry: { later: contract('spec-registry-shared', { area: 'local' }) } }
+            });
+
+            expect(consoleError).toHaveBeenCalledTimes(1);
+        });
+
+        it('reports nothing for contracts with different raw keys', () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            defineDotStorage({
+                spec: {
+                    registry: {
+                        one: contract('spec-registry-one', { area: 'local' }),
+                        two: contract('spec-registry-two', { area: 'local' })
+                    }
+                }
+            });
+
+            expect(consoleError).not.toHaveBeenCalled();
+        });
+
+        it('DOT_STORAGE declares no raw key twice', () => {
+            const rawKeys = contractRawKeys(DOT_STORAGE);
+
+            expect(new Set(rawKeys).size).toBe(rawKeys.length);
         });
     });
 

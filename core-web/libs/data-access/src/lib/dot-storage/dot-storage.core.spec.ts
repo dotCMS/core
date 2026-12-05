@@ -1,7 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 
 import { dotStorage, setDotStorageContext } from './dot-storage.core';
-import { oneOf, preference } from './dot-storage.entries';
+import {
+    asArrayOf,
+    asNumber,
+    asRecordOf,
+    asString,
+    cache,
+    contract,
+    handoff,
+    history,
+    oneOf,
+    preference
+} from './dot-storage.entries';
 import { defineDotStorage } from './dot-storage.registry';
 
 type View = 'grid' | 'list';
@@ -339,5 +350,305 @@ describe('dotStorage: Login As', () => {
 
         expect(dotStorage.get(view)).toBe('list');
         expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
+    });
+});
+
+/**
+ * Returns `create()`'s result, calling it on first use only. The US5 entries are declared this
+ * way, not at load time, so a missing builder fails only the tests that use it, and each
+ * contract is declared once.
+ */
+function once<T>(create: () => T): () => T {
+    let value: T | undefined;
+
+    return () => (value ??= create());
+}
+
+/** Declares the entries for the "kinds" tests. */
+function defineKindEntries() {
+    return defineDotStorage({
+        spec: {
+            kinds: {
+                recent: history<string[]>([], asArrayOf(asString), { max: 3 }),
+                handoff: handoff(asRecordOf(asString)),
+                rawText: contract('spec-kinds-raw-text', { area: 'local' }),
+                rawObject: contract('spec-kinds-raw-object', asRecordOf(asNumber), {
+                    area: 'local'
+                })
+            }
+        }
+    }).spec.kinds;
+}
+
+/**
+ * Each kind behaves the way its purpose needs (spec User Story 5, FR-010 to FR-012).
+ */
+describe('dotStorage: kinds', () => {
+    const RECENT_KEY = `dotcms:u=${USER_ID}:spec.kinds.recent`;
+    const HANDOFF_KEY = 'dotcms:app:spec.kinds.handoff';
+
+    const kinds = once(defineKindEntries);
+
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        setDotStorageContext({ userId: USER_ID, loginAs: false });
+    });
+
+    afterEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    describe('history', () => {
+        it('keeps only the newest max items', () => {
+            dotStorage.set(kinds().recent, ['a', 'b', 'c', 'd', 'e']);
+
+            expect(dotStorage.get(kinds().recent)).toEqual(['c', 'd', 'e']);
+            expect(JSON.parse(localStorage.getItem(RECENT_KEY) ?? 'null')).toMatchObject({
+                d: ['c', 'd', 'e']
+            });
+        });
+    });
+
+    describe('handoff', () => {
+        it('set writes to session storage only', () => {
+            dotStorage.set(kinds().handoff, { folder: '/images' });
+
+            expect(JSON.parse(sessionStorage.getItem(HANDOFF_KEY) ?? 'null')).toMatchObject({
+                d: { folder: '/images' }
+            });
+            expect(Object.keys(localStorage)).toEqual([]);
+        });
+
+        it('take returns the value once, then null', () => {
+            dotStorage.set(kinds().handoff, { folder: '/images' });
+
+            expect(dotStorage.take(kinds().handoff)).toEqual({ folder: '/images' });
+            expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull();
+            expect(dotStorage.take(kinds().handoff)).toBeNull();
+        });
+
+        it('take returns null when nothing is stored', () => {
+            expect(dotStorage.take(kinds().handoff)).toBeNull();
+        });
+    });
+
+    describe('contract', () => {
+        it('stores text under its exact raw key, as-is, with no prefix and no wrapper', () => {
+            dotStorage.set(kinds().rawText, 'plain value');
+
+            expect(Object.keys(localStorage)).toEqual(['spec-kinds-raw-text']);
+            expect(localStorage.getItem('spec-kinds-raw-text')).toBe('plain value');
+        });
+
+        it('stores anything else as JSON, with no wrapper', () => {
+            dotStorage.set(kinds().rawObject, { width: 320 });
+
+            expect(localStorage.getItem('spec-kinds-raw-object')).toBe('{"width":320}');
+            expect(dotStorage.get(kinds().rawObject)).toEqual({ width: 320 });
+        });
+
+        it('reads text that is not JSON back as it is', () => {
+            localStorage.setItem('spec-kinds-raw-text', 'written by a JSP');
+
+            expect(dotStorage.get(kinds().rawText)).toBe('written by a JSP');
+        });
+
+        it('reads stored JSON through the check, and returns null when the check rejects it', () => {
+            localStorage.setItem('spec-kinds-raw-object', '{"width":320}');
+            expect(dotStorage.get(kinds().rawObject)).toEqual({ width: 320 });
+
+            localStorage.setItem('spec-kinds-raw-object', '{"width":"wide"}');
+            expect(dotStorage.get(kinds().rawObject)).toBeNull();
+        });
+    });
+});
+
+/** Declares the entries for the "quota" tests. */
+function defineQuotaEntries() {
+    return defineDotStorage({
+        spec: {
+            quota: {
+                target: preference(''),
+                kept: preference(''),
+                cacheOld: cache(''),
+                cacheNew: cache(''),
+                cacheBroken: cache(''),
+                sessionCache: cache('', { area: 'session' }),
+                historyOld: history<string[]>([], asArrayOf(asString)),
+                historyNew: history<string[]>([], asArrayOf(asString)),
+                legacy: contract('spec-quota-contract', { area: 'local' })
+            }
+        }
+    }).spec.quota;
+}
+
+/** A stored value with a given write time, for seeding storage directly. */
+function envelopeAt(at: number, data: unknown): string {
+    return JSON.stringify({ v: 1, at, d: data });
+}
+
+/**
+ * Making room when storage is full (spec User Story 5, FR-009; research R7).
+ */
+describe('dotStorage: quota', () => {
+    const TARGET_KEY = `dotcms:u=${USER_ID}:spec.quota.target`;
+    const KEPT_KEY = `dotcms:u=${USER_ID}:spec.quota.kept`;
+    const CACHE_OLD = 'dotcms:app:spec.quota.cacheOld';
+    const CACHE_NEW = 'dotcms:app:spec.quota.cacheNew';
+    const CACHE_BROKEN = 'dotcms:app:spec.quota.cacheBroken';
+    const SESSION_CACHE = 'dotcms:app:spec.quota.sessionCache';
+    const HISTORY_OLD = `dotcms:u=${USER_ID}:spec.quota.historyOld`;
+    const HISTORY_NEW = `dotcms:u=${USER_ID}:spec.quota.historyNew`;
+    const CONTRACT_KEY = 'spec-quota-contract';
+
+    const quota = once(defineQuotaEntries);
+
+    /**
+     * Seeds one key of every kind. Insertion order and write times are chosen so that neither
+     * storage order nor write time alone gives the expected removal order: history is older
+     * than cache, and the newer key of each pair is stored first.
+     */
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        setDotStorageContext({ userId: USER_ID, loginAs: false });
+
+        localStorage.setItem(KEPT_KEY, envelopeAt(1, 'kept'));
+        localStorage.setItem(CONTRACT_KEY, 'legacy value');
+        localStorage.setItem(HISTORY_NEW, envelopeAt(20, ['new']));
+        localStorage.setItem(HISTORY_OLD, envelopeAt(10, ['old']));
+        localStorage.setItem(CACHE_NEW, envelopeAt(200, 'new'));
+        localStorage.setItem(CACHE_OLD, envelopeAt(100, 'old'));
+        localStorage.setItem(CACHE_BROKEN, 'not json');
+        sessionStorage.setItem(SESSION_CACHE, envelopeAt(1, 'session'));
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    /**
+     * Makes `setItem` throw `error` until `removalsNeeded` keys have been removed, the way a
+     * full browser storage refuses writes until space is freed. Returns the spy on
+     * `removeItem`, which records what was removed and in which order.
+     */
+    function fillStorage(removalsNeeded: number, error: unknown = quotaError()) {
+        const realSetItem = Storage.prototype.setItem;
+        const removeItem = vi.spyOn(Storage.prototype, 'removeItem');
+
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+            this: Storage,
+            key: string,
+            value: string
+        ) {
+            if (removeItem.mock.calls.length < removalsNeeded) {
+                throw error;
+            }
+
+            realSetItem.call(this, key, value);
+        });
+
+        return removeItem;
+    }
+
+    /** The error current browsers throw when storage is full. */
+    function quotaError(): DOMException {
+        return new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    }
+
+    /** An error carrying only a legacy quota code, as older browsers throw it. */
+    function legacyQuotaError(name: string, code: number): Error {
+        return Object.assign(new Error('The quota has been exceeded.'), { name, code });
+    }
+
+    /** The keys removed so far, in order. */
+    function removedKeys(removeItem: MockInstance<Storage['removeItem']>): string[] {
+        return removeItem.mock.calls.map(([key]) => key);
+    }
+
+    it('removes unreadable keys first, then cache oldest first, then history oldest first', () => {
+        const removeItem = fillStorage(5);
+
+        dotStorage.set(quota().target, 'saved');
+
+        expect(removedKeys(removeItem)).toEqual([
+            CACHE_BROKEN,
+            CACHE_OLD,
+            CACHE_NEW,
+            HISTORY_OLD,
+            HISTORY_NEW
+        ]);
+        expect(JSON.parse(localStorage.getItem(TARGET_KEY) ?? 'null')).toMatchObject({
+            d: 'saved'
+        });
+    });
+
+    it('stops removing as soon as the write succeeds', () => {
+        const removeItem = fillStorage(2);
+
+        dotStorage.set(quota().target, 'saved');
+
+        expect(removedKeys(removeItem)).toEqual([CACHE_BROKEN, CACHE_OLD]);
+        expect(localStorage.getItem(CACHE_NEW)).not.toBeNull();
+        expect(localStorage.getItem(HISTORY_OLD)).not.toBeNull();
+        expect(localStorage.getItem(TARGET_KEY)).not.toBeNull();
+    });
+
+    it('never removes preference or contract keys, or keys in the other storage area', () => {
+        const removeItem = fillStorage(Number.POSITIVE_INFINITY);
+
+        dotStorage.set(quota().target, 'saved');
+
+        expect(removedKeys(removeItem)).not.toContain(KEPT_KEY);
+        expect(removedKeys(removeItem)).not.toContain(CONTRACT_KEY);
+        expect(removedKeys(removeItem)).not.toContain(SESSION_CACHE);
+        expect(localStorage.getItem(KEPT_KEY)).toBe(envelopeAt(1, 'kept'));
+        expect(localStorage.getItem(CONTRACT_KEY)).toBe('legacy value');
+        expect(sessionStorage.getItem(SESSION_CACHE)).toBe(envelopeAt(1, 'session'));
+    });
+
+    it('keeps the value in memory when storage is still full after removing everything it may', () => {
+        fillStorage(Number.POSITIVE_INFINITY);
+
+        expect(() => dotStorage.set(quota().target, 'saved')).not.toThrow();
+
+        expect(dotStorage.get(quota().target)).toBe('saved');
+        expect(localStorage.getItem(TARGET_KEY)).toBeNull();
+        expect(localStorage.getItem(CACHE_OLD)).toBeNull();
+        expect(localStorage.getItem(HISTORY_OLD)).toBeNull();
+    });
+
+    it('recognizes the legacy quota code 22', () => {
+        const removeItem = fillStorage(1, legacyQuotaError('QUOTA_EXCEEDED_ERR', 22));
+
+        dotStorage.set(quota().target, 'saved');
+
+        expect(removedKeys(removeItem)).toEqual([CACHE_BROKEN]);
+        expect(localStorage.getItem(TARGET_KEY)).not.toBeNull();
+    });
+
+    it('recognizes the legacy quota code 1014', () => {
+        const removeItem = fillStorage(1, legacyQuotaError('NS_ERROR_DOM_QUOTA_REACHED', 1014));
+
+        dotStorage.set(quota().target, 'saved');
+
+        expect(removedKeys(removeItem)).toEqual([CACHE_BROKEN]);
+        expect(localStorage.getItem(TARGET_KEY)).not.toBeNull();
+    });
+
+    it('removes nothing when the write fails for another reason', () => {
+        const removeItem = fillStorage(
+            Number.POSITIVE_INFINITY,
+            new DOMException('The operation is insecure.', 'SecurityError')
+        );
+
+        dotStorage.set(quota().target, 'saved');
+
+        expect(removeItem).not.toHaveBeenCalled();
+        expect(dotStorage.get(quota().target)).toBe('saved');
     });
 });

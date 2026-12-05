@@ -1,4 +1,13 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    expectTypeOf,
+    it,
+    MockInstance,
+    vi
+} from 'vitest';
 
 import { DotPaletteViewMode } from '@dotcms/dotcms-models';
 
@@ -8,7 +17,11 @@ import {
     asNumber,
     asRecordOf,
     asString,
+    cache,
+    contract,
     DotStorageEntry,
+    handoff,
+    history,
     oneOf,
     preference
 } from './dot-storage.entries';
@@ -127,6 +140,111 @@ describe('dot-storage entries', () => {
         });
     });
 
+    /**
+     * The other four kinds (spec User Story 5). Their declaration mistakes are reported with
+     * `console.error`, which is silenced and checked here.
+     */
+    describe('the other kinds', () => {
+        let consoleError: MockInstance<typeof console.error>;
+
+        beforeEach(() => {
+            consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        describe('history', () => {
+            it('defaults to long-lived, per-user storage', () => {
+                const entry = history<string[]>([], asArrayOf(asString));
+
+                expect(entry.kind).toBe('history');
+                expect(entry.defaultValue).toEqual([]);
+                expect(entry.area).toBe('local');
+                expect(entry.scope).toBe('user');
+                expect(entry.version).toBe(1);
+                expect(entry.max).toBeUndefined();
+            });
+
+            it('keeps a positive integer max', () => {
+                const entry = history<string[]>([], asArrayOf(asString), { max: 3 });
+
+                expect(entry.max).toBe(3);
+                expect(consoleError).not.toHaveBeenCalled();
+            });
+
+            it('reports a max of 0 and ignores it', () => {
+                const entry = history<string[]>([], asArrayOf(asString), { max: 0 });
+
+                expect(entry.max).toBeUndefined();
+                expect(consoleError).toHaveBeenCalledTimes(1);
+            });
+
+            it('reports a max that is not a whole number and ignores it', () => {
+                const entry = history<string[]>([], asArrayOf(asString), { max: 1.5 });
+
+                expect(entry.max).toBeUndefined();
+                expect(consoleError).toHaveBeenCalledTimes(1);
+            });
+        });
+
+        describe('cache', () => {
+            it('defaults to long-lived storage shared by everyone', () => {
+                const entry = cache('');
+
+                expect(entry.kind).toBe('cache');
+                expect(entry.area).toBe('local');
+                expect(entry.scope).toBe('app');
+                expect(entry.check('x')).toBe('x');
+                expect(entry.check(1)).toBeUndefined();
+            });
+        });
+
+        describe('handoff', () => {
+            it('defaults to tab-only storage shared by everyone, with null as its default', () => {
+                const entry = handoff(asRecordOf(asString));
+
+                expect(entry.kind).toBe('handoff');
+                expect(entry.area).toBe('session');
+                expect(entry.scope).toBe('app');
+                expect(entry.defaultValue).toBeNull();
+                expect(entry.check({ a: 'b' })).toEqual({ a: 'b' });
+                expect(entry.check({ a: 1 })).toBeUndefined();
+            });
+        });
+
+        describe('contract', () => {
+            it('is shared by everyone, lives in the area it declares, and keeps its raw key', () => {
+                const local = contract('spec-entries-contract', { area: 'local' });
+                const session = contract('spec-entries-contract-session', { area: 'session' });
+
+                expect(local.kind).toBe('contract');
+                expect(local.scope).toBe('app');
+                expect(local.area).toBe('local');
+                expect(local.rawKey).toBe('spec-entries-contract');
+                expect(local.defaultValue).toBeNull();
+                expect(session.area).toBe('session');
+                expect(consoleError).not.toHaveBeenCalled();
+            });
+
+            it('uses the check it is given', () => {
+                const entry = contract('spec-entries-contract-checked', asBoolean, {
+                    area: 'local'
+                });
+
+                expect(entry.check(true)).toBe(true);
+                expect(entry.check('true')).toBeUndefined();
+            });
+
+            it('reports a raw key that starts with dotcms:', () => {
+                contract('dotcms:spec-entries-contract', { area: 'local' });
+
+                expect(consoleError).toHaveBeenCalledTimes(1);
+            });
+        });
+    });
+
     describe('types (checked by tsc)', () => {
         it('widens a plain literal default to its base type', () => {
             expectTypeOf(preference(false)).toEqualTypeOf<DotStorageEntry<boolean>>();
@@ -143,6 +261,22 @@ describe('dot-storage entries', () => {
         it('types oneOf as the union of its values', () => {
             expectTypeOf(oneOf('grid', 'list')).returns.toEqualTypeOf<
                 'grid' | 'list' | undefined
+            >();
+        });
+
+        it('refuses a history default that is not an array', () => {
+            // @ts-expect-error a history default must be an array
+            const declareWithText = () => history('recent', asString);
+            const declareWithArray = () => history<string[]>([], asArrayOf(asString));
+
+            expect(declareWithText).toBeTypeOf('function');
+            expect(declareWithArray).toBeTypeOf('function');
+        });
+
+        it('types handoff and contract values as nullable', () => {
+            expectTypeOf(handoff(asString)).toEqualTypeOf<DotStorageEntry<string | null>>();
+            expectTypeOf(contract('spec-entries-type', { area: 'local' })).toEqualTypeOf<
+                DotStorageEntry<string | null>
             >();
         });
 
