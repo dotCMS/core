@@ -13,7 +13,8 @@ import {
     output,
     signal,
     untracked,
-    ViewChild
+    ViewChild,
+    viewChild
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -113,7 +114,7 @@ const DEBOUNCE_TIME = 300;
 export class DotUvePaletteListComponent implements OnInit {
     @ViewChild('menu') menu!: Menu;
     @ViewChild('cm') contextMenu?: ContextMenu;
-    @ViewChild('favoritesPanel') favoritesPanel?: DotFavoriteSelectorComponent;
+    readonly favoritesPanel = viewChild<DotFavoriteSelectorComponent>('favoritesPanel');
 
     /**
      * Input properties passed down from parent container.
@@ -194,7 +195,7 @@ export class DotUvePaletteListComponent implements OnInit {
             return {
                 testId: 'add-favorites-button',
                 icon: 'pi pi-plus',
-                onClick: (event: Event) => this.favoritesPanel?.toggle(event)
+                onClick: (event: Event) => this.favoritesPanel()?.toggle(event)
             };
         }
 
@@ -384,7 +385,7 @@ export class DotUvePaletteListComponent implements OnInit {
             return;
         }
 
-        this.favoritesPanel?.toggle(event);
+        this.favoritesPanel()?.toggle(event);
     }
 
     /**
