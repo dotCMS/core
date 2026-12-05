@@ -65,6 +65,8 @@ async function init(auth: Auth | undefined): Promise<Subject<Auth>> {
 describe('provideDotStorage', () => {
     afterEach(() => {
         setContext.mockClear();
+        localStorage.clear();
+        sessionStorage.clear();
     });
 
     it('sets the context from the user already signed in at startup', async () => {
@@ -107,6 +109,27 @@ describe('provideDotStorage', () => {
         auth$.next({ user: fakeUser('admin'), loginAsUser: null, isLoginAs: false });
 
         expect(setContext).toHaveBeenLastCalledWith({ userId: 'admin', loginAs: false });
+    });
+
+    /**
+     * The startup sweep (spec User Story 6, FR-014): an undeclared `dotcms:` key is gone once the
+     * app has initialized, and a later user change doesn't sweep again.
+     */
+    it('sweeps undeclared keys once at startup, and not again when the user changes', async () => {
+        const UNDECLARED = 'dotcms:app:spec.provide.undeclared';
+        const value = JSON.stringify({ v: 1, at: 1, d: 'x' });
+        localStorage.setItem(UNDECLARED, value);
+        sessionStorage.setItem(UNDECLARED, value);
+
+        const auth$ = await init(fakeAuth('u1'));
+
+        expect(localStorage.getItem(UNDECLARED)).toBeNull();
+        expect(sessionStorage.getItem(UNDECLARED)).toBeNull();
+
+        localStorage.setItem(UNDECLARED, value);
+        auth$.next(fakeAuth('u2'));
+
+        expect(localStorage.getItem(UNDECLARED)).toBe(value);
     });
 
     it('treats Login As as active only when isLoginAs is true', async () => {
