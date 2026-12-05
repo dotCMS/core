@@ -206,26 +206,30 @@ export class SomeFacade {
 }
 ```
 
-## Persistence (e.g. localStorage)
+## Persistence (localStorage / sessionStorage)
 
-Use `withHooks` and an `effect` to sync store state to storage; on init, read from storage and `patchState`. Keep persistence logic inside the store or a small wrapper.
+Don't read or write browser storage from a store yourself. Declare the value in `DOT_STORAGE` (`@dotcms/data-access`), then map the state field to it with `withStoredState`. On init the field takes the stored value; after that, `patchState` saves it, and a change made in another tab or by a change of user patches the field.
 
 ```typescript
+// dot-storage.registry.ts
+books: {
+  search: {
+    filter: preference('')
+  }
+}
+
+// book-search.store.ts
 export const PersistentBookSearchStore = signalStore(
   withState(initialState),
+  withStoredState({
+    filter: DOT_STORAGE.books.search.filter
+  }),
   withComputed(/* ... */),
-  withMethods(/* ... */),
-  withHooks({
-    onInit(store) {
-      const saved = loadFromStorage();
-      if (saved) patchState(store, saved);
-      effect(() => {
-        saveToStorage(store.filter());
-      });
-    },
-  })
+  withMethods(/* ... */)
 );
 ```
+
+Choosing a kind, per-user values and Login As are covered in [Browser storage](./BROWSER_STORAGE.md).
 
 ## Testing
 

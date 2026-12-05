@@ -13,7 +13,8 @@ import {
     output,
     signal,
     untracked,
-    ViewChild
+    ViewChild,
+    viewChild
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -32,7 +33,11 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { debounceTime, distinctUntilChanged, filter, skipWhile, take } from 'rxjs/operators';
 
 import { DotFavoriteContentTypeService, DotMessageService } from '@dotcms/data-access';
-import { DEFAULT_VARIANT_ID } from '@dotcms/dotcms-models';
+import {
+    DEFAULT_VARIANT_ID,
+    DotPaletteSortOption,
+    DotPaletteViewMode
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -42,8 +47,6 @@ import {
     DotCMSPaletteContentType,
     DotPaletteListStatus,
     DotPaletteSearchParams,
-    DotPaletteSortOption,
-    DotPaletteViewMode,
     DotUVEPaletteListTypes,
     DotUVEPaletteListView
 } from '../../models';
@@ -111,7 +114,7 @@ const DEBOUNCE_TIME = 300;
 export class DotUvePaletteListComponent implements OnInit {
     @ViewChild('menu') menu!: Menu;
     @ViewChild('cm') contextMenu?: ContextMenu;
-    @ViewChild('favoritesPanel') favoritesPanel?: DotFavoriteSelectorComponent;
+    readonly favoritesPanel = viewChild<DotFavoriteSelectorComponent>('favoritesPanel');
 
     /**
      * Input properties passed down from parent container.
@@ -192,7 +195,7 @@ export class DotUvePaletteListComponent implements OnInit {
             return {
                 testId: 'add-favorites-button',
                 icon: 'pi pi-plus',
-                onClick: (event: Event) => this.favoritesPanel?.toggle(event)
+                onClick: (event: Event) => this.favoritesPanel()?.toggle(event)
             };
         }
 
@@ -209,7 +212,7 @@ export class DotUvePaletteListComponent implements OnInit {
      * @returns The menu items.
      */
     protected $menuItems = computed(() => {
-        const currentSort = this.#paletteListStore.$currentSort();
+        const currentSort = this.#paletteListStore.sort();
         const viewMode = this.$layoutMode();
         const onSortSelect = (sortOption: DotPaletteSortOption) => this.onSortSelect(sortOption);
         const onViewSelect = (viewOption: DotPaletteViewMode) => this.onViewSelect(viewOption);
@@ -300,17 +303,14 @@ export class DotUvePaletteListComponent implements OnInit {
     }
 
     /**
-     * Handles sort option selection from the options menu.
-     * Store automatically preserves the current search term.
+     * Handles sort option selection from the options menu: saves the sort, then reloads the
+     * content types from the first page. The store keeps the current search term.
      *
      * @param sortOption - Selected sort configuration
      */
     protected onSortSelect(sortOption: DotPaletteSortOption) {
-        this.#paletteListStore.getContentTypes({
-            orderby: sortOption.orderby,
-            direction: sortOption.direction,
-            page: 1 // Reset to first page on sort change
-        });
+        this.#paletteListStore.setSort(sortOption);
+        this.#paletteListStore.getContentTypes({ page: 1 });
     }
 
     /**
@@ -385,7 +385,7 @@ export class DotUvePaletteListComponent implements OnInit {
             return;
         }
 
-        this.favoritesPanel?.toggle(event);
+        this.favoritesPanel()?.toggle(event);
     }
 
     /**

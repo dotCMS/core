@@ -210,6 +210,30 @@ export class UveEditorPage {
             .getByTestId('form-select-button')
             .click();
     }
+
+    /**
+     * How the palette is laid out now, read from its list's `data-view`.
+     *
+     * @returns `grid`, `list`, or `null` while the list is not on screen
+     */
+    async paletteView(): Promise<string | null> {
+        const list = this.page.getByTestId('palette').locator('[data-view]');
+
+        return (await list.count()) === 1 ? list.getAttribute('data-view') : null;
+    }
+
+    /**
+     * Lays the palette out as a grid or a list, through the palette's sort and view menu.
+     *
+     * @param view - The layout to pick: `grid` or `list`
+     */
+    async setPaletteView(view: 'grid' | 'list') {
+        const name = view === 'list' ? 'List' : 'Grid';
+
+        await this.page.getByTestId('palette').getByTestId('sort-menu-button').click();
+        // PrimeNG's menu items take the raw i18n key as their accessible name, so match the text.
+        await this.page.getByRole('menu').getByText(name, { exact: true }).click();
+    }
 }
 
 /**
