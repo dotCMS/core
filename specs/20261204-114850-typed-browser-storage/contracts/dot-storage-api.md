@@ -11,7 +11,8 @@ type Check<T> = (raw: unknown) => T | undefined;
 
 interface EntryOptions { area?: StorageArea; scope?: StorageScope; version?: number }
 
-// Plain values may omit the check; anything else must pass one (compile error otherwise).
+// Plain defaults may omit the check; anything else must pass one (compile error otherwise).
+// A handoff has no default to infer a check from, so every handoff takes one.
 function preference<T extends boolean | number | string>(defaultValue: T, options?: EntryOptions): DotStorageEntry<Widen<T>>;
 function preference<T>(defaultValue: T, check: Check<T>, options?: EntryOptions): DotStorageEntry<T>;
 
@@ -20,12 +21,13 @@ function history<T extends unknown[]>(defaultValue: T, check: Check<T>, options?
 function cache<T extends boolean | number | string>(defaultValue: T, options?: EntryOptions): DotStorageEntry<Widen<T>>;
 function cache<T>(defaultValue: T, check: Check<T>, options?: EntryOptions): DotStorageEntry<T>;
 
-function handoff<T extends boolean | number | string>(options?: EntryOptions): DotStorageEntry<T | null>;
 function handoff<T>(check: Check<T>, options?: EntryOptions): DotStorageEntry<T | null>;
 
+// A rawKey starting with `dotcms:` is reported once with console.error, in development, by contract() itself.
 function contract(rawKey: string, options: { area: StorageArea }): DotStorageEntry<string | null>;
 function contract<T>(rawKey: string, check: Check<T>, options: { area: StorageArea }): DotStorageEntry<T | null>;
 
+// Reports a contract rawKey that is already declared, in this call or an earlier one, once with console.error, in development.
 function defineDotStorage<Tree extends DotStorageTree>(tree: Tree): Readonly<Tree>;
 ```
 
