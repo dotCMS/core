@@ -9,7 +9,9 @@ import { DotStorageEntry } from './dot-storage.entries';
  * - It starts from the stored value, or the entry's default when nothing valid is stored.
  * - `set` and `update` save the new value through `dotStorage` before showing it.
  * - It re-reads whenever the value may have changed elsewhere: a `dotStorage.set` or `remove`
- *   in this tab, a change another tab made, or a change of signed-in user.
+ *   in this tab, a change another tab made, or a change of signed-in user or Login As state.
+ * - During Login As, a per-user value changes on screen but isn't saved, so the admin's own
+ *   choices stay as they were; it goes back to the admin's value when Login As ends.
  *
  * @example
  * readonly view = injectStored(DOT_STORAGE.uve.palette.layout);

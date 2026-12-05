@@ -20,7 +20,10 @@ function sameJson(a: unknown, b: unknown): boolean {
  * - on init, the field takes the stored value (the entry's default when nothing valid is stored);
  * - when the field changes, the new value is saved;
  * - when the stored value changes elsewhere (`dotStorage`, another tab, a change of signed-in
- *   user), the field is patched.
+ *   user or Login As state), the field is patched.
+ *
+ * During Login As, per-user fields still change in the store but aren't saved, so the admin's
+ * own choices stay as they were.
  *
  * Values are compared as JSON, so a value that came from storage is not written back, and a
  * saved value does not patch the state again.
