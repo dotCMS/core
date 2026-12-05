@@ -60,8 +60,9 @@ if (typeof window !== 'undefined') {
 
 /**
  * Values that were set but not saved, by area and storage key: while the user isn't known,
- * or while storage is blocked or still refuses the write. `get` checks it before storage. It
- * is cleared on every context change, so it never shows one person's values to another.
+ * during Login As for per-user entries, or while storage is blocked or still full after making
+ * room. `get` checks it before storage. It is cleared on every context change, so it never
+ * shows one person's values to another.
  */
 const overlay = new Map<string, unknown>();
 
@@ -125,11 +126,15 @@ function storageFor(area: StorageArea): Storage | null {
 }
 
 /**
- * The storage key for an entry: `dotcms:app:<path>` for shared entries and
- * `dotcms:u=<userId>:<path>` for per-user ones. `null` for a per-user entry while the user
- * isn't known.
+ * The storage key for an entry: its raw key for a contract, `dotcms:app:<path>` for other
+ * shared entries and `dotcms:u=<userId>:<path>` for per-user ones. `null` for a per-user entry
+ * while the user isn't known.
  */
 function keyFor(entry: DotStorageEntry<unknown>): string | null {
+    if (entry.kind === 'contract' && entry.rawKey !== undefined) {
+        return entry.rawKey;
+    }
+
     if (entry.scope === 'app') {
         return `${DOT_STORAGE_PREFIX}app:${entry.path}`;
     }
@@ -187,6 +192,10 @@ function readStored<T>(entry: DotStorageEntry<T>): T {
         return entry.defaultValue;
     }
 
+    if (entry.kind === 'contract') {
+        return readContract(entry, storage, key);
+    }
+
     let parsed: unknown;
 
     try {
@@ -222,6 +231,35 @@ function readStored<T>(entry: DotStorageEntry<T>): T {
     return checked;
 }
 
+/**
+ * Reads a contract's stored value the way the older code that owns it does: JSON when it
+ * parses, the raw text otherwise. A value the check rejects reads as the default but is left
+ * in place, because the older code may still need it.
+ */
+function readContract<T>(entry: DotStorageEntry<T>, storage: Storage, key: string): T {
+    let raw: string | null;
+
+    try {
+        raw = storage.getItem(key);
+    } catch {
+        return entry.defaultValue;
+    }
+
+    if (raw === null) {
+        return entry.defaultValue;
+    }
+
+    let parsed: unknown;
+
+    try {
+        parsed = JSON.parse(raw);
+    } catch {
+        parsed = raw;
+    }
+
+    return entry.check(parsed) ?? entry.defaultValue;
+}
+
 /** Reads an entry: the value kept in memory if there is one, otherwise the stored value. */
 function read<T>(entry: DotStorageEntry<T>): T {
     const key = overlayKeyFor(entry);
@@ -230,7 +268,105 @@ function read<T>(entry: DotStorageEntry<T>): T {
 }
 
 /**
- * Saves an entry's value with its version and write time. Returns whether storage accepted it.
+ * Whether an error from `setItem` means storage is full: `QuotaExceededError`, or the legacy
+ * codes 22 (older WebKit and Chrome) and 1014 (older Firefox).
+ */
+function isQuotaError(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) {
+        return false;
+    }
+
+    const { name, code } = error as { name?: unknown; code?: unknown };
+
+    return name === 'QuotaExceededError' || code === 22 || code === 1014;
+}
+
+/** The outcome of one `setItem`: saved, refused because storage is full, or refused otherwise. */
+type SetOutcome = 'saved' | 'full' | 'refused';
+
+/** Calls `setItem` and says what happened, without throwing. */
+function trySetItem(storage: Storage, key: string, text: string): SetOutcome {
+    try {
+        storage.setItem(key, text);
+
+        return 'saved';
+    } catch (error) {
+        return isQuotaError(error) ? 'full' : 'refused';
+    }
+}
+
+/**
+ * The keys that may be removed to make room in one storage, in removal order (research R7):
+ * first `dotcms:` keys whose stored value can't be read, then cache keys oldest first, then
+ * history keys oldest first. Preference, handoff and contract keys are never listed, and
+ * neither is the key being written.
+ */
+function evictionCandidates(storage: Storage, area: StorageArea, writingKey: string): string[] {
+    const unreadable: string[] = [];
+    const caches: { key: string; at: number }[] = [];
+    const histories: { key: string; at: number }[] = [];
+
+    for (let index = 0; index < storage.length; index++) {
+        const key = storage.key(index);
+
+        if (key === null || key === writingKey || !key.startsWith(DOT_STORAGE_PREFIX)) {
+            continue;
+        }
+
+        let parsed: unknown;
+
+        try {
+            parsed = JSON.parse(storage.getItem(key) ?? '');
+        } catch {
+            parsed = undefined;
+        }
+
+        if (!isEnvelope(parsed)) {
+            unreadable.push(key);
+            continue;
+        }
+
+        const rest = key.slice(DOT_STORAGE_PREFIX.length);
+        const entry = registeredEntries.get(rest.slice(rest.indexOf(':') + 1));
+
+        if (entry?.area !== area) {
+            continue;
+        }
+
+        if (entry.kind === 'cache') {
+            caches.push({ key, at: parsed.at });
+        } else if (entry.kind === 'history') {
+            histories.push({ key, at: parsed.at });
+        }
+    }
+
+    const oldestFirst = (a: { at: number }, b: { at: number }) => a.at - b.at;
+
+    return [
+        ...unreadable,
+        ...caches.sort(oldestFirst).map(({ key }) => key),
+        ...histories.sort(oldestFirst).map(({ key }) => key)
+    ];
+}
+
+/**
+ * The text stored for a value: for a contract, text as it is and anything else as JSON; for
+ * every other kind, the value wrapped with its version and write time.
+ */
+function serialize<T>(entry: DotStorageEntry<T>, value: T): string {
+    if (entry.kind === 'contract') {
+        return typeof value === 'string' ? value : JSON.stringify(value);
+    }
+
+    const envelope: StoredEnvelope = { v: entry.version, at: Date.now(), d: value };
+
+    return JSON.stringify(envelope);
+}
+
+/**
+ * Saves an entry's value. When storage is full, it removes one candidate at a time and
+ * retries, until the write succeeds or nothing removable is left. Returns whether storage
+ * accepted the value.
  */
 function writeStored<T>(entry: DotStorageEntry<T>, value: T): boolean {
     const storage = storageFor(entry.area);
@@ -240,15 +376,30 @@ function writeStored<T>(entry: DotStorageEntry<T>, value: T): boolean {
         return false;
     }
 
-    const envelope: StoredEnvelope = { v: entry.version, at: Date.now(), d: value };
+    const text = serialize(entry, value);
+    let outcome = trySetItem(storage, key, text);
 
-    try {
-        storage.setItem(key, JSON.stringify(envelope));
+    if (outcome === 'full') {
+        for (const candidate of evictionCandidates(storage, entry.area, key)) {
+            removeQuietly(storage, candidate);
+            outcome = trySetItem(storage, key, text);
 
-        return true;
-    } catch {
-        return false;
+            if (outcome !== 'full') {
+                break;
+            }
+        }
     }
+
+    return outcome === 'saved';
+}
+
+/** A history value trimmed to its newest `max` items; any other value as it is. */
+function trimmed<T>(entry: DotStorageEntry<T>, value: T): T {
+    if (entry.kind === 'history' && entry.max !== undefined && Array.isArray(value)) {
+        return value.slice(-entry.max) as T;
+    }
+
+    return value;
 }
 
 /**
@@ -265,10 +416,12 @@ function isMemoryOnly(entry: DotStorageEntry<unknown>): boolean {
  * still shows it for this session.
  */
 function write<T>(entry: DotStorageEntry<T>, value: T): void {
-    if (!isMemoryOnly(entry) && writeStored(entry, value)) {
+    const toWrite = trimmed(entry, value);
+
+    if (!isMemoryOnly(entry) && writeStored(entry, toWrite)) {
         dropFromMemory(entry);
     } else {
-        keepInMemory(entry, value);
+        keepInMemory(entry, toWrite);
     }
 
     bumpRevision();
@@ -301,6 +454,11 @@ function remove(entry: DotStorageEntry<unknown>): void {
  *   changes, so ending Login As shows the admin's saved values again.
  * - `remove` deletes the stored value and any value kept in memory, so `get` returns the
  *   default.
+ * - `take` is for handoff entries: it returns the value once and deletes it, so the next
+ *   `take` returns `null`.
+ *
+ * When storage is full, `set` makes room by removing cache keys, then history keys, oldest
+ * first. Preference, handoff and contract keys are never removed.
  */
 export const dotStorage = {
     get<T>(entry: DotStorageEntry<T>): T {
@@ -311,5 +469,11 @@ export const dotStorage = {
     },
     remove(entry: DotStorageEntry<unknown>): void {
         remove(entry);
+    },
+    take<T>(entry: DotStorageEntry<T | null>): T | null {
+        const value = read(entry);
+        remove(entry);
+
+        return value;
     }
 };

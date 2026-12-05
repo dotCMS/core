@@ -1,3 +1,5 @@
+import { isDevMode } from '@angular/core';
+
 /**
  * Which browser storage an entry lives in: `local` survives restarts and is shared by every
  * tab; `session` lives only as long as the tab.
@@ -242,4 +244,118 @@ export function preference<T>(
     options?: EntryOptions
 ): DotStorageEntry<T> {
     return buildEntry('preference', defaultValue, checkOrOptions, options);
+}
+
+/**
+ * Reports a mistake in how an entry is declared, in development only. The entry is still
+ * built, with the wrong setting ignored. Not part of the public API.
+ */
+export function reportDeclarationError(message: string): void {
+    if (isDevMode()) {
+        console.error(`dot-storage: ${message}`);
+    }
+}
+
+/**
+ * Declares a list of recent items, such as recent searches or the last folders opened. History
+ * is per user and long-lived by default. When storage is full, history keys are removed oldest
+ * first, after every cache key.
+ *
+ * Append new items at the end of the array. With `max`, each `set` keeps only the last `max`
+ * items, so the oldest fall off the front. `max` must be a positive whole number; any other
+ * value is reported in development and ignored.
+ */
+export function history<T extends unknown[]>(
+    defaultValue: T,
+    check: Check<T>,
+    options?: EntryOptions & { max?: number }
+): DotStorageEntry<T> {
+    const entry = buildEntry('history', defaultValue, check, options);
+    const max = options?.max;
+
+    if (max === undefined) {
+        return entry;
+    }
+
+    if (!Number.isInteger(max) || max <= 0) {
+        reportDeclarationError(`a history max must be a positive whole number; got ${max}.`);
+
+        return entry;
+    }
+
+    return { ...entry, max };
+}
+
+/**
+ * Declares a value that can be fetched again, such as a list loaded from the server to show
+ * something sooner. Caches are shared by everyone who uses the browser and long-lived by
+ * default, and are the first thing removed when storage is full.
+ *
+ * A true/false, number or text default needs no check. Any other default must come with one.
+ */
+export function cache<T extends boolean | number | string>(
+    defaultValue: T,
+    options?: EntryOptions
+): DotStorageEntry<Widen<T>>;
+export function cache<T>(
+    defaultValue: T,
+    check: Check<T>,
+    options?: EntryOptions
+): DotStorageEntry<T>;
+export function cache<T>(
+    defaultValue: T,
+    checkOrOptions?: Check<T> | EntryOptions,
+    options?: EntryOptions
+): DotStorageEntry<T> {
+    return buildEntry('cache', defaultValue, checkOrOptions, options);
+}
+
+/**
+ * Declares a value passed from one screen to the next in the same tab, such as the folder a
+ * dialog should open in. A handoff lives in session storage, is shared by everyone who uses the
+ * browser, and is read once: `dotStorage.take` returns it and deletes it. Its default is `null`.
+ *
+ * A handoff has no default to choose a check from, so it always takes one.
+ */
+export function handoff<T>(check: Check<T>, options?: EntryOptions): DotStorageEntry<T | null> {
+    return buildEntry<T | null>('handoff', null, check, options);
+}
+
+/**
+ * Declares a value older code (JSPs, dotcms-js) reads under a fixed name. It is stored under
+ * exactly `rawKey`, with no prefix and no version wrapper: text as it is, anything else as JSON.
+ * It is never removed to make room. Its default is `null`, and it must say which area it lives
+ * in, because the older code decides that.
+ *
+ * `rawKey` must not start with `dotcms:`, which belongs to the other kinds; such a key is
+ * reported in development.
+ */
+export function contract(
+    rawKey: string,
+    options: { area: StorageArea }
+): DotStorageEntry<string | null>;
+export function contract<T>(
+    rawKey: string,
+    check: Check<T>,
+    options: { area: StorageArea }
+): DotStorageEntry<T | null>;
+export function contract<T>(
+    rawKey: string,
+    checkOrOptions: Check<T> | { area: StorageArea },
+    maybeOptions?: { area: StorageArea }
+): DotStorageEntry<T | null> {
+    const check = typeof checkOrOptions === 'function' ? checkOrOptions : (asString as Check<T>);
+    const options = typeof checkOrOptions === 'function' ? maybeOptions : checkOrOptions;
+
+    if (rawKey.startsWith('dotcms:')) {
+        reportDeclarationError(
+            `the contract key "${rawKey}" starts with "dotcms:", which is reserved for the other kinds.`
+        );
+    }
+
+    return {
+        ...buildEntry<T | null>('contract', null, check, { area: options?.area }),
+        scope: 'app',
+        rawKey
+    };
 }

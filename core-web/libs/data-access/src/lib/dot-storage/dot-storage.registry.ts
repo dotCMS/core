@@ -13,7 +13,8 @@ import {
     DotStorageTree,
     isPlainObject,
     oneOf,
-    preference
+    preference,
+    reportDeclarationError
 } from './dot-storage.entries';
 
 /** Whether a registry node is an entry (a leaf) rather than a group of entries. */
@@ -49,16 +50,45 @@ function assignPaths(
     return Object.freeze(copy);
 }
 
+/** The path of the contract that declared each raw key, across every `defineDotStorage` call. */
+const contractPathsByRawKey = new Map<string, string>();
+
+/**
+ * Reports a contract whose raw key another contract already declared, in this call or an
+ * earlier one. Two contracts on one key would overwrite each other's values. Declaring the same
+ * path again (as hot reload does) is not a duplicate.
+ */
+function checkContractKeys(entries: readonly DotStorageEntry<unknown>[]): void {
+    for (const { kind, rawKey, path } of entries) {
+        if (kind !== 'contract' || rawKey === undefined) {
+            continue;
+        }
+
+        const declaredAt = contractPathsByRawKey.get(rawKey);
+
+        if (declaredAt !== undefined && declaredAt !== path) {
+            reportDeclarationError(
+                `the contract key "${rawKey}" is declared at both "${declaredAt}" and "${path}". Each contract needs its own key.`
+            );
+            continue;
+        }
+
+        contractPathsByRawKey.set(rawKey, path);
+    }
+}
+
 /**
  * Declares a tree of stored values. Each entry gets its path from where it sits in the tree
  * (`{ uve: { palette: { layout } } }` gives `uve.palette.layout`) and is added to the shared
  * index the startup cleanup and the full-storage handling use. Several calls add to the same
- * index. Returns the tree, frozen, with its types intact.
+ * index. A contract key already declared by another contract is reported in development.
+ * Returns the tree, frozen, with its types intact.
  */
 export function defineDotStorage<Tree extends DotStorageTree>(tree: Tree): Readonly<Tree> {
     const collected: DotStorageEntry<unknown>[] = [];
     const defined = assignPaths(tree, '', collected);
 
+    checkContractKeys(collected);
     registerEntries(collected);
 
     return defined as Readonly<Tree>;

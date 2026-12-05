@@ -19,6 +19,10 @@ export {
     asNumber,
     asRecordOf,
     asString,
+    cache,
+    contract,
+    handoff,
+    history,
     oneOf,
     preference
 } from './dot-storage.entries';
