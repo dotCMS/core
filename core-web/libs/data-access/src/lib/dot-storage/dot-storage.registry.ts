@@ -83,6 +83,10 @@ function checkContractKeys(entries: readonly DotStorageEntry<unknown>[]): void {
  * index the startup cleanup and the full-storage handling use. Several calls add to the same
  * index. A contract key already declared by another contract is reported in development.
  * Returns the tree, frozen, with its types intact.
+ *
+ * Declare core-web's entries in `DOT_STORAGE`, which loads with the app. The startup sweep only
+ * knows entries declared before it runs: an entry declared with `defineDotStorage` in a lazily
+ * loaded chunk isn't in the registry yet, so the sweep deletes its stored values on every load.
  */
 export function defineDotStorage<Tree extends DotStorageTree>(tree: Tree): Readonly<Tree> {
     const collected: DotStorageEntry<unknown>[] = [];

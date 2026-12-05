@@ -27,6 +27,7 @@ export {
     preference
 } from './dot-storage.entries';
 export { DOT_STORAGE, defineDotStorage } from './dot-storage.registry';
+export { sweepDotStorage } from './dot-storage.sweep';
 export { injectStored } from './inject-stored';
 export { provideDotStorage } from './provide-dot-storage';
 export { withStoredState } from './with-stored-state.feature';
