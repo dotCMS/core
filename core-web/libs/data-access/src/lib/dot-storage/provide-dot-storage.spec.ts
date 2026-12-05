@@ -100,6 +100,15 @@ describe('provideDotStorage', () => {
         );
     });
 
+    it('sets loginAs to false when Login As ends (spec User Story 3)', async () => {
+        const auth$ = await init(fakeAuth('admin', 'impersonated'));
+        expect(setContext).toHaveBeenLastCalledWith({ userId: 'admin', loginAs: true });
+
+        auth$.next({ user: fakeUser('admin'), loginAsUser: null, isLoginAs: false });
+
+        expect(setContext).toHaveBeenLastCalledWith({ userId: 'admin', loginAs: false });
+    });
+
     it('treats Login As as active only when isLoginAs is true', async () => {
         const auth$ = await init(fakeAuth('admin'));
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -48,6 +48,7 @@ describe('injectStored', () => {
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         localStorage.clear();
     });
 
@@ -120,6 +121,36 @@ describe('injectStored', () => {
 
         setDotStorageContext({ userId: 'u1', loginAs: false });
         expect(stored()).toBe('list');
+    });
+
+    describe('during Login As (spec User Story 3)', () => {
+        const KEY_ADMIN = 'dotcms:u=admin:spec.injectStored.view';
+
+        beforeEach(() => {
+            localStorage.setItem(KEY_ADMIN, envelope('list'));
+            setDotStorageContext({ userId: 'admin', loginAs: true });
+        });
+
+        it('set updates the signal and writes nothing', () => {
+            const stored = createStored();
+            expect(stored()).toBe('list');
+            const setItem = vi.spyOn(Storage.prototype, 'setItem');
+
+            stored.set('grid');
+
+            expect(stored()).toBe('grid');
+            expect(setItem).not.toHaveBeenCalled();
+            expect(localStorage.getItem(KEY_ADMIN)).toBe(envelope('list'));
+        });
+
+        it('shows the saved value again once Login As ends', () => {
+            const stored = createStored();
+            stored.set('grid');
+
+            setDotStorageContext({ userId: 'admin', loginAs: false });
+
+            expect(stored()).toBe('list');
+        });
     });
 
     it('ignores an event for a key that is not dot-storage', () => {

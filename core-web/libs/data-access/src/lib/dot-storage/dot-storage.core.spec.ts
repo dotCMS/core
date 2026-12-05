@@ -288,3 +288,56 @@ describe('dotStorage: identity', () => {
         });
     });
 });
+
+/**
+ * Login As never changes the admin's saved choices (spec User Story 3, FR-008).
+ */
+describe('dotStorage: Login As', () => {
+    const ADMIN = 'admin';
+    const ADMIN_KEY = `dotcms:u=${ADMIN}:spec.core.view`;
+    /** The admin's saved value, written before Login As started. */
+    const ADMIN_SAVED = JSON.stringify({ v: 1, at: 1, d: 'list' });
+
+    beforeEach(() => {
+        localStorage.clear();
+        localStorage.setItem(ADMIN_KEY, ADMIN_SAVED);
+        setDotStorageContext({ userId: ADMIN, loginAs: true });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+        setDotStorageContext({ userId: null, loginAs: false });
+    });
+
+    it("get on a per-user entry returns the admin's saved value", () => {
+        expect(dotStorage.get(view)).toBe('list');
+    });
+
+    it('set on a per-user entry writes nothing, but get returns the new value', () => {
+        const setItem = vi.spyOn(Storage.prototype, 'setItem');
+
+        dotStorage.set(view, 'grid');
+
+        expect(setItem).not.toHaveBeenCalled();
+        expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
+        expect(dotStorage.get(view)).toBe('grid');
+    });
+
+    it('set on an app-scope entry is still written to storage', () => {
+        dotStorage.set(flag, true);
+
+        expect(JSON.parse(localStorage.getItem(FLAG_KEY) ?? 'null')).toMatchObject({ d: true });
+        expect(dotStorage.get(flag)).toBe(true);
+    });
+
+    it("ending Login As drops the in-memory value and shows the admin's saved value", () => {
+        dotStorage.set(view, 'grid');
+        expect(dotStorage.get(view)).toBe('grid');
+
+        setDotStorageContext({ userId: ADMIN, loginAs: false });
+
+        expect(dotStorage.get(view)).toBe('list');
+        expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
+    });
+});
