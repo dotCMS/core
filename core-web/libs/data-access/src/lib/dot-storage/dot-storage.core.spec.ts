@@ -8,6 +8,7 @@ import {
     asString,
     cache,
     contract,
+    DotStorageEntry,
     handoff,
     history,
     oneOf,
@@ -695,5 +696,194 @@ describe('dotStorage: quota', () => {
 
         expect(removeItem).not.toHaveBeenCalled();
         expect(dotStorage.get(quota().target)).toBe('saved');
+    });
+});
+
+/** Declares one entry of each non-preference kind at version 2, for the read-safety matrix. */
+function defineMatrixEntries() {
+    return defineDotStorage({
+        spec: {
+            matrix: {
+                history: history<string[]>(['fallback'], asArrayOf(asString), { version: 2 }),
+                cache: cache('fallback', { version: 2 }),
+                handoff: handoff(asString, { version: 2 }),
+                contract: contract('spec-matrix-contract', { area: 'local' })
+            }
+        }
+    }).spec.matrix;
+}
+
+/**
+ * Makes every access to `window[name]` throw, the way a browser does when storage is disabled.
+ * Returns a function that puts the real storage back.
+ */
+function blockStorage(name: 'localStorage' | 'sessionStorage'): () => void {
+    const original = Object.getOwnPropertyDescriptor(window, name);
+
+    Object.defineProperty(window, name, {
+        configurable: true,
+        get() {
+            throw new DOMException('The operation is insecure.', 'SecurityError');
+        }
+    });
+
+    return () => {
+        if (original) {
+            Object.defineProperty(window, name, original);
+        }
+    };
+}
+
+/**
+ * Every kind reads safely: missing, corrupt, wrong-shape, older-version and blocked-storage
+ * values all read as the default, and nothing throws (spec SC-003, FR-004). Preference entries
+ * are covered by the "typed reads and writes" block above.
+ */
+describe('dotStorage: every kind reads safely', () => {
+    const matrix = once(defineMatrixEntries);
+
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        setDotStorageContext({ userId: USER_ID, loginAs: false });
+    });
+
+    afterEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    /** One row per kind: its entry, where it's stored, and values to seed. */
+    interface MatrixRow {
+        kind: string;
+        entry: () => DotStorageEntry<unknown>;
+        key: string;
+        area: 'localStorage' | 'sessionStorage';
+        fallback: unknown;
+        valid: unknown;
+        wrongShape: unknown;
+    }
+
+    const kinds: MatrixRow[] = [
+        {
+            kind: 'history',
+            entry: () => matrix().history,
+            key: `dotcms:u=${USER_ID}:spec.matrix.history`,
+            area: 'localStorage',
+            fallback: ['fallback'],
+            valid: ['saved'],
+            wrongShape: 'saved'
+        },
+        {
+            kind: 'cache',
+            entry: () => matrix().cache,
+            key: 'dotcms:app:spec.matrix.cache',
+            area: 'localStorage',
+            fallback: 'fallback',
+            valid: 'saved',
+            wrongShape: 42
+        },
+        {
+            kind: 'handoff',
+            entry: () => matrix().handoff,
+            key: 'dotcms:app:spec.matrix.handoff',
+            area: 'sessionStorage',
+            fallback: null,
+            valid: 'saved',
+            wrongShape: 42
+        }
+    ];
+
+    describe.each(kinds)('$kind', ({ entry, key, area, fallback, valid, wrongShape }) => {
+        const storage = () => (area === 'localStorage' ? localStorage : sessionStorage);
+
+        it('reads the default when nothing is stored', () => {
+            expect(dotStorage.get(entry())).toEqual(fallback);
+        });
+
+        it('reads the default when the stored value is not JSON', () => {
+            storage().setItem(key, 'not json');
+
+            expect(() => dotStorage.get(entry())).not.toThrow();
+            expect(dotStorage.get(entry())).toEqual(fallback);
+        });
+
+        it('reads the default when the stored data has the wrong shape, and deletes it', () => {
+            storage().setItem(key, JSON.stringify({ v: 2, at: 1, d: wrongShape }));
+
+            expect(dotStorage.get(entry())).toEqual(fallback);
+            expect(storage().getItem(key)).toBeNull();
+        });
+
+        it('reads the default for a value saved under an older version, and deletes it', () => {
+            storage().setItem(key, JSON.stringify({ v: 1, at: 1, d: valid }));
+
+            expect(dotStorage.get(entry())).toEqual(fallback);
+            expect(storage().getItem(key)).toBeNull();
+        });
+
+        it('reads a valid value saved under the current version', () => {
+            storage().setItem(key, JSON.stringify({ v: 2, at: 1, d: valid }));
+
+            expect(dotStorage.get(entry())).toEqual(valid);
+        });
+
+        describe('when storage is blocked', () => {
+            let unblock: () => void;
+
+            beforeEach(() => {
+                unblock = blockStorage(area);
+            });
+
+            afterEach(() => {
+                unblock();
+            });
+
+            it('get, set and remove do not throw, and get reads the default', () => {
+                expect(() => dotStorage.get(entry())).not.toThrow();
+                expect(dotStorage.get(entry())).toEqual(fallback);
+                expect(() => dotStorage.remove(entry())).not.toThrow();
+            });
+
+            it('set does not throw', () => {
+                expect(() => dotStorage.set(entry(), valid)).not.toThrow();
+            });
+        });
+    });
+
+    describe('contract', () => {
+        it('reads null when nothing is stored', () => {
+            expect(dotStorage.get(matrix().contract)).toBeNull();
+        });
+
+        describe('when storage is blocked', () => {
+            let unblock: () => void;
+
+            beforeEach(() => {
+                unblock = blockStorage('localStorage');
+            });
+
+            afterEach(() => {
+                unblock();
+            });
+
+            it('get, set and remove do not throw, and get reads null', () => {
+                expect(() => dotStorage.get(matrix().contract)).not.toThrow();
+                expect(dotStorage.get(matrix().contract)).toBeNull();
+                expect(() => dotStorage.set(matrix().contract, 'value')).not.toThrow();
+                expect(() => dotStorage.remove(matrix().contract)).not.toThrow();
+            });
+        });
+    });
+
+    it('handoff take reads null and does not throw when session storage is blocked', () => {
+        const unblock = blockStorage('sessionStorage');
+
+        try {
+            expect(() => dotStorage.take(matrix().handoff)).not.toThrow();
+            expect(dotStorage.take(matrix().handoff)).toBeNull();
+        } finally {
+            unblock();
+        }
     });
 });
