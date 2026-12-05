@@ -524,7 +524,13 @@ function defineQuotaEntries() {
                 sessionCache: cache('', { area: 'session' }),
                 historyOld: history<string[]>([], asArrayOf(asString)),
                 historyNew: history<string[]>([], asArrayOf(asString)),
-                legacy: contract('spec-quota-contract', { area: 'local' })
+                legacy: contract('spec-quota-contract', { area: 'local' }),
+                sessionTarget: preference('', { area: 'session' }),
+                sessionKept: preference('', { area: 'session' }),
+                sessionHistory: history<string[]>([], asArrayOf(asString), { area: 'session' }),
+                handoffOld: handoff(asString),
+                handoffNew: handoff(asString),
+                sessionLegacy: contract('spec-quota-session-contract', { area: 'session' })
             }
         }
     }).spec.quota;
@@ -548,6 +554,12 @@ describe('dotStorage: quota', () => {
     const HISTORY_OLD = `dotcms:u=${USER_ID}:spec.quota.historyOld`;
     const HISTORY_NEW = `dotcms:u=${USER_ID}:spec.quota.historyNew`;
     const CONTRACT_KEY = 'spec-quota-contract';
+    const SESSION_TARGET = `dotcms:u=${USER_ID}:spec.quota.sessionTarget`;
+    const SESSION_KEPT = `dotcms:u=${USER_ID}:spec.quota.sessionKept`;
+    const SESSION_HISTORY = `dotcms:u=${USER_ID}:spec.quota.sessionHistory`;
+    const HANDOFF_OLD = 'dotcms:app:spec.quota.handoffOld';
+    const HANDOFF_NEW = 'dotcms:app:spec.quota.handoffNew';
+    const SESSION_CONTRACT_KEY = 'spec-quota-session-contract';
 
     const quota = once(defineQuotaEntries);
 
@@ -684,6 +696,50 @@ describe('dotStorage: quota', () => {
 
         expect(removedKeys(removeItem)).toEqual([CACHE_BROKEN]);
         expect(localStorage.getItem(TARGET_KEY)).not.toBeNull();
+    });
+
+    /**
+     * Handoffs are removed when storage is full (spec User Story 5 kinds table): oldest first,
+     * after cache and history. Handoffs live in session storage, so these cases fill it. The
+     * handoffs are the oldest keys there, so write time alone would remove them first.
+     */
+    describe('in session storage', () => {
+        beforeEach(() => {
+            sessionStorage.setItem(SESSION_KEPT, envelopeAt(1, 'kept'));
+            sessionStorage.setItem(SESSION_CONTRACT_KEY, 'legacy value');
+            sessionStorage.setItem(HANDOFF_NEW, envelopeAt(3, 'new'));
+            sessionStorage.setItem(HANDOFF_OLD, envelopeAt(2, 'old'));
+            sessionStorage.setItem(SESSION_HISTORY, envelopeAt(50, ['recent']));
+        });
+
+        it('removes cache, then history, then handoff keys oldest first', () => {
+            const removeItem = fillStorage(4);
+
+            dotStorage.set(quota().sessionTarget, 'saved');
+
+            expect(removedKeys(removeItem)).toEqual([
+                SESSION_CACHE,
+                SESSION_HISTORY,
+                HANDOFF_OLD,
+                HANDOFF_NEW
+            ]);
+            expect(JSON.parse(sessionStorage.getItem(SESSION_TARGET) ?? 'null')).toMatchObject({
+                d: 'saved'
+            });
+        });
+
+        it('never removes preference or contract keys', () => {
+            const removeItem = fillStorage(Number.POSITIVE_INFINITY);
+
+            dotStorage.set(quota().sessionTarget, 'saved');
+
+            expect(removedKeys(removeItem)).not.toContain(SESSION_KEPT);
+            expect(removedKeys(removeItem)).not.toContain(SESSION_CONTRACT_KEY);
+            expect(sessionStorage.getItem(SESSION_KEPT)).toBe(envelopeAt(1, 'kept'));
+            expect(sessionStorage.getItem(SESSION_CONTRACT_KEY)).toBe('legacy value');
+            expect(sessionStorage.getItem(HANDOFF_OLD)).toBeNull();
+            expect(dotStorage.get(quota().sessionTarget)).toBe('saved');
+        });
     });
 
     it('removes nothing when the write fails for another reason', () => {
