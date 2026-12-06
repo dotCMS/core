@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "7b8ac411-5a81-5339-86e7-c469663d995a",
 		"name": "ManagementEndpoints",
-		"description": "Checks that /dotmgt/* is served only on the management port.\n\n{{serverURL}} is the main port and {{managementURL}} the management port; the runner passes both (postman.server.url and postman.management.url in dotcms-postman/pom.xml).\n\nmanagementPort and regularPort are the ports inside the container (CMS_MANAGEMENT_PORT and the HTTP connector). The server compares X-Forwarded-Port with these, not with the host ports Docker publishes, so they stay 8090 and 8080 whatever host ports the stack uses.\n\nA refused or unknown management request gets dotCMS's generic not-found page (the filter sends a bare 404), so the tests check for that page rather than a specific message.",
+		"description": "Checks that /dotmgt/* is served only on the management port.\n\n{{serverURL}} is the main port and {{managementURL}} the management port; the runner passes both (postman.server.url and postman.management.url in dotcms-postman/pom.xml).\n\nmanagementPort and regularPort are the ports inside the container (CMS_MANAGEMENT_PORT and the HTTP connector), not the host ports Docker publishes, so they stay 8090 and 8080 whatever host ports the stack uses. The server decides by the connector a request arrives on; an X-Forwarded-Port or X-Original-Port header does not change that, so the main port refuses /dotmgt/* whatever port those headers name.\n\nA refused or unknown management request gets dotCMS's generic not-found page (the filter sends a bare 404), so the tests check for that page rather than a specific message.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"item": [
@@ -313,6 +313,92 @@
 							"path": [
 								"dotmgt",
 								"livez"
+							]
+						},
+						"auth": {
+							"type": "noauth"
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "livez with X-Forwarded-Port of the management port is refused",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 404\", function () {",
+									"    pm.response.to.have.status(404);",
+									"});",
+									"pm.test(\"Body is the generic dotCMS not-found page\", function () {",
+									"    const body = pm.response.text().trim();",
+									"    pm.expect(body === '404' || body.includes('dotCMS: Page not found (404 error)'), 'generic not-found response').to.eql(true);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "X-Forwarded-Port",
+								"value": "{{managementPort}}"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/dotmgt/livez",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"dotmgt",
+								"livez"
+							]
+						},
+						"auth": {
+							"type": "noauth"
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "readyz with X-Original-Port of the management port is refused",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 404\", function () {",
+									"    pm.response.to.have.status(404);",
+									"});",
+									"pm.test(\"Body is the generic dotCMS not-found page\", function () {",
+									"    const body = pm.response.text().trim();",
+									"    pm.expect(body === '404' || body.includes('dotCMS: Page not found (404 error)'), 'generic not-found response').to.eql(true);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "X-Original-Port",
+								"value": "{{managementPort}}"
+							}
+						],
+						"url": {
+							"raw": "{{serverURL}}/dotmgt/readyz",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"dotmgt",
+								"readyz"
 							]
 						},
 						"auth": {
