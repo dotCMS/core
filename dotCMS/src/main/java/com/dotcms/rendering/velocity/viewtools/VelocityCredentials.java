@@ -114,6 +114,19 @@ public final class VelocityCredentials {
     }
 
     /**
+     * Tells whether a request attribute is one the container sets with a URI of the request for
+     * a forward, an include or an error page ({@code javax.servlet.forward.*},
+     * {@code javax.servlet.include.*}, {@code javax.servlet.error.request_uri}).
+     *
+     * @param name the attribute name; {@code null} is never one
+     * @return {@code true} for those attributes
+     */
+    static boolean isContainerUriAttribute(final String name) {
+        return name != null && (name.startsWith("javax.servlet.forward.")
+                || name.startsWith("javax.servlet.include.") || "javax.servlet.error.request_uri".equals(name));
+    }
+
+    /**
      * Removes a session id carried as a path parameter ({@code ;jsessionid=...}) from a URI.
      *
      * @param uri the URI, possibly {@code null}

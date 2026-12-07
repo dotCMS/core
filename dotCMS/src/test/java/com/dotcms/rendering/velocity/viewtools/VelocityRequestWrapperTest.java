@@ -500,7 +500,15 @@ public class VelocityRequestWrapperTest extends UnitTestBase {
     public void templateRequest_uriHasNoSessionIdParameter() {
         when(mockRequest.getRequestURI()).thenReturn("/about-us;jsessionid=ABC123/index");
 
-        assertEquals("/about-us/index", VelocityRequestWrapper.forTemplates(mockRequest).getRequestURI());
+        when(mockRequest.getAttribute("javax.servlet.forward.request_uri")).thenReturn("/about-us;jsessionid=ABC123");
+        when(mockRequest.getAttribute("javax.servlet.include.request_uri")).thenReturn("/inc;JSESSIONID=ABC123");
+        when(mockRequest.getAttribute("other.uri")).thenReturn("/x;jsessionid=kept");
+
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+        assertEquals("/about-us/index", template.getRequestURI());
+        assertEquals("/about-us", template.getAttribute("javax.servlet.forward.request_uri"));
+        assertEquals("/inc", template.getAttribute("javax.servlet.include.request_uri"));
+        assertEquals("/x;jsessionid=kept", template.getAttribute("other.uri"));
         assertEquals("/about-us;jsessionid=ABC123/index",
                 VelocityRequestWrapper.wrapVelocityRequest(mockRequest).getRequestURI());
     }

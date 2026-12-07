@@ -312,7 +312,8 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
     /**
      * Returns a request attribute; for template code, a request, response, session or Velocity
      * context stored there comes back in the form template code gets (see
-     * {@link VelocityCredentials#forTemplates(Object)}).
+     * {@link VelocityCredentials#forTemplates(Object)}), and the URIs the container keeps for a
+     * forward, an include or an error page come without a session id path parameter.
      *
      * @param name the attribute name
      * @return the attribute value, or {@code null}
@@ -320,7 +321,13 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
     @Override
     public Object getAttribute(final String name) {
         final Object value = super.getAttribute(name);
-        return isForTemplates() ? VelocityCredentials.forTemplates(value) : value;
+        if (!isForTemplates()) {
+            return value;
+        }
+        if (value instanceof String && VelocityCredentials.isContainerUriAttribute(name)) {
+            return VelocityCredentials.withoutSessionIdParameter((String) value);
+        }
+        return VelocityCredentials.forTemplates(value);
     }
 
     @Override
