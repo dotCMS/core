@@ -72,7 +72,7 @@ public final class IndexDriftServiceFactory {
                 () -> Try.of(() -> APILocator.getVersionedIndicesAPI().loadDefaultVersionedIndices())
                         .getOrElseThrow(e -> new DotRuntimeException(
                                 "Could not load the OpenSearch index store", e)),
-                slot);
+                slot, MigrationPhase.current());
     }
 
     /**
@@ -80,17 +80,23 @@ public final class IndexDriftServiceFactory {
      * Phase 3 a full-reindex switchover updates the Elasticsearch store first and copies the change to
      * the OpenSearch store on a best-effort basis; when that copy failed, the two disagree, and walking
      * either index would describe something other than what production reads and writes. The call then
-     * fails with 409 naming both. When the OpenSearch store has no name for the slot, the name derived
-     * from the Elasticsearch store is used.
+     * fails with 409 naming both. When the OpenSearch store has no name for the slot, the answer depends
+     * on who reads it: before Phase 2 production reads Elasticsearch and writes target the name derived
+     * from the Elasticsearch store, so that name is walked; from Phase 2 on production cannot search a
+     * slot the OpenSearch store does not name, so the call fails with 409 rather than report on an index
+     * nobody reads.
      *
      * @param lookup  the pointers the shared resolver read
      * @param osStore reads the OpenSearch store
      * @param slot    the slot asked for
+     * @param phase   the migration phase, which says whether production reads the OpenSearch store
      * @return the index to walk, empty when neither store names one
      * @throws DriftException UNAVAILABLE when a store cannot be read, CONFLICT when the stores disagree
+     *                        or when production reads OpenSearch and its store does not name the slot
      */
     static Optional<String> activeOsIndex(final Lookup lookup,
-            final Supplier<Optional<VersionedIndices>> osStore, final DriftSlot slot) {
+            final Supplier<Optional<VersionedIndices>> osStore, final DriftSlot slot,
+            final MigrationPhase phase) {
         if (lookup.failure() != null) {
             throw new DriftException(DriftException.Kind.UNAVAILABLE,
                     "The index store could not be read; try again later.");
@@ -110,6 +116,11 @@ public final class IndexDriftServiceFactory {
                 .flatMap(s -> slot == DriftSlot.LIVE ? s.live() : s.working())
                 .orElse(null);
         if (recorded == null) {
+            if (phase.isReadEnabled()) {
+                throw new DriftException(DriftException.Kind.CONFLICT, "The OpenSearch store, which"
+                        + " production reads, has no " + slot.wireName() + " index, so production cannot"
+                        + " search that slot. Run a full reindex to record it.");
+            }
             return Optional.ofNullable(derived);
         }
         if (derived != null && !derived.equals(recorded)) {

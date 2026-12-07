@@ -921,7 +921,7 @@ another node that alters one of these tables is exactly the operation that would
 |---|---|
 | 400 | A bad `index`, `limit`, `since`, `contentType` or cursor; the message names the parameter. Also a `limit` too small for the documents without `identifier_dotraw`, which are reported together; the message gives the smallest `limit` that works |
 | 403 | Not a migration support user; the body is only `Access denied` |
-| 409 | Phase 0; no OpenSearch index recorded for the slot or it does not exist; the cursor's index is no longer the slot's; the Elasticsearch and OpenSearch index stores name different indices for the slot (a switchover whose best-effort copy to the OpenSearch store failed, so the two stores no longer agree on what production reads); a new full reindex realigns them |
+| 409 | Phase 0; no OpenSearch index recorded for the slot or it does not exist; the cursor's index is no longer the slot's; the Elasticsearch and OpenSearch index stores name different indices for the slot (a switchover whose best-effort copy to the OpenSearch store failed, so the two stores no longer agree on what production reads); in phases 2 and 3, the OpenSearch store has no index for the slot, so production cannot search it; a new full reindex realigns them |
 | 429 | Another drift call is running on any node |
 | 503 | A time limit was hit; OpenSearch failed, timed out or lost shards; a tie group larger than one window |
 

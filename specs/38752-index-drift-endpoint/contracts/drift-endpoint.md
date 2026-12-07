@@ -55,6 +55,7 @@ Field rules: see `data-model.md` (IndexDriftPage, IndexDriftRow). `cursor` absen
 | 409 | cursor's index is no longer the slot's active index | restart the report |
 | 409 | phase has no OpenSearch target, or the slot's index does not exist | states which |
 | 409 | the Elasticsearch and OpenSearch index stores name different indices for the slot (failed switchover copy) | names both; run a full reindex |
+| 409 | phases 2-3: the OpenSearch index store, which production reads, names no index for the slot | run a full reindex |
 | 429 | another drift call is running on any node | try again later |
 | 503 | statement time limit hit; OpenSearch error, `timed_out`, or failed shards; tie group larger than one window | states which, with the tied values in the last case |
 

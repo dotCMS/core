@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.content.index.IndexConfigHelper.MigrationPhase;
 import com.dotcms.content.index.VersionedIndices;
 import com.dotcms.content.index.migration.ContentSlotIndices.Lookup;
 import com.dotcms.content.index.migration.ContentSlotIndices.SlotPointers;
@@ -15,6 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Whether a full reindex is running only decides one notice on the page, so a failed check must not
@@ -24,7 +27,9 @@ import org.junit.jupiter.api.Test;
  *
  * <p>The index the report walks must be the one production reads, which the OpenSearch store records.
  * A switchover whose best-effort copy to that store failed leaves it disagreeing with the name derived
- * from the Elasticsearch store; the report then refuses with 409 instead of walking either index.</p>
+ * from the Elasticsearch store; the report then refuses with 409 instead of walking either index. Once
+ * production reads from OpenSearch, a store with no name for the slot is refused the same way, since
+ * production cannot search that slot at all.</p>
  */
 class IndexDriftServiceFactoryTest {
 
@@ -53,6 +58,7 @@ class IndexDriftServiceFactoryTest {
         assertTrue(reported.isEmpty(), reported.toString());
     }
 
+    private static final MigrationPhase OS_READS = MigrationPhase.PHASE_2_DUAL_WRITE_OS_READS;
     private static final String W_NEW = "cluster_abc.working_20261204120000.os";
     private static final String W_OLD = "cluster_abc.working_20261127120000.os";
     private static final String L_NEW = "cluster_abc.live_20261204120000.os";
@@ -74,7 +80,7 @@ class IndexDriftServiceFactoryTest {
     @Test
     void storesAgree_walksThatIndex() {
         assertEquals(Optional.of(W_NEW), IndexDriftServiceFactory.activeOsIndex(
-                derived(W_NEW, L_NEW), () -> osStore(W_NEW, L_NEW), DriftSlot.WORKING));
+                derived(W_NEW, L_NEW), () -> osStore(W_NEW, L_NEW), DriftSlot.WORKING, OS_READS));
     }
 
     /**
@@ -85,7 +91,7 @@ class IndexDriftServiceFactoryTest {
     void storesDisagree_working_conflictNamingBoth() {
         final DriftException e = assertThrows(DriftException.class,
                 () -> IndexDriftServiceFactory.activeOsIndex(derived(W_NEW, L_NEW),
-                        () -> osStore(W_OLD, L_NEW), DriftSlot.WORKING));
+                        () -> osStore(W_OLD, L_NEW), DriftSlot.WORKING, OS_READS));
         assertEquals(DriftException.Kind.CONFLICT, e.kind());
         assertTrue(e.getMessage().contains(W_NEW) && e.getMessage().contains(W_OLD), e.getMessage());
     }
@@ -95,17 +101,40 @@ class IndexDriftServiceFactoryTest {
     void storesDisagree_live_conflict() {
         final DriftException e = assertThrows(DriftException.class,
                 () -> IndexDriftServiceFactory.activeOsIndex(derived(W_NEW, L_NEW),
-                        () -> osStore(W_NEW, L_OLD), DriftSlot.LIVE));
+                        () -> osStore(W_NEW, L_OLD), DriftSlot.LIVE, OS_READS));
         assertEquals(DriftException.Kind.CONFLICT, e.kind());
     }
 
-    /** The OpenSearch store has no name for the slot: the name derived from Elasticsearch is used. */
+    /**
+     * Before production reads from OpenSearch, a store with no name for the slot is not an error: writes
+     * target the name derived from the Elasticsearch store, so the report walks that one.
+     */
     @Test
-    void osStoreEmpty_usesDerivedName() {
+    void osStoreEmpty_esReads_usesDerivedName() {
+        final MigrationPhase esReads = MigrationPhase.PHASE_1_DUAL_WRITE_ES_READS;
         assertEquals(Optional.of(W_NEW), IndexDriftServiceFactory.activeOsIndex(
-                derived(W_NEW, L_NEW), () -> osStore(null, null), DriftSlot.WORKING));
+                derived(W_NEW, L_NEW), () -> osStore(null, null), DriftSlot.WORKING, esReads));
         assertEquals(Optional.of(L_NEW), IndexDriftServiceFactory.activeOsIndex(
-                derived(W_NEW, L_NEW), Optional::empty, DriftSlot.LIVE));
+                derived(W_NEW, L_NEW), Optional::empty, DriftSlot.LIVE, esReads));
+    }
+
+    /**
+     * Once production reads from OpenSearch, a store with no name for the slot leaves production unable
+     * to search it; walking the derived name could report a clean index nobody reads, so the call
+     * refuses with 409.
+     */
+    @ParameterizedTest
+    @EnumSource(value = MigrationPhase.class, names = {"PHASE_2_DUAL_WRITE_OS_READS", "PHASE_3_OPENSEARCH_ONLY"})
+    void osStoreMissingSlot_osReads_conflict(final MigrationPhase phase) {
+        final DriftException working = assertThrows(DriftException.class,
+                () -> IndexDriftServiceFactory.activeOsIndex(derived(W_NEW, L_NEW),
+                        () -> osStore(null, L_NEW), DriftSlot.WORKING, phase));
+        assertEquals(DriftException.Kind.CONFLICT, working.kind());
+
+        final DriftException noStore = assertThrows(DriftException.class,
+                () -> IndexDriftServiceFactory.activeOsIndex(derived(W_NEW, L_NEW),
+                        Optional::empty, DriftSlot.LIVE, phase));
+        assertEquals(DriftException.Kind.CONFLICT, noStore.kind());
     }
 
     /** The OpenSearch store cannot be read: the call fails rather than guess which index to walk. */
@@ -114,7 +143,7 @@ class IndexDriftServiceFactoryTest {
         final DriftException e = assertThrows(DriftException.class,
                 () -> IndexDriftServiceFactory.activeOsIndex(derived(W_NEW, L_NEW), () -> {
                     throw new IllegalStateException("db down");
-                }, DriftSlot.WORKING));
+                }, DriftSlot.WORKING, OS_READS));
         assertEquals(DriftException.Kind.UNAVAILABLE, e.kind());
     }
 }
