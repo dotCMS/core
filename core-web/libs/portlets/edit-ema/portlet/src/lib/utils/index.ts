@@ -1300,10 +1300,18 @@ export function normalizeLegacyLanguageParam<T extends Record<string, unknown>>(
     }
 
     const { [LEGACY_LANGUAGE_PARAM]: legacyLanguage, ...rest } = params;
-    const languageId = String(legacyLanguage ?? '').trim();
-    const isLanguage = /^[1-9]\d*$/.test(languageId) && languageIds.includes(Number(languageId));
+    // Read as the server reads it (`Long.parseLong`): `02` and `+2` are language 2.
+    const raw = String(legacyLanguage ?? '').trim();
+    const languageId = Number(raw);
+    const isLanguage =
+        /^\+?\d+$/.test(raw) &&
+        Number.isSafeInteger(languageId) &&
+        languageId > 0 &&
+        languageIds.includes(languageId);
 
-    return isLanguage ? ({ ...rest, language_id: languageId } as unknown as T) : (rest as T);
+    return isLanguage
+        ? ({ ...rest, language_id: String(languageId) } as unknown as T)
+        : (rest as T);
 }
 
 /**
