@@ -152,7 +152,9 @@ function reportIfUndeclared(entry: DotStorageEntry<unknown>): void {
 export function storageFor(area: StorageArea): Storage | null {
     try {
         return area === 'local' ? globalThis.localStorage : globalThis.sessionStorage;
-    } catch {
+    } catch (error) {
+        logStorageFailure('the browser blocks this storage', `${area}Storage`, error);
+
         return null;
     }
 }
@@ -224,12 +226,25 @@ function isEnvelope(raw: unknown): raw is StoredEnvelope {
     return isPlainObject(raw) && typeof raw['v'] === 'number' && typeof raw['at'] === 'number';
 }
 
-/** Removes a key, ignoring any storage error. */
-function removeQuietly(storage: Storage, key: string): void {
+/**
+ * Logs a storage failure dot-storage handled on its own, with `console.debug`, in development
+ * only: what failed, the key (or the storage, when no key is involved) and the error. Nothing is
+ * logged in production. Not part of the public API.
+ */
+export function logStorageFailure(what: string, key: string, error: unknown): void {
+    if (isDevMode()) {
+        // Debug level on purpose: these failures are handled, so they are not warnings (PR #38886 review).
+        // eslint-disable-next-line no-console
+        console.debug(`dot-storage: ${what}: ${key}`, error);
+    }
+}
+
+/** Removes a key; a removal storage refuses is only logged, in development. Not part of the public API. */
+export function removeQuietly(storage: Storage, key: string): void {
     try {
         storage.removeItem(key);
-    } catch {
-        // Storage refused the removal. Nothing else to do.
+    } catch (error) {
+        logStorageFailure('storage refused to remove the key', key, error);
     }
 }
 
@@ -259,7 +274,9 @@ function readStored<T>(entry: DotStorageEntry<T>): T {
         }
 
         parsed = JSON.parse(raw);
-    } catch {
+    } catch (error) {
+        logStorageFailure('could not read the key, or its value is not JSON', key, error);
+
         return entry.defaultValue;
     }
 
@@ -296,7 +313,9 @@ function readContract<T>(entry: DotStorageEntry<T>, storage: Storage, key: strin
 
     try {
         raw = storage.getItem(key);
-    } catch {
+    } catch (error) {
+        logStorageFailure('could not read the key', key, error);
+
         return entry.defaultValue;
     }
 
@@ -309,6 +328,7 @@ function readContract<T>(entry: DotStorageEntry<T>, storage: Storage, key: strin
     try {
         parsed = JSON.parse(raw);
     } catch {
+        // Not a failure: a contract may hold plain text, which is read as it is.
         parsed = raw;
     }
 
@@ -344,7 +364,13 @@ function trySetItem(storage: Storage, key: string, text: string): SetOutcome {
 
         return 'saved';
     } catch (error) {
-        return isQuotaError(error) ? 'full' : 'refused';
+        if (isQuotaError(error)) {
+            return 'full';
+        }
+
+        logStorageFailure('storage refused to save the key', key, error);
+
+        return 'refused';
     }
 }
 
@@ -391,6 +417,7 @@ function evictionCandidates(storage: Storage, area: StorageArea, writingKey: str
         try {
             parsed = JSON.parse(storage.getItem(key) ?? '');
         } catch {
+            // Not a failure to report: an unreadable value is exactly what gets removed first.
             parsed = undefined;
         }
 

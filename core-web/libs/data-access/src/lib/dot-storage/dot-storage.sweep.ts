@@ -1,4 +1,11 @@
-import { DOT_STORAGE_PREFIX, getRegisteredEntry, parseKey, storageFor } from './dot-storage.core';
+import {
+    DOT_STORAGE_PREFIX,
+    getRegisteredEntry,
+    logStorageFailure,
+    parseKey,
+    removeQuietly,
+    storageFor
+} from './dot-storage.core';
 import { StorageArea } from './dot-storage.entries';
 
 /**
@@ -43,11 +50,13 @@ function sweepArea(area: StorageArea): void {
 
         for (const key of keys) {
             if (!isDeclared(key, area)) {
-                storage.removeItem(key);
+                // A refused removal is logged in development; the next app load tries again.
+                removeQuietly(storage, key);
             }
         }
-    } catch {
-        // Storage refused to be read or changed. The next app load tries again.
+    } catch (error) {
+        // Storage refused to list its keys. The next app load tries again.
+        logStorageFailure('storage refused to list its keys', `${area}Storage`, error);
     }
 }
 
