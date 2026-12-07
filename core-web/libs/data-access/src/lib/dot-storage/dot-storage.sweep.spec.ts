@@ -209,4 +209,26 @@ describe('sweepDotStorage', () => {
             expect(Object.keys(sessionStorage)).toEqual([]);
         });
     });
+
+    describe('when storage refuses a removal', () => {
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('logs what failed and the key with console.debug, in development', () => {
+            seed(localStorage, ['dotcms:app:does.not.exist']);
+            const refusal = new DOMException('The operation is insecure.', 'SecurityError');
+            vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+                throw refusal;
+            });
+            const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+
+            sweepDotStorage();
+
+            expect(debug).toHaveBeenCalledWith(
+                expect.stringContaining('dotcms:app:does.not.exist'),
+                refusal
+            );
+        });
+    });
 });
