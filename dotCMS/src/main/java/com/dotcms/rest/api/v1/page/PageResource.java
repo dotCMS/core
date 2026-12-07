@@ -804,7 +804,7 @@ public class PageResource {
         } catch (final DoesNotExistException e) {
             if (e.getCause() != null) {
                 // getPage wraps a failed lookup or variant checkout/checkin as not found; keep its stack
-                Logger.warn(this.getClass(), "Page with Identifier '" + pageId + "' could not be loaded when saving its layout", e);
+                Logger.error(this.getClass(), "Page with Identifier '" + pageId + "' could not be loaded when saving its layout", e);
             } else {
                 Logger.warnAndDebug(this.getClass(), "Page with Identifier '" + pageId + "' was not found when saving its layout", e);
             }
