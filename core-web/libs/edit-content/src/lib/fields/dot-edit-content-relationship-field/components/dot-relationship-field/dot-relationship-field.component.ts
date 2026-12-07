@@ -587,12 +587,14 @@ export class DotRelationshipFieldComponent
     /**
      * Syncs the formatted relationship value to the form control.
      *
-     * `onChange` marks the control dirty and touched. That is correct for genuine
-     * user edits (relate/unrelate/reorder), but NOT for programmatic population —
-     * the initial load and locale re-init both flow through here, and the
-     * relationship items are fetched asynchronously, so a load-driven sync can
-     * re-dirty the form AFTER the editor's pristine-after-init window and make the
-     * unsaved-changes guard fire on a content the user never touched.
+     * `onChange` marks the control dirty. That is correct for genuine user edits
+     * (relate/unrelate/reorder), but not for programmatic population: the initial
+     * load and locale re-init both flow through here too.
+     *
+     * The unsaved-changes prompt doesn't depend on this: it follows the store's
+     * value-based `isFormDirty`. Marking the control pristine after a load keeps
+     * the control's own `dirty` flag accurate for whatever reads it, such as a
+     * custom field calling the form bridge's `getValidationState()`.
      *
      * We therefore drive dirty/touched off the store's `lastChangeSource`:
      * - `'user'`: keep the control dirty and mark it touched.

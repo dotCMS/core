@@ -35,6 +35,7 @@ import {
     parseWorkflowsWithDefault
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
+import { resolveTabOnLoad } from '../ui/remembered-tab';
 
 export function withContent() {
     return signalStoreFeature(
@@ -61,26 +62,6 @@ export function withContent() {
              * @returns {boolean} True if there is an error in the store, false otherwise.
              */
             hasError: computed(() => !!store.error()),
-
-            /**
-             * Returns computed form data.
-             *
-             * @return {Object} The form data containing `contentlet` and `contentType`.
-             * - contentlet: The current contentlet from the store.
-             * - contentType: The current content type from the store.
-             */
-            formData: computed(() => {
-                return {
-                    contentlet: store.contentlet(),
-                    contentType: store.contentType()
-                };
-            }),
-
-            /**
-             * Computed property that transforms the layout of the current content type
-             * into tabs and returns them.
-             */
-            tabs: computed(() => transformFormDataFn(store.contentType())),
 
             /**
              * Computed property that determines if the current content type is an HTML Page.
@@ -262,7 +243,11 @@ export function withContent() {
                                             hiddenFields: {},
                                             // New content has no lock: a sidebar opened only for
                                             // the previous item goes back to the saved preference.
-                                            sidebarOpenOverride: null
+                                            sidebarOpenOverride: null,
+                                            // New content opens on the first tab and has no
+                                            // identifier to remember a tab for (#38858).
+                                            activeTab: 0,
+                                            uiState: { ...store.uiState(), lastTab: null }
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
@@ -429,8 +414,20 @@ export function withContent() {
                                             store.contentlet()?.identifier ===
                                             contentlet.identifier;
 
+                                        // The same item reloading in place keeps its tab; the
+                                        // contentlet just closed reopens on its remembered tab;
+                                        // anything else opens the first tab (#38858).
+                                        const { activeTab, lastTab } = resolveTabOnLoad(
+                                            transformFormDataFn(contentType),
+                                            contentlet.identifier,
+                                            isSameItem ? store.activeTab() : null,
+                                            store.uiState().lastTab
+                                        );
+
                                         patchState(store, {
                                             ...(isSameItem ? {} : { sidebarOpenOverride: null }),
+                                            activeTab,
+                                            uiState: { ...store.uiState(), lastTab },
                                             contentType,
                                             currentSchemeId,
                                             schemes: parsedSchemes,
