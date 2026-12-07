@@ -30,7 +30,7 @@ export const DOT_STORAGE = defineDotStorage({
 
 `DOT_STORAGE.uve.palette.layout` is stored as `dotcms:u=<userId>:uve.palette.layout`, with the value wrapped as `{"v":1,"at":<time>,"d":"list"}`.
 
-**Every entry must be declared in `DOT_STORAGE`**, which loads at app startup. Don't call `defineDotStorage` from a feature library or a lazily loaded chunk. The startup sweep (section 5) only knows the entries declared before it runs, so it would delete that entry's stored values on every load.
+**Every entry must be declared in `DOT_STORAGE`**, which loads at app startup. Don't call `defineDotStorage` from a feature library or a lazily loaded chunk. The startup sweep (section 5) only knows the entries declared before it runs, so it would delete that entry's stored values on every load. In development, `dotStorage` reports with `console.error` (once per path) an entry that no `defineDotStorage` call declared.
 
 A true/false, number or text default needs no check (`preference(false)`). Any other default must come with one, or it doesn't compile. Build checks from `asBoolean`, `asNumber`, `asString`, `oneOf(...)`, `asArrayOf(check)` and `asRecordOf(check)`, or write one: `(raw: unknown) => T | undefined`, where `undefined` means invalid.
 

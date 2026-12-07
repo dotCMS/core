@@ -1,6 +1,11 @@
-import { signal } from '@angular/core';
+import { isDevMode, signal } from '@angular/core';
 
-import { DotStorageEntry, isPlainObject, StorageArea } from './dot-storage.entries';
+import {
+    DotStorageEntry,
+    isPlainObject,
+    reportDeclarationError,
+    StorageArea
+} from './dot-storage.entries';
 
 /**
  * Who storage is being used for.
@@ -69,6 +74,9 @@ const overlay = new Map<string, unknown>();
 /** Declared entries by path, filled by `defineDotStorage`. */
 const registeredEntries = new Map<string, DotStorageEntry<unknown>>();
 
+/** Paths already reported as undeclared, so each is reported once. Development only. */
+const reportedUndeclaredPaths = new Set<string>();
+
 /**
  * Read-only view of the revision counter, for `injectStored` and `withStoredState`. Not part
  * of the public API.
@@ -111,6 +119,29 @@ export function registerEntries(entries: readonly DotStorageEntry<unknown>[]): v
  */
 export function getRegisteredEntry(path: string): DotStorageEntry<unknown> | undefined {
     return registeredEntries.get(path);
+}
+
+/**
+ * In development, reports an entry whose path no `defineDotStorage` call declared, once per
+ * path. Its values still read and write, but the startup sweep deletes the stored values of
+ * undeclared paths, so they would be lost on every load. A contract's raw key isn't swept, so
+ * its report only asks for the declaration.
+ */
+function reportIfUndeclared(entry: DotStorageEntry<unknown>): void {
+    if (
+        !isDevMode() ||
+        registeredEntries.has(entry.path) ||
+        reportedUndeclaredPaths.has(entry.path)
+    ) {
+        return;
+    }
+
+    reportedUndeclaredPaths.add(entry.path);
+    reportDeclarationError(
+        entry.kind === 'contract'
+            ? `the entry "${entry.path}" isn't declared with defineDotStorage. Declare it in DOT_STORAGE.`
+            : `the entry "${entry.path}" isn't declared with defineDotStorage, so the startup sweep deletes its stored values on every load. Declare it in DOT_STORAGE.`
+    );
 }
 
 /**
@@ -498,18 +529,26 @@ function remove(entry: DotStorageEntry<unknown>): void {
  *
  * When storage is full, `set` makes room by removing cache keys, then history keys, then
  * handoff keys, each oldest first. Preference and contract keys are never removed.
+ *
+ * In development, an entry no `defineDotStorage` call declared is reported with
+ * `console.error`, once per path: the startup sweep would delete its stored values.
  */
 export const dotStorage = {
     get<T>(entry: DotStorageEntry<T>): T {
+        reportIfUndeclared(entry);
+
         return read(entry);
     },
     set<T>(entry: DotStorageEntry<T>, value: T): void {
+        reportIfUndeclared(entry);
         write(entry, value);
     },
     remove(entry: DotStorageEntry<unknown>): void {
+        reportIfUndeclared(entry);
         remove(entry);
     },
     take<T>(entry: DotStorageEntry<T | null>): T | null {
+        reportIfUndeclared(entry);
         const value = read(entry);
         remove(entry);
 
