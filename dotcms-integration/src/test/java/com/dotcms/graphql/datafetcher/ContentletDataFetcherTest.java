@@ -450,6 +450,27 @@ public class ContentletDataFetcherTest extends IntegrationTestBase {
     }
 
     /**
+     * Given: the same content.
+     * When: an administrator runs the {@code search} field with no HTTP request.
+     * Then: both drafts are returned, as before: the page mode applies to limited back-end
+     * users only.
+     */
+    @Test
+    public void test_search_administratorWithoutRequest_stillGetsDrafts() throws Exception {
+        final User administrator = TestUserUtils.getAdminUser();
+        assertTrue("fixture problem: the caller is not an administrator", administrator.isAdmin());
+
+        final List<String> inodes = valuesFrom(GraphqlQueryRunner.executeAndExpectSuccess(
+                String.format("{ search(query: \"+contentType:%s\") { inode } }",
+                        draftType.variable()),
+                administrator), "search", "inode");
+        assertTrue("an administrator must still get the newest version: " + inodes,
+                inodes.contains(publishedWithDraft.getInode()));
+        assertTrue("an administrator must still get the item never published: " + inodes,
+                inodes.contains(neverPublished.getInode()));
+    }
+
+    /**
      * Builds the HTTP request a logged-in user would send, carrying no page mode of its own.
      *
      * @param user the user the request belongs to
