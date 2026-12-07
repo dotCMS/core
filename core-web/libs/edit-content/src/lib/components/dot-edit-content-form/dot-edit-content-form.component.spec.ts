@@ -60,6 +60,7 @@ import {
 
 import { DotEditContentFormComponent } from './dot-edit-content-form.component';
 
+
 import { DotHostFolderFieldComponent } from '../../fields/dot-edit-content-host-folder-field/components/host-folder-field/host-folder-field.component';
 import { DotRelationshipFieldComponent } from '../../fields/dot-edit-content-relationship-field/components/dot-relationship-field/dot-relationship-field.component';
 import { RelationshipFieldService } from '../../fields/dot-edit-content-relationship-field/store/relationship-field.service';
@@ -86,6 +87,7 @@ import {
     HOST_FOLDER_TEXT_MOCK,
     RELATIONSHIP_FIELD_MOCK
 } from '../../utils/mocks';
+import { DotEditContentFieldComponent } from '../dot-edit-content-field/dot-edit-content-field.component';
 
 describe('DotFormComponent', () => {
     let spectator: Spectator<DotEditContentFormComponent>;
@@ -2753,6 +2755,24 @@ describe('DotFormComponent', () => {
                 stopForwarding();
 
                 expect(store.form().values['text1']).toBe('typed in TinyMCE');
+                expect(store.isFormDirty()).toBe(true);
+            });
+        });
+
+        describe('an editor-mode change (#38858 review)', () => {
+            /**
+             * The mode dropdown's options and the switch-editor confirmation are appended to the
+             * body, outside the form's host, so no field interaction precedes the change: the
+             * field's `disabledWYSIWYGChange` is the only sign the author picked a mode.
+             */
+            it('should mark the form dirty when a field reports a new editor mode', () => {
+                const field = spectator.query(DotEditContentFieldComponent);
+                const newModes = ['text1@ToggleEditor'];
+
+                field?.disabledWYSIWYGChange.emit(newModes);
+
+                expect(store.form().values[DISABLED_WYSIWYG_FIELD]).toEqual(newModes);
+                expect(store.form().editedFields[DISABLED_WYSIWYG_FIELD]).toBe(true);
                 expect(store.isFormDirty()).toBe(true);
             });
         });

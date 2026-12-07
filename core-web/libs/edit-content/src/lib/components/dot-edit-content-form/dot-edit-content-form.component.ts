@@ -1048,22 +1048,28 @@ export class DotEditContentFormComponent implements OnInit {
     }
 
     /**
-     * Handles changes to the disabledWYSIWYG attribute from field components.
+     * Stores the editor mode the author picked for a WYSIWYG or textarea field in the
+     * `disabledWYSIWYG` control, so it is saved with the contentlet.
      *
-     * This method is triggered when any field component (WYSIWYG or textarea) changes
-     * the disabledWYSIWYG configuration. It updates the form control to keep the form
-     * data synchronized with the latest WYSIWYG editor preferences.
+     * Both fields emit the change only when the author picks a mode in the dropdown (after
+     * confirming the switch, for a WYSIWYG field with content); setting the initial mode on load
+     * does not emit. The dropdown and the confirmation render outside the form, so the form's
+     * interaction listener never sees the author's click: the control is marked edited here,
+     * before its value changes, so the change makes the form dirty instead of becoming part of
+     * the saved baseline.
      *
-     * Note: The contentlet in the store is already updated by the field components,
-     * this method only ensures the form control reflects those changes.
-     *
-     * @param {string[]} disabledWYSIWYG - The updated disabledWYSIWYG array
+     * @param {string[]} disabledWYSIWYG The fields' editor modes after the switch
      * @memberof DotEditContentFormComponent
      */
-    onDisabledWYSIWYGChange(disabledWYSIWYG: string[]) {
-        if (this.form && this.form.get('disabledWYSIWYG')) {
-            this.form.get('disabledWYSIWYG')?.setValue(disabledWYSIWYG, { emitEvent: true });
+    onDisabledWYSIWYGChange(disabledWYSIWYG: string[]): void {
+        const control = this.form?.get(DISABLED_WYSIWYG_FIELD);
+
+        if (!control) {
+            return;
         }
+
+        this.$store.markFieldEdited(DISABLED_WYSIWYG_FIELD);
+        control.setValue(disabledWYSIWYG, { emitEvent: true });
     }
 
     /**
