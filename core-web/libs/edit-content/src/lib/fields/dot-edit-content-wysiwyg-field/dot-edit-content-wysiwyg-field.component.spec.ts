@@ -267,6 +267,14 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
                 .match(`${CONFIG_PATH}/tinymceprops`)
                 .forEach((request) => request.flush(mockSystemWideConfig));
             spectator.detectChanges();
+            // The editor is ready once TinyMCE has initialised and painted (two frames later).
+            const frame = vi
+                .spyOn(window, 'requestAnimationFrame')
+                .mockImplementation((callback) => {
+                    callback(0);
+
+                    return 0;
+                });
             spectator.query(DotWysiwygTinymceComponent)?.handleEditorInit({
                 editor: {
                     on: vi.fn(),
@@ -275,6 +283,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
                     remove: vi.fn()
                 }
             });
+            frame.mockRestore();
             spectator.detectChanges();
         };
 

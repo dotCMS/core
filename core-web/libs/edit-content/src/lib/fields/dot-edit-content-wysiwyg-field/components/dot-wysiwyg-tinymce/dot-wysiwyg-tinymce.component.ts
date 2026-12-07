@@ -15,6 +15,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
 import { DialogService } from 'primeng/dynamicdialog';
+import { SkeletonModule } from 'primeng/skeleton';
 
 import { defaultIfEmpty } from 'rxjs/operators';
 
@@ -35,13 +36,76 @@ import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-pl
 /** The part of TinyMCE's editor this component uses. */
 export type DotTinymceEditor = Pick<Editor, 'on' | 'getDoc' | 'execCommand' | 'remove'>;
 
+/**
+ * TinyMCE's own default for `height` (the whole editor: menubar, toolbars, editing area and
+ * status bar), used when no config sets one.
+ */
+export const TINYMCE_DEFAULT_HEIGHT = 200;
+
+/**
+ * Widths, in px, of the toolbar-button skeletons of the loading preview, by group. Shaped like
+ * the default `toolbar1`: undo redo | bold italic | four alignments | lists, indents, image, hr.
+ * TinyMCE moves what does not fit into a "more" button, so the real toolbar is one row too.
+ */
+const PREVIEW_TOOLBAR_GROUPS: number[][] = [
+    [34, 34],
+    [34, 34],
+    [34, 34, 34, 34],
+    [44, 44, 34, 34, 34, 34]
+];
+
+/**
+ * Widths, in px, of the menu-item skeletons of the loading preview's menubar: File, Edit, View,
+ * Insert, Format, Tools, Table, Help.
+ */
+const PREVIEW_MENUBAR_WIDTHS = [26, 26, 32, 38, 46, 36, 34, 30];
+
+/**
+ * A config `height` as CSS: a number is pixels, a string is used as is.
+ *
+ * @param height The config's `height`
+ * @returns The CSS length, or `null` when the config sets none
+ */
+function toCssLength(height: unknown): string | null {
+    if (typeof height === 'number') {
+        return `${height}px`;
+    }
+
+    return typeof height === 'string' && height.trim() ? height : null;
+}
+
+/**
+ * How many toolbar rows a config renders: one per non-empty `toolbarN` option, else one per entry
+ * of a `toolbar` array, else none when `toolbar` is `false`, else one.
+ *
+ * @param config The editor config
+ * @returns The number of toolbar rows
+ */
+function countToolbarRows(config: RawEditorOptions): number {
+    const options = config as Record<string, unknown>;
+    const numbered = Object.keys(options).filter(
+        (key) => /^toolbar\d+$/.test(key) && !!options[key]
+    ).length;
+
+    if (numbered) {
+        return numbered;
+    }
+
+    if (Array.isArray(config.toolbar)) {
+        return config.toolbar.length;
+    }
+
+    return config.toolbar === false ? 0 : 1;
+}
+
 @Component({
     selector: 'dot-wysiwyg-tinymce',
     imports: [
         DotFieldLoadingOverlayComponent,
         DotMessagePipe,
         EditorComponent,
-        ReactiveFormsModule
+        ReactiveFormsModule,
+        SkeletonModule
     ],
     templateUrl: './dot-wysiwyg-tinymce.component.html',
     styleUrl: './dot-wysiwyg-tinymce.component.scss',
@@ -62,6 +126,8 @@ export type DotTinymceEditor = Pick<Editor, 'on' | 'getDoc' | 'execCommand' | 'r
 export class DotWysiwygTinymceComponent implements OnDestroy {
     #dotWysiwygPluginService = inject(DotWysiwygPluginService);
     #dotWysiwygTinymceService = inject(DotWysiwygTinymceService);
+    /** The form the field's control lives in, to read the stored value for the preview. */
+    readonly #controlContainer = inject(ControlContainer);
     /** The field's own element, where interactions inside the editor iframe are forwarded. */
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
     /** Which events inside the field are the author's; script-dispatched ones are not. */
@@ -86,10 +152,13 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
     $isFocused = signal(false);
 
     /**
-     * Version of the editor that last finished initialising (`onInit`), `null` before the first
-     * one has. See {@link $editorVersion}.
+     * Whether the editor is ready: it has initialised (`onInit`) and two animation frames have
+     * passed, so TinyMCE's iframe has painted under the preview before the preview goes.
      */
-    readonly $initializedVersion = signal<number | null>(null);
+    readonly #editorReady = signal(false);
+
+    /** The pending `requestAnimationFrame` of the swap, cancelled if the field is destroyed. */
+    #swapFrameId: number | null = null;
 
     /**
      * A computed property that retrieves and parses custom TinyMCE properties that comes from
@@ -119,59 +188,45 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
     $configReady = computed(() => this.$wideConfig() !== undefined);
 
     /**
-     * Which editor to render: `0` for the one built with the basic config, `1` for the one built
-     * once `/api/vtl/tinymceprops` answered with a config of its own (#38884).
-     *
-     * The editor is created right away with the basic config and the stored value, so the author
-     * sees the content (under the loading overlay) instead of an empty box. But `<editor>` reads
-     * `init` once, when it calls `tinymce.init()`, and never again: an editor created before the
-     * system-wide config is known silently drops `get.vtl`. So when that config arrives the
-     * template renders the editor under a new version, which destroys the basic one and creates a
-     * new one with the final config, and the form control writes the stored value into it.
-     *
-     * A failed or empty answer (`null`, `{}`) changes nothing in the config, so the basic editor
-     * stays and no re-init happens.
-     */
-    readonly $editorVersion = computed(() => {
-        const wideConfig = this.$wideConfig();
-
-        return wideConfig && Object.keys(wideConfig).length > 0 ? 1 : 0;
-    });
-
-    /**
      * Whether the editor is still loading (#38884): the system-wide config hasn't settled, or the
-     * editor for the current {@link $editorVersion} hasn't finished initialising. The editor is
-     * inert and covered by the loading overlay meanwhile, so nothing typed can be lost to the
-     * re-init.
+     * editor created once it did hasn't finished initialising and painting. Meanwhile the field
+     * shows a read-only preview of the stored value under the loading overlay, and the editor
+     * underneath is inert.
      */
-    readonly $isLoading = computed(
-        () => !this.$configReady() || this.$initializedVersion() !== this.$editorVersion()
-    );
+    readonly $isLoading = computed(() => !this.#editorReady());
 
     /**
-     * The editors to render, keyed by `version` in the template so a new version creates a new
-     * editor with its `init`.
-     *
-     * Usually one. During a re-init there are two: the editor that already initialised stays
-     * where it is, showing the stored value under the overlay, while the new one builds hidden
-     * behind it (`pending`). Once the new one initialises the old one goes, in the same change
-     * that drops the overlay, so the box never collapses or empties and the overlay never has a
-     * gap (#38884). An editor that never initialised is not kept: there is nothing in it to show.
+     * The shape of the read-only preview shown while the editor loads: the same total height,
+     * menubar and toolbar rows as the editor the current config will build, so the switch to the
+     * real editor moves nothing. Follows the config: the default one until the system-wide config
+     * settles, then the final one.
      */
-    protected readonly $editors = computed(() => {
-        const version = this.$editorVersion();
-        const initializedVersion = this.$initializedVersion();
-        const current = { version, init: this.$editorConfig(), pending: false };
+    protected readonly $preview = computed(() => {
+        const config = this.$editorConfig();
 
-        if (initializedVersion === null || initializedVersion === version) {
-            return [current];
-        }
-
-        return [
-            { version: initializedVersion, init: this.$editorConfig(), pending: false },
-            { ...current, pending: true }
-        ];
+        return {
+            height: toCssLength(config.height) ?? `${TINYMCE_DEFAULT_HEIGHT}px`,
+            menubar: config.menubar !== false,
+            toolbarRows: Array.from({ length: countToolbarRows(config) }, (_, row) => row),
+            statusbar: config.statusbar !== false
+        };
     });
+
+    /**
+     * The stored value, rendered read-only in the preview. Angular's sanitizer cleans it, as for
+     * any `[innerHTML]` binding; read once, since nothing can change it while the editor loads.
+     */
+    protected readonly $previewHtml = computed(() => {
+        const value = this.#controlContainer.control?.get(this.$field().variable)?.value;
+
+        return typeof value === 'string' ? value : '';
+    });
+
+    /** Toolbar-button skeleton groups of the preview: widths of the buttons in each group. */
+    protected readonly previewToolbarGroups = PREVIEW_TOOLBAR_GROUPS;
+
+    /** Menu-item skeleton widths of the preview's menubar, when the config shows one. */
+    protected readonly previewMenubarWidths = PREVIEW_MENUBAR_WIDTHS;
 
     /**
      * A computed property that generates the configuration object for the TinyMCE editor.
@@ -215,7 +270,7 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
      * @param {string} content - The content to insert into the editor.
      */
     insertContent(content: string): void {
-        // While loading, the editor may be the basic one about to be replaced.
+        // While loading, the editor is inert and still hidden under the preview.
         if (this.#editor && !this.$isLoading()) {
             this.#editor.execCommand('mceInsertContent', false, content);
         }
@@ -233,21 +288,13 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
      * so they are forwarded from this field's element (see {@link forwardFieldInteractions});
      * otherwise typing in the editor would not count as an edit and could be discarded silently.
      *
+     * The preview and the overlay stay two animation frames longer, so TinyMCE's iframe has
+     * painted underneath them before they go (#38884).
+     *
      * @param event TinyMCE's init event, carrying the editor
-     * @param version The {@link $editorVersion} the editor was created for; the current one when
-     * omitted
      */
-    handleEditorInit(
-        event: { editor: DotTinymceEditor },
-        version: number = this.$editorVersion()
-    ): void {
-        // An editor that is being replaced and initialises late is not the one to keep.
-        if (version !== this.$editorVersion()) {
-            return;
-        }
-
+    handleEditorInit(event: { editor: DotTinymceEditor }): void {
         this.#editor = event.editor;
-        this.$initializedVersion.set(version);
         this.#editor.on('focus', () => this.$isFocused.set(true));
         this.#editor.on('blur', () => this.$isFocused.set(false));
 
@@ -257,12 +304,24 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
             this.#host.nativeElement,
             this.#isAuthorEvent
         );
+
+        this.#swapFrameId = requestAnimationFrame(() => {
+            this.#swapFrameId = requestAnimationFrame(() => {
+                this.#swapFrameId = null;
+                this.#editorReady.set(true);
+            });
+        });
     }
 
     /**
      * Stops forwarding the editor's interactions and removes the editor.
      */
     ngOnDestroy(): void {
+        if (this.#swapFrameId !== null) {
+            cancelAnimationFrame(this.#swapFrameId);
+            this.#swapFrameId = null;
+        }
+
         this.#stopForwardingInteractions?.();
         this.#stopForwardingInteractions = null;
 

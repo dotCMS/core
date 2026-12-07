@@ -113,9 +113,45 @@ describe('DotWysiwygTinymceComponent', () => {
         props$ = new Subject<RawEditorOptions | null>();
     });
 
+    /**
+     * `requestAnimationFrame` callbacks, run by hand: the preview goes two frames after the
+     * editor's `onInit`, once TinyMCE's iframe has painted under it.
+     */
+    let frames: FrameRequestCallback[];
+
+    /** Runs the next `count` animation frames, then change detection. */
+    const runFrames = (count: number) => {
+        for (let frame = 0; frame < count; frame++) {
+            const pending = frames;
+            frames = [];
+            pending.forEach((callback) => callback(0));
+        }
+        spectator.detectChanges();
+    };
+
+    /** The editor initialises and paints: `onInit`, then two frames. */
+    const editorReady = (editor: DotTinymceEditor = fakeEditor()) => {
+        spectator.component.handleEditorInit({ editor });
+        runFrames(2);
+    };
+
+    beforeEach(() => {
+        frames = [];
+        vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+
+            return frames.length;
+        });
+        vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        vi.mocked(window.requestAnimationFrame).mockRestore();
+        vi.mocked(window.cancelAnimationFrame).mockRestore();
+    });
+
     describe('system-wide config (/api/vtl/tinymceprops)', () => {
-        it('should create the editor right away with the basic config, then re-create it with the system-wide one (#38884)', fakeAsync(() => {
-            // The request answers 50ms after the editor was created.
+        it('should create the editor only once the config has settled, and only once (#38884)', fakeAsync(() => {
             spectator = createHost(HOST_TEMPLATE, {
                 hostProps: {
                     formGroup: new FormGroup({ [WYSIWYG_MOCK.variable]: new FormControl() }),
@@ -130,26 +166,25 @@ describe('DotWysiwygTinymceComponent', () => {
             });
             spectator.detectChanges();
 
-            const basicEditor = spectator.query(EditorComponent);
-
-            expect(basicEditor?.init).toEqual(expect.objectContaining(DEFAULT_TINYMCE_CONFIG));
-            expect(basicEditor?.init).not.toHaveProperty('systemWideOption');
+            expect(spectator.queryAll(EditorComponent)).toHaveLength(0);
 
             tick(50);
             spectator.detectChanges();
 
-            // TinyMCE reads `init` once, so get.vtl only applies to a new editor.
-            const finalEditor = spectator.query(EditorComponent);
+            const editor = spectator.query(EditorComponent);
 
-            expect(finalEditor).not.toBe(basicEditor);
-            expect(finalEditor?.init).toEqual(expect.objectContaining(mockSystemWideConfig));
+            expect(spectator.queryAll(EditorComponent)).toHaveLength(1);
+            // TinyMCE reads `init` once, so get.vtl must be in the config it is created with.
+            expect(editor?.init).toEqual(expect.objectContaining(mockSystemWideConfig));
+
+            editorReady();
+
+            expect(spectator.queryAll(EditorComponent)).toHaveLength(1);
+            expect(spectator.query(EditorComponent)).toBe(editor);
         }));
 
         it('should create the editor with the system-wide options once they arrive', () => {
             render();
-
-            expect(spectator.query(EditorComponent)?.init).not.toHaveProperty('systemWideOption');
-
             respond(mockSystemWideConfig);
 
             expect(spectator.query(EditorComponent)?.init).toEqual(
@@ -157,18 +192,21 @@ describe('DotWysiwygTinymceComponent', () => {
             );
         });
 
-        it('should keep the basic editor, without re-creating it, when the request fails', () => {
+        it('should still open the editor, with the basic config, when the request fails', () => {
             render();
-            const basicEditor = spectator.query(EditorComponent);
 
             // The service maps a 404 (no get.vtl), 403 or 5xx to `null`.
             respond(null);
 
             const init = spectator.query(EditorComponent)?.init;
 
-            expect(spectator.query(EditorComponent)).toBe(basicEditor);
+            expect(spectator.queryAll(EditorComponent)).toHaveLength(1);
             expect(init).toEqual(expect.objectContaining(DEFAULT_TINYMCE_CONFIG));
             expect(init).not.toHaveProperty('systemWideOption');
+
+            editorReady();
+
+            expect(spectator.component.$isLoading()).toBe(false);
         });
 
         it('should create the editor with the defaults when the request completes without answering (#38724 review)', () => {
@@ -177,8 +215,7 @@ describe('DotWysiwygTinymceComponent', () => {
             // A cancelled request completes with no value; the field must not wait forever.
             props$.complete();
             spectator.detectChanges();
-            spectator.component.handleEditorInit({ editor: fakeEditor() });
-            spectator.detectChanges();
+            editorReady();
 
             expect(spectator.query(EditorComponent)?.init).toEqual(
                 expect.objectContaining(DEFAULT_TINYMCE_CONFIG)
@@ -187,167 +224,167 @@ describe('DotWysiwygTinymceComponent', () => {
         });
     });
 
-    // #38884: the stored content shows right away, inert under the glass, until the editor with
-    // the final config has initialised.
+    // #38884: until the editor is ready, a read-only preview shaped like it shows the stored
+    // value under the overlay, and the editor (once created) is inert under the preview.
     describe('loading state', () => {
-        const overlay = () => spectator.query(byTestId('field-loading-overlay'));
-        const editorElement = () => spectator.query('editor');
-        const container = () => spectator.query('.dot-wysiwyg-tinymce__container');
+        const STORED = '<p>Stored <strong>content</strong></p>';
 
-        it('should cover the inert editor with the glass while the config is pending', () => {
-            render();
+        const preview = () => spectator.query(byTestId('wysiwyg-preview'));
+        const previewContent = () => spectator.query(byTestId('wysiwyg-preview-content'));
+        const overlays = () => spectator.queryAll(byTestId('field-loading-overlay'));
+        const editorFrame = () => spectator.query(byTestId('wysiwyg-editor-frame'));
+        const container = () =>
+            spectator.query('.dot-wysiwyg-tinymce__container') as HTMLElement | null;
 
-            expect(overlay()).toBeTruthy();
-            expect(editorElement()?.hasAttribute('inert')).toBe(true);
-            expect(container()?.getAttribute('aria-busy')).toBe('true');
-        });
-
-        it('should keep the glass when only the basic editor has initialised', () => {
-            render();
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
-            spectator.detectChanges();
-
-            expect(overlay()).toBeTruthy();
-        });
-
-        it('should keep the glass until the re-created editor has initialised', () => {
-            render();
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
-            respond(mockSystemWideConfig);
-
-            expect(overlay()).toBeTruthy();
-            expect(editorElement()?.hasAttribute('inert')).toBe(true);
-
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 1);
-            spectator.detectChanges();
-
-            expect(overlay()).toBeNull();
-            expect(editorElement()?.hasAttribute('inert')).toBe(false);
-            expect(container()?.getAttribute('aria-busy')).toBeNull();
-        });
-
-        it('should keep exactly one overlay from the first render until the final editor is ready', () => {
-            const overlays = () => spectator.queryAll(byTestId('field-loading-overlay')).length;
-
-            render();
-            expect(overlays()).toBe(1);
-
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
-            spectator.detectChanges();
-            expect(overlays()).toBe(1);
-
-            respond(mockSystemWideConfig);
-            expect(overlays()).toBe(1);
-
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 1);
-            spectator.detectChanges();
-            expect(overlays()).toBe(0);
-        });
-
-        it('should keep the basic editor in place, with the new one building hidden behind it, until the new one is ready', () => {
-            render();
-            const basicEditor = spectator.query(EditorComponent);
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
-            respond(mockSystemWideConfig);
-
-            const [shown, pending] = spectator.queryAll('editor');
-            const editors = spectator.queryAll(EditorComponent);
-
-            expect(editors).toHaveLength(2);
-            expect(editors[0]).toBe(basicEditor);
-            expect(shown.getAttribute('data-testid')).toBe('wysiwyg-editor');
-            expect(shown.classList).not.toContain('invisible');
-            expect(pending.getAttribute('data-testid')).toBe('wysiwyg-pending-editor');
-            expect(pending.classList).toContain('invisible');
-            expect(pending.classList).toContain('absolute');
-            expect(pending.hasAttribute('inert')).toBe(true);
-            expect(editors[1].init).toEqual(expect.objectContaining(mockSystemWideConfig));
-
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 1);
-            spectator.detectChanges();
-
-            const [finalElement] = spectator.queryAll('editor');
-
-            expect(spectator.queryAll(EditorComponent)).toHaveLength(1);
-            expect(spectator.query(EditorComponent)).toBe(editors[1]);
-            expect(finalElement.getAttribute('data-testid')).toBe('wysiwyg-editor');
-            expect(finalElement.classList).not.toContain('invisible');
-        });
-
-        it('should ignore a late init from the editor being replaced', () => {
-            render();
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
-            respond(mockSystemWideConfig);
-
-            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
-            spectator.detectChanges();
-
-            expect(spectator.component.$isLoading()).toBe(true);
-            expect(spectator.queryAll(EditorComponent)).toHaveLength(2);
-        });
-
-        it('should not keep a basic editor that never initialised', () => {
-            render();
-            respond(mockSystemWideConfig);
-
-            expect(spectator.queryAll(EditorComponent)).toHaveLength(1);
-            expect(spectator.query('editor')?.classList).not.toContain('invisible');
-        });
-
-        it('should mark the container loading, which hides TinyMCE\'s own throbber, until ready', () => {
-            render();
-
-            expect(container()?.classList).toContain('dot-wysiwyg-tinymce__container--loading');
-
-            respond(null);
-            spectator.component.handleEditorInit({ editor: fakeEditor() });
-            spectator.detectChanges();
-
-            expect(container()?.classList).not.toContain('dot-wysiwyg-tinymce__container--loading');
-        });
-
-        it('should drop the glass once the basic editor is ready when the request fails', () => {
-            render();
-            respond(null);
-            spectator.component.handleEditorInit({ editor: fakeEditor() });
-            spectator.detectChanges();
-
-            expect(overlay()).toBeNull();
-            expect(editorElement()?.hasAttribute('inert')).toBe(false);
-        });
-
-        it('should hand the stored value to the re-created editor without dirtying the control', () => {
+        const renderStored = (value: string | null = STORED) => {
             spectator = createHost(HOST_TEMPLATE, {
                 hostProps: {
                     formGroup: new FormGroup({
-                        [WYSIWYG_MOCK.variable]: new FormControl('<p>Stored</p>')
+                        [WYSIWYG_MOCK.variable]: new FormControl(value)
                     }),
                     field: WYSIWYG_MOCK,
                     hasError: false
                 }
             });
             spectator.detectChanges();
+        };
 
-            expect(spectator.query(EditorComponent)?.initialValue).toBe('<p>Stored</p>');
+        it('should show the stored value read-only, with a toolbar skeleton and one overlay, while the config is pending', () => {
+            renderStored();
+
+            expect(spectator.queryAll('editor')).toHaveLength(0);
+            expect(previewContent()?.innerHTML).toBe(STORED);
+            expect(preview()?.hasAttribute('inert')).toBe(true);
+            expect(preview()?.getAttribute('aria-hidden')).toBe('true');
+            expect(spectator.queryAll(byTestId('wysiwyg-preview-toolbar'))).toHaveLength(1);
+            expect(preview()?.querySelectorAll('p-skeleton').length).toBeGreaterThan(10);
+            expect(overlays()).toHaveLength(1);
+            // The overlay's status message must stay reachable: never inside the inert preview.
+            expect(overlays()[0].closest('[inert]')).toBeNull();
+            expect(container()?.getAttribute('aria-busy')).toBe('true');
+        });
+
+        it('should keep the box at the editor height while it loads', () => {
+            renderStored();
+
+            // The default config sets no height: TinyMCE's own default.
+            expect(container()?.style.height).toBe('200px');
+
+            respond({ height: 480 });
+
+            expect(container()?.style.height).toBe('480px');
+        });
+
+        it('should shape the preview like the editor the config will build', () => {
+            renderStored();
+
+            expect(spectator.query(byTestId('wysiwyg-preview-menubar'))).toBeNull();
+
+            respond({ menubar: true, toolbar2: 'code' });
+
+            expect(spectator.query(byTestId('wysiwyg-preview-menubar'))).toBeTruthy();
+            expect(spectator.queryAll(byTestId('wysiwyg-preview-toolbar'))).toHaveLength(2);
+        });
+
+        it('should leave the preview empty for an empty value', () => {
+            renderStored(null);
+
+            expect(previewContent()?.innerHTML).toBe('');
+        });
+
+        it('should keep Angular\'s sanitizer on the preview', () => {
+            renderStored('<p>Safe</p><img src="x" onerror="alert(1)">');
+
+            expect(previewContent()?.querySelector('p')?.textContent).toBe('Safe');
+            expect(previewContent()?.innerHTML).not.toContain('onerror');
+        });
+
+        it('should mount the one editor visible but inert under the preview once the config settles', () => {
+            renderStored();
+            respond(mockSystemWideConfig);
+
+            expect(spectator.queryAll('editor')).toHaveLength(1);
+            expect(editorFrame()?.hasAttribute('inert')).toBe(true);
+            expect(editorFrame()?.classList).not.toContain('invisible');
+            expect(editorFrame()?.classList).not.toContain('hidden');
+            expect(preview()).toBeTruthy();
+            expect(overlays()).toHaveLength(1);
+        });
+
+        it('should keep the preview and the overlay until the editor has initialised and painted', () => {
+            renderStored();
+            respond(mockSystemWideConfig);
+
+            spectator.component.handleEditorInit({ editor: fakeEditor() });
+            spectator.detectChanges();
+
+            expect(preview()).toBeTruthy();
+            expect(overlays()).toHaveLength(1);
+
+            runFrames(1);
+
+            expect(preview()).toBeTruthy();
+            expect(overlays()).toHaveLength(1);
+
+            runFrames(1);
+
+            expect(preview()).toBeNull();
+            expect(overlays()).toHaveLength(0);
+            expect(editorFrame()?.hasAttribute('inert')).toBe(false);
+            expect(container()?.style.height).toBe('');
+            expect(container()?.getAttribute('aria-busy')).toBeNull();
+            expect(spectator.queryAll('editor')).toHaveLength(1);
+        });
+
+        it('should mark the container loading, which hides TinyMCE\'s own throbber, until ready', () => {
+            renderStored();
+
+            expect(container()?.classList).toContain('dot-wysiwyg-tinymce__container--loading');
+
+            respond(null);
+            editorReady();
+
+            expect(container()?.classList).not.toContain('dot-wysiwyg-tinymce__container--loading');
+        });
+
+        it('should hand the stored value to the editor and keep the control pristine throughout', () => {
+            renderStored();
+            const control = spectator.hostComponent.formGroup.get(WYSIWYG_MOCK.variable);
 
             respond(mockSystemWideConfig);
 
-            const control = spectator.hostComponent.formGroup.get(WYSIWYG_MOCK.variable);
+            expect(spectator.query(EditorComponent)?.initialValue).toBe(STORED);
 
-            expect(spectator.query(EditorComponent)?.initialValue).toBe('<p>Stored</p>');
-            expect(control?.value).toBe('<p>Stored</p>');
+            editorReady();
+
+            expect(control?.value).toBe(STORED);
             expect(control?.dirty).toBe(false);
         });
 
         it('should not insert content while the editor is loading', () => {
             const editor = fakeEditor();
-            render();
-            spectator.component.handleEditorInit({ editor }, 0);
+            renderStored();
             respond(mockSystemWideConfig);
+            spectator.component.handleEditorInit({ editor });
 
             spectator.component.insertContent('$text.get("key")');
 
             expect(editor.execCommand).not.toHaveBeenCalled();
+
+            runFrames(2);
+            spectator.component.insertContent('$text.get("key")');
+
+            expect(editor.execCommand).toHaveBeenCalledTimes(1);
+        });
+
+        it('should cancel the pending swap when the field is destroyed', () => {
+            renderStored();
+            respond(mockSystemWideConfig);
+            spectator.component.handleEditorInit({ editor: fakeEditor() });
+
+            spectator.fixture.destroy();
+
+            expect(window.cancelAnimationFrame).toHaveBeenCalled();
         });
     });
 
