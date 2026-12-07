@@ -22,11 +22,15 @@ import org.opensearch.client.opensearch._types.ErrorResponse;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.SearchResponse;
+import org.opensearch.client.transport.TransportOptions;
+import org.opensearch.client.transport.httpclient5.ApacheHttpClient5Options;
 
 /**
  * The existence check runs inside the call's time budget like every other drift request: it is a
  * {@code _search} carrying the cancel interval the budget gives it, a missing index answers "does not
- * exist", and any other failure fails the call instead of being read as a missing index.
+ * exist", and any other failure fails the call instead of being read as a missing index. Every request
+ * also stops waiting on the client side within the call's budget, so an OpenSearch node that never
+ * answers cannot keep the walk, and the database locks it holds, past the deadline.
  */
 class OpenSearchDriftIndexTest {
 
@@ -40,6 +44,7 @@ class OpenSearchDriftIndexTest {
     @BeforeEach
     void setUp() {
         client = mock(OpenSearchClient.class);
+        when(client.withTransportOptions(any(TransportOptions.class))).thenReturn(client);
         index = new OpenSearchDriftIndex(client, () -> {
             cancelRequests.incrementAndGet();
             return CANCEL;
@@ -50,6 +55,14 @@ class OpenSearchDriftIndexTest {
         return SearchResponse.<Void>searchResponseOf(b -> b.took(1).timedOut(false)
                 .shards(s -> s.total(1).successful(1).failed(0))
                 .hits(h -> h.hits(List.of())));
+    }
+
+    /** The client-side response timeout the request was sent with, in milliseconds. */
+    private long responseTimeoutSent() {
+        final ArgumentCaptor<TransportOptions> options = ArgumentCaptor.forClass(TransportOptions.class);
+        verify(client).withTransportOptions(options.capture());
+        return ((ApacheHttpClient5Options) options.getValue()).getRequestConfig()
+                .getResponseTimeout().toMilliseconds();
     }
 
     private static OpenSearchException failure(final int status, final String type) {
@@ -98,5 +111,28 @@ class OpenSearchDriftIndexTest {
         });
 
         assertThrows(DriftDeadlineReached.class, () -> refused.exists(INDEX));
+    }
+
+    /**
+     * The probe stops waiting on the client side just after OpenSearch would have cancelled it: the
+     * cancel interval plus the margin the budget kept below the time left, never the socket timeout.
+     */
+    @Test
+    void exists_clientStopsWaitingWithinTheBudget() throws IOException {
+        when(client.search(any(SearchRequest.class), eq(Void.class))).thenReturn(emptyAnswer());
+
+        index.exists(INDEX);
+
+        assertEquals(CANCEL.plus(DriftLimits.OS_CANCEL_MARGIN).toMillis(), responseTimeoutSent());
+    }
+
+    /** The walk's own searches stop waiting on the client side within the budget too. */
+    @Test
+    void search_clientStopsWaitingWithinTheBudget() throws IOException {
+        when(client.search(any(SearchRequest.class), eq(Void.class))).thenReturn(emptyAnswer());
+
+        index.indexedInodes(INDEX, List.of("abc_1_DEFAULT"));
+
+        assertEquals(CANCEL.plus(DriftLimits.OS_CANCEL_MARGIN).toMillis(), responseTimeoutSent());
     }
 }

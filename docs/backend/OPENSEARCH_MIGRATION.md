@@ -911,7 +911,10 @@ and every later read and write of that table, content saves included, queues beh
 while it waits. The wait is at most the deadline plus one statement limit: about 15 s with the
 defaults (`INDEX_DRIFT_DEADLINE_MILLIS` 10 s, `INDEX_DRIFT_STATEMENT_TIMEOUT_MILLIS` 5 s) and at most
 60 s at the ceilings (the deadline never exceeds 30 s and the statement limit never exceeds the
-deadline). Do not run the report during a rolling upgrade or schema maintenance: a startup task on
+deadline). The bound holds when OpenSearch stops answering too: each search stops waiting on the
+client side just after its `cancel_after_time_interval`, not at `OS_SOCKET_TIMEOUT`. With several
+`OS_*` hosts configured the client tries the next host after a timeout, so with several hung hosts
+the wait is a multiple of that. Do not run the report during a rolling upgrade or schema maintenance: a startup task on
 another node that alters one of these tables is exactly the operation that would wait.
 
 | Status | When |
