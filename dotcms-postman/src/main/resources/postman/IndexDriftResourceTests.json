@@ -505,6 +505,55 @@
 			"response": []
 		},
 		{
+			"name": "The role holder passes the same gate as the readiness report",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Postman runs in phase 0, where drift answers 409 before walking; this pins the other half:",
+							"// the user drift admitted past its 403 is the same user the readiness report admits.",
+							"pm.test(\"Status code is 200\", function () { pm.response.to.have.status(200); });"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/index/migration/readiness",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"index",
+						"migration",
+						"readiness"
+					]
+				},
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
 			"name": "Cleanup: delete the role",
 			"event": [
 				{

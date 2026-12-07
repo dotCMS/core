@@ -22,9 +22,10 @@ import java.util.function.UnaryOperator;
  * {@code limit} rows, the walk ends, or the call's deadline is reached.
  *
  * <p>Each iteration reads at most one window in each direction. The call's {@link DriftBudget} is
- * consulted before every statement and every OpenSearch request; once the first step has finished,
- * work refused past the deadline ends the call at the last finished step, with its rows and a cursor
- * that resumes there. The first step is never refused, so a walk always moves forward.</p>
+ * consulted before every statement and every OpenSearch request, from the first one: work refused
+ * past the deadline ends the call at the last finished step, with its rows and a cursor that resumes
+ * there. A call that runs out of time before finishing any step returns no rows and the cursor it
+ * was given, with {@code stoppedOnDeadline} set.</p>
  */
 public class IndexDriftService {
 

@@ -20,7 +20,8 @@ import org.junit.Test;
  * <p>Each statement exactly as {@link PostgresDriftDatabase} runs it is {@code EXPLAIN}ed with
  * sequential scans disabled for the transaction. A small test table would otherwise make the planner
  * prefer a sequential scan even when an index path exists; with them disabled, a {@code Seq Scan} in
- * the plan means no index path exists at all.</p>
+ * the plan means no index path exists at all. The queue lookup is checked the same way against
+ * {@code dist_reindex_journal}, which a busy reindex can fill.</p>
  */
 public class DriftQueryPlanIntegrationTest extends IntegrationTestBase {
 
@@ -91,5 +92,19 @@ public class DriftQueryPlanIntegrationTest extends IntegrationTestBase {
                 "SYSTEM_HOST", 1L, "DEFAULT",
                 "aaaaaaaa-0000-4000-8000-000000000001", 1L, "DEFAULT",
                 "bbbbbbbb-0000-4000-8000-000000000002", 2L, "my_variant"));
+    }
+
+    /**
+     * The queue lookup of a page reads {@code dist_reindex_journal} through its {@code ident_to_index}
+     * index, never by scanning the queue.
+     */
+    @Test
+    public void journalLookup_usesIdentifierIndex() throws Exception {
+        final String plan = explain(PostgresDriftDatabase.journalSql(2),
+                "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002");
+        assertFalse("sequential scan on dist_reindex_journal:\n" + plan,
+                plan.contains("Seq Scan on dist_reindex_journal"));
+        assertTrue("the plan must read dist_reindex_journal:\n" + plan,
+                plan.contains("dist_reindex_journal"));
     }
 }

@@ -286,6 +286,22 @@ public class IndexDriftServiceIntegrationTest extends IntegrationTestBase {
         assertEquals(Map.of(notLive.getIdentifier(), IndexDriftRow.Status.EXTRA), byDocument(rows));
     }
 
+    /**
+     * Content with only a working version whose document is not in the index is missing from the
+     * working slot, and the live slot does not report it at all: it has nothing to publish.
+     */
+    @Test
+    public void workingOnly_notIndexed_missingOnWorkingOnly() throws Exception {
+        final ContentType type = newType();
+        final Contentlet workingOnly = newContent(type);
+        refresh();
+        final DriftFilters filters = new DriftFilters(type.variable(), null);
+
+        assertEquals(Map.of(workingOnly.getIdentifier(), IndexDriftRow.Status.MISSING),
+                byDocument(walk(DriftSlot.WORKING, 1000, filters)));
+        assertEquals(List.of(), walk(DriftSlot.LIVE, 1000, filters));
+    }
+
     /** A {@code since} far in the future and an unknown type both answer with no rows. */
     @Test
     public void filtersMatchingNothing_noRows() throws Exception {

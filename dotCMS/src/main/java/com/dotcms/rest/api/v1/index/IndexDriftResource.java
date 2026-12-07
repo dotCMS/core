@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import javax.servlet.http.HttpServletResponse;
+import javax.enterprise.context.ApplicationScoped;
 import javax.ws.rs.ForbiddenException;
 import javax.ws.rs.GET;
 import javax.ws.rs.Path;
@@ -47,6 +48,7 @@ import javax.ws.rs.core.Response;
  * bounded in time and in the rows it reads.</p>
  */
 @Path("/v1/index/migration/drift")
+@ApplicationScoped
 @Hidden
 public class IndexDriftResource {
 
