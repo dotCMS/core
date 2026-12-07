@@ -50,6 +50,12 @@ import java.util.stream.Collectors;
  */
 public class VtlAuditService {
 
+    /** The rules of the deprecated calls themselves, matched across versions without their reason. */
+    private static final Set<String> CALL_RULES = Set.of(VtlRules.ES_SEARCH_CALL, VtlRules.ES_RAW_CALL);
+
+    /** The folder file containers live in; their code runs inside the page's template. */
+    private static final String FILE_CONTAINER_FOLDER = "/application/containers/";
+
     /** Stores whose objects carry a site, used to resolve includes relative to the includer. */
     private static final Set<Store> SITE_STORES =
             EnumSet.of(Store.DB_TEMPLATE, Store.DB_CONTAINER, Store.FILE_ASSET, Store.DOT_ASSET);
@@ -347,7 +353,7 @@ public class VtlAuditService {
         private List<Finding> findings() {
             final Map<PartKey, List<Finding>> byPart = new LinkedHashMap<>();
             for (final CodePiece piece : pieces.values()) {
-                for (final Finding finding : analyzer.analyze(piece)) {
+                for (final Finding finding : analyzer.analyze(piece, isShared(piece))) {
                     byPart.computeIfAbsent(PartKey.of(finding), key -> new ArrayList<>()).add(finding);
                 }
             }
@@ -364,6 +370,22 @@ public class VtlAuditService {
         }
 
         /**
+         * Whether code that runs after a piece can read its variables. Included code shares the
+         * includer's Velocity context, and container code runs inside the page's template. A
+         * file container is recognised by its folder, {@code /application/containers/}.
+         *
+         * @param piece a piece read
+         * @return whether its variables outlive it
+         */
+        private boolean isShared(final CodePiece piece) {
+            final ObjectRef object = piece.object();
+            return object.store() == Store.DB_CONTAINER
+                    || includers.containsKey(object.objectId())
+                    || (object.store() == Store.FILE_ASSET && object.name() != null
+                            && object.name().contains(FILE_CONTAINER_FOLDER));
+        }
+
+        /**
          * @param finding a finding
          * @return the finding with the objects that include its object attached, if any
          */
@@ -376,10 +398,13 @@ public class VtlAuditService {
     /**
      * Merges the findings of the draft and published versions of one part. Findings are matched by
      * rule, reason and their order among findings of the same rule and reason, not by line and
-     * column, so an edit that only moves code does not split one finding into two. A finding in
-     * both versions affects both and keeps the draft's position. A finding only in the published
-     * version is "converted, publish pending" when the draft no longer has any finding of that rule
-     * (FR-003a); otherwise the draft still has it somewhere else and it stays open.
+     * column, so an edit that only moves code does not split one finding into two. The deprecated
+     * calls themselves are matched without their reason, which lists their problems and changes
+     * when the draft reads one more member. A finding in both versions affects both and keeps the
+     * draft's position and reason. A finding only in the published version is "converted, publish
+     * pending" when the draft no longer has any finding of that rule (FR-003a); otherwise the draft
+     * still has it somewhere else and it stays open. It also stays open when the draft could not be
+     * parsed or read, because then nothing is known about what the draft converted.
      *
      * @param part the findings of every version of one part of one object
      * @return the merged findings
@@ -401,6 +426,9 @@ public class VtlAuditService {
         }
         final Set<String> workingRules = working.values().stream().map(Finding::rule)
                 .collect(Collectors.toSet());
+        // a draft that was never analysed says nothing about what it converted
+        final boolean draftAnalysed = !workingRules.contains(VtlRules.NOT_PARSEABLE)
+                && !workingRules.contains(VtlRules.NOT_READABLE);
         for (final Map.Entry<String, Finding> draft : working.entrySet()) {
             merged.add(live.containsKey(draft.getKey())
                     ? copy(draft.getValue(), Affects.BOTH, Status.OPEN, draft.getValue().includedBy())
@@ -409,7 +437,7 @@ public class VtlAuditService {
         for (final Map.Entry<String, Finding> published : live.entrySet()) {
             if (!working.containsKey(published.getKey())) {
                 final Finding finding = published.getValue();
-                merged.add(workingRules.contains(finding.rule())
+                merged.add(!draftAnalysed || workingRules.contains(finding.rule())
                         ? finding
                         : copy(finding, Affects.LIVE, Status.CONVERTED_PUBLISH_PENDING, finding.includedBy()));
             }
@@ -427,7 +455,10 @@ public class VtlAuditService {
      * @return the rule, the reason and the occurrence number
      */
     private static String occurrence(final Finding finding, final Map<String, Integer> seen) {
-        final String what = finding.rule() + "|" + Objects.toString(finding.reason(), "");
+        // a call's reason lists its problems, which differ between versions of the same call
+        final String what = CALL_RULES.contains(finding.rule())
+                ? finding.rule()
+                : finding.rule() + "|" + Objects.toString(finding.reason(), "");
         final int index = seen.merge(what, 1, Integer::sum) - 1;
         return what + "|" + index;
     }

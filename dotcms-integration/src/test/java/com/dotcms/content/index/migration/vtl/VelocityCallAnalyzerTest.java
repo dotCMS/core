@@ -358,6 +358,58 @@ public class VelocityCallAnalyzerTest {
         assertEquals("The file is larger than 2 MB.", finding.reason());
     }
 
+    /**
+     * Given Scenario: the result is stored into a property or map key of another object
+     * ({@code #set($cache.news = ...)}), where its later uses cannot be followed
+     * ExpectedResult: manual, reported as leaving the code, never auto-rewritable
+     */
+    @Test
+    public void testAnalyze_WhenResultStoredInPropertyOrMapKey_ShouldBeManual() {
+        for (final String code : List.of(
+                "#set($cache.news = $estool.esSearch($q))",
+                "#set($cache.news = $estool.esSearch($q))\n$cache.news.hits")) {
+            final List<Finding> findings = analyzer.analyze(piece(code));
+
+            assertTrue(code, find(findings, VtlRules.ESCAPES_FILE).isPresent());
+            assertEquals(code, Classification.MANUAL, only(findings, VtlRules.ES_SEARCH_CALL).classification());
+        }
+    }
+
+    /**
+     * Given Scenario: a result variable that is still in scope when the code ends, read only
+     * through members with an equivalent. In code that something else includes, or in container
+     * code, the including template shares the Velocity context and can read the variable after
+     * the include; in a template nothing runs after it
+     * ExpectedResult: manual, reported as leaving the code, when the piece is shared; still
+     * auto-rewritable when it is not
+     */
+    @Test
+    public void testAnalyze_WhenSharedPieceLeavesResultInScope_ShouldBeManual() {
+        final String code = "#set($news = $estool.esRaw($q))\n$news.hits.getAt(0).id";
+
+        final List<Finding> shared = analyzer.analyze(piece(code), true);
+        assertTrue(find(shared, VtlRules.ESCAPES_FILE).isPresent());
+        assertEquals(Classification.MANUAL, only(shared, VtlRules.ES_RAW_CALL).classification());
+
+        final List<Finding> alone = analyzer.analyze(piece(code), false);
+        assertFalse(find(alone, VtlRules.ESCAPES_FILE).isPresent());
+        assertEquals(Classification.AUTO_REWRITABLE, only(alone, VtlRules.ES_RAW_CALL).classification());
+    }
+
+    /**
+     * Given Scenario: shared code whose result variable goes out of scope before the code ends: it
+     * is a loop variable, or it was reassigned (already reported)
+     * ExpectedResult: no extra "leaves the code" finding for a variable that is no longer there
+     */
+    @Test
+    public void testAnalyze_WhenSharedPieceResultOutOfScope_ShouldNotReportEscape() {
+        final List<Finding> findings = analyzer.analyze(piece(
+                "#foreach($item in $estool.esSearch($q))$item.map.title#end"), true);
+
+        assertFalse(find(findings, VtlRules.ESCAPES_FILE).isPresent());
+        assertEquals(Classification.AUTO_REWRITABLE, only(findings, VtlRules.ES_SEARCH_CALL).classification());
+    }
+
     private static Finding call(final List<Finding> findings) {
         return findings.stream()
                 .filter(f -> VtlRules.ES_RAW_CALL.equals(f.rule()) || VtlRules.ES_SEARCH_CALL.equals(f.rule()))

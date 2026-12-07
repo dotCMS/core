@@ -524,6 +524,67 @@ public class VtlAuditServiceTest extends BaseWorkflowIntegrationTest {
                 .filter(f -> f.affects() == Affects.LIVE && f.status() == Status.OPEN).count());
     }
 
+    /**
+     * Method to test: {@link VtlAuditService#mergeVersions(List)}
+     * Given Scenario: the published version has an unconverted call; the draft was saved with a
+     * syntax error, or its file could not be read, so it was never analysed
+     * ExpectedResult: the published call stays open; it is not reported as converted in the draft
+     */
+    @Test
+    public void testMergeVersions_WhenDraftNotAnalysed_ShouldKeepLiveFindingsOpen() {
+        for (final String rule : List.of(VtlRules.NOT_PARSEABLE, VtlRules.NOT_READABLE)) {
+            final List<Finding> merged = VtlAuditService.mergeVersions(List.of(
+                    finding(rule, Classification.MANUAL, Affects.WORKING, 1, "why"),
+                    callFinding(Affects.LIVE, 2)));
+
+            final Finding live = merged.stream().filter(f -> VtlRules.ES_RAW_CALL.equals(f.rule()))
+                    .findFirst().orElseThrow(() -> new AssertionError(rule + ": " + merged));
+            assertEquals(rule, Affects.LIVE, live.affects());
+            assertEquals(rule, Status.OPEN, live.status());
+        }
+    }
+
+    /**
+     * Method to test: {@link VtlAuditService#mergeVersions(List)}
+     * Given Scenario: the same manual call in both versions, but the draft reads one more member
+     * without an equivalent, so the reason listing its problems differs
+     * ExpectedResult: one finding for both versions with the draft's reason, not one per version
+     */
+    @Test
+    public void testMergeVersions_WhenCallReasonDiffersBetweenVersions_ShouldReportItOnceForBoth() {
+        final List<Finding> merged = VtlAuditService.mergeVersions(List.of(
+                finding(VtlRules.ES_RAW_CALL, Classification.MANUAL, Affects.WORKING, 1, "a; b"),
+                finding(VtlRules.ES_RAW_CALL, Classification.MANUAL, Affects.LIVE, 1, "a")));
+
+        assertEquals(merged.toString(), 1, merged.size());
+        assertEquals(Affects.BOTH, merged.get(0).affects());
+        assertEquals("a; b", merged.get(0).reason());
+    }
+
+    /**
+     * Method to test: {@link VtlAuditService#audit(AuditRequest, User)}
+     * Given Scenario: an esRaw result left in scope at the end of code that the including code can
+     * read afterwards: an {@code .html} partial reached by {@code #parse}, a database container and
+     * a file container, all reading only members with an equivalent
+     * ExpectedResult: each call is manual and reported as leaving the code; the same code in a
+     * template, which nothing includes, stays auto-rewritable
+     */
+    @Test
+    public void testAudit_WhenIncludedOrContainerCodeLeavesResultInScope_ShouldBeManual() {
+        final List<List<Finding>> shared = new ArrayList<>(List.of(
+                findingsFor(partialHtml.getIdentifier()), findingsFor(container.getIdentifier())));
+        fileContainerFiles.forEach(file -> shared.add(findingsFor(file.getIdentifier())));
+        for (final List<Finding> findings : shared) {
+            assertTrue(findings.toString(), findings.stream()
+                    .filter(f -> VtlRules.ES_RAW_CALL.equals(f.rule()))
+                    .allMatch(f -> f.classification() == Classification.MANUAL));
+            assertTrue(findings.toString(), has(findings, null, VtlRules.ESCAPES_FILE));
+        }
+
+        assertEquals(Classification.AUTO_REWRITABLE,
+                only(findingsFor(template.getIdentifier()), "body", VtlRules.ES_RAW_CALL).classification());
+    }
+
     // ---------------------------------------------------------------- totals (FR-007a)
 
     /**
@@ -747,6 +808,13 @@ public class VtlAuditServiceTest extends BaseWorkflowIntegrationTest {
 
     private static Set<String> parts(final List<Finding> findings) {
         return findings.stream().map(Finding::part).collect(Collectors.toSet());
+    }
+
+    private static Finding finding(final String rule, final Classification classification,
+            final Affects affects, final int line, final String reason) {
+        return new Finding(Store.DB_TEMPLATE, "template", "vtl-audit-merge", null, "Merge", "body",
+                line, 1, rule, classification, Severity.NORMAL, affects, Status.OPEN, reason, null,
+                List.of(), null);
     }
 
     private static Finding callFinding(final Affects affects, final int line) {

@@ -16,12 +16,14 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.apache.velocity.runtime.parser.ParseException;
 import org.apache.velocity.runtime.parser.Token;
 import org.apache.velocity.runtime.parser.TokenMgrError;
@@ -136,6 +138,18 @@ public class VelocityCallAnalyzer {
      * @return every finding in the piece, in source order
      */
     public List<Finding> analyze(final CodePiece piece) {
+        return analyze(piece, false);
+    }
+
+    /**
+     * Analyses one piece of code, knowing whether other code shares its Velocity context.
+     *
+     * @param piece  the code to analyse
+     * @param shared whether code that runs after this piece can read its variables: the piece is
+     *               included by other code, or it is container code
+     * @return every finding in the piece, in source order
+     */
+    public List<Finding> analyze(final CodePiece piece, final boolean shared) {
         if (piece.unreadable() != null) {
             // the version was not read, so say so instead of leaving it out of the report
             return List.of(new Walk(piece).finding(1, 1, VtlRules.NOT_READABLE, Classification.MANUAL,
@@ -157,6 +171,9 @@ public class VelocityCallAnalyzer {
                     Severity.NORMAL, "The code does not parse as Velocity; review it by hand."));
         }
         walk.walk(root, 0, 0);
+        if (shared) {
+            walk.leftInScope();
+        }
         walk.comments(code);
         return walk.result();
     }
@@ -450,7 +467,16 @@ public class VelocityCallAnalyzer {
             } else if (value != null) {
                 walk(value, lineOffset, colOffset);
             }
-            if (!(target instanceof ASTReference reference) || reference.jjtGetNumChildren() > 0) {
+            if (!(target instanceof ASTReference reference)) {
+                return;
+            }
+            if (reference.jjtGetNumChildren() > 0) {
+                // $holder.key = result: the result now lives inside another object
+                if (resolved.call() != null) {
+                    escape(resolved.call(), "the result is stored in "
+                            + "$" + rootOf(reference.getFirstToken()) + ", where its uses cannot be followed",
+                            reference.getFirstToken(), lineOffset, colOffset);
+                }
                 return;
             }
             final String variable = rootOf(reference.getFirstToken());
@@ -626,10 +652,39 @@ public class VelocityCallAnalyzer {
          */
         private void escape(final Call call, final String why, final Token token,
                 final int lineOffset, final int colOffset) {
+            escape(call, why, line(token, lineOffset), column(token, lineOffset, colOffset));
+        }
+
+        /**
+         * Reports that a call's result leaves this code, making the call manual.
+         *
+         * @param call   the call whose result escapes
+         * @param why    how it escapes, shown in the finding
+         * @param line   where it escapes
+         * @param column where it escapes
+         */
+        private void escape(final Call call, final String why, final int line, final int column) {
             call.issues.add(why);
-            findings.add(finding(line(token, lineOffset), column(token, lineOffset, colOffset),
-                    VtlRules.ESCAPES_FILE, Classification.MANUAL, Severity.NORMAL,
+            findings.add(finding(line, column, VtlRules.ESCAPES_FILE, Classification.MANUAL,
+                    Severity.NORMAL,
                     "The result leaves this code (" + why + "), so its uses elsewhere cannot be checked."));
+        }
+
+        /**
+         * For code whose variables outlive it (included code, container code): every result still
+         * held by a variable when the code ends can be read by the code that runs next, which this
+         * walk never sees. Reported at the call, once per call.
+         */
+        private void leftInScope() {
+            bindings.entrySet().stream()
+                    .filter(binding -> binding.getValue().call() != null)
+                    .sorted(Comparator.comparingInt((Map.Entry<String, Resolved> binding) -> binding.getValue().call().line)
+                            .thenComparingInt(binding -> binding.getValue().call().column))
+                    .collect(Collectors.toMap(binding -> binding.getValue().call(), Map.Entry::getKey,
+                            (first, second) -> first, LinkedHashMap::new))
+                    .forEach((call, variable) -> escape(call, "$" + variable
+                            + " is still set when this code ends, and the code that includes it can read it",
+                            call.line, call.column));
         }
 
         /**
