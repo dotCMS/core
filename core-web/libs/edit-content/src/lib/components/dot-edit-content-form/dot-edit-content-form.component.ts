@@ -17,6 +17,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+    AbstractControl,
     FormBuilder,
     FormGroup,
     ReactiveFormsModule,
@@ -234,6 +235,12 @@ export class DotEditContentFormComponent implements OnInit {
 
     protected readonly $shouldRenderFields = signal(true);
     protected readonly $shouldRenderPreservedFields = signal(true);
+
+    /**
+     * The validators this form set on each field control from the content type (required,
+     * regex), so an in-place apply can replace exactly those and keep any a field added itself.
+     */
+    readonly #schemaValidators = new WeakMap<AbstractControl, ValidatorFn[]>();
 
     /**
      * True while a user event inside a field (pointer, key, input, change, paste, drop) is being
@@ -754,7 +761,8 @@ export class DotEditContentFormComponent implements OnInit {
      * controls they saw first, so replacing them would leave their reads and writes on a dead group.
      *
      * For each content type field (plus `disabledWYSIWYG`): an existing control gets its new
-     * validators and value (`emitEvent: false`; the value still reaches the field's view), a
+     * content-type validators (see {@link #replaceSchemaValidators}; validators a field added
+     * itself stay) and value (`emitEvent: false`; the value still reaches the field's view), a
      * missing one is added, and a control whose field is gone is removed. The controls end
      * untouched and pristine, as a freshly built form, and enabled or disabled by
      * {@link #applyEditableState}. The caller then seeds the store's form state
@@ -781,7 +789,7 @@ export class DotEditContentFormComponent implements OnInit {
                 return;
             }
 
-            control.setValidators(this.getFieldValidators(field));
+            this.#replaceSchemaValidators(control, field);
             control.setValue(
                 this.getInitialFieldValue({ field, contentlet, isManualTranslation }),
                 { emitEvent: false }
@@ -863,8 +871,31 @@ export class DotEditContentFormComponent implements OnInit {
             isManualTranslation: this.$store.isManualTranslation()
         });
         const validators = this.getFieldValidators(field);
+        const control = this.#fb.control(
+            { value: initialValue, disabled: field.readOnly },
+            { validators }
+        );
+        this.#schemaValidators.set(control, validators);
 
-        return this.#fb.control({ value: initialValue, disabled: field.readOnly }, { validators });
+        return control;
+    }
+
+    /**
+     * Swaps the validators this form set on `control` from the content type (required, regex)
+     * for the ones `field` asks for now, leaving every other validator on the control in place.
+     * A field can add its own when it mounts (the JSON field's editor adds its syntax check), and
+     * an in-place apply keeps the `[formControl]` binding, so nothing would ever add it back.
+     * The caller's `setValue` recomputes the control's validity.
+     *
+     * @param control The reused control of `field`
+     * @param field The field, as the content type defines it now
+     */
+    #replaceSchemaValidators(control: AbstractControl, field: DotCMSContentTypeField): void {
+        const validators = this.getFieldValidators(field);
+
+        control.removeValidators(this.#schemaValidators.get(control) ?? []);
+        control.addValidators(validators);
+        this.#schemaValidators.set(control, validators);
     }
 
     /**

@@ -1320,6 +1320,41 @@ describe('DotFormComponent', () => {
             bridge.destroy();
         });
 
+        // #38858 review: the JSON field's editor adds its syntax check to the control once, when
+        // it mounts. An in-place apply keeps the `[formControl]` binding, so nothing re-adds it.
+        it('should keep a validator added outside the form and still update the schema validators on an in-place apply', () => {
+            const text1 = component.form.controls['text1'];
+            // What a field adds when it mounts, as the Monaco editor's syntax check does.
+            const syntaxCheck: ValidatorFn = (control) =>
+                control.value === 'malformed' ? { monaco: true } : null;
+            text1.addValidators(syntaxCheck);
+            expect(text1.hasValidator(Validators.required)).toBe(true);
+
+            // The content type now has text1 optional, with a regex.
+            patchState(unprotected(store), {
+                contentType: {
+                    ...MOCK_CONTENTTYPE_1_TAB,
+                    fields: MOCK_CONTENTTYPE_1_TAB.fields.map((field) =>
+                        field.variable === 'text1'
+                            ? { ...field, required: false, regexCheck: '^[a-z]+$' }
+                            : field
+                    )
+                }
+            });
+            fireActionReturning({ ...MOCK_CONTENTLET_1_OR_2_TABS, text1: 'malformed' });
+
+            expect(component.form.controls['text1']).toBe(text1);
+            expect(text1.hasValidator(syntaxCheck)).toBe(true);
+            expect(text1.hasError('monaco')).toBe(true);
+            expect(text1.hasValidator(Validators.required)).toBe(false);
+
+            text1.setValue('');
+            expect(text1.valid).toBe(true);
+
+            text1.setValue('NOT LOWERCASE');
+            expect(text1.hasError('pattern')).toBe(true);
+        });
+
         it('should still not rebuild the form when the refetched values are identical', () => {
             const initFormSpy = vi.spyOn(
                 component as DotEditContentFormComponent & { initializeForm(): void },
