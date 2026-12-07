@@ -177,20 +177,24 @@ export const RelationshipFieldStore = signalStore(
                     // Capture existing items before the reset so manual-translation mode can reuse them.
                     // contentlet is null in manual translation, so prepareField returns [] — without this
                     // capture there would be nothing to resolve against the target language.
-                    map((params) => ({ ...params, existingData: store.data() })),
+                    // The stored items are read here, once, and handed to `prepareField`.
+                    map((params) => {
+                        const existingData = store.data();
+                        const storedItems =
+                            params.contentlet != null
+                                ? getRelationshipFromContentlet({
+                                      contentlet: params.contentlet,
+                                      variable: params.field?.variable
+                                  })
+                                : existingData;
+
+                        return { ...params, existingData, storedItems };
+                    }),
                     // LOADING only when there are related items to show (#38884): the stored ones,
                     // or the ones carried over into a manual translation. With nothing stored
                     // (new content) the field is usable right away; its requests only fill in
                     // the columns and the "+" dialog's content type.
-                    tap(({ field, contentlet, existingData }) => {
-                        const storedItems =
-                            contentlet != null
-                                ? getRelationshipFromContentlet({
-                                      contentlet,
-                                      variable: field?.variable
-                                  })
-                                : existingData;
-
+                    tap(({ storedItems }) => {
                         patchState(store, {
                             ...initialState,
                             status: storedItems.length
@@ -199,9 +203,16 @@ export const RelationshipFieldStore = signalStore(
                         });
                     }),
                     switchMap(
-                        ({ field, contentlet, targetLanguageId, targetLanguage, existingData }) => {
+                        ({
+                            field,
+                            contentlet,
+                            targetLanguageId,
+                            targetLanguage,
+                            existingData,
+                            storedItems
+                        }) => {
                             return relationshipFieldService
-                                .prepareField({ field, contentlet })
+                                .prepareField({ field, contentlet, data: storedItems })
                                 .pipe(
                                     switchMap((newState) => {
                                         // When contentlet is null (manual translation) prepareField returns [].

@@ -39,8 +39,8 @@
              of an input with a loose button next to it.
 
              While the sites and folders load (#38884) the trigger is disabled but keeps the
-             enabled background, with a progress cursor: it must not flash grey and then white,
-             nor look like a disabled form. -->
+             enabled background and a plain cursor: it must not flash grey and then white, nor
+             look like a disabled form. No loading field shows a progress cursor. -->
         <p-inputgroup class="min-w-0 flex-auto">
             <button
                 type="button"
@@ -49,8 +49,8 @@
                 [class.ng-dirty]="hasError"
                 [class.border-(--p-inputtext-invalid-border-color)]="hasError"
                 [disabled]="isInteractionDisabled"
-                [style.background]="isLoading ? 'var(--p-inputtext-background)' : null"
-                [style.cursor]="isLoading ? 'progress' : null"
+                [class.bg-(--p-inputtext-background)!]="isLoading"
+                [class.cursor-default!]="isLoading"
                 [attr.id]="$controlId() || null"
                 role="combobox"
                 aria-haspopup="tree"

@@ -10,6 +10,7 @@ import {
     inject,
     input,
     OnDestroy,
+    OnInit,
     signal,
     untracked
 } from '@angular/core';
@@ -150,7 +151,7 @@ function countToolbarRows(config: RawEditorOptions): number {
     ],
     changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class DotWysiwygTinymceComponent implements OnDestroy, DotFieldLoadable {
+export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLoadable {
     #dotWysiwygPluginService = inject(DotWysiwygPluginService);
     #dotWysiwygTinymceService = inject(DotWysiwygTinymceService);
     /** The form the field's control lives in, to read the stored value for the preview. */
@@ -213,7 +214,13 @@ export class DotWysiwygTinymceComponent implements OnDestroy, DotFieldLoadable {
     );
 
     /**
-     * Whether the system-wide configuration request has settled (answered or failed).
+     * Whether the system-wide configuration request has settled (answered or failed). The
+     * template creates `<editor>` only then.
+     *
+     * `<editor>` reads `init` once, when it calls `tinymce.init()`, and never again, so it must
+     * not exist before the system-wide config is known: creating it earlier silently drops
+     * `get.vtl` whenever TinyMCE is already loaded (every in-app navigation and most full
+     * reloads). A failed request still settles, so the editor always opens.
      */
     $configReady = computed(() => this.$wideConfig() !== undefined);
 
@@ -245,13 +252,10 @@ export class DotWysiwygTinymceComponent implements OnDestroy, DotFieldLoadable {
 
     /**
      * The stored value, rendered read-only in the preview. Angular's sanitizer cleans it, as for
-     * any `[innerHTML]` binding; read once, since nothing can change it while the editor loads.
+     * any `[innerHTML]` binding. Read once, in `ngOnInit` (the field input isn't set before), since
+     * nothing can change it while the editor loads.
      */
-    protected readonly $previewHtml = computed(() => {
-        const value = this.#controlContainer.control?.get(this.$field().variable)?.value;
-
-        return typeof value === 'string' ? value : '';
-    });
+    protected previewHtml = '';
 
     /** Toolbar-button skeleton groups of the preview: widths of the buttons in each group. */
     protected readonly previewToolbarGroups = PREVIEW_TOOLBAR_GROUPS;
@@ -320,6 +324,14 @@ export class DotWysiwygTinymceComponent implements OnDestroy, DotFieldLoadable {
                 untracked(() => this.#startInitTimeout());
             }
         });
+    }
+
+    /**
+     * Reads the stored value the loading preview shows.
+     */
+    ngOnInit(): void {
+        const value = this.#controlContainer.control?.get(this.$field().variable)?.value;
+        this.previewHtml = typeof value === 'string' ? value : '';
     }
 
     /**

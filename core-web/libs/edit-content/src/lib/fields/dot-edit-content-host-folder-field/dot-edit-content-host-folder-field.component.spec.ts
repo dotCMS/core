@@ -282,8 +282,10 @@ describe('DotEditContentHostFolderFieldComponent', () => {
             it('should disable the trigger and the copy action, keeping the enabled look', () => {
                 expect(trigger().disabled).toBe(true);
                 expect(copyButton()?.disabled).toBe(true);
-                expect(trigger().style.background).toBe('var(--p-inputtext-background)');
-                expect(trigger().style.cursor).toBe('progress');
+                // The enabled background and a plain cursor, through classes, not inline styles.
+                expect(trigger()).toHaveClass('bg-(--p-inputtext-background)!');
+                expect(trigger()).toHaveClass('cursor-default!');
+                expect(trigger().getAttribute('style')).toBeNull();
             });
 
             it('should not open the picker', () => {
@@ -308,7 +310,8 @@ describe('DotEditContentHostFolderFieldComponent', () => {
                 expect(spectator.query(byTestId('host-folder-trigger-skeleton'))).toBeNull();
                 expect(cardField()?.getAttribute('aria-busy')).toBeNull();
                 expect(trigger().disabled).toBe(false);
-                expect(trigger().style.background).toBe('');
+                expect(trigger()).not.toHaveClass('bg-(--p-inputtext-background)!');
+                expect(trigger()).not.toHaveClass('cursor-default!');
                 expect(spectator.query(byTestId('field-loading-status'))).toBeNull();
             });
 
@@ -342,8 +345,8 @@ describe('DotEditContentHostFolderFieldComponent', () => {
 
             expect(trigger().disabled).toBe(true);
             expect(spectator.query('dot-host-folder-field')?.getAttribute('aria-busy')).toBeNull();
-            expect(trigger().style.background).toBe('');
-            expect(trigger().style.cursor).toBe('');
+            expect(trigger()).not.toHaveClass('bg-(--p-inputtext-background)!');
+            expect(trigger()).not.toHaveClass('cursor-default!');
             expect(cardField()?.getAttribute('aria-busy')).toBeNull();
         });
     });
