@@ -213,10 +213,10 @@ public class ContentletDataFetcherTest extends IntegrationTestBase {
                 ContentletDataGen.remove(contentlet);
             }
         }
-        for (final User user : Arrays.asList(backEndUserWithoutGrant, backEndUserWithGrant)) {
-            if (null != user) {
-                UserDataGen.remove(user);
-            }
+        // Handed to the admin user: the system user has no user role in the test database
+        for (final User user : Arrays.asList(limitedBackEndUser, backEndUserWithoutGrant,
+                backEndUserWithGrant)) {
+            UserDataGen.removeReplacingWithAdmin(user);
         }
         if (null != draftType) {
             ContentTypeDataGen.remove(draftType);
