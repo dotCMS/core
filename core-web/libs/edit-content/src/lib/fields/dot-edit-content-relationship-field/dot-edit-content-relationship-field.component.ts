@@ -1,9 +1,11 @@
 import {
     ChangeDetectionStrategy,
     Component,
+    computed,
     CUSTOM_ELEMENTS_SCHEMA,
     inject,
-    input
+    input,
+    viewChild
 } from '@angular/core';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
@@ -15,6 +17,7 @@ import { DotRelationshipFieldComponent } from './components/dot-relationship-fie
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
+import { DotFieldLoadingStatusComponent } from '../dot-card-field/components/dot-field-loading-status/dot-field-loading-status.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
 
@@ -27,6 +30,7 @@ import { BaseWrapperField } from '../shared/base-wrapper-field';
         DotCardFieldFooterComponent,
         DotCardFieldLabelComponent,
         DotRelationshipFieldComponent,
+        DotFieldLoadingStatusComponent,
         DotMessagePipe
     ],
     templateUrl: './dot-edit-content-relationship-field.component.html',
@@ -53,4 +57,15 @@ export class DotEditContentRelationshipFieldComponent extends BaseWrapperField<C
      * @memberof DotEditContentRelationshipFieldComponent
      */
     $contentlet = input.required<DotCMSContentlet>({ alias: 'contentlet' });
+
+    /** The relationship table, which owns the request for the related items. */
+    protected readonly $relationshipField = viewChild(DotRelationshipFieldComponent);
+
+    /**
+     * Whether the stored related items are still loading (#38884): the field is busy and its
+     * table shows skeleton rows. False for new content, which has nothing to load.
+     */
+    protected readonly $isLoading = computed(
+        () => this.$relationshipField()?.$isLoading() ?? false
+    );
 }

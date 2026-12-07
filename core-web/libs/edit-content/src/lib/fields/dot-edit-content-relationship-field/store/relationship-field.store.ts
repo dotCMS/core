@@ -20,6 +20,7 @@ import {
 import { RelationshipFieldService } from './relationship-field.service';
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
+import { getRelationshipFromContentlet } from '../../../utils/relationshipFromContentlet';
 import { STATIC_COLUMNS } from '../dot-edit-content-relationship-field.constants';
 import { RelationshipDescriptor, SelectionMode, TableColumn } from '../models/relationship.models';
 
@@ -107,6 +108,11 @@ export const RelationshipFieldStore = signalStore(
          */
         $canToggleAll: computed(() => state.data().length > RELATED_PAGE_SIZE),
         /**
+         * Whether the field is still loading its stored related items (#38884). Ends on success
+         * and on error alike, so a failed request never leaves the field disabled.
+         */
+        isLoading: computed(() => state.status() === ComponentStatus.LOADING),
+        /**
          * Checks if the create new content button is disabled based on the selection mode and the number of items.
          * @returns {boolean} True if the button is disabled, false otherwise.
          */
@@ -172,7 +178,26 @@ export const RelationshipFieldStore = signalStore(
                     // contentlet is null in manual translation, so prepareField returns [] — without this
                     // capture there would be nothing to resolve against the target language.
                     map((params) => ({ ...params, existingData: store.data() })),
-                    tap(() => patchState(store, initialState)),
+                    // LOADING only when there are related items to show (#38884): the stored ones,
+                    // or the ones carried over into a manual translation. With nothing stored
+                    // (new content) the field is usable right away; its requests only fill in
+                    // the columns and the "+" dialog's content type.
+                    tap(({ field, contentlet, existingData }) => {
+                        const storedItems =
+                            contentlet != null
+                                ? getRelationshipFromContentlet({
+                                      contentlet,
+                                      variable: field?.variable
+                                  })
+                                : existingData;
+
+                        patchState(store, {
+                            ...initialState,
+                            status: storedItems.length
+                                ? ComponentStatus.LOADING
+                                : ComponentStatus.INIT
+                        });
+                    }),
                     switchMap(
                         ({ field, contentlet, targetLanguageId, targetLanguage, existingData }) => {
                             return relationshipFieldService

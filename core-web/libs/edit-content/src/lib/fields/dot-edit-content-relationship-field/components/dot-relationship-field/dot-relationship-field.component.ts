@@ -19,6 +19,7 @@ import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MenuModule } from 'primeng/menu';
+import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule, TableRowReorderEvent } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 
@@ -73,6 +74,7 @@ function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: s
         TagModule,
         ButtonModule,
         MenuModule,
+        SkeletonModule,
         DotMessagePipe,
         DotContentletStatusBadgeComponent,
         DotContentThumbnailComponent,
@@ -177,14 +179,17 @@ export class DotRelationshipFieldComponent
                 label: this.#dotMessageService.get(
                     'dot.file.relationship.field.table.existing.content'
                 ),
-                disabled: isDisabledCreateNewContent || this.$isDisabled(),
+                disabled: isDisabledCreateNewContent || this.$isInteractionDisabled(),
                 command: () => {
                     this.showExistingContentDialog();
                 }
             },
             {
                 label: this.#dotMessageService.get('dot.file.relationship.field.table.new.content'),
-                disabled: isDisabledCreateNewContent || this.$isDisabled() || !isNewEditorEnabled,
+                disabled:
+                    isDisabledCreateNewContent ||
+                    this.$isInteractionDisabled() ||
+                    !isNewEditorEnabled,
                 command: () => {
                     this.showCreateNewContentDialog();
                 }
@@ -274,6 +279,30 @@ export class DotRelationshipFieldComponent
     $canNavigate = computed(() => !this.$isDisabled());
 
     /**
+     * Whether the stored related items are still loading (#38884). The table shows skeleton rows
+     * meanwhile, and nothing can be added, removed or reordered.
+     */
+    readonly $isLoading = computed(() => this.store.isLoading());
+
+    /**
+     * Whether the author can't act on the field: the form is disabled (read-only, saving, no
+     * permission) or the field is still loading.
+     */
+    protected readonly $isInteractionDisabled = computed(
+        () => this.$isDisabled() || this.$isLoading()
+    );
+
+    /**
+     * Placeholder rows shown while the related items load. Only their count and title widths
+     * matter: the body renders skeleton cells for them.
+     */
+    protected readonly skeletonRows: { width: string }[] = [
+        { width: '55%' },
+        { width: '70%' },
+        { width: '45%' }
+    ];
+
+    /**
      * Creates an instance of DotEditContentRelationshipFieldComponent.
      * It sets the value of the field to the formatted relationship.
      *
@@ -304,7 +333,7 @@ export class DotRelationshipFieldComponent
      * @param index - The index of the item to delete.
      */
     deleteItem(inode: string) {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -431,7 +460,7 @@ export class DotRelationshipFieldComponent
      * Shows the existing content dialog.
      */
     showExistingContentDialog() {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -537,7 +566,7 @@ export class DotRelationshipFieldComponent
     onRowReorder(event: TableRowReorderEvent) {
         const dragIndex = event?.dragIndex;
         const dropIndex = event?.dropIndex;
-        if (this.$isDisabled() || dragIndex == null || dropIndex == null) {
+        if (this.$isInteractionDisabled() || dragIndex == null || dropIndex == null) {
             return;
         }
 
@@ -559,7 +588,7 @@ export class DotRelationshipFieldComponent
     showCreateNewContentDialog(): void {
         const contentType = this.store.contentType();
         const relationships = this.store.relationships();
-        if (this.$isDisabled() || !contentType || !relationships) {
+        if (this.$isInteractionDisabled() || !contentType || !relationships) {
             return;
         }
 

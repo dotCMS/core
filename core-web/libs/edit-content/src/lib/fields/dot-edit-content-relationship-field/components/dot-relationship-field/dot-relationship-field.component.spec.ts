@@ -154,6 +154,7 @@ describe('DotRelationshipFieldComponent', () => {
             contentType: vi.fn().mockReturnValue({ id: 'ct-1' }),
             formattedRelationship: vi.fn().mockReturnValue('id-1'),
             lastChangeSource: vi.fn().mockReturnValue('load'),
+            isLoading: vi.fn().mockReturnValue(false),
             initialize: vi.fn(),
             setData: vi.fn(),
             refreshItem: vi.fn(),
@@ -317,6 +318,88 @@ describe('DotRelationshipFieldComponent', () => {
             expect(statusHeader).toBeTruthy();
             expect(statusHeader).toHaveClass('text-right!');
             expect(statusHeader).not.toHaveClass('text-left');
+        });
+    });
+
+    // #38884: while the stored related items load, the table shows skeleton rows and the field
+    // takes no action.
+    describe('Loading state', () => {
+        const addButton = () =>
+            spectator.query(byTestId('relationship-add-button'))?.querySelector('button');
+
+        describe('while the related items load', () => {
+            beforeEach(() =>
+                setup({
+                    isLoading: vi.fn().mockReturnValue(true),
+                    data: vi.fn().mockReturnValue([]),
+                    formattedRelationship: vi.fn().mockReturnValue('')
+                })
+            );
+
+            it('should show three skeleton rows instead of the items or the empty message', () => {
+                expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(3);
+                expect(spectator.query(byTestId('relationship-field-empty'))).toBeNull();
+            });
+
+            it('should mark the table busy', () => {
+                expect(
+                    spectator.query(byTestId('relationship-field-table'))?.getAttribute('aria-busy')
+                ).toBe('true');
+            });
+
+            it('should disable the "+" button and hide the "Relate content" link', () => {
+                expect(addButton()?.disabled).toBe(true);
+                expect(spectator.query(byTestId('relationship-empty-relate-link'))).toBeNull();
+            });
+
+            it('should disable both entries of the "+" menu', () => {
+                expect(spectator.component.$menuItems().every((item) => item.disabled)).toBe(true);
+            });
+
+            it('should not open the existing-content dialog', () => {
+                spectator.component.showExistingContentDialog();
+
+                expect(spectator.inject(DialogService).open).not.toHaveBeenCalled();
+            });
+
+            it('should not remove an item', () => {
+                spectator.component.deleteItem('inode-1');
+
+                expect(storeMock.deleteItem).not.toHaveBeenCalled();
+            });
+
+            it('should report that it is loading', () => {
+                expect(spectator.component.$isLoading()).toBe(true);
+            });
+        });
+
+        describe('once the related items have loaded', () => {
+            beforeEach(() => setup());
+
+            it('should render the items, not skeleton rows', () => {
+                expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(0);
+                expect(
+                    spectator.query(byTestId('relationship-field-table'))?.getAttribute('aria-busy')
+                ).toBeNull();
+            });
+
+            it('should enable the "+" button', () => {
+                expect(addButton()?.disabled).toBe(false);
+            });
+        });
+
+        describe('ready, with the form disabled', () => {
+            beforeEach(() => {
+                setup();
+                spectator.component.setDisabledState(true);
+                spectator.detectChanges();
+            });
+
+            it('should keep today\'s disabled look: items rendered, "+" disabled, no skeleton', () => {
+                expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(0);
+                expect(addButton()?.disabled).toBe(true);
+                expect(spectator.query(byTestId('relationship-drag-handle'))).toBeNull();
+            });
         });
     });
 

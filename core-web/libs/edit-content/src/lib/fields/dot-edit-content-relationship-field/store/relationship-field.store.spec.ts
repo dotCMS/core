@@ -1,5 +1,5 @@
 import { SpectatorService, createServiceFactory, mockProvider } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, vi } from 'vitest';
 
 import { TestBed } from '@angular/core/testing';
@@ -265,6 +265,57 @@ describe('RelationshipFieldStore', () => {
                 expect(store.data().length).toBe(2);
                 expect(store.data().find((item) => item.inode === 'inode1')).toBeUndefined();
             });
+        });
+    });
+
+    // #38884: the field is loading only while it has stored related items to show.
+    describe('isLoading', () => {
+        const field = createFakeRelationshipField({
+            variable: 'relationship_field',
+            relationships: { cardinality: 0, isParentField: true, velocityVar: 'AllTypes' }
+        });
+        const withStoredItems = createFakeContentlet({
+            inode: 'parent',
+            relationship_field: mockData
+        });
+
+        it('should be loading while the stored related items are being prepared', () => {
+            const contentType$ = new Subject<typeof mockContentType>();
+            spectator
+                .inject(DotContentTypeService)
+                .getContentType.mockReturnValueOnce(contentType$.asObservable());
+
+            store.initialize({ field, contentlet: withStoredItems });
+
+            expect(store.isLoading()).toBe(true);
+            expect(store.status()).toBe(ComponentStatus.LOADING);
+
+            contentType$.next(mockContentType);
+
+            expect(store.isLoading()).toBe(false);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+            expect(store.data()).toEqual(mockData);
+        });
+
+        it('should stop loading when the request fails, so the field is never stuck disabled', () => {
+            spectator
+                .inject(DotContentTypeService)
+                .getContentType.mockReturnValueOnce(throwError(() => new Error('boom')));
+
+            store.initialize({ field, contentlet: withStoredItems });
+
+            expect(store.isLoading()).toBe(false);
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+        });
+
+        it('should not load for new content, which has no related items yet', () => {
+            spectator
+                .inject(DotContentTypeService)
+                .getContentType.mockReturnValueOnce(new Subject<typeof mockContentType>());
+
+            store.initialize({ field, contentlet: createFakeContentlet({ inode: 'new' }) });
+
+            expect(store.isLoading()).toBe(false);
         });
     });
 
