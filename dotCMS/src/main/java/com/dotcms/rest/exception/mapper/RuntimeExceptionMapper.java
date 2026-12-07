@@ -46,13 +46,21 @@ public class RuntimeExceptionMapper implements javax.ws.rs.ext.ExceptionMapper<R
      *     ({@link #UNEXPECTED_STATE_EXCEPTIONS}) the WARN line keeps the stack trace.</li>
      *     <li>A server error keeps its WARN line with the stack trace.</li>
      * </ul>
+     * If building the response fails (for instance for an exception without a message outside dev
+     * mode), the original exception is logged as a server error would be and the failure propagates.
      *
      * @param exception the exception a resource threw
      * @return the error response for the caller
      */
     @Override
     public Response toResponse(final RuntimeException exception) {
-        final Response response = ResponseUtil.mapExceptionResponse(exception);
+        final Response response;
+        try {
+            response = ResponseUtil.mapExceptionResponse(exception);
+        } catch (final RuntimeException mappingFailure) {
+            warn(exception);
+            throw mappingFailure;
+        }
         final boolean clientError =
                 response.getStatusInfo().getFamily() == Response.Status.Family.CLIENT_ERROR;
         if (clientError && isExpected(exception)) {
@@ -61,12 +69,24 @@ public class RuntimeExceptionMapper implements javax.ws.rs.ext.ExceptionMapper<R
         } else if (clientError && !causedBy(exception, UNEXPECTED_STATE_EXCEPTIONS)) {
             Logger.warnAndDebug(this.getClass(),
                     "Answered " + response.getStatus() + ": " + exception.getMessage(), exception);
-        } else if (ExceptionUtil.causedBy(exception, ExceptionUtil.LOUD_MOUTH_EXCEPTIONS)) {
+        } else {
+            warn(exception);
+        }
+        return response;
+    }
+
+    /**
+     * Logs the exception at WARN, with the stack trace unless it is one of
+     * {@link ExceptionUtil#LOUD_MOUTH_EXCEPTIONS}.
+     *
+     * @param exception the exception a resource threw
+     */
+    private void warn(final RuntimeException exception) {
+        if (ExceptionUtil.causedBy(exception, ExceptionUtil.LOUD_MOUTH_EXCEPTIONS)) {
             Logger.warn(this.getClass(), exception.getMessage());
         } else {
             Logger.warn(this.getClass(), exception.getMessage(), exception);
         }
-        return response;
     }
 
     /**
