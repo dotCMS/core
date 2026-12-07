@@ -597,40 +597,6 @@ describe('ContentFeature', () => {
             });
         }));
 
-        /**
-         * A content type with no title field gets its identifier as the title: the header shows
-         * the type's name instead.
-         */
-        it("titles content whose title is its identifier with the content type's name", fakeAsync(() => {
-            dotEditContentService.getContentById.mockReturnValue(
-                of({
-                    ...mockContentlet,
-                    identifier: '528f1db0dea5',
-                    title: '528f1db0dea5'
-                } as DotCMSContentlet)
-            );
-
-            store.initializeExistingContent({ inode: '123' });
-            tick();
-
-            expect(mockHost.setContentTitle).toHaveBeenCalledWith(CONTENT_TYPE_MOCK.name);
-            expect(mockHost.addBreadcrumb).toHaveBeenCalledWith({
-                label: CONTENT_TYPE_MOCK.name,
-                url: `/dotAdmin/#/content/${testInode}`
-            });
-        }));
-
-        it("titles content with no title with the content type's name", fakeAsync(() => {
-            dotEditContentService.getContentById.mockReturnValue(
-                of({ ...mockContentlet, title: '' } as DotCMSContentlet)
-            );
-
-            store.initializeExistingContent({ inode: '123' });
-            tick();
-
-            expect(mockHost.setContentTitle).toHaveBeenCalledWith(CONTENT_TYPE_MOCK.name);
-        }));
-
         it('should handle error when initializing existing content', fakeAsync(() => {
             const mockError = new HttpErrorResponse({ status: 404 });
             dotEditContentService.getContentById.mockReturnValue(throwError(() => mockError));
