@@ -1,6 +1,15 @@
-import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    watchState,
+    withHooks,
+    withMethods,
+    withState
+} from '@ngrx/signals';
 import { createServiceFactory, SpectatorService } from '@openng/spectator/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { TestBed } from '@angular/core/testing';
 
 import { DotPaletteViewMode } from '@dotcms/dotcms-models';
 
@@ -93,6 +102,34 @@ describe('withStoredState', () => {
         const store = create();
 
         expect(store.layout()).toBe('list');
+    });
+
+    it('loads every stored field with one state change on init', () => {
+        /** Every state the store goes through, from the moment it exists. */
+        const states: unknown[] = [];
+        const TwoFieldStore = signalStore(
+            withState({
+                layout: 'grid' as DotPaletteViewMode,
+                range: { from: 0 } as Record<string, number>
+            }),
+            // Runs before withStoredState's onInit, so it sees the initial load.
+            withHooks({
+                onInit(store) {
+                    watchState(store, (state) => states.push(state));
+                }
+            }),
+            withStoredState({ layout, range: objectEntries.range })
+        );
+        dotStorage.set(layout, 'list');
+        dotStorage.set(objectEntries.range, { from: 3 });
+
+        TestBed.runInInjectionContext(() => new TwoFieldStore());
+
+        // The first state is the one watchState reports at once; then a single load.
+        expect(states).toEqual([
+            { layout: 'grid', range: { from: 0 } },
+            { layout: 'list', range: { from: 3 } }
+        ]);
     });
 
     it('keeps the initial state when nothing is stored', () => {
