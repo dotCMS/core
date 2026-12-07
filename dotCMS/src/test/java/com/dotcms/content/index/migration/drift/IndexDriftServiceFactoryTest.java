@@ -15,6 +15,7 @@ import com.dotcms.content.index.migration.ContentSlotIndices.SlotPointers;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -30,6 +31,9 @@ import org.junit.jupiter.params.provider.EnumSource;
  * from the Elasticsearch store; the report then refuses with 409 instead of walking either index. Once
  * production reads from OpenSearch, a store with no name for the slot is refused the same way, since
  * production cannot search that slot at all.</p>
+ *
+ * <p>Both store reads are database statements inside the drift transaction, so each one asks the
+ * budget first: once the deadline has passed, no further read starts.</p>
  */
 class IndexDriftServiceFactoryTest {
 
@@ -145,5 +149,46 @@ class IndexDriftServiceFactoryTest {
                     throw new IllegalStateException("db down");
                 }, DriftSlot.WORKING, OS_READS));
         assertEquals(DriftException.Kind.UNAVAILABLE, e.kind());
+    }
+
+    /** The deadline has already passed when the index is resolved: neither store is read. */
+    @Test
+    void deadlineReachedBeforeStart_noStoreRead() {
+        final AtomicInteger reads = new AtomicInteger();
+        assertThrows(DriftDeadlineReached.class, () -> IndexDriftServiceFactory.activeOsIndex(
+                () -> {
+                    reads.incrementAndGet();
+                    return derived(W_NEW, L_NEW);
+                },
+                () -> {
+                    reads.incrementAndGet();
+                    return osStore(W_NEW, L_NEW);
+                },
+                DriftSlot.WORKING, OS_READS, () -> {
+                    throw new DriftDeadlineReached();
+                }));
+        assertEquals(0, reads.get());
+    }
+
+    /**
+     * The Elasticsearch store read used up the deadline: the OpenSearch store read does not start, and
+     * the deadline reaches the walk as itself rather than as an unreadable store.
+     */
+    @Test
+    void deadlineReachedAfterEsStore_osStoreNotRead() {
+        final AtomicInteger budgetAsked = new AtomicInteger();
+        final AtomicInteger osReads = new AtomicInteger();
+        assertThrows(DriftDeadlineReached.class, () -> IndexDriftServiceFactory.activeOsIndex(
+                () -> derived(W_NEW, L_NEW),
+                () -> {
+                    osReads.incrementAndGet();
+                    return osStore(W_NEW, L_NEW);
+                },
+                DriftSlot.WORKING, OS_READS, () -> {
+                    if (budgetAsked.incrementAndGet() > 1) {
+                        throw new DriftDeadlineReached();
+                    }
+                }));
+        assertEquals(0, osReads.get());
     }
 }

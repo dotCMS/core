@@ -51,7 +51,7 @@ public final class IndexDriftServiceFactory {
 
         return new IndexDriftService(
                 MigrationPhase::current,
-                slot -> activeOsIndex(slots, slot),
+                slot -> activeOsIndex(slots, slot, budget::beforeWork),
                 index::exists,
                 () -> fullReindexInProgress(
                         () -> APILocator.getContentletIndexAPI().isInFullReindex(),
@@ -67,12 +67,34 @@ public final class IndexDriftServiceFactory {
     }
 
     /** The slot's OpenSearch index, checked against the OpenSearch store production reads. */
-    private static Optional<String> activeOsIndex(final ContentSlotIndices slots, final DriftSlot slot) {
-        return activeOsIndex(slots.lookup(),
+    private static Optional<String> activeOsIndex(final ContentSlotIndices slots, final DriftSlot slot,
+            final Runnable beforeRead) {
+        return activeOsIndex(slots::lookup,
                 () -> Try.of(() -> APILocator.getVersionedIndicesAPI().loadDefaultVersionedIndices())
                         .getOrElseThrow(e -> new DotRuntimeException(
                                 "Could not load the OpenSearch index store", e)),
-                slot, MigrationPhase.current());
+                slot, MigrationPhase.current(), beforeRead);
+    }
+
+    /**
+     * Reads both stores, asking the budget before each read: the reads are statements inside the drift
+     * transaction, so once the deadline has passed none starts. A deadline reached here propagates as
+     * itself and the walk reports it as such, not as an unreadable store.
+     *
+     * @param lookup     reads the pointers through the shared resolver
+     * @param osStore    reads the OpenSearch store
+     * @param slot       the slot asked for
+     * @param phase      the migration phase
+     * @param beforeRead asks the budget; throws {@link DriftDeadlineReached} once the deadline passed
+     * @return the index to walk, empty when neither store names one
+     */
+    static Optional<String> activeOsIndex(final Supplier<Lookup> lookup,
+            final Supplier<Optional<VersionedIndices>> osStore, final DriftSlot slot,
+            final MigrationPhase phase, final Runnable beforeRead) {
+        beforeRead.run();
+        final Lookup pointers = lookup.get();
+        beforeRead.run();
+        return activeOsIndex(pointers, osStore, slot, phase);
     }
 
     /**
