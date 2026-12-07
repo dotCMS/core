@@ -218,14 +218,42 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
     }
 
     /**
-     * Returns the wrapped request; template code gets this same request, so it cannot reach the
-     * one behind it.
+     * Returns the wrapped request; refused for template code, which cannot reach the one behind
+     * it.
      *
-     * @return the wrapped request, or this one for template code
+     * @return the wrapped request
+     * @throws IllegalStateException for template code's request
      */
     @Override
     public ServletRequest getRequest() {
-        return isForTemplates() ? this : super.getRequest();
+        if (isForTemplates()) {
+            throw new IllegalStateException("The wrapped request is not available here");
+        }
+        return super.getRequest();
+    }
+
+    /**
+     * Returns a request header as an int; for template code, {@code -1} for the headers that
+     * carry a session or a token, as for a header the request does not have.
+     *
+     * @param name the header name
+     * @return the header value, or {@code -1}
+     */
+    @Override
+    public int getIntHeader(final String name) {
+        return isForTemplates() && VelocityCredentials.isHiddenHeader(name) ? -1 : super.getIntHeader(name);
+    }
+
+    /**
+     * Returns a request header as a date; for template code, {@code -1} for the headers that
+     * carry a session or a token, as for a header the request does not have.
+     *
+     * @param name the header name
+     * @return the header value, or {@code -1}
+     */
+    @Override
+    public long getDateHeader(final String name) {
+        return isForTemplates() && VelocityCredentials.isHiddenHeader(name) ? -1L : super.getDateHeader(name);
     }
 
     /**
@@ -269,12 +297,30 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
         }
     }
 
+    /**
+     * Returns the URI being rendered; for template code, without a session id carried as a path
+     * parameter.
+     *
+     * @return the URI
+     */
     @Override
     public String getRequestURI() {
-        if (this.dotCMSUri != null) {
-            return this.dotCMSUri;
-        }
-        return super.getRequestURI();
+        final String uri = this.dotCMSUri != null ? this.dotCMSUri : super.getRequestURI();
+        return isForTemplates() ? VelocityCredentials.withoutSessionIdParameter(uri) : uri;
+    }
+
+    /**
+     * Returns a request attribute; for template code, a request, response, session or Velocity
+     * context stored there comes back in the form template code gets (see
+     * {@link VelocityCredentials#forTemplates(Object)}).
+     *
+     * @param name the attribute name
+     * @return the attribute value, or {@code null}
+     */
+    @Override
+    public Object getAttribute(final String name) {
+        final Object value = super.getAttribute(name);
+        return isForTemplates() ? VelocityCredentials.forTemplates(value) : value;
     }
 
     @Override

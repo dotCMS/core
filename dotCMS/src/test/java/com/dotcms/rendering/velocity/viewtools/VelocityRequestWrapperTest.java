@@ -16,7 +16,12 @@ import org.mockito.junit.MockitoJUnitRunner;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletRequestWrapper;
+import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
+import org.apache.velocity.VelocityContext;
+import org.apache.velocity.context.Context;
+import org.apache.velocity.tools.view.context.ChainedContext;
+import org.apache.velocity.tools.view.context.ViewContext;
 import java.util.Collections;
 import java.util.List;
 
@@ -343,14 +348,47 @@ public class VelocityRequestWrapperTest extends UnitTestBase {
     }
 
     /**
-     * Template code cannot unwrap the request it is given.
+     * Template code cannot unwrap the request it is given; the Java side can.
      */
     @Test
     public void templateRequest_doesNotUnwrap() {
         final HttpServletRequestWrapper template =
                 (HttpServletRequestWrapper) VelocityRequestWrapper.forTemplates(mockRequest);
 
-        assertSame(template, template.getRequest());
+        assertThrows(IllegalStateException.class, template::getRequest);
+        assertSame(mockRequest, VelocityRequestWrapper.wrapVelocityRequest(mockRequest).getRequest());
+    }
+
+    /**
+     * The hidden headers give no value through the typed header methods either.
+     */
+    @Test
+    public void templateRequest_typedHeadersHideTokenHeaders() {
+        lenient().when(mockRequest.getIntHeader(anyString())).thenReturn(42);
+        lenient().when(mockRequest.getDateHeader(anyString())).thenReturn(1000L);
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertEquals(-1, template.getIntHeader("Authorization"));
+        assertEquals(-1L, template.getDateHeader("cookie"));
+        assertEquals(42, template.getIntHeader("Max-Forwards"));
+        assertEquals(1000L, template.getDateHeader("If-Modified-Since"));
+    }
+
+    /**
+     * The session template code gets does not give out the sign-in token attributes, and keeps
+     * the others.
+     */
+    @Test
+    public void templateSession_hidesSignInTokenAttributes() {
+        when(mockRequest.getSession()).thenReturn(mockSession);
+        lenient().when(mockSession.getAttribute(anyString())).thenReturn("token-value");
+        lenient().when(mockSession.getValue(anyString())).thenReturn("token-value");
+        final HttpSession session = VelocityRequestWrapper.forTemplates(mockRequest).getSession();
+
+        assertNull(session.getAttribute(OAuthConstants.SESSION_ACCESS_TOKEN));
+        assertNull(session.getAttribute(OAuthConstants.SESSION_ID_TOKEN));
+        assertNull(session.getValue(OAuthConstants.SESSION_ACCESS_TOKEN));
+        assertEquals("token-value", session.getAttribute("lang"));
     }
 
     /**
@@ -427,5 +465,40 @@ public class VelocityRequestWrapperTest extends UnitTestBase {
 
         assertEquals("Bearer abc", VelocityCredentials.javaSide(template).getHeader("Authorization"));
         assertSame(mockRequest, VelocityCredentials.javaSide(mockRequest));
+    }
+
+    /**
+     * A request, session or Velocity context that Java code stored as a request attribute comes
+     * back to template code in the form template code gets.
+     */
+    @Test
+    public void templateRequest_attributesHoldNoFullRequestOrContext() {
+        final HttpServletRequest stored = mock(HttpServletRequest.class);
+        lenient().when(stored.getHeader("Cookie")).thenReturn("JSESSIONID=abc");
+        final ChainedContext storedContext = new ChainedContext(new VelocityContext(), null, stored,
+                mock(HttpServletResponse.class));
+        when(mockRequest.getAttribute("velocityContext")).thenReturn(storedContext);
+        when(mockRequest.getAttribute("storedRequest")).thenReturn(stored);
+        when(mockRequest.getAttribute("plain")).thenReturn("value");
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        final Object context = template.getAttribute("velocityContext");
+        assertFalse(context instanceof ViewContext);
+        assertNull(((HttpServletRequest) ((Context) context).get(ViewContext.REQUEST)).getHeader("Cookie"));
+        assertNull(((HttpServletRequest) template.getAttribute("storedRequest")).getHeader("Cookie"));
+        assertEquals("value", template.getAttribute("plain"));
+        assertSame(storedContext, VelocityRequestWrapper.wrapVelocityRequest(mockRequest).getAttribute("velocityContext"));
+    }
+
+    /**
+     * The URI template code gets carries no session id path parameter; the Java side keeps it.
+     */
+    @Test
+    public void templateRequest_uriHasNoSessionIdParameter() {
+        when(mockRequest.getRequestURI()).thenReturn("/about-us;jsessionid=ABC123/index");
+
+        assertEquals("/about-us/index", VelocityRequestWrapper.forTemplates(mockRequest).getRequestURI());
+        assertEquals("/about-us;jsessionid=ABC123/index",
+                VelocityRequestWrapper.wrapVelocityRequest(mockRequest).getRequestURI());
     }
 }

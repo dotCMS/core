@@ -3,7 +3,7 @@ package com.dotcms.rendering.velocity.viewtools;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -42,7 +42,7 @@ class VelocityResponseWrapperTest {
         assertEquals(Collections.emptyList(), List.copyOf(template.getHeaders("Set-Cookie")));
         assertEquals(List.of("value"), List.copyOf(template.getHeaders("Content-Type")));
         assertEquals(List.of("Content-Type"), List.copyOf(template.getHeaderNames()));
-        assertSame(template, ((HttpServletResponseWrapper) template).getResponse());
+        assertThrows(IllegalStateException.class, ((HttpServletResponseWrapper) template)::getResponse);
     }
 
     /**

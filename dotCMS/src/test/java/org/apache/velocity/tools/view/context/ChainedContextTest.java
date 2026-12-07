@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.UnitTestBase;
+import com.dotcms.auth.providers.oauth.OAuthConstants;
 import com.dotcms.rendering.velocity.viewtools.VelocityRequestWrapper;
 import com.dotcms.rendering.velocity.viewtools.VelocitySessionWrapper;
 import javax.servlet.ServletContext;
@@ -151,5 +152,41 @@ public class ChainedContextTest extends UnitTestBase {
         assertNull(((HttpServletRequest) templateContext.get(ViewContext.REQUEST)).getHeader("Cookie"));
         assertEquals("hello", templateContext.remove("greeting"));
         assertFalse(context.containsKey("greeting"));
+    }
+
+    /**
+     * A name template code resolves through the request attributes gives a stored context in the
+     * form template code gets, never the full one.
+     */
+    @Test
+    public void attributeLookup_givesStoredContextInTemplateForm() {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getHeader("Cookie")).thenReturn("JSESSIONID=abc");
+        final ChainedContext stored = newContext(request, mock(HttpServletResponse.class));
+        when(request.getAttribute("storedContext")).thenReturn(stored);
+        final ChainedContext context = newContext(request, mock(HttpServletResponse.class));
+
+        final Object found = context.internalGet("storedContext");
+
+        assertFalse(found instanceof ViewContext);
+        assertNull(((HttpServletRequest) ((Context) found).get(ViewContext.REQUEST)).getHeader("Cookie"));
+    }
+
+    /**
+     * A sign-in token attribute of the session is not given out when template code resolves its
+     * name.
+     */
+    @Test
+    public void attributeLookup_hidesSignInTokenAttributes() {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        final HttpSession session = mock(HttpSession.class);
+        when(request.getSession(false)).thenReturn(session);
+        when(request.getSession()).thenReturn(session);
+        when(session.getAttribute(OAuthConstants.SESSION_ACCESS_TOKEN)).thenReturn("token-value");
+        when(session.getAttribute("visitorLanguage")).thenReturn("en");
+        final ChainedContext context = newContext(request, mock(HttpServletResponse.class));
+
+        assertNull(context.internalGet(OAuthConstants.SESSION_ACCESS_TOKEN));
+        assertEquals("en", context.internalGet("visitorLanguage"));
     }
 }

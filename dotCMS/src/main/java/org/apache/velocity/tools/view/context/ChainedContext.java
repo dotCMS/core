@@ -26,6 +26,7 @@ import javax.servlet.ServletContext;
 import org.apache.velocity.VelocityContext;
 import org.apache.velocity.app.VelocityEngine;
 import org.apache.velocity.context.Context;
+import com.dotcms.rendering.velocity.viewtools.VelocityCredentials;
 import com.dotcms.rendering.velocity.viewtools.VelocityRequestWrapper;
 import com.dotcms.rendering.velocity.viewtools.VelocityResponseWrapper;
 
@@ -231,8 +232,10 @@ public class ChainedContext extends VelocityContext implements ViewContext
             return o;
         }
 
-        /* if not found, wander down the scopes... */
-        return getAttribute(key);
+        /* if not found, wander down the scopes; a request, response, session or context
+         * found there is handed over in the form template code gets */
+        return VelocityCredentials.isHiddenSessionAttribute(key) ? null
+                : VelocityCredentials.forTemplates(getAttribute(key));
     }
 
 

@@ -9,7 +9,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.servlet.http.Cookie;
+import java.util.regex.Pattern;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
+import org.apache.velocity.tools.view.context.ChainedContext;
 
 /**
  * Names of the request headers and cookies that carry a user's session or token, which the
@@ -30,6 +34,15 @@ public final class VelocityCredentials {
                     CookieKeys.ID, CookieKeys.LOGIN, CookieKeys.PASSWORD)
             .map(name -> name.toLowerCase(Locale.ROOT))
             .collect(Collectors.toSet()));
+
+    /** Session attributes that hold a user's sign-in tokens or the values that protect the sign-in. */
+    private static final Set<String> HIDDEN_SESSION_ATTRIBUTES = Set.of(OAuthConstants.SESSION_ACCESS_TOKEN,
+            OAuthConstants.SESSION_ID_TOKEN, OAuthConstants.SESSION_STATE, OAuthConstants.SESSION_NONCE,
+            OAuthConstants.SESSION_CODE_VERIFIER);
+
+    /** A session id carried as a path parameter of a URI, as URL rewriting adds it. */
+    private static final Pattern SESSION_ID_PATH_PARAMETER = Pattern.compile(";jsessionid=[^;/?#]*",
+            Pattern.CASE_INSENSITIVE);
 
     /** Response header that sets a session or token cookie, in lower case. */
     static final String SET_COOKIE = "set-cookie";
@@ -87,5 +100,53 @@ public final class VelocityCredentials {
             return ((VelocityRequestWrapper) request).javaSideRequest();
         }
         return request;
+    }
+
+    /**
+     * Tells whether a session attribute holds a user's sign-in tokens, or a value that protects
+     * the sign-in, which template code does not get.
+     *
+     * @param name the attribute name; {@code null} is never hidden
+     * @return {@code true} for those attributes
+     */
+    public static boolean isHiddenSessionAttribute(final String name) {
+        return name != null && HIDDEN_SESSION_ATTRIBUTES.contains(name);
+    }
+
+    /**
+     * Removes a session id carried as a path parameter ({@code ;jsessionid=...}) from a URI.
+     *
+     * @param uri the URI, possibly {@code null}
+     * @return the URI without that parameter, or {@code null}
+     */
+    static String withoutSessionIdParameter(final String uri) {
+        return uri == null ? null : SESSION_ID_PATH_PARAMETER.matcher(uri).replaceAll("");
+    }
+
+    /**
+     * Returns the form of a value that template code may hold: a Velocity context as
+     * {@link ChainedContext#templateContext()}, a request, response or session as the ones
+     * template code gets, and any other value as it is. Used for values template code reaches
+     * by name, such as request and session attributes, which Java code may have set to one of
+     * those objects.
+     *
+     * @param value the value, possibly {@code null}
+     * @return the value as template code may hold it
+     */
+    public static Object forTemplates(final Object value) {
+        if (value instanceof ChainedContext) {
+            return ((ChainedContext) value).templateContext();
+        }
+        if (value instanceof HttpServletRequest) {
+            return VelocityRequestWrapper.forTemplates((HttpServletRequest) value);
+        }
+        if (value instanceof HttpServletResponse) {
+            return VelocityResponseWrapper.forTemplates((HttpServletResponse) value);
+        }
+        if (value instanceof HttpSession && !(value instanceof VelocitySessionWrapper
+                && ((VelocitySessionWrapper) value).hidesId())) {
+            return new VelocitySessionWrapper((HttpSession) value, null, true);
+        }
+        return value;
     }
 }

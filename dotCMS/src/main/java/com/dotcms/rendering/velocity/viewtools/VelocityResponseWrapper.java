@@ -116,12 +116,13 @@ public class VelocityResponseWrapper extends HttpServletResponseWrapper {
     }
 
     /**
-     * Returns this same response, so that template code cannot reach the one behind it.
+     * Refused: template code cannot reach the response behind this one.
      *
-     * @return this response
+     * @return never
+     * @throws IllegalStateException always
      */
     @Override
     public ServletResponse getResponse() {
-        return this;
+        throw new IllegalStateException("The wrapped response is not available here");
     }
 }

@@ -84,8 +84,30 @@ public class VelocitySessionWrapper implements HttpSession {
         return null != request ? request.getRequestURI() : null;
     }
 
+    /**
+     * Tells whether this is the session handed to template code, whose id is not given out.
+     *
+     * @return {@code true} for template code's session
+     */
+    boolean hidesId() {
+        return hideId;
+    }
+
+    /**
+     * Returns a session attribute; for template code, the sign-in token attributes are not given
+     * out (see {@link VelocityCredentials#isHiddenSessionAttribute(String)}), and a request,
+     * response, session or Velocity context stored there comes back in the form template code
+     * gets.
+     *
+     * @param arg0 the attribute name
+     * @return the attribute value, or {@code null}
+     */
     @Override
     public Object getAttribute(final String arg0) {
+        if (hideId) {
+            return VelocityCredentials.isHiddenSessionAttribute(arg0) ? null
+                    : VelocityCredentials.forTemplates(session.getAttribute(arg0));
+        }
         return session.getAttribute(arg0);
     }
 
@@ -130,9 +152,15 @@ public class VelocitySessionWrapper implements HttpSession {
         return null;
     }
 
+    /**
+     * Returns a session value; see {@link #getAttribute(String)}.
+     *
+     * @param arg0 the value name
+     * @return the value, or {@code null}
+     */
     @Override
     public Object getValue(final String arg0) {
-        return session.getValue(arg0);
+        return hideId ? getAttribute(arg0) : session.getValue(arg0);
     }
 
     @Override
