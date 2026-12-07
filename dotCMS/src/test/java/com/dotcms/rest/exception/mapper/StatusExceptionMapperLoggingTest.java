@@ -6,12 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dotcms.rest.exception.BadRequestException;
+import com.dotcms.rest.exception.ForbiddenException;
+import com.dotcms.rest.exception.HttpStatusCodeException;
+import com.dotcms.rest.exception.InternalServerException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.rest.exception.ServiceUnavailableException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Response;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -34,50 +38,77 @@ class StatusExceptionMapperLoggingTest {
     /**
      * Given a resource that throws a 404 of its own,
      * When the mapper answers it,
-     * Then it returns that response and logs only at DEBUG, with the exception.
+     * Then it returns that response and logs only at DEBUG, with the exception, both when the
+     * exception is created and when it is mapped.
      */
     @Test
     void httpStatusCodeMapper_whenNotFound_logsAtDebugOnly() {
-        final NotFoundException exception = new NotFoundException("no rule with id abc");
+        final Captured captured = captureHttpStatus(NotFoundException.class,
+                () -> new NotFoundException("no rule with id abc"));
 
-        final Captured captured = capture(HttpStatusCodeExceptionMapper.class,
-                () -> new HttpStatusCodeExceptionMapper().toResponse(exception));
+        captured.assertReturnsTheExceptionsResponse();
+        captured.assertDebugOnly(captured.exception);
+    }
 
-        assertSame(exception.getResponse(), captured.response);
-        captured.assertDebugOnly(exception);
+    /**
+     * Given a resource that refuses an action with a 403 of its own,
+     * When the exception is created and the mapper answers it,
+     * Then nothing is logged at WARN or above with a stack trace, by the exception's class or by
+     * the mapper.
+     */
+    @Test
+    void httpStatusCodeMapper_whenForbidden_logsNoStackTraceAtWarn() {
+        final Captured captured = captureHttpStatus(ForbiddenException.class,
+                () -> new ForbiddenException("user may not run this action"));
+
+        captured.assertReturnsTheExceptionsResponse();
+        captured.assertDebugOnly(captured.exception);
     }
 
     /**
      * Given a resource that refuses its input with a 400 of its own,
-     * When the mapper answers it,
+     * When the exception is created and the mapper answers it,
      * Then it returns that response and logs one WARN line without the stack trace.
      */
     @Test
     void httpStatusCodeMapper_whenBadRequest_logsWarnWithoutStackTrace() {
-        final BadRequestException exception = new BadRequestException("bad rule parameter");
+        final Captured captured = captureHttpStatus(BadRequestException.class,
+                () -> new BadRequestException("bad rule parameter"));
 
-        final Captured captured = capture(HttpStatusCodeExceptionMapper.class,
-                () -> new HttpStatusCodeExceptionMapper().toResponse(exception));
-
-        assertSame(exception.getResponse(), captured.response);
+        captured.assertReturnsTheExceptionsResponse();
         captured.assertWarnWithoutStackTrace();
     }
 
     /**
      * Given a resource that fails with a 503 of its own,
-     * When the mapper answers it,
-     * Then it returns that response and keeps its WARN line with the stack trace.
+     * When the exception is created and the mapper answers it,
+     * Then it returns that response and the mapper logs one WARN line with the stack trace.
      */
     @Test
     void httpStatusCodeMapper_whenServerError_logsWarnWithStackTrace() {
-        final ServiceUnavailableException exception =
-                new ServiceUnavailableException("rule engine unavailable");
+        final Captured captured = captureHttpStatus(ServiceUnavailableException.class,
+                () -> new ServiceUnavailableException("rule engine unavailable"));
 
-        final Captured captured = capture(HttpStatusCodeExceptionMapper.class,
-                () -> new HttpStatusCodeExceptionMapper().toResponse(exception));
+        captured.assertReturnsTheExceptionsResponse();
+        captured.assertWarnWithStackTrace(captured.exception);
+        captured.assertLoggedBy(HttpStatusCodeExceptionMapper.class);
+    }
 
-        assertSame(exception.getResponse(), captured.response);
-        captured.assertWarnWithStackTrace(exception);
+    /**
+     * Given an {@link InternalServerException}, which means a server failure although it answers
+     * 400,
+     * When the exception is created and the mapper answers it,
+     * Then the mapper logs exactly one WARN line with the stack trace, as for a server error.
+     */
+    @Test
+    void httpStatusCodeMapper_whenInternalServerException_logsWarnWithStackTrace() {
+        final Captured captured = captureHttpStatus(InternalServerException.class,
+                () -> new InternalServerException(new java.io.IOException("rule data unreadable"),
+                        "Could not create ReST Rule from Server, Rule id '%s'", "abc"));
+
+        captured.assertReturnsTheExceptionsResponse();
+        captured.assertWarnWithStackTrace(captured.exception);
+        captured.assertLoggedBy(HttpStatusCodeExceptionMapper.class);
     }
 
     /**
@@ -155,18 +186,47 @@ class StatusExceptionMapperLoggingTest {
     }
 
     private static Captured capture(final Class<?> mapperClass, final Supplier<Response> call) {
-        final Logger logger = (Logger) LogManager.getLogger(mapperClass);
-        final Level previousLevel = logger.getLevel();
+        return capture(call, null, mapperClass);
+    }
+
+    /**
+     * Creates the exception and maps it while capturing both the mapper's logger and the logger of
+     * the exception's class, since an exception could log when it is created.
+     */
+    private static <E extends HttpStatusCodeException> Captured captureHttpStatus(
+            final Class<E> exceptionClass, final Supplier<E> create) {
+        final List<HttpStatusCodeException> created = new ArrayList<>();
+        final Captured captured = capture(() -> {
+            final E exception = create.get();
+            created.add(exception);
+            return new HttpStatusCodeExceptionMapper().toResponse(exception);
+        }, created, HttpStatusCodeExceptionMapper.class, exceptionClass);
+        return captured;
+    }
+
+    private static Captured capture(final Supplier<Response> call,
+            final List<? extends Throwable> created, final Class<?>... loggerClasses) {
+        final List<Logger> loggers = new ArrayList<>();
+        final List<Level> previousLevels = new ArrayList<>();
         final CapturingAppender appender = new CapturingAppender();
         appender.start();
-        logger.addAppender(appender);
-        logger.setLevel(Level.DEBUG);
+        for (final Class<?> loggerClass : loggerClasses) {
+            final Logger logger = (Logger) LogManager.getLogger(loggerClass);
+            loggers.add(logger);
+            previousLevels.add(logger.getLevel());
+            logger.addAppender(appender);
+        }
+        // only after every appender is added: adding one resets the levels set on the others
+        loggers.forEach(logger -> logger.setLevel(Level.DEBUG));
         try {
             final Response response = call.get();
-            return new Captured(response, appender.events());
+            return new Captured(response, appender.events(),
+                    created == null || created.isEmpty() ? null : created.get(0));
         } finally {
-            logger.removeAppender(appender);
-            logger.setLevel(previousLevel);
+            for (int i = 0; i < loggers.size(); i++) {
+                loggers.get(i).removeAppender(appender);
+                loggers.get(i).setLevel(previousLevels.get(i));
+            }
             appender.stop();
         }
     }
@@ -175,10 +235,14 @@ class StatusExceptionMapperLoggingTest {
 
         private final Response response;
         private final List<LogEvent> events;
+        /** The exception created inside the capture, when the test created one there. */
+        private final Throwable exception;
 
-        private Captured(final Response response, final List<LogEvent> events) {
+        private Captured(final Response response, final List<LogEvent> events,
+                final Throwable exception) {
             this.response = response;
             this.events = events;
+            this.exception = exception;
         }
 
         private List<LogEvent> atLeast(final Level level) {
@@ -200,6 +264,16 @@ class StatusExceptionMapperLoggingTest {
                     && event.getThrown() == null), "WARN only, without the stack trace");
             assertTrue(events.stream().anyMatch(event -> event.getLevel() == Level.DEBUG
                     && event.getThrown() != null), "the stack trace at DEBUG");
+        }
+
+        private void assertReturnsTheExceptionsResponse() {
+            assertSame(((WebApplicationException) exception).getResponse(), response);
+        }
+
+        private void assertLoggedBy(final Class<?> loggerClass) {
+            assertTrue(atLeast(Level.WARN).stream()
+                            .allMatch(event -> loggerClass.getName().equals(event.getLoggerName())),
+                    () -> "WARN lines logged by " + loggerClass.getSimpleName());
         }
 
         private void assertWarnWithStackTrace(final Throwable exception) {
