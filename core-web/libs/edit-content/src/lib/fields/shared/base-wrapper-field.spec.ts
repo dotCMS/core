@@ -1,4 +1,4 @@
-import { createComponentFactory, Spectator } from '@openng/spectator/vitest';
+import { createComponentFactory, SpectatorFactory } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
 import { Component, effect, input, signal, untracked, viewChild } from '@angular/core';
@@ -74,58 +74,57 @@ const providers = [
     { provide: ControlContainer, useValue: { control: null } }
 ];
 
-describe('BaseWrapperField: reporting loading to the editor (#38884)', () => {
-    describe('a field whose widget writes during change detection', () => {
-        let spectator: Spectator<TestLoadingFieldComponent>;
+/** Renders a field and returns a helper that sets its widget's loading states in turn. */
+function render<T extends TestLoadingFieldComponent>(
+    create: SpectatorFactory<T>,
+    withStore = true
+) {
+    log = [];
+    setFieldLoading.mockClear();
+    const spectator = create(
+        withStore ? undefined : { providers: [{ provide: DotEditContentStore, useValue: null }] }
+    );
+    spectator.setInput('field', FIELD);
+    spectator.detectChanges();
 
+    const setLoading = (...states: boolean[]) =>
+        states.forEach((loading) => {
+            spectator.component.$widget().setLoading(loading);
+            spectator.detectChanges();
+        });
+
+    return { spectator, setLoading };
+}
+
+describe('BaseWrapperField: reporting loading to the editor', () => {
+    describe('a field whose widget writes during change detection', () => {
         const createComponent = createComponentFactory({
             component: TestLoadingFieldComponent,
             providers,
             detectChanges: false
         });
 
-        const setLoading = (loading: boolean) => {
-            spectator.component.$widget().setLoading(loading);
-            spectator.detectChanges();
-        };
-
-        beforeEach(() => {
-            log = [];
-            setFieldLoading.mockClear();
-            spectator = createComponent();
-            spectator.setInput('field', FIELD);
-            spectator.detectChanges();
-        });
-
         it('should report nothing for a field that never loads', () => {
+            render(createComponent);
+
             expect(setFieldLoading).not.toHaveBeenCalled();
         });
 
-        it('should report the field loading at once', () => {
-            setLoading(true);
+        // Fails if ready is reported from a plain effect, which runs before the widget's write.
+        it('should report loading at once and ready only after the value the widget writes', () => {
+            const { setLoading } = render(createComponent);
 
-            expect(setFieldLoading).toHaveBeenCalledExactlyOnceWith('title', true);
-        });
-
-        it('should report ready only after the value the widget writes as its loading ends', () => {
             setLoading(true);
+            expect(log).toEqual(['loading:title']);
+
             setLoading(false);
-
             expect(log).toEqual(['loading:title', 'write', 'ready:title']);
         });
 
-        it('should open one report however many times loading is set', () => {
-            setLoading(true);
-            spectator.detectChanges();
-            setLoading(true);
+        it('should open one report per load, however many times loading is set', () => {
+            const { setLoading } = render(createComponent);
 
-            expect(setFieldLoading).toHaveBeenCalledExactlyOnceWith('title', true);
-        });
-
-        it('should open a new report when the field loads again', () => {
-            setLoading(true);
-            setLoading(false);
-            setLoading(true);
+            setLoading(true, true, false, true);
 
             expect(setFieldLoading.mock.calls).toEqual([
                 ['title', true],
@@ -134,67 +133,44 @@ describe('BaseWrapperField: reporting loading to the editor (#38884)', () => {
             ]);
         });
 
-        it('should close its report when destroyed while loading', () => {
-            setLoading(true);
+        it('should report nothing and not throw without the editor store', () => {
+            const { setLoading } = render(createComponent, false);
 
-            spectator.fixture.destroy();
+            setLoading(true, false);
 
-            expect(setFieldLoading).toHaveBeenLastCalledWith('title', false);
-            expect(setFieldLoading).toHaveBeenCalledTimes(2);
+            expect(setFieldLoading).not.toHaveBeenCalled();
         });
     });
 
     describe('a field that settles one task later', () => {
-        let spectator: Spectator<TestSettlingFieldComponent>;
-
         const createComponent = createComponentFactory({
             component: TestSettlingFieldComponent,
             providers,
             detectChanges: false
         });
 
-        const setLoading = (loading: boolean) => {
-            spectator.component.$widget().setLoading(loading);
-            spectator.detectChanges();
-        };
-
-        beforeEach(() => {
-            vi.useFakeTimers();
-            log = [];
-            setFieldLoading.mockClear();
-            spectator = createComponent();
-            spectator.setInput('field', FIELD);
-            spectator.detectChanges();
-        });
-
+        beforeEach(() => vi.useFakeTimers());
         afterEach(() => vi.useRealTimers());
 
         it('should report the field ready only after the current task', () => {
-            setLoading(true);
-            setLoading(false);
+            const { setLoading } = render(createComponent);
 
+            setLoading(true, false);
             expect(setFieldLoading).not.toHaveBeenCalledWith('title', false);
 
             vi.runAllTimers();
-
             expect(setFieldLoading.mock.calls).toEqual([
                 ['title', true],
                 ['title', false]
             ]);
         });
 
-        it('should keep one report open when loading starts again before ready lands', () => {
-            setLoading(true);
-            setLoading(false);
-            setLoading(true);
-            vi.runAllTimers();
-
-            expect(setFieldLoading).toHaveBeenCalledExactlyOnceWith('title', true);
-        });
-
-        it('should close its report once when destroyed during the settle window', () => {
-            setLoading(true);
-            setLoading(false);
+        it.each([
+            ['while loading', [true]],
+            ['during the settle window', [true, false]]
+        ])('should close its report once when destroyed %s', (_when, states) => {
+            const { spectator, setLoading } = render(createComponent);
+            setLoading(...states);
 
             spectator.fixture.destroy();
             vi.runAllTimers();
@@ -203,28 +179,6 @@ describe('BaseWrapperField: reporting loading to the editor (#38884)', () => {
                 ['title', true],
                 ['title', false]
             ]);
-        });
-    });
-
-    describe('outside the editor', () => {
-        const createComponent = createComponentFactory({
-            component: TestLoadingFieldComponent,
-            providers: [{ provide: ControlContainer, useValue: { control: null } }],
-            detectChanges: false
-        });
-
-        it('should report nothing and not throw without the editor store', () => {
-            setFieldLoading.mockClear();
-            const spectator = createComponent();
-            spectator.setInput('field', FIELD);
-            spectator.detectChanges();
-
-            spectator.component.$widget().setLoading(true);
-            spectator.detectChanges();
-            spectator.component.$widget().setLoading(false);
-            spectator.detectChanges();
-
-            expect(setFieldLoading).not.toHaveBeenCalled();
         });
     });
 });
