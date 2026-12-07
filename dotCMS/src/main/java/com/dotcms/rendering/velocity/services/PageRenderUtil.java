@@ -554,7 +554,12 @@ public class PageRenderUtil implements Serializable {
     }
 
     /**
-     * Sets the Widget Pre-Execute code for the specified Contentlet.
+     * Adds the Widget Pre-Execute code of the specified Contentlet's content type to the page. The code is stored on
+     * the content type, like the widget's own code, so the page includes it with a {@code #parse} of the field's
+     * resource, as it does a container or a template: it runs as stored code does, with nothing editable, although the
+     * live, preview and edit handlers merge the page itself with no scope open, and the variables and macros it
+     * defines stay visible to the rest of the page. The rest of the page's code, such as a theme's
+     * {@code template.vtl}, keeps the scope it had.
      *
      * @param contentlet The {@link Contentlet} object.
      */
@@ -566,7 +571,9 @@ public class PageRenderUtil implements Serializable {
             final com.dotcms.contenttype.model.field.Field field = type.fieldMap().get("widgetPreexecute");
             if (field != null && UtilMethods.isSet(field.values())) {
 
-                widgetPreExecute.append(field.values());
+                widgetPreExecute.append("#parse(\"")
+                        .append(new VelocityResourceKey(field, Optional.empty(), mode).path)
+                        .append("\")");
             }
         }
     }
