@@ -396,8 +396,8 @@ public class WorkflowResource {
 
             return Response.ok(new ResponseEntityView<>(schemes)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),"Exception on findSchemes exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on findSchemes exception message: " + e.getMessage(), e);
         }
     } // findSchemes.
 
@@ -436,8 +436,8 @@ public class WorkflowResource {
             final List<WorkFlowActionlet> actionlets = this.workflowAPI.findActionlets();
             return Response.ok(new ResponseEntityView<>(actionlets)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),"Exception on findActionlets exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on findActionlets exception message: " + e.getMessage(), e);
         }
     } // findActionlets.
 
@@ -522,8 +522,8 @@ public class WorkflowResource {
             final List<WorkflowActionClass> actionClasses = this.workflowAPI.findActionClasses(action);
             return Response.ok(new ResponseEntityView<>(actionClasses)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),"Exception on findActionletsByAction exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on findActionletsByAction exception message: " + e.getMessage(), e);
         }
     } // findActionletsByAction.
 
@@ -580,10 +580,9 @@ public class WorkflowResource {
                     .build(); // 200
         } catch (Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findAllSchemesAndSchemesByContentType exception message: " + e
                             .getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
 
         }
     } // findAllSchemesAndSchemesByContentType.
@@ -714,9 +713,8 @@ public class WorkflowResource {
 
         } catch (Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findAllSchemesByContentTypeList: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
 
         }
     } // findAllSchemesByContentTypeList.
@@ -763,8 +761,8 @@ public class WorkflowResource {
             final List<WorkflowStep> steps = this.workflowHelper.findSteps(schemeId);
             return Response.ok(new ResponseEntityView<>(steps)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),"Exception on findStepsByScheme exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on findStepsByScheme exception message: " + e.getMessage(), e);
 
         }
     } // findSteps.
@@ -844,10 +842,10 @@ public class WorkflowResource {
             return Response.ok(new ResponseEntityView<>(actions.stream()
                     .map(this::toWorkflowActionView).collect(Collectors.toList()))).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), String.format("An error occurred when finding available" +
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("An error occurred when finding available" +
                             " Workflow Actions for Contentlet Inode '%s' in mode '%s': %s", inode, renderMode,
                     ExceptionUtil.getErrorMessage(e)), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findAvailableActions.
 
@@ -993,10 +991,9 @@ public class WorkflowResource {
                     (this.workflowHelper.findBulkActions(initDataObject.getUser(), bulkActionForm)))
                     .build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on getBulkActions, bulkActionForm: " + bulkActionForm +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // getBulkActions.
 
@@ -1073,8 +1070,8 @@ public class WorkflowResource {
             }, asyncResponse);
 
         } catch (Exception e) {
-            Logger.error(this.getClass(), "Exception attempting to fire bulk actions by : " +fireBulkActionsForm + ", exception message: " + e.getMessage(), e);
-            asyncResponse.resume(ResponseUtil.mapExceptionResponse(e));
+            asyncResponse.resume(ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception attempting to fire bulk actions by : " +fireBulkActionsForm + ", exception message: " + e.getMessage(), e));
         }
     }
 
@@ -1228,10 +1225,9 @@ public class WorkflowResource {
             final WorkflowAction action = this.workflowHelper.findAction(actionId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(this.toWorkflowActionView(action))).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findAction, actionId: " + actionId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
     } // findAction.
@@ -1282,10 +1278,9 @@ public class WorkflowResource {
             final String evaluated = workflowHelper.evaluateActionCondition(actionId, initDataObject.getUser(), request, response);
             return Response.ok(new ResponseEntityView<>(evaluated)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on evaluateActionCondition, actionId: " + actionId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findAction.
 
@@ -1338,10 +1333,9 @@ public class WorkflowResource {
             final WorkflowAction action = this.workflowHelper.findAction(actionId, stepId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(action)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findAction, actionId: " + actionId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findActionByStep.
 
@@ -1390,10 +1384,9 @@ public class WorkflowResource {
             final List<WorkflowAction> actions = this.workflowHelper.findActions(stepId, user);
             return Response.ok(new ResponseEntityView<>(actions)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findActionsByStep, stepId: " + stepId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findActionByStep.
 
@@ -1439,10 +1432,9 @@ public class WorkflowResource {
             final List<WorkflowAction> actions = this.workflowHelper.findActionsByScheme(schemeId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(actions)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findActionsByScheme, schemeId: " + schemeId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findActionsByScheme.
 
@@ -1519,10 +1511,9 @@ public class WorkflowResource {
                             workflowSchemesForm.getSchemes(), systemAction, initDataObject.getUser())))
                     .build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findActionsBySchemesAndSystemAction, schemes: " + workflowSchemesForm.getSchemes() +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findSystemActionsByScheme.
 
@@ -1570,10 +1561,9 @@ public class WorkflowResource {
                     this.workflowAPI.findSystemActionsByScheme(this.workflowAPI.findScheme(schemeId), initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(systemActions)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findSystemActionsByScheme, schemeId: " + schemeId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findSystemActionsByScheme.
 
@@ -1629,10 +1619,9 @@ public class WorkflowResource {
                     this.workflowHelper.findSystemActionsByContentType(contentType, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(systemActions)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findSystemActionsByContentType, content type: " + contentTypeVarOrId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findSystemActionsByScheme.
 
@@ -1682,10 +1671,9 @@ public class WorkflowResource {
                     this.workflowAPI.findSystemActionsByWorkflowAction(workflowAction, user);
             return Response.ok(new ResponseEntityView<>(systemActions)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on getSystemActionsReferredByWorkflowAction, workflowActionId: " + workflowActionId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // getSystemActionsReferredByWorkflowAction.
 
@@ -1763,10 +1751,9 @@ public class WorkflowResource {
                     .build(); // 200
         }  catch (final Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on save, workflowActionForm: " + workflowSystemActionForm +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // saveSystemAction
 
@@ -1826,10 +1813,9 @@ public class WorkflowResource {
                     .build(); // 200
         }  catch (final Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on delete System Action, identifier: " + identifier +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // saveSystemAction
 
@@ -1922,10 +1908,9 @@ public class WorkflowResource {
 
         }  catch (final Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on save, workflowActionForm: " + workflowActionForm +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
     } // save
@@ -2067,10 +2052,9 @@ public class WorkflowResource {
             final WorkflowAction workflowAction = this.workflowHelper.updateAction(actionId, workflowActionForm, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(workflowAction)).build(); // 200
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on updateAction, actionId: " +actionId+", workflowActionForm: " + workflowActionForm +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
     } // deleteAction
@@ -2169,10 +2153,9 @@ public class WorkflowResource {
                     .actionId(workflowActionStepForm.getActionId()).build(), initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on saveActionToStep, stepId: "+stepId+", saveActionToStep: " + workflowActionStepForm +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // saveActionToStep
 
@@ -2275,10 +2258,9 @@ public class WorkflowResource {
                     , initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on saveActionletToAction, actionId: "+actionId+", saveActionletToAction: " + workflowActionletActionForm +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // saveActionletToAction
 
@@ -2323,10 +2305,9 @@ public class WorkflowResource {
             Logger.debug(this, () -> "Deleting the step: " + stepId);
             ResponseUtil.handleAsyncResponse(this.workflowHelper.deleteStep(stepId, initDataObject.getUser()), asyncResponse);
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            asyncResponse.resume(ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on deleteStep, stepId: " + stepId +
-                            ", exception message: " + e.getMessage(), e);
-            asyncResponse.resume(ResponseUtil.mapExceptionResponse(e));
+                            ", exception message: " + e.getMessage(), e));
         }
     } // deleteStep
 
@@ -2378,10 +2359,9 @@ public class WorkflowResource {
             this.workflowHelper.deleteAction(actionId, stepId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on deleteAction, actionId: "+actionId+", stepId: " + stepId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
     } // deleteAction
@@ -2428,10 +2408,9 @@ public class WorkflowResource {
             this.workflowHelper.deleteAction(actionId, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on deleteAction, action: " + actionId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
     } // deleteAction
@@ -2490,10 +2469,9 @@ public class WorkflowResource {
             this.workflowAPI.deleteActionClass(actionClass, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on deleteActionlet, actionletId: " + actionletId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
     } // deleteAction
@@ -2548,10 +2526,9 @@ public class WorkflowResource {
             this.workflowHelper.reorderStep(stepId, order, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "WorkflowPortletAccessException on reorderStep, stepId: " + stepId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // reorderStep
 
@@ -2619,10 +2596,9 @@ public class WorkflowResource {
             final WorkflowStep step = this.workflowHelper.updateStep(stepId, stepForm, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(step)).build();
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "WorkflowPortletAccessException on updateStep, stepId: " + stepId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // updateStep
 
@@ -2685,10 +2661,9 @@ public class WorkflowResource {
             final WorkflowStep step = this.workflowHelper.addStep(newStepForm, initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(step)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on addStep, schemeId: " + schemeId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -2731,10 +2706,9 @@ public class WorkflowResource {
             final WorkflowStep step = this.workflowHelper.findStepById(stepId);
             return Response.ok(new ResponseEntityView<>(step)).build();
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findStepById, stepId: " + stepId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -2875,11 +2849,9 @@ public class WorkflowResource {
             return fireAction(request, fireActionForm, initDataObject.getUser(), contentlet, actionId, Optional.empty());
         } catch (Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on firing, workflow action: " + actionId +
                             ", inode: " + inode, e);
-
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -3054,11 +3026,9 @@ public class WorkflowResource {
 
             return fireAction(request, fireActionForm, initDataObject.getUser(), contentlet, actionId, Optional.empty());
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on firing, workflow action: " + actionId +
                             ", inode: " + inode, e);
-
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -3604,11 +3574,9 @@ public class WorkflowResource {
             }
         } catch (Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on firing, systemAction: " + systemAction +
                             ", inode: " + inode, e);
-
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // fireAction.
 
@@ -4541,11 +4509,9 @@ public class WorkflowResource {
             return fireAction(request, fireActionForm, initDataObject.getUser(), contentlet, actionId, Optional.empty());
         } catch (Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on firing, workflow action: " + actionId +
                             ", inode: " + inode, e);
-
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // fire.
 
@@ -4725,11 +4691,9 @@ public class WorkflowResource {
             }
         } catch (Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on firing, systemAction: " + systemAction +
                             ", inode: " + inode, e);
-
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // fire.
 
@@ -5389,10 +5353,9 @@ public class WorkflowResource {
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on reorderAction, workflowReorderActionStepForm: " + workflowReorderActionStepForm +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // reorderAction
 
@@ -5468,9 +5431,8 @@ public class WorkflowResource {
             response     = Response.ok(new ResponseEntityView<>("OK")).build(); // 200
         } catch (Exception e){
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on importScheme, Error importing schemes", e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
         return response;
@@ -5678,9 +5640,8 @@ public class WorkflowResource {
                     Map.of("workflowObject", new WorkflowSchemeImportExportObjectView(VERSION, exportObject),
                             "permissions", permissions))).build(); // 200
         } catch (Exception e){
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on exportScheme, Error exporting the schemes", e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
         return response;
@@ -5764,9 +5725,8 @@ public class WorkflowResource {
                             initDataObject.getUser(), workflowName))
             ).build(); // 200
         } catch (Exception e){
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on exportScheme, Error exporting the schemes", e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
 
         return response;
@@ -5863,10 +5823,9 @@ public class WorkflowResource {
             return Response.ok(new ResponseEntityView<>(actions)).build(); // 200
         } catch (Exception e) {
 
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on find Available Default Actions exception message: " + e
                             .getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findAvailableDefaultActionsBySchemes.
 
@@ -5919,11 +5878,10 @@ public class WorkflowResource {
                             initDataObject.getUser());
             return Response.ok(new ResponseEntityView<>(actions)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on findInitialAvailableActionsByContentType, content type id: "
                             + contentTypeId +
                             ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     } // findInitialAvailableActionsByContentType.
 
@@ -5977,8 +5935,8 @@ public class WorkflowResource {
             return Response.ok(new ResponseEntityView<>(scheme)).build(); // 200
         } catch (Exception e) {
             final String schemeName = workflowSchemeForm == null ? "" : workflowSchemeForm.getSchemeName();
-            Logger.error(this.getClass(), "Exception on save, schema named: " + schemeName + ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on save, schema named: " + schemeName + ", exception message: " + e.getMessage(), e);
         }
     }
 
@@ -6038,8 +5996,8 @@ public class WorkflowResource {
             final WorkflowScheme scheme = this.workflowHelper.saveOrUpdate(schemeId, workflowSchemeForm, user);
             return Response.ok(new ResponseEntityView<>(scheme)).build(); // 200
         }  catch (Exception e) {
-            Logger.error(this.getClass(), "Exception attempting to update schema identified by : " +schemeId + ", exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception attempting to update schema identified by : " +schemeId + ", exception message: " + e.getMessage(), e);
         }
     }
 
@@ -6082,8 +6040,8 @@ public class WorkflowResource {
             ResponseUtil.handleAsyncResponse(
                     this.workflowHelper.delete(schemeId, initDataObject.getUser()), asyncResponse);
         } catch (Exception e) {
-            Logger.error(this.getClass(), "Exception attempting to delete schema identified by : " +schemeId + ", exception message: " + e.getMessage(), e);
-            asyncResponse.resume(ResponseUtil.mapExceptionResponse(e));
+            asyncResponse.resume(ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception attempting to delete schema identified by : " +schemeId + ", exception message: " + e.getMessage(), e));
         }
     } // deleteScheme.
 
