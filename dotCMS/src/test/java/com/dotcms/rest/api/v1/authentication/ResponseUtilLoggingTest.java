@@ -1,0 +1,234 @@
+package com.dotcms.rest.api.v1.authentication;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.exception.DoesNotExistException;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
+import com.dotmarketing.exception.DotSecurityException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+import javax.ws.rs.core.Response;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Covers what {@link ResponseUtil#mapExceptionResponse(Class, String, Throwable)} writes to the log
+ * for a resource that used to log every exception at ERROR with its stack trace: an expected client
+ * error (no permission, not found) is logged at DEBUG only; any other 400 keeps one WARN line with
+ * the stack trace at DEBUG; an unexpected state or a server error keeps the ERROR line with the stack
+ * trace. The response is the one {@link ResponseUtil#mapExceptionResponse(Throwable)} gives.
+ */
+class ResponseUtilLoggingTest {
+
+    private static final String MESSAGE = "Error loading the thing 'abc'";
+
+    /**
+     * Given a permission failure wrapped in a {@link DotRuntimeException},
+     * When a resource maps it,
+     * Then the caller gets 403 and the log has one DEBUG line with the caller's message and the
+     * exception, and nothing at WARN or above.
+     */
+    @Test
+    void mapExceptionResponse_whenPermissionDenied_logsAtDebugOnly() {
+        final Throwable exception = new DotRuntimeException("load failed",
+                new DotSecurityException("user may not read the content"));
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.FORBIDDEN.getStatusCode(), captured.response.getStatus());
+        assertDebugOnly(captured, exception);
+    }
+
+    /**
+     * Given an id that does not exist,
+     * When a resource maps the {@link DoesNotExistException},
+     * Then the caller gets 404 and the log has one DEBUG line and nothing at WARN or above.
+     */
+    @Test
+    void mapExceptionResponse_whenNotFound_logsAtDebugOnly() {
+        final Throwable exception = new DoesNotExistException("no thing with id abc");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.NOT_FOUND.getStatusCode(), captured.response.getStatus());
+        assertDebugOnly(captured, exception);
+    }
+
+    /**
+     * Given an {@link IllegalArgumentException}, which resources throw for input they refuse,
+     * When a resource maps it,
+     * Then the caller gets 400 and the log has the caller's message at WARN without a stack trace,
+     * and the stack trace at DEBUG.
+     */
+    @Test
+    void mapExceptionResponse_whenIllegalArgument_logsWarnWithoutStackTrace() {
+        final Throwable exception = new IllegalArgumentException("bad identifier");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        final List<LogEvent> warnings = captured.atLeast(Level.WARN);
+        assertTrue(warnings.stream().allMatch(event -> event.getLevel() == Level.WARN),
+                "nothing above WARN");
+        assertEquals(MESSAGE, warnings.get(0).getMessage().getFormattedMessage(),
+                "the WARN line is the caller's message");
+        assertTrue(warnings.stream().anyMatch(event -> event.getMessage().getFormattedMessage()
+                .contains("bad identifier")), "the WARN names the failure");
+        assertTrue(warnings.stream().allMatch(event -> event.getThrown() == null),
+                "no stack trace at WARN");
+        assertTrue(captured.events.stream().anyMatch(event -> event.getLevel() == Level.DEBUG
+                && event.getThrown() == exception), "the stack trace at DEBUG");
+    }
+
+    /**
+     * Given an {@link IllegalStateException}, which is answered with 400 but usually means a bug,
+     * When a resource maps it,
+     * Then the log keeps the ERROR line with the caller's message and the stack trace.
+     */
+    @Test
+    void mapExceptionResponse_whenIllegalState_keepsErrorWithStackTrace() {
+        final Throwable exception = new IllegalStateException("unexpected state");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        assertErrorWithStackTrace(captured, exception);
+    }
+
+    /**
+     * Given a {@link DotStateException} wrapped in a {@link DotRuntimeException},
+     * When a resource maps it,
+     * Then the log keeps the ERROR line with the caller's message and the stack trace.
+     */
+    @Test
+    void mapExceptionResponse_whenWrappedUnexpectedState_keepsErrorWithStackTrace() {
+        final Throwable exception = new DotRuntimeException("save failed",
+                new DotStateException("unexpected state"));
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        assertErrorWithStackTrace(captured, exception);
+    }
+
+    /**
+     * Given a database failure,
+     * When a resource maps it,
+     * Then the caller gets 500 and the log keeps the ERROR line with the caller's message and the
+     * stack trace.
+     */
+    @Test
+    void mapExceptionResponse_whenServerError_keepsErrorWithStackTrace() {
+        final Throwable exception = new DotDataException("database unavailable");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(),
+                captured.response.getStatus());
+        assertErrorWithStackTrace(captured, exception);
+    }
+
+    /**
+     * Given any exception,
+     * When a resource maps it with the logging overload,
+     * Then the response has the same status, entity and headers as the plain mapping.
+     */
+    @Test
+    void mapExceptionResponse_returnsTheSameResponseAsThePlainMapping() {
+        for (final Throwable exception : List.of(
+                new DotSecurityException("no permission"),
+                new DoesNotExistException("missing"),
+                new IllegalArgumentException("bad input"),
+                new IllegalStateException("bad state"),
+                new DotDataException("database unavailable"))) {
+            final Response expected = ResponseUtil.mapExceptionResponse(exception);
+            final Response actual = capture(exception).response;
+            assertEquals(expected.getStatus(), actual.getStatus());
+            assertEquals(expected.getEntity(), actual.getEntity());
+            assertEquals(expected.getStringHeaders(), actual.getStringHeaders());
+        }
+    }
+
+    private static void assertDebugOnly(final Captured captured, final Throwable exception) {
+        assertEquals(List.of(), captured.atLeast(Level.INFO), "nothing at INFO or above");
+        assertEquals(1, captured.events.size(), "one DEBUG line");
+        final LogEvent debug = captured.events.get(0);
+        assertEquals(Level.DEBUG, debug.getLevel());
+        assertEquals(MESSAGE, debug.getMessage().getFormattedMessage());
+        assertSame(exception, debug.getThrown(), "the exception is attached");
+    }
+
+    private static void assertErrorWithStackTrace(final Captured captured,
+            final Throwable exception) {
+        assertEquals(1, captured.events.size(), "one line");
+        final LogEvent error = captured.events.get(0);
+        assertEquals(Level.ERROR, error.getLevel());
+        assertEquals(MESSAGE, error.getMessage().getFormattedMessage());
+        assertNotNull(error.getThrown(), "the stack trace");
+        assertSame(exception, error.getThrown());
+    }
+
+    private static Captured capture(final Throwable exception) {
+        final Logger logger = (Logger) LogManager.getLogger(ResponseUtilLoggingTest.class);
+        final Level previousLevel = logger.getLevel();
+        final CapturingAppender appender = new CapturingAppender();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            final Response response = ResponseUtil.mapExceptionResponse(
+                    ResponseUtilLoggingTest.class, MESSAGE, exception);
+            return new Captured(response, appender.events());
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(previousLevel);
+            appender.stop();
+        }
+    }
+
+    private static final class Captured {
+
+        private final Response response;
+        private final List<LogEvent> events;
+
+        private Captured(final Response response, final List<LogEvent> events) {
+            this.response = response;
+            this.events = events;
+        }
+
+        private List<LogEvent> atLeast(final Level level) {
+            return events.stream()
+                    .filter(event -> event.getLevel().isMoreSpecificThan(level))
+                    .collect(Collectors.toList());
+        }
+    }
+
+    private static final class CapturingAppender extends AbstractAppender {
+
+        private final List<LogEvent> events = new ArrayList<>();
+
+        private CapturingAppender() {
+            super("ResponseUtilLoggingTest-appender", null, null, true, Property.EMPTY_ARRAY);
+        }
+
+        @Override
+        public synchronized void append(final LogEvent event) {
+            events.add(event.toImmutable());
+        }
+
+        private synchronized List<LogEvent> events() {
+            return new ArrayList<>(events);
+        }
+    }
+}

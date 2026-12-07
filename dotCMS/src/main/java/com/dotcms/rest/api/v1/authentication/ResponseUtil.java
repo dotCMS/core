@@ -15,6 +15,8 @@ import com.dotcms.rest.ErrorResponseHelper;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
+import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.portlets.contentlet.business.DotContentletStateException;
 import com.dotmarketing.portlets.contentlet.business.DotContentletValidationException;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.SecurityLogger;
@@ -32,11 +34,13 @@ import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.servlet.http.HttpServletRequest;
+import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.container.AsyncResponse;
 import javax.ws.rs.core.Response;
 
@@ -45,6 +49,15 @@ import javax.ws.rs.core.Response;
  * @author jsanca
  */
 public class ResponseUtil implements Serializable {
+
+    /**
+     * Exceptions that {@link #mapExceptionResponse(Throwable)} answers with 400 but that usually mean
+     * a bug or an unexpected state rather than bad input, so they keep their stack trace.
+     */
+    private static final Set<Class<? extends Throwable>> UNEXPECTED_STATE_EXCEPTIONS = Set.of(
+            IllegalStateException.class,
+            DotStateException.class,
+            DotContentletStateException.class);
 
     public static ResponseUtil INSTANCE =
             new ResponseUtil();
@@ -193,6 +206,93 @@ public class ResponseUtil implements Serializable {
         }
 
         return ExceptionMapperUtil.createResponse(rootCause, Response.Status.INTERNAL_SERVER_ERROR);
+    }
+
+    /**
+     * Maps the exception to an error response, as {@link #mapExceptionResponse(Throwable)} does, and
+     * logs it by what the response means. Use it in a resource's catch block in place of logging the
+     * exception at ERROR and then calling {@link #mapExceptionResponse(Throwable)}:
+     * <ul>
+     *     <li>an expected client error (see {@link #logClientError}) is logged at DEBUG with the
+     *     exception, because the caller is told and nothing failed;</li>
+     *     <li>any other client error is logged as one WARN line, with the stack trace at DEBUG;</li>
+     *     <li>an unexpected state or a server error is logged at ERROR with the stack trace, as
+     *     before.</li>
+     * </ul>
+     *
+     * @param logClass the class the line is logged under, usually the resource
+     * @param message  what the resource was doing, the same text it logged before
+     * @param e        the exception the resource caught
+     * @return the same response {@link #mapExceptionResponse(Throwable)} returns
+     */
+    public static Response mapExceptionResponse(final Class<?> logClass, final String message,
+            final Throwable e) {
+        final Response response = mapExceptionResponse(e);
+        if (!logClientError(logClass, message, e, response)) {
+            Logger.error(logClass, message, e);
+        }
+        return response;
+    }
+
+    /**
+     * Logs an exception that was answered with a client error (4xx), and tells the caller whether it
+     * did. A server error, or a 400 whose cause is an unexpected state
+     * ({@link #UNEXPECTED_STATE_EXCEPTIONS}), is not logged here: it is a real failure and the caller
+     * logs it with its stack trace at the level it always used.
+     * <ul>
+     *     <li>An expected client error (not authenticated, no permission, duplicate, not found,
+     *     content that does not validate, or a JAX-RS exception that carries its own 4xx status) is
+     *     logged at DEBUG with the exception.</li>
+     *     <li>Any other client error (the bad-request types) is logged with
+     *     {@link Logger#warnAndDebug(Class, String, Throwable)}: the message at WARN, the stack trace
+     *     at DEBUG.</li>
+     * </ul>
+     *
+     * @param logClass the class the line is logged under
+     * @param message  the message to log
+     * @param e        the exception that was mapped
+     * @param response the response {@link #mapExceptionResponse(Throwable)} built for it
+     * @return {@code true} when the exception was logged here, {@code false} when the caller must
+     * log it as a failure
+     */
+    public static boolean logClientError(final Class<?> logClass, final String message,
+            final Throwable e, final Response response) {
+        if (response.getStatusInfo().getFamily() != Response.Status.Family.CLIENT_ERROR) {
+            return false;
+        }
+        if (isExpectedClientError(e)) {
+            Logger.debug(logClass, message, e);
+            return true;
+        }
+        if (causedBy(e, UNEXPECTED_STATE_EXCEPTIONS)) {
+            return false;
+        }
+        Logger.warnAndDebug(logClass, message, e);
+        return true;
+    }
+
+    /**
+     * Tells whether the exception is one of the expected outcomes of a request. It checks the same
+     * exception sets as {@link #mapExceptionResponse(Throwable)}, in the same order, so the answer
+     * agrees with the status the caller gets. The bad-request and malformed-multipart sets are not
+     * expected outcomes here: they also catch exceptions that mean a bug.
+     *
+     * @param e the exception that was mapped
+     * @return {@code true} when the exception is an expected outcome
+     */
+    private static boolean isExpectedClientError(final Throwable e) {
+        if (causedBy(e, SecurityException.class) || causedBy(e, DUPLICATE_EXCEPTIONS)
+                || causedBy(e, SECURITY_EXCEPTIONS)) {
+            return true;
+        }
+        if (causedBy(e, MALFORMED_MULTIPART_EXCEPTIONS) || causedBy(e, BAD_REQUEST_EXCEPTIONS)) {
+            return false;
+        }
+        if (causedBy(e, NOT_FOUND_EXCEPTIONS) || e instanceof DotContentletValidationException
+                || getRootCause(e) instanceof DotContentletValidationException) {
+            return true;
+        }
+        return e instanceof WebApplicationException;
     }
 
     /**
