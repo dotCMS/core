@@ -344,6 +344,18 @@ describe('DotRelationshipFieldComponent', () => {
                 expect(spectator.query(byTestId('relationship-field-empty'))).toBeNull();
             });
 
+            // The e2e row helpers tell related items from placeholders by this test id: an
+            // unmarked placeholder row reads as an empty related item.
+            it('should mark every body row as a skeleton row, with nothing to drag', () => {
+                const rows = spectator.queryAll('tbody tr');
+
+                expect(rows).toHaveLength(3);
+                rows.forEach((row) =>
+                    expect(row.getAttribute('data-testid')).toBe('relationship-skeleton-row')
+                );
+                expect(spectator.queryAll(byTestId('relationship-drag-handle'))).toHaveLength(0);
+            });
+
             it('should keep the usual header: Title, Language and Status, then the "+" cell', () => {
                 const headers = spectator.queryAll('thead th');
 
