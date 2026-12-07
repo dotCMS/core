@@ -8,8 +8,8 @@ runs on every request.
 
 | Level | Use it for | Examples |
 |---|---|---|
-| ERROR | Something failed and someone should look. | A job could not run. Data could not be saved. |
-| WARN | Something is wrong or about to be, but the system carried on. | A fallback was used. A retry was needed. A setting is invalid and a default applies. |
+| ERROR | Something failed and a person needs to act on it. | A job could not run. Data could not be saved. |
+| WARN | A problem the system handled, or one that resolves itself. | A fallback was used. A retry was needed. A setting is invalid and a default applies. |
 | INFO | The system or an administrator changed something, or the system changed state. | Start-up and shutdown. A site was deleted. A reindex finished. A health check recovered. |
 | DEBUG | What you would want when investigating one feature. | A lookup found nothing. A request took a branch. Each item of a batch. |
 
@@ -39,17 +39,43 @@ Four cases the table gets wrong if you apply it without thinking:
 - A method that is only called for a rare, significant operation can announce itself at INFO. "Running reindex
   switchover" is fine. "Entering getContent" is not.
 
+## WARN or ERROR
+
+Choose by what the reader has to do. ERROR means a person needs to act: data was not saved, a job did not run,
+the system cannot reach a service it depends on. WARN means the system dealt with the problem, or the problem
+will clear on its own: a retry succeeded, a default replaced an invalid setting, one item of a batch was skipped.
+If nobody would do anything after reading the line, it is not an ERROR. A condition the system handled stays
+WARN even when someone should tidy it up eventually, such as a layout that lists a portlet that no longer
+exists: the menu leaves it out and carries on. A real failure (I/O, database, network,
+an unexpected state) keeps its stack trace at either level.
+
 ## Expected conditions are not errors
 
-A request that is refused, a permission that is denied, an item that is not found and input that does not
-validate are normal outcomes. Do not log them at ERROR, and do not print a stack trace for them at the default
-level. If the caller receives an exception or an error response, the log line is usually redundant, and a single
-DEBUG line is enough. When the condition is swallowed and someone should still be able to see that it happened,
-use `Logger.warnAndDebug`: it writes the message, the exception's own message and the top stack frame at WARN,
-and the full stack only at DEBUG.
+A request that is refused, a permission that is denied, an item that is not found, input that does not
+validate and a duplicate are normal outcomes. Do not log them at ERROR, and do not print a stack trace for them
+at the default level:
+
+- If the caller receives an exception or an error response, the caller already knows. An exception mapper that
+  answers with a 4xx status logs at DEBUG, or one WARN line without the stack trace when the input it rejects is
+  worth seeing. An exception that usually means a bug or an unexpected state, such as
+  `IllegalStateException`, keeps its stack trace even when the caller is answered with 400.
+- When the condition is swallowed and someone should still be able to see that it happened, use
+  `Logger.warnAndDebug`: it writes the message, the exception's own message and the top stack frame at WARN,
+  and the full stack only at DEBUG.
+- A message without its stack trace must still say what failed. Include the exception's message and the
+  identifier the code has: the field, the content id, the portlet id.
+- When one catch block receives both an expected exception and a real failure (`DotSecurityException` and
+  `DotDataException`, for instance), split it so that only the real failure keeps its level and stack.
 
 Log an exception once, at the place that handles it. Catching, logging and rethrowing produces the same stack
-two or three times.
+two or three times; a method that rethrows leaves the logging to the caller that handles it. The same applies
+to a loop: when every remaining iteration would fail for the same reason (the client of a download has gone
+away), stop the loop and log once, rather than once per item.
+
+A condition that stays wrong until someone fixes data or configuration, and is hit on every request, should be
+reported, but not on every request. Use `Logger.warnEvery` or `Logger.errorEvery` with a key that names the
+condition (for example the layout and the portlet id), or `Logger.warnEveryAndDebug` when there is an exception.
+Say in the message what to change to make it stop.
 
 ## Writing the statement
 
