@@ -62,6 +62,8 @@ import com.dotmarketing.util.UUIDGenerator;
 import com.dotmarketing.util.json.JSONObject;
 import com.liferay.util.FileUtil;
 import com.liferay.portal.model.User;
+import com.liferay.portal.util.WebKeys;
+import com.dotcms.datagen.TestUserUtils;
 import io.vavr.control.Try;
 import org.apache.velocity.context.Context;
 import org.junit.AfterClass;
@@ -1314,8 +1316,10 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
                     final String basePath = "//" + site.getHostname()
                             + APILocator.getIdentifierAPI().find(fileAsset.getIdentifier()).getParentPath();
                     // A page's context: #dotParse reads the language from the request
-                    final Context ctx = VelocityUtil.getInstance().getContext(
-                            new FakeHttpRequest(site.getHostname(), "/").request(), new BaseResponse().response());
+                    // #dotParse reads the file as the request's user, and anonymous cannot read every site
+                    final HttpServletRequest request = new FakeHttpRequest(site.getHostname(), "/").request();
+                    request.setAttribute(WebKeys.USER, TestUserUtils.getAdminUser());
+                    final Context ctx = VelocityUtil.getInstance().getContext(request, new BaseResponse().response());
                     ctx.put("content", processed);
                     try (TemplateEditableObject ignored = TemplateEditableObject.open(processed)) {
                         html[0] = new RenderableFactory().create(
