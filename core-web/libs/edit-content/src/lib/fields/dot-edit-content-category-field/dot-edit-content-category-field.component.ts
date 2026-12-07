@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    inject,
+    input,
+    viewChild
+} from '@angular/core';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
@@ -11,6 +18,7 @@ import { DotCategoryFieldComponent } from './components/dot-category-field/dot-c
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
+import { DotFieldLoadingStatusComponent } from '../dot-card-field/components/dot-field-loading-status/dot-field-loading-status.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
 
@@ -33,7 +41,7 @@ import { BaseWrapperField } from '../shared/base-wrapper-field';
         DotCardFieldFooterComponent,
         DotCardFieldLabelComponent,
         DotCategoryFieldComponent,
-        DotMessagePipe
+        DotFieldLoadingStatusComponent
     ],
     templateUrl: './dot-edit-content-category-field.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,4 +63,13 @@ export class DotEditContentCategoryFieldComponent extends BaseWrapperField {
      * @description DotCMSContentlet input representing a DotCMS contentlet.
      */
     $contentlet = input.required<DotCMSContentlet>({ alias: 'contentlet' });
+
+    /** The category widget, which owns the request for the stored categories' hierarchy. */
+    protected readonly $categoryField = viewChild(DotCategoryFieldComponent);
+
+    /**
+     * Whether the categories the contentlet already has are still loading (#38884). False for
+     * content with no stored categories, which has nothing to load.
+     */
+    protected readonly $isLoading = computed(() => this.$categoryField()?.$isLoading() ?? false);
 }

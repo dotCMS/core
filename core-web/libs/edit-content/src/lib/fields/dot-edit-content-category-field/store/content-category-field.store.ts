@@ -39,6 +39,11 @@ export type CategoryFieldState = {
     categories: DotCategory[][];
     keyParentPath: string[]; // Delete when we have the endpoint for this
     state: ComponentStatus;
+    /**
+     * Whether the categories the contentlet already has are still loading (#38884). Separate from
+     * `state`, which the dialog's list and search reuse once the field is ready.
+     */
+    isLoadingSelected: boolean;
     mode: CategoryFieldViewMode;
     // search
     filter: string;
@@ -56,6 +61,7 @@ export const initialState: CategoryFieldState = {
     categories: [],
     keyParentPath: [],
     state: ComponentStatus.INIT,
+    isLoadingSelected: false,
     mode: 'list',
     filter: '',
     searchCategories: [],
@@ -175,6 +181,21 @@ export const CategoryFieldStore = signalStore(
                             (item) => item.key
                         );
 
+                        // Nothing stored (new content, or no category picked yet): there is no
+                        // hierarchy to fetch, and the field is usable right away.
+                        if (selectedKeys.length === 0) {
+                            patchState(store, {
+                                field,
+                                selected: [],
+                                isLoadingSelected: false,
+                                state: ComponentStatus.LOADED
+                            });
+
+                            return EMPTY;
+                        }
+
+                        patchState(store, { isLoadingSelected: true });
+
                         return categoryService.getSelectedHierarchy(selectedKeys).pipe(
                             tapResponse({
                                 next: (categoryWithParentPath) => {
@@ -184,12 +205,14 @@ export const CategoryFieldStore = signalStore(
                                     patchState(store, {
                                         field,
                                         selected,
+                                        isLoadingSelected: false,
                                         state: ComponentStatus.LOADED
                                     });
                                 },
                                 error: (error: HttpErrorResponse) => {
                                     patchState(store, {
                                         field,
+                                        isLoadingSelected: false,
                                         state: ComponentStatus.ERROR
                                     });
 

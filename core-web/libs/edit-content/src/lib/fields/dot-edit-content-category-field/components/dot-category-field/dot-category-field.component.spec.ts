@@ -6,7 +6,7 @@ import {
     SpyObject
 } from '@openng/spectator/vitest';
 import { MockComponent } from 'ng-mocks';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { vi } from 'vitest';
 
 import { Component } from '@angular/core';
@@ -400,5 +400,116 @@ describe('DotCategoryFieldComponent', () => {
             expect(categoryValue).toEqual(expectedInodes);
         }));
         */
+    });
+    // #38884: while the stored categories load, chip skeletons stand in for the chips and
+    // neither "Select" nor "Clear all" does anything.
+    describe('Loading state (#38884)', () => {
+        let hierarchy$: Subject<typeof CATEGORY_HIERARCHY_MOCK>;
+
+        const render = (contentlet: DotCMSContentlet = CATEGORY_FIELD_CONTENTLET_MOCK) => {
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-category-field
+                        [field]="field"
+                        [contentlet]="contentlet"
+                        formControlName="categorias"
+                        [hasError]="hasError" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            [CATEGORY_FIELD_VARIABLE_NAME]: new FormControl()
+                        }),
+                        field: CATEGORY_FIELD_MOCK,
+                        contentlet,
+                        hasError: false
+                    },
+                    detectChanges: false
+                }
+            );
+            service = spectator.inject(CategoriesService, true);
+        };
+
+        const selectButton = () => spectator.query<HTMLButtonElement>(byTestId('show-dialog-btn'));
+        const clearAllButton = () => spectator.query<HTMLButtonElement>(byTestId('clear-all-btn'));
+
+        describe('while the stored categories load', () => {
+            beforeEach(() => {
+                hierarchy$ = new Subject();
+                render();
+                service.getSelectedHierarchy.mockReturnValue(hierarchy$);
+                spectator.detectChanges();
+            });
+
+            afterEach(() => {
+                service.getSelectedHierarchy.mockReturnValue(of(CATEGORY_HIERARCHY_MOCK));
+            });
+
+            it('should show chip skeletons instead of the chips', () => {
+                expect(spectator.query(byTestId('category-chips-skeleton'))).toBeTruthy();
+                expect(spectator.query(byTestId('category-chip-list'))).toBeNull();
+            });
+
+            it('should mark the widget busy', () => {
+                expect(spectator.element.getAttribute('aria-busy')).toBe('true');
+                expect(spectator.element).toHaveClass(
+                    'dot-category-field__container--has-categories',
+                    'dot-category-field__container--disabled'
+                );
+            });
+
+            it('should render "Clear all" and "Select", both disabled', () => {
+                expect(clearAllButton()?.disabled).toBe(true);
+                expect(selectButton()?.disabled).toBe(true);
+            });
+
+            it('should not open the dialog', () => {
+                spectator.component.openCategoriesDialog();
+
+                expect(spectator.component.store.isDialogOpen()).toBe(false);
+            });
+
+            it('should leave the loading state once the categories arrive', () => {
+                hierarchy$.next(CATEGORY_HIERARCHY_MOCK);
+                spectator.detectChanges();
+
+                expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
+                expect(spectator.query(byTestId('category-chip-list'))).toBeTruthy();
+                expect(spectator.element.getAttribute('aria-busy')).toBeNull();
+                expect(selectButton()?.disabled).toBe(false);
+                expect(clearAllButton()?.disabled).toBe(false);
+            });
+
+            it('should leave the loading state when the request fails', () => {
+                hierarchy$.error(new Error('boom'));
+                spectator.detectChanges();
+
+                expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
+                expect(spectator.element.getAttribute('aria-busy')).toBeNull();
+                expect(selectButton()?.disabled).toBe(false);
+            });
+        });
+
+        it('should not load for content without stored categories', () => {
+            render({} as DotCMSContentlet);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
+            expect(spectator.element.getAttribute('aria-busy')).toBeNull();
+            expect(selectButton()?.disabled).toBe(false);
+        });
+
+        it('should look like today when ready and the form is disabled', () => {
+            render();
+            spectator.detectChanges();
+            spectator.hostComponent.formGroup.get(CATEGORY_FIELD_VARIABLE_NAME)?.disable();
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
+            expect(spectator.query(byTestId('category-chip-list'))).toBeTruthy();
+            expect(spectator.element.getAttribute('aria-busy')).toBeNull();
+            expect(selectButton()?.disabled).toBe(true);
+            expect(clearAllButton()?.disabled).toBe(true);
+        });
     });
 });
