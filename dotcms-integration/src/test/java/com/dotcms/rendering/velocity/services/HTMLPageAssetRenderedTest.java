@@ -55,6 +55,7 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UUIDGenerator;
+import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
@@ -80,6 +81,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static org.junit.Assert.assertEquals;
@@ -1852,7 +1854,7 @@ public class HTMLPageAssetRenderedTest {
 
         final String preExecuteCode = "PreExecute Code Displayed";
         final String html = renderPageWithWidgetPreExecute(testCase.pageMode, preExecuteCode, null,
-                com.dotcms.datagen.TestUserUtils.getAdminUser());
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), null);
 
         //Page HTML must contain the pre-execute code
         assertTrue("Page Mode: " + testCase.pageMode + " html: " + html, html.contains(preExecuteCode));
@@ -1874,7 +1876,7 @@ public class HTMLPageAssetRenderedTest {
         final String original = requestUser.getFirstName();
         try {
             final String html = renderPageWithWidgetPreExecute(testCase.pageMode,
-                    "#set($ignored = $user.setFirstName('changedByPreExecute'))PreExecute Ran", null, requestUser);
+                    "#set($ignored = $user.setFirstName('changedByPreExecute'))PreExecute Ran", null, requestUser, null);
 
             assertTrue("the code still runs, Page Mode: " + testCase.pageMode + " html: " + html,
                     html.contains("PreExecute Ran"));
@@ -1892,10 +1894,13 @@ public class HTMLPageAssetRenderedTest {
      * @param preExecuteCode the value of the widget content type's pre-execute field
      * @param widgetCode     the widget content type's code, or {@code null} for the default
      * @param requestUser    the user the page is requested by, which Velocity sees as {@code $user}
+     * @param editAfterFirst when set, the page is rendered once, this edit of the widget content type is made, and
+     *                       the page is rendered again; the second render is the one returned
      * @return the rendered page
      */
     private String renderPageWithWidgetPreExecute(final PageMode pageMode, final String preExecuteCode,
-            final Supplier<String> widgetCode, final User requestUser) throws Exception {
+            final Supplier<String> widgetCode, final User requestUser, final Consumer<ContentType> editAfterFirst)
+            throws Exception {
 
         boolean defaultContentToDefaultLangOriginalValue =
                 Config.getBooleanProperty(DEFAULT_CONTENT_TO_DEFAULT_LANGUAGE, false);
@@ -1912,10 +1917,11 @@ public class HTMLPageAssetRenderedTest {
                     .save(FieldBuilder.builder(preExecuteField).values(preExecuteCode).build(),
                             systemUser);
             // Assert that the widget has set the pre-execute field
-            assertEquals(preExecuteCode, APILocator.getContentTypeFieldAPI()
-                    .byContentTypeIdAndVar(contentType.id(),
-                            WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR)
-                    .values());
+            assertEquals(UtilMethods.isSet(preExecuteCode) ? preExecuteCode : "",
+                    Objects.toString(APILocator.getContentTypeFieldAPI()
+                            .byContentTypeIdAndVar(contentType.id(),
+                                    WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR)
+                            .values(), ""));
 
             //Create Contentlet — must be published so it is visible in LIVE mode
             final Contentlet widgetContentlet = TestDataUtils.getWidgetContent(true, 1,
@@ -1938,11 +1944,83 @@ public class HTMLPageAssetRenderedTest {
                     widgetContentlet.getIdentifier(), UUID, 0);
             APILocator.getMultiTreeAPI().saveMultiTree(multiTree);
 
+            if (null != editAfterFirst) {
+                renderPage(page, pageMode, requestUser);
+                editAfterFirst.accept(contentType);
+            }
             return renderPage(page, pageMode, requestUser);
         } finally {
             Config.setProperty("DEFAULT_CONTENT_TO_DEFAULT_LANGUAGE",
                     defaultContentToDefaultLangOriginalValue);
         }
+    }
+
+    /**
+     * Saves new pre-execute code on a widget content type, as a type editor does.
+     *
+     * @param contentType the widget content type
+     * @param code        the new value of its pre-execute field
+     */
+    private void savePreExecute(final ContentType contentType, final String code) {
+        try {
+            final Field preExecuteField = APILocator.getContentTypeFieldAPI()
+                    .byContentTypeIdAndVar(contentType.id(), WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR);
+            APILocator.getContentTypeFieldAPI()
+                    .save(FieldBuilder.builder(preExecuteField).values(code).build(), systemUser);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a type editor fills in an empty pre-execute field of a widget content type after a page holding a widget
+     * of that type was rendered (and so cached)
+     * Should: show the new code the next time the page renders
+     */
+    @Test
+    public void test_WidgetPreExecuteFilledInAfterThePageWasCached() throws Exception {
+
+        final String html = renderPageWithWidgetPreExecute(PageMode.LIVE, null, null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), type -> savePreExecute(type, "FilledInLater"));
+
+        assertTrue("html: " + html, html.contains("FilledInLater"));
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a type editor changes the pre-execute code of a widget content type after a page holding a widget of that
+     * type was rendered (and so cached)
+     * Should: show the changed code, and not the old one, the next time the page renders
+     */
+    @Test
+    public void test_WidgetPreExecuteChangedAfterThePageWasCached() throws Exception {
+
+        final String html = renderPageWithWidgetPreExecute(PageMode.LIVE, "FirstCode", null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), type -> savePreExecute(type, "SecondCode"));
+
+        assertTrue("html: " + html, html.contains("SecondCode") && !html.contains("FirstCode"));
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a widget's pre-execute code uses a view tool that only code written by a Scripting Developer may use
+     * ({@code $crypt.decrypt}), next to one every template may use ({@code $crypt.crypt})
+     * Should: render nothing for the restricted call, as the page's own code has always done: the pre-execute code is
+     * stored on the content type, which records no author, so no author is announced for it
+     */
+    @Test
+    public void test_WidgetPreExecuteCodeIsRefusedRestrictedViewTools() throws Exception {
+
+        final String html = renderPageWithWidgetPreExecute(PageMode.LIVE,
+                "ENC[$!crypt.crypt(\"x\")]DEC[$!crypt.decrypt($crypt.crypt(\"x\"))]", null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), null);
+
+        assertTrue("the tool is available, html: " + html, html.contains("ENC[") && !html.contains("ENC[]"));
+        assertTrue("the restricted call renders nothing, html: " + html, html.contains("DEC[]"));
     }
 
     /**
@@ -1988,7 +2066,7 @@ public class HTMLPageAssetRenderedTest {
                 + "#macro(preMacro)macroOut#end";
         for (final PageMode pageMode : List.of(PageMode.EDIT_MODE, PageMode.PREVIEW_MODE)) {
             final String html = renderPageWithWidgetPreExecute(pageMode, preExecuteCode,
-                    () -> "[$preVar][#preMacro()][$awkward]", com.dotcms.datagen.TestUserUtils.getAdminUser());
+                    () -> "[$preVar][#preMacro()][$awkward]", com.dotcms.datagen.TestUserUtils.getAdminUser(), null);
 
             assertTrue("Page Mode: " + pageMode + " html: " + html,
                     html.contains("[visibleVar][macroOut][it is \"fine\" \\ $notARef #notADirective]"));

@@ -569,7 +569,9 @@ public class PageRenderUtil implements Serializable {
         if (type.baseType() == BaseContentType.WIDGET) {
 
             final com.dotcms.contenttype.model.field.Field field = type.fieldMap().get("widgetPreexecute");
-            if (field != null && UtilMethods.isSet(field.values())) {
+            // The directive is emitted even while the field is empty: field invalidation can change what the
+            // resource renders, but cannot add a directive to a page that is already cached.
+            if (field != null) {
 
                 widgetPreExecute.append("#parse(\"")
                         .append(new VelocityResourceKey(field, Optional.empty(), mode).path)
