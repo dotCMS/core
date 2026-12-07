@@ -4,6 +4,7 @@ import com.dotcms.UnitTestBase;
 import com.dotcms.auth.providers.oauth.OAuthConstants;
 import com.dotmarketing.business.LoginAsSession;
 import com.dotmarketing.util.Config;
+import com.liferay.portal.util.CookieKeys;
 import com.liferay.portal.util.WebKeys;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -12,11 +13,21 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 
+import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletRequestWrapper;
 import javax.servlet.http.HttpSession;
+import java.util.Collections;
 import java.util.List;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -227,5 +238,194 @@ public class VelocityRequestWrapperTest extends UnitTestBase {
         
         // Then: removeAttribute should be called on the wrapped request
         verify(mockRequest, times(1)).removeAttribute(testKey);
+    }
+
+    private static Cookie cookie(final String name) {
+        return new Cookie(name, name + "-value");
+    }
+
+    /**
+     * Template code gets no value for the Cookie header, whatever case it asks in.
+     */
+    @Test
+    public void templateRequest_hidesCookieHeader() {
+        lenient().when(mockRequest.getHeader(anyString())).thenReturn("JSESSIONID=abc");
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertNull(template.getHeader("Cookie"));
+        assertNull(template.getHeader("cookie"));
+        assertNull(template.getHeader("COOKIE"));
+    }
+
+    /**
+     * Template code gets no value for the Authorization and Proxy-Authorization headers.
+     */
+    @Test
+    public void templateRequest_hidesAuthHeaders() {
+        lenient().when(mockRequest.getHeader(anyString())).thenReturn("Bearer abc");
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertNull(template.getHeader("Authorization"));
+        assertNull(template.getHeader("authorization"));
+        assertNull(template.getHeader("Proxy-Authorization"));
+    }
+
+    /**
+     * Other headers keep the values the client sent.
+     */
+    @Test
+    public void templateRequest_keepsOtherHeaders() {
+        when(mockRequest.getHeader("Referer")).thenReturn("https://example.com/from");
+        when(mockRequest.getHeader("User-Agent")).thenReturn("agent/1.0");
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertEquals("https://example.com/from", template.getHeader("Referer"));
+        assertEquals("agent/1.0", template.getHeader("User-Agent"));
+    }
+
+    /**
+     * The hidden headers are absent from the header enumerations as well.
+     */
+    @Test
+    public void templateRequest_hidesHeaderFromEnumerations() {
+        lenient().when(mockRequest.getHeaders(anyString()))
+                .thenAnswer(invocation -> Collections.enumeration(List.of("value")));
+        when(mockRequest.getHeaderNames()).thenReturn(Collections.enumeration(
+                List.of("Cookie", "Authorization", "proxy-authorization", "Accept", "Referer")));
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertFalse(template.getHeaders("Cookie").hasMoreElements());
+        assertFalse(template.getHeaders("AUTHORIZATION").hasMoreElements());
+        assertEquals(List.of("value"), Collections.list(template.getHeaders("Accept")));
+        assertEquals(List.of("Accept", "Referer"), Collections.list(template.getHeaderNames()));
+    }
+
+    /**
+     * The session cookie and the token cookies are left out; other cookies stay, in order.
+     */
+    @Test
+    public void templateRequest_dropsSessionAndTokenCookies() {
+        when(mockRequest.getCookies()).thenReturn(new Cookie[] {
+                cookie("JSESSIONID"), cookie("theme"), cookie(CookieKeys.JWT_ACCESS_TOKEN),
+                cookie(OAuthConstants.COOKIE_ACCESS_TOKEN), cookie(CookieKeys.ID),
+                cookie(CookieKeys.LOGIN), cookie(CookieKeys.PASSWORD), cookie("consent")});
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        final Cookie[] cookies = template.getCookies();
+        assertEquals(2, cookies.length);
+        assertEquals("theme", cookies[0].getName());
+        assertEquals("consent", cookies[1].getName());
+    }
+
+    /**
+     * A request with no cookies still answers null.
+     */
+    @Test
+    public void templateRequest_noCookies_staysNull() {
+        when(mockRequest.getCookies()).thenReturn(null);
+
+        assertNull(VelocityRequestWrapper.forTemplates(mockRequest).getCookies());
+    }
+
+    /**
+     * The requested session id is not given out, and the session id cannot be changed from
+     * template code.
+     */
+    @Test
+    public void templateRequest_hidesSessionIds() {
+        lenient().when(mockRequest.getRequestedSessionId()).thenReturn("abc");
+        lenient().when(mockRequest.changeSessionId()).thenReturn("def");
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertNull(template.getRequestedSessionId());
+        assertNull(template.changeSessionId());
+        verify(mockRequest, never()).changeSessionId();
+    }
+
+    /**
+     * Template code cannot unwrap the request it is given.
+     */
+    @Test
+    public void templateRequest_doesNotUnwrap() {
+        final HttpServletRequestWrapper template =
+                (HttpServletRequestWrapper) VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertSame(template, template.getRequest());
+    }
+
+    /**
+     * Template code cannot start asynchronous processing on the request.
+     */
+    @Test
+    public void templateRequest_refusesAsync() {
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertThrows(IllegalStateException.class, template::startAsync);
+        assertThrows(IllegalStateException.class, template::getAsyncContext);
+        verify(mockRequest, never()).startAsync();
+    }
+
+    /**
+     * The session template code gets has an empty id and no id in its text, and keeps its
+     * attributes.
+     */
+    @Test
+    public void templateSession_hidesIdKeepsAttributes() {
+        lenient().when(mockRequest.getSession()).thenReturn(mockSession);
+        lenient().when(mockRequest.getSession(anyBoolean())).thenReturn(mockSession);
+        lenient().when(mockSession.getId()).thenReturn("ABC123SESSION");
+        lenient().when(mockSession.toString()).thenReturn("Session[ABC123SESSION]");
+        when(mockSession.getAttribute("lang")).thenReturn("en");
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        final HttpSession session = template.getSession();
+        assertEquals("", session.getId());
+        assertFalse(session.toString().contains("ABC123SESSION"));
+        assertEquals("en", session.getAttribute("lang"));
+        assertEquals("", template.getSession(false).getId());
+    }
+
+    /**
+     * The request the Java side of the render works with keeps its headers, cookies and session
+     * id.
+     */
+    @Test
+    public void javaSideRequest_keepsHeadersAndSessionId() {
+        when(mockRequest.getHeader("Cookie")).thenReturn("JSESSIONID=abc");
+        when(mockRequest.getHeader("Authorization")).thenReturn("Bearer abc");
+        when(mockRequest.getCookies()).thenReturn(new Cookie[] {cookie("JSESSIONID")});
+        when(mockRequest.getSession()).thenReturn(mockSession);
+        when(mockSession.getId()).thenReturn("ABC123SESSION");
+        final VelocityRequestWrapper wrapper = VelocityRequestWrapper.wrapVelocityRequest(mockRequest);
+
+        assertEquals("JSESSIONID=abc", wrapper.getHeader("Cookie"));
+        assertEquals("Bearer abc", wrapper.getHeader("Authorization"));
+        assertEquals(1, wrapper.getCookies().length);
+        assertEquals("ABC123SESSION", wrapper.getSession().getId());
+    }
+
+    /**
+     * The attributes template code may not set stay refused on the request it gets.
+     */
+    @Test
+    public void templateRequest_stillRefusesUserAttributes() {
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        template.setAttribute(WebKeys.USER_ID, "someone");
+
+        verify(mockRequest, never()).setAttribute(eq(WebKeys.USER_ID), any());
+    }
+
+    /**
+     * Java code given the request template code holds finds the full request behind it; any
+     * other request is answered as is.
+     */
+    @Test
+    public void javaSide_returnsRequestBehindTemplateMode() {
+        when(mockRequest.getHeader("Authorization")).thenReturn("Bearer abc");
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(mockRequest);
+
+        assertEquals("Bearer abc", VelocityCredentials.javaSide(template).getHeader("Authorization"));
+        assertSame(mockRequest, VelocityCredentials.javaSide(mockRequest));
     }
 }

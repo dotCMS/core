@@ -27,6 +27,7 @@ import org.apache.velocity.VelocityContext;
 import org.apache.velocity.app.VelocityEngine;
 import org.apache.velocity.context.Context;
 import com.dotcms.rendering.velocity.viewtools.VelocityRequestWrapper;
+import com.dotcms.rendering.velocity.viewtools.VelocityResponseWrapper;
 
 /**
  * <p>Velocity context implementation specific to the Servlet environment.</p>
@@ -73,6 +74,11 @@ public class ChainedContext extends VelocityContext implements ViewContext
     private HttpServletResponse response;
     private HttpSession session;
 
+    /* what template code gets as $request, $response and $session (see VelocityRequestWrapper#forTemplates) */
+    private HttpServletRequest templateRequest;
+    private HttpServletResponse templateResponse;
+    private HttpSession templateSession;
+
 
     /* the velocity engine being used */
     private VelocityEngine velocity;
@@ -112,8 +118,20 @@ public class ChainedContext extends VelocityContext implements ViewContext
         this.velocity = velocity;
         this.request = VelocityRequestWrapper.wrapVelocityRequest(request);
         this.response = response;
-        this.session = this.request.getSession(false);
+        this.templateRequest = VelocityRequestWrapper.forTemplates(this.request);
+        this.templateResponse = VelocityResponseWrapper.forTemplates(response);
+        refreshSession();
 
+    }
+
+
+    /**
+     * Takes the request's current session, as Java code and as template code see it.
+     */
+    private void refreshSession()
+    {
+        this.session = this.request.getSession(false);
+        this.templateSession = null == this.session ? null : this.templateRequest.getSession(false);
     }
 
 
@@ -137,7 +155,7 @@ public class ChainedContext extends VelocityContext implements ViewContext
         /* just in case the servlet toolbox manager
          * had to create a new session to hold session tools
          * let's make sure this context's session ref is current */
-        this.session = this.request.getSession(false);
+        refreshSession();
     }
 
 
@@ -190,18 +208,19 @@ public class ChainedContext extends VelocityContext implements ViewContext
             }
         }
 
-        /* make the four scopes of the Apocalypse Read only */
+        /* make the four scopes of the Apocalypse Read only; template code gets the
+         * request, response and session that do not give out the session id or tokens */
         if (key.equals(REQUEST))
         {
-            return request;
+            return templateRequest;
         }
         else if(key.equals(RESPONSE))
         {
-            return response;
+            return templateResponse;
         }
         else if (key.equals(SESSION))
         {
-            return session;
+            return templateSession;
         }
 
 
@@ -245,6 +264,64 @@ public class ChainedContext extends VelocityContext implements ViewContext
 
         }
         return o;
+    }
+
+
+    /**
+     * <p>Returns this context as template code gets it under {@code $context}: only the
+     * {@link Context} methods, working on this context, so that template code can put and get
+     * values or pass it to {@code $render.eval} but cannot reach the full request, response or
+     * engine through {@link #getRequest()} and the other {@link ViewContext} methods.</p>
+     *
+     * @return the context for template code
+     */
+    public Context templateContext()
+    {
+        return new TemplateContext(this);
+    }
+
+
+    /**
+     * The {@link Context} methods of a {@link ChainedContext}, and nothing else.
+     */
+    private static final class TemplateContext implements Context
+    {
+        private final ChainedContext context;
+
+        private TemplateContext(final ChainedContext context)
+        {
+            this.context = context;
+        }
+
+        @Override
+        public Object put(final String key, final Object value)
+        {
+            return context.put(key, value);
+        }
+
+        @Override
+        public Object get(final String key)
+        {
+            return context.get(key);
+        }
+
+        @Override
+        public boolean containsKey(final Object key)
+        {
+            return context.containsKey(key);
+        }
+
+        @Override
+        public Object[] getKeys()
+        {
+            return context.getKeys();
+        }
+
+        @Override
+        public Object remove(final Object key)
+        {
+            return context.remove(key);
+        }
     }
 
 

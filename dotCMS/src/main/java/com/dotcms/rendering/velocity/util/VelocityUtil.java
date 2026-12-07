@@ -376,7 +376,8 @@ public class VelocityUtil {
         final ChainedContext context = new ChainedContext( ctx== null ? getBasicContext() : ctx , getEngine(), request, response );
     
         
-        context.put("context", context);
+        // template code gets the Context methods only, not the full request behind them
+        context.put("context", context.templateContext());
 
 		/*
 		 * if we have a toolbox manager, get a toolbox from it See

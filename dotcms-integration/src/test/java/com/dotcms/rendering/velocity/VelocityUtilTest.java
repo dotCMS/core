@@ -14,6 +14,7 @@ import com.dotcms.datagen.HTMLPageDataGen;
 import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.mock.request.MockAttributeRequest;
+import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
@@ -303,6 +304,47 @@ public class VelocityUtilTest {
 
         Assert.assertEquals("the content's date is unchanged", contentTime, contentDate.getTime());
         Assert.assertEquals("the task's date is unchanged", 86_400_000L, task.getModDate().getTime());
+    }
+
+    /**
+     * Method to test: {@link VelocityUtil#getWebContext(HttpServletRequest, HttpServletResponse)}
+     * with {@link VelocityUtil#eval(String, Context)}
+     * Given Scenario: a request with a session, Cookie, Authorization and Referer headers, rendered
+     * as Velocity
+     * ExpectedResult: the code gets no value for the session id, the Cookie and Authorization
+     * headers or {@code $context.getRequest()}, and keeps the Referer header and
+     * {@code $context.put}; the Java side of the context keeps the full request
+     */
+    @Test
+    public void templateCode_getsNoSessionIdOrTokenHeaders() throws Exception {
+        final HttpServletRequest base = new MockSessionRequest(
+                new MockAttributeRequest(
+                        new MockHttpRequestIntegrationTest("localhost", "/").request()
+                ).request())
+                .request();
+        final HttpServletRequest request = new MockHeaderRequest(new MockHeaderRequest(
+                new MockHeaderRequest(base, "Cookie", "JSESSIONID=cookie-value"),
+                "Authorization", "Bearer token-value"), "Referer", "https://example.com/from");
+        final String sessionId = request.getSession().getId();
+        final HttpServletResponse response = new MockHttpResponse().response();
+
+        final ChainedContext context = VelocityUtil.getWebContext(request, response);
+        final String output = VelocityUtil.eval(
+                "[$!request.getHeader('Cookie')]"
+                        + "[$!request.getHeader('Authorization')]"
+                        + "[$!session.id]"
+                        + "[$!request.getSession().getId()]"
+                        + "[$!context.getRequest()]"
+                        + "[$!request.getHeader('Referer')]"
+                        + "#set($previous = $context.put('greeting', 'hello'))[$greeting]",
+                context);
+
+        Assert.assertFalse(output.contains("cookie-value"));
+        Assert.assertFalse(output.contains("token-value"));
+        Assert.assertFalse(output.contains(sessionId));
+        Assert.assertEquals("[][][][][][https://example.com/from][hello]", output);
+        Assert.assertEquals("Bearer token-value", context.getRequest().getHeader("Authorization"));
+        Assert.assertEquals(sessionId, context.getRequest().getSession().getId());
     }
 
     /**
