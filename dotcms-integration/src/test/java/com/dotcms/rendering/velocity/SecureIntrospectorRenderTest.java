@@ -17,6 +17,7 @@ import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.UserDataGen;
+import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.ai.util.VelocityContextFactory;
@@ -25,6 +26,7 @@ import com.dotcms.contenttype.model.field.KeyValueField;
 import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.rendering.velocity.services.VelocityResourceKey;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+import com.dotcms.rendering.velocity.viewtools.WorkflowTool;
 import com.dotcms.rendering.velocity.viewtools.content.BinaryMap;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
 import com.dotcms.rendering.velocity.viewtools.content.LazyLoaderContentMap;
@@ -96,9 +98,11 @@ import org.apache.commons.io.FileUtils;
 import org.apache.velocity.context.Context;
 import org.apache.velocity.tools.generic.MathTool;
 import org.apache.velocity.tools.generic.SortTool;
+import org.apache.velocity.tools.view.context.ViewContext;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.mockito.Mockito;
 
 /**
  * Render-time counterpart of {@code SecureIntrospectorImplTest}: verifies that the Velocity
@@ -967,6 +971,74 @@ public class SecureIntrospectorRenderTest {
         }
         assertEquals("batch steps run by a workflow script", 2, batch.runs.get());
         assertEquals("checkouts run by a workflow script", 1, save.checkouts.get());
+    }
+
+    /**
+     * The workflow view tool's methods that run a workflow action ({@code fire}, {@code fireWorkflowPreCheckin},
+     * {@code fireWorkflowPostCheckin} and {@code fireWorkflowNoCheckin}) do not run while nothing is editable, so
+     * Velocity such as a field's value read during a workflow action cannot save content through the tool. Outside
+     * such a scope they run, and the tool's lookups work in both cases.
+     */
+    @Test
+    public void workflow_tool_cannot_run_actions_while_nothing_is_editable() throws Exception {
+        final ContentType type = new ContentTypeDataGen().field(new FieldDataGen().name("title")
+                .velocityVarName("title").next()).nextPersisted();
+        final String title = "workflow tool " + System.nanoTime();
+        final HttpServletRequest request = containerRequest();
+        request.setAttribute(WebKeys.USER, TestUserUtils.getAdminUser());
+        final ViewContext viewContext = Mockito.mock(ViewContext.class);
+        Mockito.when(viewContext.getRequest()).thenReturn(request);
+        final CountingWorkflowTool tool = new CountingWorkflowTool();
+        tool.init(viewContext);
+
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("workflow", tool);
+        ctx.put("props", new HashMap<>(Map.of("contentType", type.variable(), "title", title)));
+        final String run = "$workflow.fire($props, 'b9d89c803d')"
+                + "$workflow.fireWorkflowPreCheckin($noContent, $noUser)"
+                + "$workflow.fireWorkflowPostCheckin($noProcessor)"
+                + "$workflow.fireWorkflowNoCheckin($noContent, $noUser)";
+        final String lookup = "$workflow.findSchemes(false).size()";
+
+        try {
+            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                VelocityUtil.eval(run, ctx);
+                assertTrue("a lookup still returns its value",
+                        Integer.parseInt(VelocityUtil.eval(lookup, ctx).trim()) > 0);
+            }
+            assertEquals("no content was saved with nothing editable", 0, savedOfType(type));
+            assertEquals("the tool's methods run nothing with nothing editable", 0, tool.runs.get());
+
+            VelocityUtil.eval(run, ctx);
+            assertEquals("the tool's methods run outside any scope", 3, tool.runs.get());
+            assertEquals("the action ran outside any scope", 1, savedOfType(type));
+        } finally {
+            ContentTypeDataGen.remove(type);
+        }
+    }
+
+    /** Counts the content items of a type, read from the database. */
+    private static int savedOfType(final ContentType type) throws Exception {
+        return APILocator.getContentletAPI().findByStructure(type.inode(), APILocator.systemUser(), false, 10, 0)
+                .size();
+    }
+
+    /**
+     * A workflow view tool whose {@code fireWorkflowPreCheckin}, {@code fireWorkflowPostCheckin} and
+     * {@code fireWorkflowNoCheckin} only count the calls that reach them; {@code fire} is the real one.
+     */
+    public static class CountingWorkflowTool extends WorkflowTool {
+        final AtomicInteger runs = new AtomicInteger();
+
+        @Override public WorkflowProcessor fireWorkflowPreCheckin(final Contentlet contentlet, final User user) {
+            runs.incrementAndGet();
+            return null;
+        }
+        @Override public void fireWorkflowPostCheckin(final WorkflowProcessor wflow) { runs.incrementAndGet(); }
+        @Override public WorkflowProcessor fireWorkflowNoCheckin(final Contentlet contentlet, final User user) {
+            runs.incrementAndGet();
+            return null;
+        }
     }
 
     /**
