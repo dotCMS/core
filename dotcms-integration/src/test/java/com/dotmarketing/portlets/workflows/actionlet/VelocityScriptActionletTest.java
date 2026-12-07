@@ -1165,6 +1165,29 @@ public class VelocityScriptActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * A file that a {@code dot_velocity_macros.vtl} library parses while the library loads is read with the configured
+     * input encoding (UTF-8), as it is when a template parses it, so the non-ASCII text of a macro it defines comes out
+     * as written and not as the same bytes read as ISO-8859-1.
+     */
+    @Test
+    public void Test_Macro_Library_Parse_Reads_The_Configured_Input_Encoding() throws Exception {
+
+        final String macro = "libraryUtf8" + System.nanoTime();
+        final String text = "\u00f1and\u00fa \u2713 \u65e5\u672c";
+        withVtlFile("library-utf8-" + System.nanoTime() + ".vtl", "#macro(" + macro + ")" + text + "#end",
+                macros -> {
+                    final String path = macros.getBinary(FileAssetAPI.BINARY_FIELD).getAbsolutePath();
+                    return withVtlFile("dot_velocity_macros.vtl", "#parse(\"" + path + "\")", library -> {
+                        new MacroCacheRefresherJob().refreshFileAsset(
+                                APILocator.getFileAssetAPI().fromContentlet(library));
+                        Assert.assertEquals(text,
+                                VelocityUtil.eval("#" + macro + "()", VelocityUtil.getBasicContext()).trim());
+                        return new Contentlet[0];
+                    });
+                });
+    }
+
+    /**
      * Fires a script that calls the given macro, which must exist, and checks that the macro ran without changing the
      * processed content's title, and that the shared cache records it as read-only.
      *

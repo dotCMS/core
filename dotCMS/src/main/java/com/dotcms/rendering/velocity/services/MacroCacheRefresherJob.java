@@ -114,10 +114,12 @@ public class MacroCacheRefresherJob implements Runnable, FileListener {
         try (InputStream in = fileAsset.getInputStream()) {
 
             final String velocityCode = IOUtils.toString(in, Charset.defaultCharset());
+            final RuntimeServices runtime = VelocityUtil.getEngine().getRuntimeServices();
             final Template library = new Template();
             library.setName(fileAsset.getFileName());
-            library.setData(VelocityUtil.getEngine().getRuntimeServices()
-                    .parse(new StringReader(velocityCode), fileAsset.getFileName()));
+            // A template built by hand reads what it parses or includes as ISO-8859-1 unless told otherwise.
+            library.setEncoding(runtime.getString(RuntimeConstants.INPUT_ENCODING, RuntimeConstants.ENCODING_DEFAULT));
+            library.setData(runtime.parse(new StringReader(velocityCode), fileAsset.getFileName()));
             library.initDocument();
             library.merge(VelocityUtil.getBasicContext(), new StringWriter());
         } catch (ParseException | RuntimeException e) {
