@@ -131,6 +131,88 @@ describe('withForm', () => {
         });
     });
 
+    describe('setFieldLoading (#38884)', () => {
+        beforeEach(() => store.initFormState({ title: 'A', related: '', tags: '' }, 'id-1'));
+
+        it('should adopt the value a loading field takes, even during a user event', () => {
+            store.setFieldLoading('related', true);
+            store.markFieldEdited('title');
+
+            store.onFormChange({ title: 'Ab', related: 'r1,r2', tags: '' }, true);
+
+            expect(store.form().baseline.related).toBe('r1,r2');
+            expect(store.form().editedFields).toEqual({ title: true });
+            expect(store.isFormDirty()).toBe(true);
+        });
+
+        it('should keep the form pristine when only the loading field changes during a user event', () => {
+            store.setFieldLoading('related', true);
+
+            store.onFormChange({ title: 'A', related: 'r1,r2', tags: '' }, true);
+
+            expect(store.isFormDirty()).toBe(false);
+        });
+
+        it('should ignore an interaction with a field that is still loading', () => {
+            store.setFieldLoading('related', true);
+
+            store.markFieldEdited('related');
+            store.onFormChange({ title: 'A', related: 'r1', tags: '' });
+
+            expect(store.form().editedFields).toEqual({});
+            expect(store.isFormDirty()).toBe(false);
+        });
+
+        it('should drop an edited mark the field had when it starts loading', () => {
+            store.markFieldEdited('related');
+
+            store.setFieldLoading('related', true);
+            store.onFormChange({ title: 'A', related: 'r1', tags: '' });
+
+            expect(store.form().editedFields).toEqual({});
+            expect(store.isFormDirty()).toBe(false);
+        });
+
+        it('should count a change as an edit again once the field is ready', () => {
+            store.setFieldLoading('related', true);
+            store.onFormChange({ title: 'A', related: 'r1', tags: '' });
+            store.setFieldLoading('related', false);
+
+            store.markFieldEdited('related');
+            store.onFormChange({ title: 'A', related: 'r1,r2', tags: '' });
+
+            expect(store.loadingFields()).toEqual({});
+            expect(store.form().baseline.related).toBe('r1');
+            expect(store.isFormDirty()).toBe(true);
+        });
+
+        it('should keep a field loading until every open report is closed', () => {
+            store.setFieldLoading('related', true);
+            store.setFieldLoading('related', true);
+            store.setFieldLoading('related', false);
+
+            expect(store.loadingFields()).toEqual({ related: 1 });
+
+            store.setFieldLoading('related', false);
+
+            expect(store.loadingFields()).toEqual({});
+        });
+
+        it('should never go below zero for an unmatched ready report', () => {
+            store.setFieldLoading('related', false);
+
+            expect(store.loadingFields()).toEqual({});
+        });
+
+        it('should keep the loading fields when the form state is rebuilt', () => {
+            store.setFieldLoading('related', true);
+
+            store.initFormState({ title: 'A', related: '', tags: '' }, 'id-1');
+
+            expect(store.loadingFields()).toEqual({ related: 1 });
+        });
+    });
+
     describe('markFormSaved', () => {
         it('should make the current values the baseline and clear the edited fields', () => {
             store.initFormState({ title: 'A' }, 'id-1');

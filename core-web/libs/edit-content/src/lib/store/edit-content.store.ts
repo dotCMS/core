@@ -147,6 +147,15 @@ export interface EditContentState {
     /** Values, saved baseline and edited fields of the form; the source of truth for dirty. */
     form: EditContentFormState;
     /**
+     * Fields still loading their stored data (a relationship, a category, a site, a custom field
+     * page): how many loading reports are open for each variable. A value such a field takes is a
+     * load-time write, never an author edit, even if the author clicked inside it or another field
+     * meanwhile (#38884). A count rather than a flag, so the field of a form being torn down and
+     * the same field of the rebuilt form cannot clear each other's report. Kept outside `form` so
+     * rebuilding the form state does not forget a field that is still loading.
+     */
+    loadingFields: Record<string, number>;
+    /**
      * Whether the author has tried to save or publish at least once.
      *
      * Required-field errors are gated on this rather than on the control's `touched` flag, so
@@ -306,6 +315,7 @@ export const initialRootState: EditContentState = {
 
     // Form state
     form: { values: {}, baseline: {}, editedFields: {}, itemKey: null },
+    loadingFields: {},
     hasAttemptedSubmit: false,
 
     // Locales state
