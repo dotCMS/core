@@ -983,12 +983,13 @@ public class SecureIntrospectorRenderTest {
 
     /**
      * The workflow view tool's methods that run a workflow action ({@code fire}, {@code fireWorkflowPreCheckin},
-     * {@code fireWorkflowPostCheckin} and {@code fireWorkflowNoCheckin}) do not run while nothing is editable, so
-     * Velocity such as a field's value read during a workflow action cannot save content through the tool. Outside
-     * such a scope they run, and the tool's lookups work in both cases.
+     * {@code fireWorkflowPostCheckin} and {@code fireWorkflowNoCheckin}) are a supported way for front-end Velocity to
+     * run an action through the workflow API, so they run as they always did: with nothing editable, which is the
+     * scope a widget's code and a field's text run in, and outside any scope. The action saves content in both
+     * cases, and the tool's lookups work.
      */
     @Test
-    public void workflow_tool_cannot_run_actions_while_nothing_is_editable() throws Exception {
+    public void workflow_tool_still_runs_actions_from_read_only_velocity() throws Exception {
         final ContentType type = new ContentTypeDataGen().field(new FieldDataGen().name("title")
                 .velocityVarName("title").next()).nextPersisted();
         final String title = "workflow tool " + System.nanoTime();
@@ -1014,12 +1015,12 @@ public class SecureIntrospectorRenderTest {
                 assertTrue("a lookup still returns its value",
                         Integer.parseInt(VelocityUtil.eval(lookup, ctx).trim()) > 0);
             }
-            assertEquals("no content was saved with nothing editable", 0, savedOfType(type));
-            assertEquals("the tool's methods run nothing with nothing editable", 0, tool.runs.get());
+            assertEquals("the action ran with nothing editable", 1, savedOfType(type));
+            assertEquals("the tool's other methods ran with nothing editable", 3, tool.runs.get());
 
             VelocityUtil.eval(run, ctx);
-            assertEquals("the tool's methods run outside any scope", 3, tool.runs.get());
-            assertEquals("the action ran outside any scope", 1, savedOfType(type));
+            assertEquals("the tool's other methods ran outside any scope", 6, tool.runs.get());
+            assertEquals("the action ran outside any scope", 2, savedOfType(type));
         } finally {
             ContentTypeDataGen.remove(type);
         }

@@ -48,7 +48,6 @@ import com.dotcms.contenttype.model.field.FieldVariable;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
-import com.dotcms.rendering.velocity.viewtools.WorkflowTool;
 import com.dotcms.rendering.velocity.viewtools.content.ContentMap;
 import com.dotcms.rendering.velocity.viewtools.content.LazyLoaderContentMap;
 import com.dotmarketing.beans.Permission;
@@ -248,7 +247,9 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * their parameters (the maps read from the action classes hold the same parameter objects), steps, scheme, task
      * and history entries, which the later actionlets act on and which the caches share with other requests; the
      * actionlets the action classes hand out, which can run and whose parameter lists several actionlet classes share
-     * between all their instances; and the {@link WorkflowTool}, whose methods can run an action. The content the
+     * between all their instances. The {@code WorkflowTool} is not one of them: its methods that run an action, such
+     * as {@code fire}, are a supported way for front-end Velocity to run a workflow action through the workflow API
+     * with the viewing user's permissions, and they work as they did. The content the
      * processor holds is a model type, and so are the categories the dependencies list. The content types a
      * relationship names, and their fields, can only be changed by the two methods
      * {@link #isTypeChange(Object, String)} names, and their dates and lists are read as copies. Strings, numbers, booleans, enums and locales cannot be changed.
@@ -258,7 +259,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
             ContentletRelationships.ContentletRelationshipRecords.class, Relationship.class, Permission.class,
             User.class, Role.class, WorkflowAction.class, WorkflowActionClass.class, WorkflowActionClassParameter.class,
             WorkFlowActionlet.class,
-            WorkflowStep.class, WorkflowScheme.class, WorkflowTask.class, WorkflowHistory.class, WorkflowTool.class);
+            WorkflowStep.class, WorkflowScheme.class, WorkflowTask.class, WorkflowHistory.class);
 
     /**
      * Methods on the {@link #WORKFLOW_TYPES} that change something although their name does not start with
@@ -266,13 +267,10 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * relationship's records in place, {@code protect} clears a user's sensitive values,
      * {@code executePreAction} and {@code executeAction} run an actionlet, {@code preBatchAction} and
      * {@code executeBatchAction} run the batch steps of an actionlet that runs in a batch (such as Push Publish), and
-     * {@code checkout} checks content out for the Save Content actionlet. {@code fire},
-     * {@code fireWorkflowPreCheckin}, {@code fireWorkflowPostCheckin} and {@code fireWorkflowNoCheckin} are the
-     * {@link WorkflowTool} methods that run a workflow action (its other methods look workflow objects up).
+     * {@code checkout} checks content out for the Save Content actionlet.
      */
     private static final Set<String> WORKFLOW_CHANGES = Set.of("abortProcessor", "reorderRecords", "protect",
-            "executePreAction", "executeAction", "preBatchAction", "executeBatchAction", "checkout", "fire",
-            "fireWorkflowPreCheckin", "fireWorkflowPostCheckin", "fireWorkflowNoCheckin");
+            "executePreAction", "executeAction", "preBatchAction", "executeBatchAction", "checkout");
 
     /**
      * Tells whether the class is one of the {@link #WORKFLOW_TYPES} or a subclass of one.
