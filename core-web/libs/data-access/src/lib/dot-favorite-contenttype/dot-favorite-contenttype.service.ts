@@ -1,13 +1,18 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable } from '@angular/core';
 
 import { DotCMSContentType } from '@dotcms/dotcms-models';
 
-import { DotLocalstorageService } from '../dot-localstorage/dot-localstorage.service';
+import { dotStorage } from '../dot-storage/dot-storage.core';
+import { DOT_STORAGE } from '../dot-storage/dot-storage.registry';
 
-const FAVORITE_CONTENT_TYPES_KEY = 'dot-favorite-content-types';
+/** Where the signed-in user's favorite content types are kept. */
+const FAVORITES = DOT_STORAGE.uve.palette.favorites;
 
 /**
- * Service to manage favorite content types using localStorage.
+ * Manages the signed-in user's favorite content types, kept in per-user browser storage.
+ *
+ * This is the only place with favorites logic (no duplicates, add, remove, lookup). Stores that
+ * show favorites read the same stored entry, so a change made here reaches them.
  *
  * @export
  * @class DotFavoriteContentTypeService
@@ -16,8 +21,6 @@ const FAVORITE_CONTENT_TYPES_KEY = 'dot-favorite-content-types';
     providedIn: 'root'
 })
 export class DotFavoriteContentTypeService {
-    private localStorageService = inject(DotLocalstorageService);
-
     /**
      * Add one or more content types to favorites.
      * Prevents duplicates by checking existing favorites.
@@ -27,7 +30,7 @@ export class DotFavoriteContentTypeService {
      * @memberof DotFavoriteContentTypeService
      */
     add(contentTypes: DotCMSContentType | DotCMSContentType[]): DotCMSContentType[] {
-        const favorites = this.getAll();
+        const favorites = [...this.getAll()];
         const typesToAdd = Array.isArray(contentTypes) ? contentTypes : [contentTypes];
 
         typesToAdd.forEach((contentType) => {
@@ -37,10 +40,7 @@ export class DotFavoriteContentTypeService {
             }
         });
 
-        this.localStorageService.setItem<DotCMSContentType[]>(
-            FAVORITE_CONTENT_TYPES_KEY,
-            favorites
-        );
+        dotStorage.set(FAVORITES, favorites);
 
         return favorites;
     }
@@ -53,10 +53,9 @@ export class DotFavoriteContentTypeService {
      * @memberof DotFavoriteContentTypeService
      */
     remove(contentTypeId: string): DotCMSContentType[] {
-        const favorites = this.getAll();
-        const filtered = favorites.filter((ct) => ct.id !== contentTypeId);
+        const filtered = this.getAll().filter((ct) => ct.id !== contentTypeId);
 
-        this.localStorageService.setItem<DotCMSContentType[]>(FAVORITE_CONTENT_TYPES_KEY, filtered);
+        dotStorage.set(FAVORITES, filtered);
 
         return filtered;
     }
@@ -69,24 +68,19 @@ export class DotFavoriteContentTypeService {
      * @memberof DotFavoriteContentTypeService
      */
     set(contentTypes: DotCMSContentType[]): DotCMSContentType[] {
-        this.localStorageService.setItem<DotCMSContentType[]>(
-            FAVORITE_CONTENT_TYPES_KEY,
-            contentTypes
-        );
+        dotStorage.set(FAVORITES, contentTypes);
 
         return contentTypes;
     }
 
     /**
-     * Get all favorite content types from localStorage.
+     * Get all favorite content types from per-user browser storage.
      *
-     * @returns {DotCMSContentType[]} Array of favorite content types
+     * @returns {DotCMSContentType[]} Array of favorite content types; empty when none are stored
      * @memberof DotFavoriteContentTypeService
      */
     getAll(): DotCMSContentType[] {
-        return (
-            this.localStorageService.getItem<DotCMSContentType[]>(FAVORITE_CONTENT_TYPES_KEY) || []
-        );
+        return dotStorage.get(FAVORITES);
     }
 
     /**
@@ -97,17 +91,15 @@ export class DotFavoriteContentTypeService {
      * @memberof DotFavoriteContentTypeService
      */
     isFavorite(contentTypeId: string): boolean {
-        const favorites = this.getAll();
-
-        return favorites.some((ct) => ct.id === contentTypeId);
+        return this.getAll().some((ct) => ct.id === contentTypeId);
     }
 
     /**
-     * Clear all favorite content types from localStorage.
+     * Clear all favorite content types from per-user browser storage.
      *
      * @memberof DotFavoriteContentTypeService
      */
     clear(): void {
-        this.localStorageService.removeItem(FAVORITE_CONTENT_TYPES_KEY);
+        dotStorage.remove(FAVORITES);
     }
 }
