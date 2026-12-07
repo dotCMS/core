@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, viewChild } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { SkeletonModule } from 'primeng/skeleton';
 
 import {
     ContentTypeCustomField,
@@ -19,6 +20,7 @@ import { NativeFieldComponent } from './components/native-field/native-field.com
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
+import { DotFieldLoadingStatusComponent } from '../dot-card-field/components/dot-field-loading-status/dot-field-loading-status.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
 
@@ -43,7 +45,9 @@ import { BaseWrapperField } from '../shared/base-wrapper-field';
         DotCardFieldFooterComponent,
         DotCardFieldLabelComponent,
         IframeFieldComponent,
-        NativeFieldComponent
+        NativeFieldComponent,
+        SkeletonModule,
+        DotFieldLoadingStatusComponent
     ],
     templateUrl: './dot-edit-content-custom-field.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -89,4 +93,18 @@ export class DotEditContentCustomFieldComponent extends BaseWrapperField<Content
      * Whether the render mode is IFRAME.
      */
     $isIframeStrategy = computed(() => this.$renderMode() === DotRenderModes.IFRAME);
+
+    /** The iframe custom field, when the field renders in an iframe. */
+    protected readonly $iframeField = viewChild(IframeFieldComponent);
+
+    /** The native custom field, when the field renders as a component. */
+    protected readonly $nativeField = viewChild(NativeFieldComponent);
+
+    /**
+     * Whether the field's own page (iframe) or script (native) is still loading (#38884). Applies
+     * to new content too: there is nothing to interact with until the field has loaded.
+     */
+    protected readonly $isLoading = computed(
+        () => this.$iframeField()?.$isLoading() ?? this.$nativeField()?.$isLoading() ?? false
+    );
 }

@@ -115,6 +115,13 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
      */
     $isBridgeReady = signal(false);
     /**
+     * Whether the field is still mounting its template and running its scripts (#38884). Ends
+     * once the scripts have been inserted (an external one counts on `load` or `error`), or right
+     * away when there is nothing to mount.
+     */
+    readonly #isLoading = signal(true);
+    readonly $isLoading = this.#isLoading.asReadonly();
+    /**
      * References to style elements created by this component.
      */
     #styleElements: HTMLStyleElement[] = [];
@@ -214,6 +221,7 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
         const templateCode = this.$templateCode();
 
         if (!templateCode) {
+            this.#isLoading.set(false);
             return;
         }
 
@@ -221,6 +229,7 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
         // SECURITY: This performs basic validation. Full sanitization must occur on the backend.
         if (!this.validateTemplateCode(templateCode)) {
             console.error('[NativeFieldComponent] Invalid template code structure');
+            this.#isLoading.set(false);
             return;
         }
 
@@ -228,6 +237,7 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
 
         // If the container is already mounted, do nothing
         if (hostElement.innerHTML.length > 0) {
+            this.#isLoading.set(false);
             return;
         }
 
@@ -295,7 +305,7 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
         // SECURITY: Scripts are executed as-is. Content must be sanitized on the backend.
         // Consider implementing Content Security Policy (CSP) at the application level
         // to restrict script sources and execution contexts.
-        this.#insertScripts(scripts, hostElement);
+        this.#insertScripts(scripts, hostElement).finally(() => this.#isLoading.set(false));
     });
 
     /**

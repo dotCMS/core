@@ -422,6 +422,106 @@ describe('DotEditContentCustomFieldComponent', () => {
         );
     });
 
+    describe('Loading state (#38884)', () => {
+        const componentMode = {
+            key: NEW_RENDER_MODE_VARIABLE_KEY,
+            value: DotRenderModes.COMPONENT,
+            id: NEW_RENDER_MODE_VARIABLE_KEY,
+            fieldId: '123',
+            clazz: 'com.dotcms.contenttype.model.field.ImmutableFieldVariable'
+        };
+
+        const mount = (fieldVariables: (typeof componentMode)[], rendered?: string) => {
+            const field = createFakeCustomField({ fieldVariables, rendered });
+
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-edit-content-custom-field
+                        [field]="field"
+                        [contentlet]="contentlet"
+                        contentType="blog" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({ [field.variable]: new FormControl('') }),
+                        field,
+                        contentlet: createFakeContentlet({ inode: MOCK_INODE })
+                    }
+                }
+            );
+            spectator.detectChanges();
+        };
+
+        const skeleton = () => spectator.query(byTestId('custom-field-skeleton'));
+        const control = () => spectator.query(byTestId('custom-field-control')) as HTMLElement;
+        const status = () => spectator.query(byTestId('field-loading-status'));
+
+        it('should show a skeleton and keep the iframe unreachable until its page loads', () => {
+            mount([]);
+
+            expect(spectator.component.$isLoading()).toBe(true);
+            expect(skeleton()).toBeTruthy();
+            expect(status()).toBeTruthy();
+            expect(control().hasAttribute('inert')).toBe(true);
+            expect(control().classList).toContain('invisible');
+        });
+
+        it('should show the iframe field once its page loads', () => {
+            mount([]);
+
+            spectator.query(IframeFieldComponent).onIframeLoad();
+            spectator.detectChanges();
+
+            expect(spectator.component.$isLoading()).toBe(false);
+            expect(skeleton()).toBeFalsy();
+            expect(status()).toBeFalsy();
+            expect(control().hasAttribute('inert')).toBe(false);
+            expect(control().classList).not.toContain('invisible');
+        });
+
+        it('should keep the skeleton while a native field script loads, then show the field', async () => {
+            mount([componentMode], '<div></div><script src="/lib/picker.js"></script>');
+            await spectator.fixture.whenStable();
+            spectator.flushEffects();
+            spectator.detectChanges();
+
+            expect(skeleton()).toBeTruthy();
+            expect(control().hasAttribute('inert')).toBe(true);
+
+            control().querySelector('script')?.dispatchEvent(new Event('load'));
+            await spectator.fixture.whenStable();
+            await Promise.resolve();
+            spectator.detectChanges();
+
+            expect(skeleton()).toBeFalsy();
+            expect(control().hasAttribute('inert')).toBe(false);
+        });
+
+        it('should not show a skeleton for a native field without a template', async () => {
+            mount([componentMode], '');
+            await spectator.fixture.whenStable();
+            spectator.flushEffects();
+            spectator.detectChanges();
+
+            expect(skeleton()).toBeFalsy();
+            expect(control().hasAttribute('inert')).toBe(false);
+        });
+
+        it('should look like today once ready and the form is not editable', () => {
+            mount([]);
+            spectator.query(IframeFieldComponent).onIframeLoad();
+            formEditable.set(false);
+            spectator.detectChanges();
+
+            const content = spectator.query(byTestId('custom-field-content')) as HTMLElement;
+
+            expect(skeleton()).toBeFalsy();
+            expect(content.hasAttribute('inert')).toBe(true);
+            expect(content.classList).toContain('opacity-(--p-disabled-opacity)');
+            expect(control().hasAttribute('inert')).toBe(false);
+        });
+    });
+
     describe('Required Validation', () => {
         // This block uses a separate factory that does NOT mock DotCardFieldComponent
         // because the inline error message is content-projected through it.

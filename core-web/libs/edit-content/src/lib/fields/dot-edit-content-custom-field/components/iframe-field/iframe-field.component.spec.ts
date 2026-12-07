@@ -156,6 +156,59 @@ describe('IframeFieldComponent', () => {
         });
     });
 
+    describe('Loading state (#38884)', () => {
+        const mountIframe = (field) => {
+            const variable = (field ?? CUSTOM_FIELD_WITHOUT_MODAL).variable;
+
+            return createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-iframe-field
+                        [field]="field"
+                        [contentlet]="contentlet"
+                        [contentType]="contentTypeVariable" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            [variable]: new FormControl('')
+                        }),
+                        field,
+                        contentlet: createFakeContentlet({
+                            inode: MOCK_INODE,
+                            [variable]: ''
+                        }),
+                        contentTypeVariable: MOCK_CONTENT_TYPE_NAME
+                    }
+                }
+            );
+        };
+
+        it('should be loading until the inline iframe fires load', () => {
+            spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+            spectator.detectChanges();
+
+            expect(spectator.component.$isLoading()).toBe(true);
+
+            spectator.component.onIframeLoad();
+
+            expect(spectator.component.$isLoading()).toBe(false);
+        });
+
+        it('should not be loading when the field opens in a modal', () => {
+            spectator = mountIframe(CUSTOM_FIELD_WITH_VARIABLES);
+            spectator.detectChanges();
+
+            expect(spectator.component.$isLoading()).toBe(false);
+        });
+
+        it('should not be loading when there is no iframe to load', () => {
+            spectator = mountIframe(null);
+            spectator.detectChanges();
+
+            expect(spectator.component.$isLoading()).toBe(false);
+        });
+    });
+
     describe('URL Generation', () => {
         beforeEach(() => {
             spectator = createHost(

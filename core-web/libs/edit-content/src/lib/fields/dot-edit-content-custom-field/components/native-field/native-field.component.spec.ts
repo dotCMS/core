@@ -304,6 +304,57 @@ describe('NativeFieldComponent', () => {
         });
     });
 
+    describe('Loading state (#38884)', () => {
+        const mountNative = async (rendered: string | null) => {
+            const field = createFakeCustomField({ rendered });
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-native-field [field]="field" [contentlet]="contentlet" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({ [field.variable]: new FormControl('') }),
+                        field,
+                        contentlet: createFakeContentlet({
+                            inode: MOCK_INODE,
+                            [field.variable]: ''
+                        })
+                    }
+                }
+            );
+            spectator.detectChanges();
+            await spectator.fixture.whenStable();
+            spectator.flushEffects();
+        };
+
+        it('should stay loading while an external script loads and stop once it is in', async () => {
+            await mountNative(
+                `<div></div><script src="/lib/picker.js"></script><script>window.__ready = 1;</script>`
+            );
+            const container = spectator.component.$container().nativeElement as HTMLElement;
+
+            expect(spectator.component.$isLoading()).toBe(true);
+
+            container.querySelector('script')?.dispatchEvent(new Event('load'));
+            await spectator.fixture.whenStable();
+            await Promise.resolve();
+
+            expect(spectator.component.$isLoading()).toBe(false);
+        });
+
+        it('should stop loading right away when the template is empty', async () => {
+            await mountNative('');
+
+            expect(spectator.component.$isLoading()).toBe(false);
+        });
+
+        it('should stop loading right away when there is no template', async () => {
+            await mountNative(null);
+
+            expect(spectator.component.$isLoading()).toBe(false);
+        });
+    });
+
     describe('Form Bridge Integration', () => {
         const fieldWithRendered = createFakeCustomField({
             rendered: '<div>Bridge Test</div>'

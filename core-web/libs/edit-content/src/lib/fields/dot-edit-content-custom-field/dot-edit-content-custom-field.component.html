@@ -1,8 +1,9 @@
 @let field = $field();
 @let showLabel = $showLabel();
 @let fieldHasError = $hasError();
+@let isLoading = $isLoading();
 
-<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired">
+<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired" [loading]="isLoading">
     @if (showLabel) {
         <label dotCardFieldLabel [variableName]="field.variable" [isRequired]="isRequired">
             {{ field.name }}
@@ -15,17 +16,36 @@
     @let isDisabled = $isDisabled();
     <dot-card-field-content
         data-testId="custom-field-content"
+        class="relative"
         [attr.inert]="isDisabled ? '' : null"
         [attr.aria-disabled]="isDisabled || null"
         [class.opacity-(--p-disabled-opacity)]="isDisabled">
-        @if ($isIframeStrategy()) {
-            <dot-iframe-field
-                [field]="field"
-                [contentType]="$contentType()"
-                [contentlet]="$contentlet()" />
-        } @else {
-            <dot-native-field [field]="field" [contentlet]="$contentlet()" />
+        <!-- #38884: one input-high skeleton while the page or script loads. The real height is
+             unknown until the field reports it, so this covers the most common case. The field
+             keeps loading underneath, hidden and unreachable until it is ready, but still laid
+             out so its page or scripts can measure themselves. -->
+        @if (isLoading) {
+            <dot-field-loading-status
+                [message]="'dot.edit.content.field.loading.custom-field' | dm" />
+            <p-skeleton
+                width="100%"
+                height="calc(var(--p-form-field-padding-y) * 2 + 1.4em + 2px)"
+                aria-hidden="true"
+                data-testid="custom-field-skeleton" />
         }
+        <div
+            [attr.inert]="isLoading ? '' : null"
+            [class]="isLoading ? 'invisible absolute inset-x-0 top-0' : null"
+            data-testid="custom-field-control">
+            @if ($isIframeStrategy()) {
+                <dot-iframe-field
+                    [field]="field"
+                    [contentType]="$contentType()"
+                    [contentlet]="$contentlet()" />
+            } @else {
+                <dot-native-field [field]="field" [contentlet]="$contentlet()" />
+            }
+        </div>
     </dot-card-field-content>
     @if ((fieldHasError && isRequired) || field.hint) {
         <dot-card-field-footer>
