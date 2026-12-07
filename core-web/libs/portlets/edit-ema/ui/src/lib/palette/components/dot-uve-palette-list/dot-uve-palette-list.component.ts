@@ -114,7 +114,7 @@ const DEBOUNCE_TIME = 300;
 export class DotUvePaletteListComponent implements OnInit {
     @ViewChild('menu') menu!: Menu;
     @ViewChild('cm') contextMenu?: ContextMenu;
-    readonly favoritesPanel = viewChild<DotFavoriteSelectorComponent>('favoritesPanel');
+    readonly $favoritesPanel = viewChild<DotFavoriteSelectorComponent>('favoritesPanel');
 
     /**
      * Input properties passed down from parent container.
@@ -195,7 +195,7 @@ export class DotUvePaletteListComponent implements OnInit {
             return {
                 testId: 'add-favorites-button',
                 icon: 'pi pi-plus',
-                onClick: (event: Event) => this.favoritesPanel()?.toggle(event)
+                onClick: (event: Event) => this.$favoritesPanel()?.toggle(event)
             };
         }
 
@@ -385,7 +385,7 @@ export class DotUvePaletteListComponent implements OnInit {
             return;
         }
 
-        this.favoritesPanel()?.toggle(event);
+        this.$favoritesPanel()?.toggle(event);
     }
 
     /**
