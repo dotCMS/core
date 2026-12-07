@@ -75,6 +75,8 @@ public class PostgresDriftDatabase implements DriftDatabase {
         for (int i = 0; i < count; i++) {
             tuples.add("(?, ?, ?)");
         }
+        // Only "?" placeholders are appended; every key value is bound via addParam.
+        // nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2
         return "SELECT identifier, lang, variant_id, live_inode FROM contentlet_version_info"
                 + " WHERE (identifier, lang, variant_id) IN " + tuples;
     }
@@ -91,6 +93,9 @@ public class PostgresDriftDatabase implements DriftDatabase {
         for (int i = 0; i < count; i++) {
             identifiers.add("?");
         }
+        // Appends "?" placeholders and the queue's constant failed-records predicate; every
+        // identifier is bound via addParam.
+        // nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2
         return "SELECT ident_to_index, priority, index_val, ("
                 + ReindexQueueFactory.FAILED_PREDICATE + ") AS failed"
                 + " FROM dist_reindex_journal WHERE ident_to_index IN " + identifiers;
