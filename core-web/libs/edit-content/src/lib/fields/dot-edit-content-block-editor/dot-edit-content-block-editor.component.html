@@ -1,24 +1,39 @@
 @let field = $field();
 @let showLabel = $showLabel();
 @let fieldHasError = $hasError();
+@let isLoading = $isLoading();
 
-<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired">
+<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired" [loading]="isLoading">
     @if (showLabel) {
         <label dotCardFieldLabel [variableName]="field.variable" [isRequired]="isRequired">
             {{ field.name }}
         </label>
     }
     <dot-card-field-content>
-        @if (isNewBlockEditorEnabled()) {
-            <dot-block-editor
-                [languageId]="$languageId()"
-                [formControlName]="field.variable"
-                [contentlet]="$contentlet()"
-                [hasError]="fieldHasError"
-                [field]="field"
-                (contentletEdit)="onContentletEdit($event)" />
+        <!-- While FEATURE_FLAG_NEW_BLOCK_EDITOR resolves (#38884), the default (new) editor
+             renders the stored content, inert, under the loading overlay: the flag decides which
+             editor exists, so nothing may be typed yet. When the flag answers `true` the overlay
+             goes and the same editor stays; only `false` swaps in the legacy editor. -->
+        @if (isNewBlockEditorEnabled() !== false) {
+            <div
+                class="relative rounded-lg"
+                [attr.aria-busy]="isLoading || null"
+                data-testid="block-editor-frame">
+                <div [attr.inert]="isLoading ? '' : null" data-testid="block-editor-content">
+                    <dot-block-editor
+                        [languageId]="$languageId()"
+                        [formControlName]="field.variable"
+                        [contentlet]="$contentlet()"
+                        [hasError]="fieldHasError"
+                        [field]="field"
+                        (contentletEdit)="onContentletEdit($event)" />
+                </div>
+                @if (isLoading) {
+                    <dot-field-loading-overlay
+                        [message]="'dot.edit.content.field.loading.block-editor' | dm" />
+                }
+            </div>
         } @else {
-            <!-- Default to the legacy editor whenever the flag is false OR still resolving — safer than rendering nothing. -->
             <dot-old-block-editor
                 [languageId]="$languageId()"
                 [formControlName]="field.variable"

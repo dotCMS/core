@@ -1,6 +1,10 @@
+import { of } from 'rxjs';
+
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
+
+import { catchError } from 'rxjs/operators';
 
 import { BlockEditorModule } from '@dotcms/block-editor';
 import { DotPropertiesService } from '@dotcms/data-access';
@@ -13,6 +17,7 @@ import { DotEditContentStore } from '../../store/edit-content.store';
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
+import { DotFieldLoadingOverlayComponent } from '../dot-card-field/components/dot-field-loading-overlay/dot-field-loading-overlay.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
 
@@ -24,6 +29,7 @@ import { BaseWrapperField } from '../shared/base-wrapper-field';
         DotCardFieldContentComponent,
         DotCardFieldLabelComponent,
         DotCardFieldFooterComponent,
+        DotFieldLoadingOverlayComponent,
         DotMessagePipe,
 
         DotCMSEditorComponent,
@@ -51,11 +57,20 @@ export class DotEditContentBlockEditorComponent extends BaseWrapperField {
      * Resolves the `FEATURE_FLAG_NEW_BLOCK_EDITOR` flag — `undefined` while the HTTP request
      * is in flight, then `true` / `false` once it returns. Per the project-wide rule, a missing
      * flag resolves to `true` (`getFeatureFlag`), so the new editor renders unless the flag is
-     * explicitly `false`. The template's truthy check still keeps the legacy editor in-flight.
+     * explicitly `false`. A failed request resolves to `true` as well, so the field never stays
+     * loading (#38884).
      */
     readonly isNewBlockEditorEnabled = toSignal(
-        this.dotPropertiesService.getFeatureFlag(FeaturedFlags.FEATURE_FLAG_NEW_BLOCK_EDITOR)
+        this.dotPropertiesService
+            .getFeatureFlag(FeaturedFlags.FEATURE_FLAG_NEW_BLOCK_EDITOR)
+            .pipe(catchError(() => of(true)))
     );
+
+    /**
+     * Whether the flag that decides which editor to render is still resolving (#38884). Applies
+     * to new content too: until it answers, the editor the author would type into may be replaced.
+     */
+    protected readonly $isLoading = computed(() => this.isNewBlockEditorEnabled() === undefined);
 
     /**
      * A signal that holds the field.

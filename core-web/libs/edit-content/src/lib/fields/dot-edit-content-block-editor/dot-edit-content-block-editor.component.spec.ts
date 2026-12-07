@@ -1,6 +1,6 @@
-import { SpectatorHost, createHostFactory, mockProvider } from '@openng/spectator/vitest';
+import { SpectatorHost, byTestId, createHostFactory, mockProvider } from '@openng/spectator/vitest';
 import { MockComponent, MockModule } from 'ng-mocks';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -392,4 +392,145 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
             });
         }
     );
+});
+
+// #38884: the flag decides which editor exists, so until it answers the stored content shows in
+// the new editor, inert, under the loading overlay.
+describe('DotEditContentBlockEditorComponent — loading state', () => {
+    let spectator: SpectatorHost<DotEditContentBlockEditorComponent, MockFormComponent>;
+    let flag$: Subject<boolean>;
+
+    const createHost = createHostFactory({
+        component: DotEditContentBlockEditorComponent,
+        host: MockFormComponent,
+        imports: [ReactiveFormsModule],
+        overrideComponents: [
+            [
+                DotEditContentBlockEditorComponent,
+                {
+                    remove: { imports: [DotCMSEditorComponent, BlockEditorModule] },
+                    add: {
+                        imports: [
+                            MockComponent(DotCMSEditorComponent),
+                            MockModule(BlockEditorModule)
+                        ]
+                    }
+                }
+            ]
+        ],
+        providers: [
+            {
+                provide: DotEditContentStore,
+                useValue: {
+                    hasAttemptedSubmit: signal(false),
+                    currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
+                }
+            },
+            { provide: EDIT_CONTENT_HOST, useValue: { openContent: vi.fn() } },
+            provideHttpClient(),
+            provideHttpClientTesting()
+        ],
+        detectChanges: false
+    });
+
+    const render = (controlDisabled = false) => {
+        flag$ = new Subject<boolean>();
+        spectator = createHost(
+            `<form [formGroup]="formGroup">
+                <dot-edit-content-block-editor [field]="field" [contentlet]="contentlet" />
+            </form>`,
+            {
+                hostProps: {
+                    formGroup: new FormGroup({
+                        [BLOCK_EDITOR_FIELD_MOCK.variable]: new FormControl({
+                            value: '<p>Stored</p>',
+                            disabled: controlDisabled
+                        })
+                    }),
+                    field: BLOCK_EDITOR_FIELD_MOCK,
+                    contentlet: createFakeContentlet({
+                        [BLOCK_EDITOR_FIELD_MOCK.variable]: '<p>Stored</p>'
+                    })
+                },
+                providers: [
+                    mockProvider(DotPropertiesService, {
+                        getFeatureFlag: vi.fn(() => flag$)
+                    })
+                ]
+            }
+        );
+        spectator.detectChanges();
+    };
+
+    const answer = (value: boolean) => {
+        flag$.next(value);
+        spectator.detectChanges();
+    };
+
+    const overlay = () => spectator.query(byTestId('field-loading-overlay'));
+    const content = () => spectator.query(byTestId('block-editor-content'));
+    const frame = () => spectator.query(byTestId('block-editor-frame'));
+
+    describe('while the flag is pending', () => {
+        beforeEach(() => render());
+
+        it('should render the new editor, not the legacy one', () => {
+            expect(spectator.query('dot-block-editor')).toBeTruthy();
+            expect(spectator.query('dot-old-block-editor')).toBeNull();
+        });
+
+        it('should make the editor inert under the overlay and mark the field busy', () => {
+            expect(overlay()).toBeTruthy();
+            expect(content()?.hasAttribute('inert')).toBe(true);
+            expect(frame()?.getAttribute('aria-busy')).toBe('true');
+            expect(spectator.query('.field')?.getAttribute('aria-busy')).toBe('true');
+        });
+
+        it('should not dim the editor: the glass is the only treatment', () => {
+            expect(spectator.query('.opacity-60')).toBeNull();
+        });
+    });
+
+    it('should keep the same editor and drop the overlay when the flag answers true', () => {
+        render();
+        const editor = spectator.query('dot-block-editor');
+
+        answer(true);
+
+        expect(spectator.query('dot-block-editor')).toBe(editor);
+        expect(overlay()).toBeNull();
+        expect(content()?.hasAttribute('inert')).toBe(false);
+        expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
+    });
+
+    it('should swap in the legacy editor when the flag answers false', () => {
+        render();
+
+        answer(false);
+
+        expect(spectator.query('dot-block-editor')).toBeNull();
+        expect(spectator.query('dot-old-block-editor')).toBeTruthy();
+        expect(overlay()).toBeNull();
+    });
+
+    it('should leave the loading state, with the new editor, when the flag request fails', () => {
+        render();
+
+        flag$.error(new Error('boom'));
+        spectator.detectChanges();
+
+        expect(spectator.query('dot-block-editor')).toBeTruthy();
+        expect(overlay()).toBeNull();
+        expect(content()?.hasAttribute('inert')).toBe(false);
+    });
+
+    it('should look like today when ready and the form is disabled', () => {
+        render(true);
+        answer(true);
+
+        expect(overlay()).toBeNull();
+        expect(content()?.hasAttribute('inert')).toBe(false);
+        expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
+        expect(spectator.query('dot-block-editor')).toBeTruthy();
+    });
 });
