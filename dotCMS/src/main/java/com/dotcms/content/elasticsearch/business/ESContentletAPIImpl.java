@@ -11682,8 +11682,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * reference is then reset again on this node's permission reference writer, behind any
      * reference write queued before the commit, such as the one a permission check during the
      * save computed from the site the favorite was on; the versions cached and the read decisions
-     * made in between, from data read before the commit, are dropped again after that. Failures
-     * are logged rather than thrown, since the save has already committed.
+     * made in between, from data read before the commit, are dropped again after that, the
+     * grants first. The reset queues the favorite for reindex itself. Failures are logged rather
+     * than thrown, since the save has already committed.
      *
      * @param favorite the favorite page just saved
      */
@@ -11715,6 +11716,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
                     Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not reset the permission reference of"
                             + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e);
                 }
+                // the reset commits on return, and a lookup while it ran could have read the old
+                // reference and cached grants from it, so they go again before the read decisions
+                permissionAPI.removePermissionableFromCache(favorite.getPermissionId());
                 CacheLocator.getPermissionCache().flushShortTermCache();
             });
         } catch (final Exception e) {
