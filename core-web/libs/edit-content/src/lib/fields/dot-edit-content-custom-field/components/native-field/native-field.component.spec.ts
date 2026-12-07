@@ -305,7 +305,7 @@ describe('NativeFieldComponent', () => {
     });
 
     describe('Loading state (#38884)', () => {
-        const mountNative = async (rendered: string | null) => {
+        const mountNative = async (rendered?: string) => {
             const field = createFakeCustomField({ rendered });
             spectator = createHost(
                 `<form [formGroup]="formGroup">
@@ -349,7 +349,7 @@ describe('NativeFieldComponent', () => {
         });
 
         it('should stop loading right away when there is no template', async () => {
-            await mountNative(null);
+            await mountNative();
 
             expect(spectator.component.$isLoading()).toBe(false);
         });

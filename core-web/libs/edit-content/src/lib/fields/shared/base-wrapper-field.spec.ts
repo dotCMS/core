@@ -5,7 +5,7 @@ import { Component, effect, input, signal, untracked, viewChild } from '@angular
 import { ControlContainer } from '@angular/forms';
 
 import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
-import { createFakeTextField } from '@dotcms/utils-testing';
+import { createFakeContentlet, createFakeTextField } from '@dotcms/utils-testing';
 
 import { BaseWrapperField } from './base-wrapper-field';
 import { loadingOf } from './field-loading.util';
@@ -47,7 +47,7 @@ class TestLoadingWidgetComponent {
 })
 class TestLoadingFieldComponent extends BaseWrapperField {
     $field = input.required<DotCMSContentTypeField>({ alias: 'field' });
-    $contentlet = input<DotCMSContentlet>(null, { alias: 'contentlet' });
+    $contentlet = input<DotCMSContentlet>(createFakeContentlet(), { alias: 'contentlet' });
 
     readonly $widget = viewChild.required(TestLoadingWidgetComponent);
     protected override readonly $isLoading = loadingOf(this.$widget);

@@ -140,7 +140,7 @@ describe('withForm', () => {
 
             store.onFormChange({ title: 'Ab', related: 'r1,r2', tags: '' }, true);
 
-            expect(store.form().baseline.related).toBe('r1,r2');
+            expect(store.form().baseline['related']).toBe('r1,r2');
             expect(store.form().editedFields).toEqual({ title: true });
             expect(store.isFormDirty()).toBe(true);
         });
@@ -182,7 +182,7 @@ describe('withForm', () => {
             store.onFormChange({ title: 'A', related: 'r1,r2', tags: '' });
 
             expect(store.loadingFields()).toEqual({});
-            expect(store.form().baseline.related).toBe('r1');
+            expect(store.form().baseline['related']).toBe('r1');
             expect(store.isFormDirty()).toBe(true);
         });
 

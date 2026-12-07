@@ -289,7 +289,13 @@ describe('DotEditContentHostFolderFieldComponent', () => {
             });
 
             it('should not open the picker', () => {
-                const toggle = vi.spyOn(field.$overlay(), 'toggle');
+                const overlay = field.$overlay();
+
+                if (!overlay) {
+                    throw new Error('the host/folder popover did not render');
+                }
+
+                const toggle = vi.spyOn(overlay, 'toggle');
 
                 field.toggleOverlay(new MouseEvent('click'));
 

@@ -10,8 +10,17 @@ import {
     DotHttpErrorManagerService,
     DotPropertiesService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotLanguage, FeaturedFlags } from '@dotcms/dotcms-models';
-import { createFakeContentlet, createFakeRelationshipField } from '@dotcms/utils-testing';
+import {
+    ComponentStatus,
+    DotCMSContentType,
+    DotLanguage,
+    FeaturedFlags
+} from '@dotcms/dotcms-models';
+import {
+    createFakeContentlet,
+    createFakeContentType,
+    createFakeRelationshipField
+} from '@dotcms/utils-testing';
 
 import { RelationshipFieldService } from './relationship-field.service';
 import { RELATED_PAGE_SIZE, RelationshipFieldStore } from './relationship-field.store';
@@ -280,7 +289,7 @@ describe('RelationshipFieldStore', () => {
         });
 
         it('should be loading while the stored related items are being prepared', () => {
-            const contentType$ = new Subject<typeof mockContentType>();
+            const contentType$ = new Subject<DotCMSContentType>();
             spectator
                 .inject(DotContentTypeService)
                 .getContentType.mockReturnValueOnce(contentType$.asObservable());
@@ -290,7 +299,7 @@ describe('RelationshipFieldStore', () => {
             expect(store.isLoading()).toBe(true);
             expect(store.status()).toBe(ComponentStatus.LOADING);
 
-            contentType$.next(mockContentType);
+            contentType$.next(createFakeContentType(mockContentType));
 
             expect(store.isLoading()).toBe(false);
             expect(store.status()).toBe(ComponentStatus.LOADED);
@@ -311,7 +320,7 @@ describe('RelationshipFieldStore', () => {
         it('should not load for new content, which has no related items yet', () => {
             spectator
                 .inject(DotContentTypeService)
-                .getContentType.mockReturnValueOnce(new Subject<typeof mockContentType>());
+                .getContentType.mockReturnValueOnce(new Subject<DotCMSContentType>());
 
             store.initialize({ field, contentlet: createFakeContentlet({ inode: 'new' }) });
 

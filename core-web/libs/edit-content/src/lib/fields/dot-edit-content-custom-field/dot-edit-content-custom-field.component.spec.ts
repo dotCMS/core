@@ -456,6 +456,15 @@ describe('DotEditContentCustomFieldComponent', () => {
 
         const skeleton = () => spectator.query(byTestId('custom-field-skeleton'));
         const control = () => spectator.query(byTestId('custom-field-control')) as HTMLElement;
+        const loadIframe = () => {
+            const iframeField = spectator.query(IframeFieldComponent);
+
+            if (!iframeField) {
+                throw new Error('dot-iframe-field did not render');
+            }
+
+            iframeField.onIframeLoad();
+        };
 
         /** A custom field's loading state: a skeleton, announced, over its inert control. */
         const SKELETON = {
@@ -467,7 +476,6 @@ describe('DotEditContentCustomFieldComponent', () => {
         it('should show a skeleton and keep the iframe unreachable until its page loads', () => {
             mount([]);
 
-            expect(spectator.component.$isLoading()).toBe(true);
             expectFieldLoading(spectator, { ...SKELETON, busy: true });
             expect(control().classList).toContain('invisible');
         });
@@ -475,10 +483,9 @@ describe('DotEditContentCustomFieldComponent', () => {
         it('should show the iframe field once its page loads', () => {
             mount([]);
 
-            spectator.query(IframeFieldComponent).onIframeLoad();
+            loadIframe();
             spectator.detectChanges();
 
-            expect(spectator.component.$isLoading()).toBe(false);
             expectFieldLoading(spectator, { ...SKELETON, busy: false });
             expect(control().classList).not.toContain('invisible');
         });
@@ -510,7 +517,7 @@ describe('DotEditContentCustomFieldComponent', () => {
 
         it('should look like today once ready and the form is not editable', () => {
             mount([]);
-            spectator.query(IframeFieldComponent).onIframeLoad();
+            loadIframe();
             formEditable.set(false);
             spectator.detectChanges();
 

@@ -5,6 +5,7 @@ import { Provider } from '@angular/core';
 import { DeferBlockState } from '@angular/core/testing';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
+import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { WINDOW } from '@dotcms/utils';
 import { createFakeContentlet, createFakeCustomField } from '@dotcms/utils-testing';
 
@@ -157,7 +158,7 @@ describe('IframeFieldComponent', () => {
     });
 
     describe('Loading state (#38884)', () => {
-        const mountIframe = (field) => {
+        const mountIframe = (field: DotCMSContentTypeField | null) => {
             const variable = (field ?? CUSTOM_FIELD_WITHOUT_MODAL).variable;
 
             return createHost(

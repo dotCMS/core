@@ -26,7 +26,9 @@ describe('DotFieldLoadingOverlayComponent', () => {
 
     it('should cover its positioned parent below the sticky header', () => {
         // `z-1`: a higher z-index paints the glass over the editor's sticky header (`z-10`).
-        expect(spectator.element).toHaveClass('absolute', 'inset-0', 'z-1', 'rounded-[inherit]');
+        expect(spectator.element).toHaveClass(['absolute', 'inset-0', 'z-1', 'rounded-[inherit]'], {
+            strict: false
+        });
         expect(spectator.element.getAttribute('data-testid')).toBe('field-loading-overlay');
     });
 

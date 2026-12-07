@@ -92,7 +92,7 @@ describe('CategoryFieldStore', () => {
 
             expect(store.isLoadingSelected()).toBe(false);
             expect(store.state()).toEqual(ComponentStatus.LOADED);
-            expect(store.selected()).toEqual(EMPTY_ARRAY);
+            expect(store.selected()).toEqual([]);
             expect(categoriesService.getSelectedHierarchy).not.toHaveBeenCalled();
         });
     });

@@ -452,8 +452,11 @@ describe('DotCategoryFieldComponent', () => {
 
             it('should look busy and disabled', () => {
                 expect(spectator.element).toHaveClass(
-                    'dot-category-field__container--has-categories',
-                    'dot-category-field__container--disabled'
+                    [
+                        'dot-category-field__container--has-categories',
+                        'dot-category-field__container--disabled'
+                    ],
+                    { strict: false }
                 );
             });
 

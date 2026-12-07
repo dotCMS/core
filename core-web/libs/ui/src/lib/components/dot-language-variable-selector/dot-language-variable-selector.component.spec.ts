@@ -96,7 +96,7 @@ describe('DotLanguageVariableSelectorComponent', () => {
         spectator.detectChanges();
         await spectator.fixture.whenStable();
 
-        expect(spectator.query('input')?.disabled).toBe(false);
+        expect(spectator.query<HTMLInputElement>('input')?.disabled).toBe(false);
     });
 
     it('should disable its input when disabled', async () => {
@@ -104,7 +104,7 @@ describe('DotLanguageVariableSelectorComponent', () => {
         spectator.detectChanges();
         await spectator.fixture.whenStable();
 
-        expect(spectator.query('input')?.disabled).toBe(true);
+        expect(spectator.query<HTMLInputElement>('input')?.disabled).toBe(true);
     });
 
     it('should call loadSuggestions when user interacts with autocomplete', () => {
