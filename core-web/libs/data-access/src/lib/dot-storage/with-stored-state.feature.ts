@@ -41,20 +41,22 @@ export function withStoredState<M extends StoredStateEntries>(entries: M) {
         withHooks({
             onInit(store) {
                 const fields = store as unknown as Record<string, Signal<unknown>>;
-                const patchField = (field: string, value: unknown): void => {
-                    patchState(
-                        store as Parameters<typeof patchState>[0],
-                        {
-                            [field]: value
-                        } as Record<string, unknown>
-                    );
+                const patch = (values: Record<string, unknown>): void => {
+                    patchState(store as Parameters<typeof patchState>[0], values);
                 };
+                const patchField = (field: string, value: unknown): void => {
+                    patch({ [field]: value });
+                };
+                const storedFields = Object.entries(entries).map(
+                    ([field, entry]) => [field, injectStored(entry)] as const
+                );
 
-                for (const [field, entry] of Object.entries(entries)) {
-                    const stored = injectStored(entry);
+                // Load every stored field in one state change, so nothing sees a half-loaded store.
+                patch(Object.fromEntries(storedFields.map(([field, stored]) => [field, stored()])));
 
-                    patchField(field, stored());
-
+                // The effects are created once, here in onInit, two per field. Each compares the
+                // values as JSON before writing, so a write in one direction can't loop back.
+                for (const [field, stored] of storedFields) {
                     // Storage to state: runs when the stored value changes.
                     effect(() => {
                         const value = stored();
