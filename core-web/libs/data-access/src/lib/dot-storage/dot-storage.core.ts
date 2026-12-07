@@ -322,17 +322,15 @@ function read<T>(entry: DotStorageEntry<T>): T {
 }
 
 /**
- * Whether an error from `setItem` means storage is full: `QuotaExceededError`, or the legacy
- * codes 22 (older WebKit and Chrome) and 1014 (older Firefox).
+ * Whether an error from `setItem` means storage is full: a `DOMException` named
+ * `QuotaExceededError`, or carrying the legacy codes 22 (older WebKit and Chrome) or 1014
+ * (older Firefox). Anything that isn't a `DOMException` is some other failure.
  */
 function isQuotaError(error: unknown): boolean {
-    if (typeof error !== 'object' || error === null) {
-        return false;
-    }
-
-    const { name, code } = error as { name?: unknown; code?: unknown };
-
-    return name === 'QuotaExceededError' || code === 22 || code === 1014;
+    return (
+        error instanceof DOMException &&
+        (error.name === 'QuotaExceededError' || error.code === 22 || error.code === 1014)
+    );
 }
 
 /** The outcome of one `setItem`: saved, refused because storage is full, or refused otherwise. */
