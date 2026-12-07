@@ -432,7 +432,7 @@ public class PageRenderUtil implements Serializable {
                     ? Optional.of(Date.from(Instant.ofEpochMilli(milliseconds)))
                     : Optional.empty();
         } catch (NumberFormatException e) {
-            Logger.error(this, "Invalid timestamp format: " + object, e);
+            Logger.warnAndDebug(this.getClass(), "Invalid timestamp format: " + object, e);
             return Optional.empty();
         }
 

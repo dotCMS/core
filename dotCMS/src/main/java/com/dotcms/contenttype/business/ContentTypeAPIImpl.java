@@ -431,7 +431,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
     try {
       return perms.filterCollection(this.contentTypeFactory.findAll(), PermissionAPI.PERMISSION_READ, respectFrontendRoles, user);
     } catch (DotSecurityException e) {
-      Logger.warn(this.getClass(), e.getMessage(), e);
+      Logger.warnAndDebug(this.getClass(), "Could not filter the Content Types by READ permission, returning an empty list", e);
       return ImmutableList.of();
     }
 
@@ -455,7 +455,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
       return perms.filterCollection(this.contentTypeFactory.findAll(orderBy), PermissionAPI.PERMISSION_READ, respectFrontendRoles,
           user);
     } catch (DotSecurityException e) {
-      Logger.warn(this.getClass(), e.getMessage(), e);
+      Logger.warnAndDebug(this.getClass(), "Could not filter the Content Types by READ permission, returning an empty list", e);
       return ImmutableList.of();
     }
 
@@ -509,7 +509,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
               condition, base.getType(), ContentTypeFactory.MOD_DATE_COLUMN, -1, 0, includeSystemTypes),
               PermissionAPI.PERMISSION_READ, this.respectFrontendRoles, this.user).size();
     } catch (final DotSecurityException e) {
-      Logger.error(this, String.format("An error occurred when getting the Content Type count for Sites " +
+      Logger.warnAndDebug(this.getClass(), String.format("An error occurred when getting the Content Type count for Sites " +
               "[ %s ] with condition [ %s ]: %s", siteIds, condition, ExceptionUtil.getErrorMessage(e)), e);
       throw new DotStateException(e);
     }

@@ -224,7 +224,7 @@ public class ContentletAjax {
 			Logger.error(this, "Error trying to obtain the contentlets from the relationship.", e);
 
 		} catch (DotSecurityException e) {
-			Logger.error(this, "Security exception.", e);
+			Logger.warnAndDebug(this.getClass(), "Security exception reading the data of content with inode " + inode, e);
 		}
 
 		return result;
@@ -405,7 +405,7 @@ public class ContentletAjax {
 			Logger.error(this, "Error trying to obtain the contentlets from the relationship.", e);
 
 		} catch (DotSecurityException e) {
-			Logger.error(this, "Security exception.", e);
+			Logger.warnAndDebug(this.getClass(), "Security exception reading the language versions of content with inode " + inode, e);
 		}
 
 		return result;
@@ -753,7 +753,7 @@ public class ContentletAjax {
 			} catch (DotDataException e) {
 				Logger.error(this, "Error trying to obtain the categories", e);
 			} catch (DotSecurityException e) {
-				Logger.error(this, " Permission error trying to obtain the categories", e);
+				Logger.warnAndDebug(this.getClass(), "Permission error trying to obtain the category " + cat, e);
 			}
 			if(!first){
 				categoriesvalues+=" ";
@@ -1851,7 +1851,7 @@ public class ContentletAjax {
 				Logger.error(this, "Error trying to obtain the contentlets from the relationship.", e);
 
 			}catch (DotSecurityException e) {
-				Logger.error(this, "Security exception.", e);
+				Logger.warnAndDebug(this.getClass(), "Security exception publishing or unpublishing content with identifier " + id, e);
 			}
 		}
 		return rows;
