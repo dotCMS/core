@@ -26,7 +26,10 @@ import { WINDOW } from '@dotcms/utils';
 
 import { CustomFieldConfig } from '../../../../models/dot-edit-content-custom-field.interface';
 import { DEFAULT_CUSTOM_FIELD_CONFIG } from '../../../../models/dot-edit-content-field.constant';
-import { forwardFieldInteractions } from '../../../../utils/field-interaction.util';
+import {
+    FIELD_AUTHOR_EVENT_FILTER,
+    forwardFieldInteractions
+} from '../../../../utils/field-interaction.util';
 import { createCustomFieldConfig } from '../../../../utils/functions.util';
 import { INPUT_TEXT_OPTIONS } from '../../../dot-edit-content-text-field/utils';
 
@@ -187,6 +190,8 @@ export class IframeFieldComponent implements OnDestroy {
     readonly #siteService = inject(DotSiteService);
     /** The field's own element, where interactions inside the iframe are forwarded. */
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+    /** Which events inside the field are the author's; script-dispatched ones are not. */
+    readonly #isAuthorEvent = inject(FIELD_AUTHOR_EVENT_FILTER);
 
     /** Removes the interaction listeners from the iframe document; `null` while none. */
     #stopForwardingInteractions: (() => void) | null = null;
@@ -313,7 +318,11 @@ export class IframeFieldComponent implements OnDestroy {
             return;
         }
 
-        this.#stopForwardingInteractions = forwardFieldInteractions(doc, this.#host.nativeElement);
+        this.#stopForwardingInteractions = forwardFieldInteractions(
+            doc,
+            this.#host.nativeElement,
+            this.#isAuthorEvent
+        );
     }
 
     /** Removes the interaction listeners from the iframe document, if any. */

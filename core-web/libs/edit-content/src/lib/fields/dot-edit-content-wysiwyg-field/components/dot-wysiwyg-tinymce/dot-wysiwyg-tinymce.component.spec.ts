@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component } from '@angular/core';
+import { Component, Provider } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
@@ -23,6 +23,7 @@ import {
     FIELD_INTERACTION_EVENT,
     FieldInteractionDetail
 } from '../../../../models/dot-edit-content-form.interface';
+import { FIELD_AUTHOR_EVENT_FILTER } from '../../../../utils/field-interaction.util';
 import { DEFAULT_TINYMCE_CONFIG } from '../../dot-edit-content-wysiwyg-field.constant';
 import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-plugin.service';
 
@@ -90,13 +91,14 @@ describe('DotWysiwygTinymceComponent', () => {
     });
 
     /** Renders the field; the system-wide config request is still pending afterwards. */
-    const render = (field: DotCMSContentTypeField = WYSIWYG_MOCK) => {
+    const render = (field: DotCMSContentTypeField = WYSIWYG_MOCK, providers: Provider[] = []) => {
         spectator = createHost(HOST_TEMPLATE, {
             hostProps: {
                 formGroup: new FormGroup({ [field.variable]: new FormControl() }),
                 field,
                 hasError: false
-            }
+            },
+            providers
         });
         spectator.detectChanges();
     };
@@ -356,7 +358,10 @@ describe('DotWysiwygTinymceComponent', () => {
             editorDoc = document.implementation.createHTMLDocument('tinymce');
             forwarded = [];
 
-            render();
+            // jsdom can't make a trusted event, and the field forwards only those by default
+            // (synthetic ones are covered in field-interaction.util.spec.ts). This filter
+            // accepts the event, as a real one by the author would be.
+            render(WYSIWYG_MOCK, [{ provide: FIELD_AUTHOR_EVENT_FILTER, useValue: () => true }]);
             respond(mockSystemWideConfig);
 
             spectator.element.addEventListener(FIELD_INTERACTION_EVENT, (event) => {

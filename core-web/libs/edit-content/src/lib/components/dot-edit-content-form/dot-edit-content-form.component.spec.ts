@@ -2736,13 +2736,18 @@ describe('DotFormComponent', () => {
             /**
              * TinyMCE's editing area is its own document, as the WYSIWYG field forwards it: the
              * change reaches the form control from TinyMCE's listener on that document's body.
+             * jsdom can't make the trusted event the author's typing is, so the filter accepts it.
              */
             const tinymceIn = (variable: string) => {
                 const editorDoc = document.implementation.createHTMLDocument('tinymce');
                 editorDoc.body.addEventListener('input', () =>
                     cvaOnChange(variable, 'typed in TinyMCE')
                 );
-                const stopForwarding = forwardFieldInteractions(editorDoc, fieldHost(variable));
+                const stopForwarding = forwardFieldInteractions(
+                    editorDoc,
+                    fieldHost(variable),
+                    () => true
+                );
 
                 return { editorDoc, stopForwarding };
             };

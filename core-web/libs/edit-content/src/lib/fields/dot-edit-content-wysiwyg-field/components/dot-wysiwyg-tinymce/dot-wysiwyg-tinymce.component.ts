@@ -24,7 +24,10 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotWysiwygTinymceService } from './service/dot-wysiwyg-tinymce.service';
 
-import { forwardFieldInteractions } from '../../../../utils/field-interaction.util';
+import {
+    FIELD_AUTHOR_EVENT_FILTER,
+    forwardFieldInteractions
+} from '../../../../utils/field-interaction.util';
 import { getFieldVariablesParsed, stringToJson } from '../../../../utils/functions.util';
 import { DEFAULT_TINYMCE_CONFIG } from '../../dot-edit-content-wysiwyg-field.constant';
 import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-plugin.service';
@@ -56,6 +59,8 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
     #dotWysiwygTinymceService = inject(DotWysiwygTinymceService);
     /** The field's own element, where interactions inside the editor iframe are forwarded. */
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+    /** Which events inside the field are the author's; script-dispatched ones are not. */
+    readonly #isAuthorEvent = inject(FIELD_AUTHOR_EVENT_FILTER);
     /** Removes the interaction listeners from the editor's document; `null` while none. */
     #stopForwardingInteractions: (() => void) | null = null;
 
@@ -184,7 +189,8 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
         this.#stopForwardingInteractions?.();
         this.#stopForwardingInteractions = forwardFieldInteractions(
             this.#editor.getDoc(),
-            this.#host.nativeElement
+            this.#host.nativeElement,
+            this.#isAuthorEvent
         );
     }
 

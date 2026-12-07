@@ -1,6 +1,7 @@
 import { byTestId, createHostFactory, SpectatorHost } from '@openng/spectator/vitest';
 import { Mock, vi } from 'vitest';
 
+import { Provider } from '@angular/core';
 import { DeferBlockState } from '@angular/core/testing';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
@@ -13,6 +14,7 @@ import {
     FIELD_INTERACTION_EVENT,
     FieldInteractionDetail
 } from '../../../../models/dot-edit-content-form.interface';
+import { FIELD_AUTHOR_EVENT_FILTER } from '../../../../utils/field-interaction.util';
 
 const MOCK_CONTENT_TYPE_NAME = 'test';
 const MOCK_INODE = 'test-inode';
@@ -555,6 +557,16 @@ describe('IframeFieldComponent', () => {
     describe('Interactions inside the iframe (#38858)', () => {
         let received: Mock<(detail: FieldInteractionDetail) => void>;
 
+        /**
+         * jsdom can't make a trusted event, and the field forwards only those by default. The
+         * tests of the author's events stand in a filter that accepts the event, as a real one by
+         * the author would be.
+         */
+        const ACCEPT_EVERY_EVENT: Provider = {
+            provide: FIELD_AUTHOR_EVENT_FILTER,
+            useValue: () => true
+        };
+
         const iframeDocument = () =>
             (spectator.query(byTestId('custom-field-iframe')) as HTMLIFrameElement)
                 .contentDocument as Document;
@@ -569,7 +581,8 @@ describe('IframeFieldComponent', () => {
             return input;
         };
 
-        beforeEach(() => {
+        /** Renders the field and records what it forwards. */
+        const render = (providers: Provider[] = []) => {
             spectator = createHost(
                 `<form [formGroup]="formGroup">
                     <dot-iframe-field
@@ -585,7 +598,8 @@ describe('IframeFieldComponent', () => {
                         field: CUSTOM_FIELD_WITHOUT_MODAL,
                         contentlet: createFakeContentlet({ inode: MOCK_INODE }),
                         contentTypeVariable: MOCK_CONTENT_TYPE_NAME
-                    }
+                    },
+                    providers
                 }
             );
             spectator.detectChanges();
@@ -594,43 +608,63 @@ describe('IframeFieldComponent', () => {
             spectator.element.addEventListener(FIELD_INTERACTION_EVENT, (event) =>
                 received((event as CustomEvent<FieldInteractionDetail>).detail)
             );
+        };
+
+        describe('events by the author', () => {
+            beforeEach(() => render([ACCEPT_EVERY_EVENT]));
+
+            it('should forward an input inside the iframe to the field element, bubbling', () => {
+                spectator.component.onIframeLoad();
+
+                inputInIframe().dispatchEvent(new Event('input', { bubbles: true }));
+
+                expect(received).toHaveBeenCalledWith({ type: 'input' });
+            });
+
+            it('should forward the key of a keydown, so navigation keys can be told apart', () => {
+                spectator.component.onIframeLoad();
+
+                inputInIframe().dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'a', bubbles: true })
+                );
+
+                expect(received).toHaveBeenCalledWith({ type: 'keydown', key: 'a' });
+            });
+
+            it('should forward each event once after the iframe loads again', () => {
+                spectator.component.onIframeLoad();
+                spectator.component.onIframeLoad();
+
+                inputInIframe().dispatchEvent(new Event('pointerdown', { bubbles: true }));
+
+                expect(received).toHaveBeenCalledTimes(1);
+            });
+
+            it('should stop forwarding once the field is destroyed', () => {
+                spectator.component.onIframeLoad();
+                const input = inputInIframe();
+
+                spectator.component.ngOnDestroy();
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+
+                expect(received).not.toHaveBeenCalled();
+            });
         });
 
-        it('should forward an input inside the iframe to the field element, bubbling', () => {
-            spectator.component.onIframeLoad();
+        describe('events a script dispatches', () => {
+            beforeEach(() => render());
 
-            inputInIframe().dispatchEvent(new Event('input', { bubbles: true }));
+            // #38858 review: the legacy bridge (field-interceptors.js) dispatches `input` and
+            // `change` after Angular writes a value into the field. That is no edit by the author.
+            it('should not forward an input or change a script dispatched, as the bridge does', () => {
+                spectator.component.onIframeLoad();
+                const input = inputInIframe();
 
-            expect(received).toHaveBeenCalledWith({ type: 'input' });
-        });
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.dispatchEvent(new Event('change', { bubbles: true }));
 
-        it('should forward the key of a keydown, so navigation keys can be told apart', () => {
-            spectator.component.onIframeLoad();
-
-            inputInIframe().dispatchEvent(
-                new KeyboardEvent('keydown', { key: 'a', bubbles: true })
-            );
-
-            expect(received).toHaveBeenCalledWith({ type: 'keydown', key: 'a' });
-        });
-
-        it('should forward each event once after the iframe loads again', () => {
-            spectator.component.onIframeLoad();
-            spectator.component.onIframeLoad();
-
-            inputInIframe().dispatchEvent(new Event('pointerdown', { bubbles: true }));
-
-            expect(received).toHaveBeenCalledTimes(1);
-        });
-
-        it('should stop forwarding once the field is destroyed', () => {
-            spectator.component.onIframeLoad();
-            const input = inputInIframe();
-
-            spectator.component.ngOnDestroy();
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-
-            expect(received).not.toHaveBeenCalled();
+                expect(received).not.toHaveBeenCalled();
+            });
         });
     });
 
