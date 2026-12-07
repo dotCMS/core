@@ -17,7 +17,13 @@ import com.dotcms.rest.exception.InternalServerException;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.rest.exception.ServiceUnavailableException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
+import com.dotcms.contenttype.exception.OverFieldLimitException;
 import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.RoleNameException;
+import com.dotmarketing.exception.StalePageSaveException;
+import com.dotmarketing.exception.UserFirstNameException;
+import com.dotmarketing.exception.UserLastNameException;
 import com.dotmarketing.portlets.contentlet.business.DotContentletStateException;
 import com.dotmarketing.portlets.contentlet.business.DotContentletValidationException;
 import com.dotmarketing.util.Logger;
@@ -68,6 +74,21 @@ public class ResponseUtil implements Serializable {
     private static final Set<Class<? extends Throwable>> SERVER_FAILURE_EXCEPTIONS = Set.of(
             InternalServerException.class,
             ServiceUnavailableException.class);
+
+    /**
+     * Subclasses of {@link DotDataException} that describe rejected input or a conflict the caller
+     * caused, not a failure of the data layer. Every other {@link DotDataException}, its subclasses
+     * included, counts as a real failure in {@link #logClientError}, so a new subclass keeps its stack
+     * trace until it is listed here.
+     */
+    private static final Set<Class<? extends DotDataException>> DATA_INPUT_EXCEPTIONS = Set.of(
+            com.dotmarketing.exception.DotDataValidationException.class,
+            com.dotcms.contenttype.exception.DotDataValidationException.class,
+            OverFieldLimitException.class,
+            RoleNameException.class,
+            UserFirstNameException.class,
+            UserLastNameException.class,
+            StalePageSaveException.class);
 
     public static ResponseUtil INSTANCE =
             new ResponseUtil();
@@ -256,9 +277,13 @@ public class ResponseUtil implements Serializable {
     /**
      * Logs an exception that was answered with a client error (4xx), and tells the caller whether it
      * did. A server error, a 400 whose cause is an unexpected state
-     * ({@link #UNEXPECTED_STATE_EXCEPTIONS}), and a server failure that answers 400
-     * ({@link #SERVER_FAILURE_EXCEPTIONS}) are not logged here: they are real failures and the
-     * caller logs them with their stack trace at the level it always used.
+     * ({@link #UNEXPECTED_STATE_EXCEPTIONS}), a 400 whose cause is a database failure (a
+     * {@link DotDataException} that is not one of {@link #DATA_INPUT_EXCEPTIONS}, such as a resource
+     * that throws {@code new BadRequestException(e, e.getMessage())} for a failed save), and a server
+     * failure that answers 400 ({@link #SERVER_FAILURE_EXCEPTIONS}) are not logged here: they are
+     * real failures and the caller logs them with their stack trace at the level it always used. An
+     * expected outcome is checked first, so a database exception caused by a permission denial or a
+     * duplicate is still logged at DEBUG.
      * <ul>
      *     <li>An expected client error (not authenticated, no permission, duplicate, not found,
      *     content that does not validate, or a JAX-RS exception that carries its own 4xx status) is
@@ -284,7 +309,7 @@ public class ResponseUtil implements Serializable {
             Logger.debug(logClass, message, e);
             return true;
         }
-        if (causedBy(e, UNEXPECTED_STATE_EXCEPTIONS)) {
+        if (causedBy(e, UNEXPECTED_STATE_EXCEPTIONS) || causedByDataFailure(e)) {
             return false;
         }
         // warnAndDebug cannot take a null message; Logger.error printed it as "null"
@@ -316,6 +341,28 @@ public class ResponseUtil implements Serializable {
     private static boolean answeredAsClientError(final Throwable e, final Response response) {
         return response.getStatusInfo().getFamily() == Response.Status.Family.CLIENT_ERROR
                 && !causedBy(e, SERVER_FAILURE_EXCEPTIONS);
+    }
+
+    /**
+     * Tells whether the cause chain holds a database failure: a {@link DotDataException}, or a
+     * subclass of it, that is not one of {@link #DATA_INPUT_EXCEPTIONS}. Unlike
+     * {@link ExceptionUtil#causedBy(Throwable, Set)} it matches subclasses, so a new kind of data
+     * failure keeps its stack trace.
+     *
+     * @param e the exception that was mapped
+     * @return {@code true} when a database failure is in the cause chain
+     */
+    private static boolean causedByDataFailure(final Throwable e) {
+        Throwable t = e;
+        while (t != null) {
+            final Throwable current = t;
+            if (current instanceof DotDataException && DATA_INPUT_EXCEPTIONS.stream()
+                    .noneMatch(inputType -> inputType.isInstance(current))) {
+                return true;
+            }
+            t = current.getCause();
+        }
+        return false;
     }
 
     /**

@@ -11,6 +11,7 @@ import com.dotcms.rest.exception.HttpStatusCodeException;
 import com.dotcms.rest.exception.InternalServerException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.rest.exception.ServiceUnavailableException;
+import com.dotmarketing.exception.DotDataException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -105,6 +106,26 @@ class StatusExceptionMapperLoggingTest {
         final Captured captured = captureHttpStatus(InternalServerException.class,
                 () -> new InternalServerException(new java.io.IOException("rule data unreadable"),
                         "Could not create ReST Rule from Server, Rule id '%s'", "abc"));
+
+        captured.assertReturnsTheExceptionsResponse();
+        captured.assertWarnWithStackTrace(captured.exception);
+        captured.assertLoggedBy(HttpStatusCodeExceptionMapper.class);
+    }
+
+    /**
+     * Given a database failure that a resource wrapped in a {@link BadRequestException}, as the
+     * rules resources do,
+     * When the exception is created and the mapper answers it,
+     * Then the mapper logs exactly one WARN line with the stack trace: the database failed, the
+     * input did not.
+     */
+    @Test
+    void httpStatusCodeMapper_whenBadRequestWrapsDatabaseFailure_logsWarnWithStackTrace() {
+        final Captured captured = captureHttpStatus(BadRequestException.class,
+                () -> {
+                    final DotDataException failure = new DotDataException("could not save the rule");
+                    return new BadRequestException(failure, failure.getMessage());
+                });
 
         captured.assertReturnsTheExceptionsResponse();
         captured.assertWarnWithStackTrace(captured.exception);

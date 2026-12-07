@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.InternalServerException;
 import com.dotcms.rest.exception.ServiceUnavailableException;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotDataValidationException;
+import com.dotmarketing.exception.DotHibernateException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import java.util.ArrayList;
@@ -204,6 +207,79 @@ class ResponseUtilLoggingTest {
 
         assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
         assertErrorWithStackTrace(captured, exception);
+    }
+
+    /**
+     * Given a database failure that a resource wrapped in a {@link BadRequestException}, which
+     * answers 400,
+     * When a resource maps it,
+     * Then the log keeps the ERROR line with the caller's message and the stack trace: the database
+     * failed, the input did not.
+     */
+    @Test
+    void mapExceptionResponse_whenBadRequestWrapsDatabaseFailure_keepsErrorWithStackTrace() {
+        final Throwable exception = new BadRequestException(
+                new DotDataException("could not save the rule"), "could not save the rule");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        assertErrorWithStackTrace(captured, exception);
+    }
+
+    /**
+     * Given a subclass of {@link DotDataException} that also means a database failure,
+     * When a resource maps it wrapped in a {@link BadRequestException},
+     * Then the log keeps the ERROR line with the stack trace.
+     */
+    @Test
+    void mapExceptionResponse_whenBadRequestWrapsHibernateFailure_keepsErrorWithStackTrace() {
+        final Throwable exception = new BadRequestException(
+                new DotHibernateException("could not flush the session"), "could not save");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        assertErrorWithStackTrace(captured, exception);
+    }
+
+    /**
+     * Given a subclass of {@link DotDataException} that means rejected input,
+     * When a resource maps it wrapped in a {@link BadRequestException},
+     * Then it is logged as a bad request: one WARN line without the stack trace.
+     */
+    @Test
+    void mapExceptionResponse_whenBadRequestWrapsDataValidation_logsWarnWithoutStackTrace() {
+        final Throwable exception = new BadRequestException(
+                new DotDataValidationException("the role name is not valid"), "bad role");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        assertEquals(List.of(), captured.events.stream()
+                .filter(event -> event.getLevel().isMoreSpecificThan(Level.WARN)
+                        && event.getThrown() != null)
+                .collect(Collectors.toList()), "no stack trace at WARN or above");
+        assertTrue(captured.events.stream().anyMatch(event -> event.getLevel() == Level.WARN
+                && MESSAGE.equals(event.getMessage().getFormattedMessage())), "a WARN line");
+    }
+
+    /**
+     * Given a database exception whose cause is a permission denial, wrapped in a
+     * {@link BadRequestException},
+     * When a resource maps it,
+     * Then the permission denial decides: one DEBUG line and nothing at WARN or above.
+     */
+    @Test
+    void mapExceptionResponse_whenDatabaseExceptionWrapsPermissionDenied_logsAtDebugOnly() {
+        final Throwable exception = new BadRequestException(
+                new DotDataException("load failed",
+                        new DotSecurityException("user may not read the rule")), "load failed");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        assertDebugOnly(captured, exception);
     }
 
     /**
