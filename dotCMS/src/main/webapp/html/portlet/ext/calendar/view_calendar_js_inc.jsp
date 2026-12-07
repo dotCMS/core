@@ -406,7 +406,7 @@
 	//with at most two rows per name that still leaves more than 50 names when there are more, so the callback can add "...".
 	function loadTagsFilter(keyword) {
 		dojo.xhrGet({
-			url: '/api/v2/tags?global=true&per_page=102&filter=' + encodeURIComponent(keyword),
+			url: '/api/v2/tags?global=true&includePersonas=true&per_page=102&filter=' + encodeURIComponent(keyword),
 			handleAs: 'json',
 			load: function (data) {
 				var tags = (data && data.entity) ? data.entity : [];
