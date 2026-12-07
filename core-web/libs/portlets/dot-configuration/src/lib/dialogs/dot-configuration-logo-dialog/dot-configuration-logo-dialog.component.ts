@@ -1,5 +1,14 @@
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
-import { Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import {
+    Component,
+    DestroyRef,
+    OnInit,
+    computed,
+    inject,
+    linkedSignal,
+    signal,
+    viewChild
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
@@ -78,6 +87,14 @@ export class DotConfigurationLogoDialogComponent implements OnInit {
     protected readonly offerDotcmsLogo = !!this.#config.data?.offerDotcmsLogo;
 
     protected readonly $path = signal(this.#config.data?.current ?? '');
+    /**
+     * The preview of the current path failed to load: no image is published at that path, so
+     * applying it would leave a broken logo on the login screen and in emails.
+     */
+    protected readonly $previewFailed = linkedSignal({
+        source: this.$path,
+        computation: () => false
+    });
     protected readonly $uploading = this.#imageUpload.$uploading;
     protected readonly $pathInvalid = computed(() => !ASSET_PATH.test(this.$path().trim()));
     // An empty path only keeps Apply disabled: the navbar logo opens empty, and an error before
@@ -86,6 +103,17 @@ export class DotConfigurationLogoDialogComponent implements OnInit {
         () => !!this.$path().trim() && this.$pathInvalid()
     );
     protected readonly $fileName = computed(() => assetFileName(this.$path()));
+    /** i18n key of the message under the path field, or `null` when there is none to show. */
+    protected readonly $pathErrorKey = computed(() => {
+        if (this.$showPathError()) {
+            return 'configuration.validation.asset-path';
+        }
+
+        return this.$previewFailed() ? 'configuration.validation.asset-not-found' : null;
+    });
+    protected readonly $canApply = computed(
+        () => !this.$pathInvalid() && !this.$previewFailed() && !this.$uploading()
+    );
 
     /** Path of the stock dotCMS logo; `null` while it loads or when the instance has none. */
     protected readonly $dotcmsLogo = signal<string | null>(null);
@@ -130,8 +158,13 @@ export class DotConfigurationLogoDialogComponent implements OnInit {
         }
     }
 
+    /** The preview image could not be loaded from the current path. */
+    onPreviewError(): void {
+        this.$previewFailed.set(true);
+    }
+
     apply(): void {
-        if (!this.$pathInvalid()) {
+        if (this.$canApply()) {
             this.#ref.close(this.$path().trim());
         }
     }

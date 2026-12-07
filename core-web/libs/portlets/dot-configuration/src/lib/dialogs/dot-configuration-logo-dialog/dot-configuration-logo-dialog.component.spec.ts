@@ -14,6 +14,7 @@ import { FileUpload } from 'primeng/fileupload';
 import {
     DotCompanyConfigurationService,
     DotHttpErrorManagerService,
+    DotMessageDisplayService,
     DotMessageService
 } from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -38,7 +39,8 @@ describe('DotConfigurationLogoDialogComponent', () => {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
                     'configuration.validation.asset-path':
-                        'Use an asset path that starts with /dA/.'
+                        'Use an asset path that starts with /dA/.',
+                    'configuration.validation.asset-not-found': 'No image was found at this path.'
                 })
             },
             mockProvider(DynamicDialogRef, { close: vi.fn() }),
@@ -46,6 +48,7 @@ describe('DotConfigurationLogoDialogComponent', () => {
                 uploadImage: vi.fn().mockReturnValue(of('/dA/new-id/asset/brand.svg'))
             }),
             mockProvider(DotHttpErrorManagerService, { handle: vi.fn() }),
+            mockProvider(DotMessageDisplayService, { push: vi.fn() }),
             mockProvider(DotCompanyConfigurationService, { getDotcmsLogo })
         ],
         detectChanges: false
@@ -240,5 +243,44 @@ describe('DotConfigurationLogoDialogComponent', () => {
         );
 
         expect(spectator.inject(DynamicDialogRef).close).toHaveBeenCalledWith();
+    });
+
+    describe('an asset path with no image behind it', () => {
+        const brokenPreview = () => {
+            spectator.dispatchFakeEvent(
+                spectator.query('[data-testid="configuration-logo-selected"] img') as HTMLElement,
+                'error'
+            );
+            spectator.detectChanges();
+        };
+
+        it('says so and keeps Apply disabled', () => {
+            open('/dA/doesnotexist/asset/x.png');
+
+            brokenPreview();
+
+            expect(spectator.query(byTestId('configuration-logo-path-error'))).toHaveText(
+                'No image was found at this path.'
+            );
+            expect(spectator.query(byTestId('configuration-logo-path'))).toHaveAttribute(
+                'aria-invalid',
+                'true'
+            );
+            expect(applyButton()).toBeDisabled();
+        });
+
+        it('clears the error once another path is typed', () => {
+            open('/dA/doesnotexist/asset/x.png');
+            brokenPreview();
+
+            spectator.typeInElement(
+                '/dA/logo-id/asset/custom.png',
+                byTestId('configuration-logo-path')
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('configuration-logo-path-error'))).not.toExist();
+            expect(applyButton()).not.toBeDisabled();
+        });
     });
 });
