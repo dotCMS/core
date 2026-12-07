@@ -385,9 +385,12 @@ public class VelocityRequestWrapperTest extends UnitTestBase {
         lenient().when(mockSession.getValue(anyString())).thenReturn("token-value");
         final HttpSession session = VelocityRequestWrapper.forTemplates(mockRequest).getSession();
 
-        assertNull(session.getAttribute(OAuthConstants.SESSION_ACCESS_TOKEN));
-        assertNull(session.getAttribute(OAuthConstants.SESSION_ID_TOKEN));
-        assertNull(session.getValue(OAuthConstants.SESSION_ACCESS_TOKEN));
+        for (final String name : List.of(OAuthConstants.SESSION_ACCESS_TOKEN, OAuthConstants.SESSION_ID_TOKEN,
+                OAuthConstants.SESSION_STATE, OAuthConstants.SESSION_NONCE, OAuthConstants.SESSION_CODE_VERIFIER)) {
+            assertNull(name, session.getAttribute(name));
+            assertNull(name, session.getValue(name));
+        }
+        assertFalse(VelocityCredentials.isHiddenSessionAttribute(null));
         assertEquals("token-value", session.getAttribute("lang"));
     }
 
@@ -500,5 +503,43 @@ public class VelocityRequestWrapperTest extends UnitTestBase {
         assertEquals("/about-us/index", VelocityRequestWrapper.forTemplates(mockRequest).getRequestURI());
         assertEquals("/about-us;jsessionid=ABC123/index",
                 VelocityRequestWrapper.wrapVelocityRequest(mockRequest).getRequestURI());
+    }
+
+    /**
+     * A response or session stored as an attribute comes back to template code in the form
+     * template code gets; a session already in that form comes back as it is, and other values
+     * are left alone.
+     */
+    @Test
+    public void forTemplates_givesResponsesAndSessionsInTemplateForm() {
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        lenient().when(response.getHeader("Set-Cookie")).thenReturn("JSESSIONID=abc");
+        final HttpSession rawSession = mock(HttpSession.class);
+        lenient().when(rawSession.getId()).thenReturn("ABC123SESSION");
+        final HttpSession templateSession = new VelocitySessionWrapper(rawSession, null, true);
+
+        assertNull(((HttpServletResponse) VelocityCredentials.forTemplates(response)).getHeader("Set-Cookie"));
+        assertEquals("", ((HttpSession) VelocityCredentials.forTemplates(rawSession)).getId());
+        assertSame(templateSession, VelocityCredentials.forTemplates(templateSession));
+        assertEquals("", ((HttpSession) VelocityCredentials.forTemplates(
+                new VelocitySessionWrapper(rawSession, null))).getId());
+        assertEquals("value", VelocityCredentials.forTemplates("value"));
+        assertNull(VelocityCredentials.forTemplates(null));
+    }
+
+    /**
+     * A request stored as a session attribute comes back to template code in the form template
+     * code gets.
+     */
+    @Test
+    public void templateSession_attributesHoldNoFullRequest() {
+        final HttpServletRequest stored = mock(HttpServletRequest.class);
+        lenient().when(stored.getHeader("Authorization")).thenReturn("Bearer abc");
+        when(mockRequest.getSession()).thenReturn(mockSession);
+        when(mockSession.getAttribute("storedRequest")).thenReturn(stored);
+
+        final HttpSession session = VelocityRequestWrapper.forTemplates(mockRequest).getSession();
+
+        assertNull(((HttpServletRequest) session.getAttribute("storedRequest")).getHeader("Authorization"));
     }
 }
