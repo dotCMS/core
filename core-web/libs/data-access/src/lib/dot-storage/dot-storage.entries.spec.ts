@@ -1,24 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 
 import { DotPaletteViewMode } from '@dotcms/dotcms-models';
+import { asArrayOf, asBoolean, asNumber, asRecordOf, asString, oneOf } from '@dotcms/utils';
 
-import {
-    asArrayOf,
-    asBoolean,
-    asNumber,
-    asRecordOf,
-    asString,
-    cache,
-    contract,
-    handoff,
-    history,
-    oneOf,
-    preference
-} from './dot-storage.entries';
+import { cache, contract, handoff, history, preference } from './dot-storage.entries';
 
 /**
  * Entry builders and checks (spec User Story 4, FR-002, FR-003). Their types are tested in
  * `dot-storage.test-d.ts`.
+ *
+ * The checks are defined in @dotcms/utils, but their tests stay here: libs/utils is tagged
+ * `skip:test`, so specs placed there would not run in CI.
  */
 describe('dot-storage entries', () => {
     describe('checks', () => {

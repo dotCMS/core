@@ -1,9 +1,10 @@
 import { isDevMode, signal } from '@angular/core';
 
+import { isPlainObject } from '@dotcms/utils';
+
 import {
     DotStorageEntry,
     DotStorageKind,
-    isPlainObject,
     reportDeclarationError,
     StorageArea
 } from './dot-storage.entries';

@@ -32,7 +32,7 @@ export const DOT_STORAGE = defineDotStorage({
 
 **Every entry must be declared in `DOT_STORAGE`**, which loads at app startup. Don't call `defineDotStorage` from a feature library or a lazily loaded chunk. The startup sweep (section 5) only knows the entries declared before it runs, so it would delete that entry's stored values on every load. In development, `dotStorage` reports with `console.error` (once per path) an entry that no `defineDotStorage` call declared.
 
-A true/false, number or text default needs no check (`preference(false)`). Any other default must come with one, or it doesn't compile. Build checks from `asBoolean`, `asNumber`, `asString`, `oneOf(...)`, `asArrayOf(check)` and `asRecordOf(check)`, or write one: `(raw: unknown) => T | undefined`, where `undefined` means invalid.
+A true/false, number or text default needs no check (`preference(false)`). Any other default must come with one, or it doesn't compile. Build checks from `asBoolean`, `asNumber`, `asString`, `oneOf(...)`, `asArrayOf(check)` and `asRecordOf(check)`, or write one: `(raw: unknown) => T | undefined`, where `undefined` means invalid. The checks and the `Check<T>` type are defined in `@dotcms/utils` (`libs/utils/src/lib/value-checks/value-checks.ts`) and re-exported from `@dotcms/data-access`, so import them from either.
 
 When the stored shape changes, raise the entry's `version` (`preference(..., { version: 2 })`). Values saved under the old version then read as the default and are deleted.
 

@@ -4,15 +4,12 @@ import {
     DotPaletteSortOption,
     DotPaletteViewMode
 } from '@dotcms/dotcms-models';
+import { asArrayOf, Check, isPlainObject, oneOf } from '@dotcms/utils';
 
 import { registerEntries } from './dot-storage.core';
 import {
-    asArrayOf,
-    Check,
     DotStorageEntry,
     DotStorageTree,
-    isPlainObject,
-    oneOf,
     preference,
     reportDeclarationError
 } from './dot-storage.entries';

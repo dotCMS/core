@@ -12,9 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 
 import { DotPaletteViewMode } from '@dotcms/dotcms-models';
+import { asNumber, asRecordOf, oneOf } from '@dotcms/utils';
 
 import { dotStorage, setDotStorageContext } from './dot-storage.core';
-import { asNumber, asRecordOf, oneOf, preference } from './dot-storage.entries';
+import { preference } from './dot-storage.entries';
 import { defineDotStorage } from './dot-storage.registry';
 import { withStoredState } from './with-stored-state.feature';
 

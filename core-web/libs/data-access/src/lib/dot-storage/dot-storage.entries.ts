@@ -1,5 +1,7 @@
 import { isDevMode } from '@angular/core';
 
+import { asBoolean, asNumber, asString, Check } from '@dotcms/utils';
+
 /**
  * Which browser storage an entry lives in: `local` survives restarts and is shared by every
  * tab; `session` lives only as long as the tab.
@@ -17,12 +19,6 @@ export type StorageScope = 'user' | 'app';
  * whether its value may be removed when storage is full.
  */
 export type DotStorageKind = 'preference' | 'history' | 'cache' | 'handoff' | 'contract';
-
-/**
- * Validates a value read from storage. Returns the value, typed, when it is acceptable, and
- * `undefined` when it is not; the entry's default is then used instead.
- */
-export type Check<T> = (raw: unknown) => T | undefined;
 
 /**
  * Settings an entry can override when it is declared. Anything left out comes from the
@@ -87,90 +83,6 @@ export type Widen<T> = T extends boolean
       : T extends string
         ? string
         : T;
-
-/**
- * Whether a value is a plain object (not `null`, not an array), as `JSON.parse` produces.
- */
-export function isPlainObject(raw: unknown): raw is Record<string, unknown> {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-        return false;
-    }
-
-    const prototype = Object.getPrototypeOf(raw);
-
-    return prototype === Object.prototype || prototype === null;
-}
-
-/** Accepts `true` and `false` only. */
-export const asBoolean: Check<boolean> = (raw) => (typeof raw === 'boolean' ? raw : undefined);
-
-/** Accepts finite numbers only: `NaN` and `Infinity` are rejected. */
-export const asNumber: Check<number> = (raw) =>
-    typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
-
-/** Accepts any text, including empty text. */
-export const asString: Check<string> = (raw) => (typeof raw === 'string' ? raw : undefined);
-
-/**
- * Accepts only the listed values. The check's type is the union of them, so
- * `oneOf('grid', 'list')` is a `Check<'grid' | 'list'>`.
- */
-export function oneOf<const V extends readonly (string | number | boolean)[]>(
-    ...values: V
-): Check<V[number]> {
-    return (raw) => (values.includes(raw as V[number]) ? (raw as V[number]) : undefined);
-}
-
-/**
- * Accepts an array whose items all pass `item`. One failing item rejects the whole array.
- */
-export function asArrayOf<T>(item: Check<T>): Check<T[]> {
-    return (raw) => {
-        if (!Array.isArray(raw)) {
-            return undefined;
-        }
-
-        const items: T[] = [];
-
-        for (const value of raw) {
-            const checked = item(value);
-
-            if (checked === undefined) {
-                return undefined;
-            }
-
-            items.push(checked);
-        }
-
-        return items;
-    };
-}
-
-/**
- * Accepts a plain object whose values all pass `value`. Arrays, `null` and objects with one
- * failing value are rejected.
- */
-export function asRecordOf<T>(value: Check<T>): Check<Record<string, T>> {
-    return (raw) => {
-        if (!isPlainObject(raw)) {
-            return undefined;
-        }
-
-        const record: Record<string, T> = {};
-
-        for (const [key, entryValue] of Object.entries(raw)) {
-            const checked = value(entryValue);
-
-            if (checked === undefined) {
-                return undefined;
-            }
-
-            record[key] = checked;
-        }
-
-        return record;
-    };
-}
 
 /** The area and scope each kind uses unless the entry overrides them. */
 const KIND_DEFAULTS: Record<DotStorageKind, { area: StorageArea; scope: StorageScope }> = {

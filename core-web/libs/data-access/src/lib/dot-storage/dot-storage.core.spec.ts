@@ -1,17 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 
+import { asArrayOf, asNumber, asRecordOf, asString, oneOf } from '@dotcms/utils';
+
 import { dotStorage, setDotStorageContext } from './dot-storage.core';
 import {
-    asArrayOf,
-    asNumber,
-    asRecordOf,
-    asString,
     cache,
     contract,
     DotStorageEntry,
     handoff,
     history,
-    oneOf,
     preference
 } from './dot-storage.entries';
 import { defineDotStorage } from './dot-storage.registry';

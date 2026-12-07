@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { oneOf } from '@dotcms/utils';
+
 import { dotStorage, setDotStorageContext } from './dot-storage.core';
-import { oneOf, preference } from './dot-storage.entries';
+import { preference } from './dot-storage.entries';
 import { defineDotStorage } from './dot-storage.registry';
 import { injectStored } from './inject-stored';
 

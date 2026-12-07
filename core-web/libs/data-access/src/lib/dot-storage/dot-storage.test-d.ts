@@ -2,17 +2,9 @@ import { signalStore, withState } from '@ngrx/signals';
 import { describe, expectTypeOf, it } from 'vitest';
 
 import { DotPaletteViewMode } from '@dotcms/dotcms-models';
+import { asArrayOf, asString, oneOf } from '@dotcms/utils';
 
-import {
-    asArrayOf,
-    asString,
-    contract,
-    DotStorageEntry,
-    handoff,
-    history,
-    oneOf,
-    preference
-} from './dot-storage.entries';
+import { contract, DotStorageEntry, handoff, history, preference } from './dot-storage.entries';
 import { withStoredState } from './with-stored-state.feature';
 
 /**

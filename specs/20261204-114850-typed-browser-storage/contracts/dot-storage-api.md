@@ -35,7 +35,10 @@ function defineDotStorage<Tree extends DotStorageTree>(tree: Tree): Readonly<Tre
 
 ## Checks
 
+The checks and the `Check<T>` type are defined in `@dotcms/utils` (`core-web/libs/utils/src/lib/value-checks/value-checks.ts`), because nothing in them is specific to storage. The dot-storage barrel in `@dotcms/data-access` re-exports them, so either import works. Their tests stay in `libs/data-access` (`dot-storage.entries.spec.ts`), because `libs/utils` is tagged `skip:test` and specs there don't run in CI.
+
 ```ts
+function isPlainObject(raw: unknown): raw is Record<string, unknown>; // not re-exported by dot-storage
 const asBoolean: Check<boolean>;
 const asNumber: Check<number>;           // finite numbers only
 const asString: Check<string>;
