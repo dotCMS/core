@@ -295,7 +295,7 @@ export class DotRelationshipFieldComponent
      * Whether the stored related items are still loading (#38884). The table shows skeleton rows
      * meanwhile, and nothing can be added, removed or reordered.
      */
-    override readonly $isLoading = computed(() => this.store.isLoading());
+    override readonly $isLoading = this.store.isLoading;
 
     /**
      * Placeholder rows shown while the related items load. Only their count and title widths

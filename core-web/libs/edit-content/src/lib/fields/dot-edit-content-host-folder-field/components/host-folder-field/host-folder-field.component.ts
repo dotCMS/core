@@ -153,7 +153,7 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * (#38884). Today's trigger skeleton stays; the trigger and the copy action are disabled
      * meanwhile, so the picker can't open on half-loaded data. Ends on success and error alike.
      */
-    override readonly $isLoading = computed(() => this.store.showTriggerLoading());
+    override readonly $isLoading = this.store.showTriggerLoading;
 
     /**
      * Whether the path was just copied, used to briefly show a check icon on the copy button.

@@ -100,7 +100,7 @@ export class DotCategoryFieldComponent
      * shows chip-shaped skeletons and "Select" and "Clear all" are disabled. False for content
      * with no stored categories, which has nothing to load.
      */
-    override readonly $isLoading = computed(() => this.store.isLoadingSelected());
+    override readonly $isLoading = this.store.isLoadingSelected;
 
     /** Widths of the chip-shaped skeletons shown while the stored categories load. */
     protected readonly skeletonChips = ['4.5rem', '6rem', '5rem', '7rem', '4rem'];
