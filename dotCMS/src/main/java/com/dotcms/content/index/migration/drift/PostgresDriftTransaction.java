@@ -11,9 +11,9 @@ import java.util.function.Function;
 /**
  * The drift transaction on PostgreSQL. Its first statements are, in order:
  * {@code SET TRANSACTION READ ONLY}; {@code pg_try_advisory_xact_lock(DRIFT_LOCK_CLASS, DRIFT_LOCK_ID)},
- * whose {@code false} means another call runs; the transaction-local {@code statement_timeout} and
- * {@code application_name}; and a read of {@code idle_in_transaction_session_timeout}, which shortens
- * the deadline. The lock is released by PostgreSQL on commit, rollback or a lost connection, so
+ * whose {@code false} means another call runs; a read of {@code idle_in_transaction_session_timeout},
+ * which shortens the deadline and the statement limit; and the transaction-local
+ * {@code statement_timeout}, set to that shortened limit, and {@code application_name}. The lock is released by PostgreSQL on commit, rollback or a lost connection, so
  * nothing is left on a pooled connection.
  */
 public class PostgresDriftTransaction implements DriftTransaction {
@@ -42,11 +42,14 @@ public class PostgresDriftTransaction implements DriftTransaction {
                 if (!tryLock()) {
                     throw DriftCallGuard.busy();
                 }
+                // Shorten the limits first, so PostgreSQL enforces the same statement limit the walk
+                // was given.
+                final DriftLimits effective = limits.withinIdleTimeout(idleInTransactionTimeout());
                 new DotConnect().setSQL(SESSION_SQL)
-                        .addParam(limits.statementTimeout().toMillis() + "ms")
+                        .addParam(effective.statementTimeout().toMillis() + "ms")
                         .addParam(APPLICATION_NAME)
                         .loadObjectResults();
-                return walk.apply(limits.withinIdleTimeout(idleInTransactionTimeout()));
+                return walk.apply(effective);
             });
         } catch (RuntimeException e) {
             throw e;

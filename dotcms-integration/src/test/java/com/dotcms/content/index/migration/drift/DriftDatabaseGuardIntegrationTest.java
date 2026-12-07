@@ -156,6 +156,33 @@ public class DriftDatabaseGuardIntegrationTest extends IntegrationTestBase {
         assertTrue(outcome[1], outcome[1].contains("statement timeout"));
     }
 
+    /**
+     * With {@code idle_in_transaction_session_timeout} below the deadline the call shortens its deadline
+     * and statement limit to fit; PostgreSQL must enforce that shorter limit, not the configured one.
+     * The session setting is 3 s, so the limits shrink to 2 s (one second of margin).
+     */
+    @Test
+    public void statementTimeout_followsIdleTimeoutClamp() throws Exception {
+        new DotConnect().executeStatement("SET idle_in_transaction_session_timeout = '3s'");
+        try {
+            final String[] applied = new String[1];
+            final Duration[] walkLimit = new Duration[1];
+            new PostgresDriftTransaction().run(LIMITS, limits -> {
+                try {
+                    applied[0] = scalar("SELECT current_setting('statement_timeout')");
+                    walkLimit[0] = limits.statementTimeout();
+                } catch (DotDataException e) {
+                    throw new IllegalStateException(e);
+                }
+                return null;
+            });
+            assertEquals(Duration.ofSeconds(2), walkLimit[0]);
+            assertEquals("2s", applied[0]);
+        } finally {
+            new DotConnect().executeStatement("RESET idle_in_transaction_session_timeout");
+        }
+    }
+
     /** Nothing can be written through the drift transaction: PostgreSQL refuses it as read-only. */
     @Test
     public void transaction_isReadOnly() {
