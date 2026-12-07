@@ -14,12 +14,18 @@ import javax.ws.rs.ext.Provider;
 public class RuntimeExceptionMapper implements javax.ws.rs.ext.ExceptionMapper<RuntimeException> {
 
     /**
-     * Maps the exception to an error response and logs it according to what the response means. A
-     * client error is logged by {@link ResponseUtil#logClientError}: DEBUG for an expected outcome
-     * (not authenticated, no permission, duplicate, not found, content that does not validate, or a
-     * JAX-RS exception that carries its own 4xx status), one WARN line with the stack trace at DEBUG
-     * for any other bad request. A server error, or a 400 whose cause is an unexpected state, keeps
-     * its WARN line with the stack trace.
+     * Maps the exception to an error response and logs it according to what the response means. The
+     * rule is the one in {@link ResponseUtil#logClientError}:
+     * <ul>
+     *     <li>An expected client error (not authenticated, no permission, duplicate, not found,
+     *     content that does not validate, or a JAX-RS exception that carries its own 4xx status) is
+     *     logged at DEBUG only: the caller is told, and nothing failed.</li>
+     *     <li>Any other client error (the bad-request types) is logged at WARN through
+     *     {@link Logger#warnAndDebug(Class, String, Throwable)}: the status, the exception's message and
+     *     the top stack frame, with the full stack trace at DEBUG. When the cause is an unexpected state
+     *     one WARN line keeps the stack trace instead.</li>
+     *     <li>A server error keeps its WARN line with the stack trace.</li>
+     * </ul>
      * If building the response fails (for instance for an exception without a message outside dev
      * mode), the original exception is logged as a server error would be and the failure propagates.
      *
@@ -35,9 +41,12 @@ public class RuntimeExceptionMapper implements javax.ws.rs.ext.ExceptionMapper<R
             warn(exception);
             throw mappingFailure;
         }
-        if (!ResponseUtil.logClientError(this.getClass(),
-                "Answered " + response.getStatus() + ": " + exception.getMessage(), exception,
-                response)) {
+        if (ResponseUtil.isExpectedClientError(exception, response)) {
+            Logger.debug(this, exception,
+                    () -> "Answered " + response.getStatus() + ": " + exception.getMessage());
+        } else if (!ResponseUtil.logClientError(this.getClass(), "Answered " + response.getStatus(),
+                exception, response)) {
+            // a server error or an unexpected state
             warn(exception);
         }
         return response;

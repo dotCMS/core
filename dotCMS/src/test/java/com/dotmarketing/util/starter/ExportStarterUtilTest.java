@@ -32,6 +32,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -276,6 +277,44 @@ class ExportStarterUtilTest {
                 new ArrayList<>(entries.keySet()), "the failed file is in the middle of the ZIP");
         assertEquals("content of a.txt", entries.get("assets/0/0/a.txt"));
         assertEquals("cont", entries.get("assets/0/0/b.txt"), "the partial entry of the failed file");
+        assertEquals("content of c.txt", entries.get("assets/0/0/c.txt"));
+    }
+
+    /**
+     * Method to test: {@link ExportStarterUtil#streamCompressedAssets(OutputStream, boolean, long)}.
+     * Given scenario: two asset files map to the same ZIP entry name, a file literally named {@code a\b.txt} and a
+     * file {@code b.txt} in the folder {@code a}, since the export turns backslashes into slashes; a third file
+     * follows them.
+     * Expected result: the ZIP refuses the second of the two as a duplicate entry; that is logged once, as an ERROR
+     * that names the file, and the export goes on with the third file.
+     */
+    @Test
+    void streamCompressedAssets_duplicateEntryName_isLoggedOnceAndExportContinues(@TempDir final Path assetRoot)
+            throws Exception {
+        final Path folder = Files.createDirectories(assetRoot.resolve("0").resolve("0"));
+        Files.writeString(Files.createDirectories(folder.resolve("a")).resolve("b.txt"), "nested");
+        Files.writeString(folder.resolve("c.txt"), "content of c.txt");
+        try {
+            Files.writeString(folder.resolve("a\\b.txt"), "backslash");
+        } catch (final IOException | InvalidPathException e) {
+            assumeFalse(true, "the file system does not allow a backslash in a file name");
+        }
+
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        final List<LogEvent> events;
+        try (MockedStatic<ConfigUtils> configUtils = mockStatic(ConfigUtils.class, CALLS_REAL_METHODS)) {
+            configUtils.when(ConfigUtils::getAssetPath).thenReturn(assetRoot.toString());
+            events = captureLog(() -> new ExportStarterUtil().streamCompressedAssets(output, true, -1));
+        }
+
+        final List<LogEvent> errors = events.stream()
+                .filter(event -> event.getLevel().isMoreSpecificThan(Level.ERROR))
+                .collect(Collectors.toList());
+        assertEquals(1, errors.size(), () -> "errors: " + errors.stream()
+                .map(event -> event.getMessage().getFormattedMessage()).collect(Collectors.toList()));
+        assertTrue(errors.get(0).getMessage().getFormattedMessage().contains("b.txt"));
+        final Map<String, String> entries = zipEntries(output.toByteArray());
+        assertEquals(List.of("assets/0/0/a/b.txt", "assets/0/0/c.txt"), new ArrayList<>(entries.keySet()));
         assertEquals("content of c.txt", entries.get("assets/0/0/c.txt"));
     }
 

@@ -92,6 +92,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Future;
 import java.util.stream.Collectors;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -304,9 +305,10 @@ public class ExportStarterUtil {
      *                    to the ZIP.
      * @param zip         The {@link ZipOutputStream} that will take the entry.
      *
-     * @throws DotRuntimeException  A file could not be opened or read. If the read failed part-way, the ZIP keeps the
-     *                              part of the entry written so far, which is closed when the next entry starts or
-     *                              when the ZIP is finished.
+     * @throws DotRuntimeException  A file could not be opened or read, or the ZIP refused its entry (for instance a
+     *                              duplicate name). If the read failed part-way, the ZIP keeps the part of the entry
+     *                              written so far, which is closed when the next entry starts or when the ZIP is
+     *                              finished.
      * @throws UncheckedIOException A file could not be written into the ZIP, for instance because the client of the
      *                              download has gone away. No later write can succeed, so the export must stop.
      */
@@ -324,6 +326,11 @@ public class ExportStarterUtil {
             } catch (final SourceReadException e) {
                 throw new DotRuntimeException(String.format("Could not read file '%s' for the starter file: %s",
                         entry.fileName(), e.getMessage()), e.getCause());
+            } catch (final ZipException e) {
+                // ZipOutputStream rejects the entry itself (a duplicate name, for instance) with a ZipException;
+                // a failure of the output it writes to is a plain IOException.
+                throw new DotRuntimeException(String.format("Could not add file '%s' to the starter file: %s",
+                        entry.fileName(), e.getMessage()), e);
             } catch (final IOException e) {
                 throw new UncheckedIOException(String.format("An error occurred when streaming file '%s' into " +
                         "starter file: %s", entry.fileName(), e.getMessage()), e);
@@ -565,9 +572,9 @@ public class ExportStarterUtil {
     }
 
     /**
-     * Adds every file under the given asset folder to the Starter ZIP file. A file that cannot be opened or read is
-     * logged and skipped, and the export goes on. A failure to write into the ZIP stops the export, since the output
-     * can take nothing more.
+     * Adds every file under the given asset folder to the Starter ZIP file. A file that cannot be opened or read, or
+     * whose entry the ZIP refuses, is logged and skipped, and the export goes on. A failure to write into the ZIP
+     * stops the export, since the output can take nothing more.
      *
      * @param zip        The {@link ZipOutputStream} which receives the files.
      * @param fileFilter The {@link FileFilter} that selects the asset files.

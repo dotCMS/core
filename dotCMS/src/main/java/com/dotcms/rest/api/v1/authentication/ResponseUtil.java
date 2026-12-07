@@ -277,11 +277,10 @@ public class ResponseUtil implements Serializable {
      */
     public static boolean logClientError(final Class<?> logClass, final String message,
             final Throwable e, final Response response) {
-        if (response.getStatusInfo().getFamily() != Response.Status.Family.CLIENT_ERROR
-                || causedBy(e, SERVER_FAILURE_EXCEPTIONS)) {
+        if (!answeredAsClientError(e, response)) {
             return false;
         }
-        if (isExpectedClientError(e)) {
+        if (isExpectedOutcome(e)) {
             Logger.debug(logClass, message, e);
             return true;
         }
@@ -294,6 +293,32 @@ public class ResponseUtil implements Serializable {
     }
 
     /**
+     * Tells whether the response is a client error for an expected outcome, which
+     * {@link #logClientError} logs at DEBUG only. A caller that writes its own DEBUG line for this case
+     * uses it before calling {@link #logClientError} for the others.
+     *
+     * @param e        the exception that was mapped
+     * @param response the response {@link #mapExceptionResponse(Throwable)} built for it
+     * @return {@code true} when the exception is an expected client error
+     */
+    public static boolean isExpectedClientError(final Throwable e, final Response response) {
+        return answeredAsClientError(e, response) && isExpectedOutcome(e);
+    }
+
+    /**
+     * Tells whether the response is a client error that {@link #logClientError} logs. A server error
+     * is not, and neither is a server failure that answers 400 ({@link #SERVER_FAILURE_EXCEPTIONS}).
+     *
+     * @param e        the exception that was mapped
+     * @param response the response built for it
+     * @return {@code true} when the exception is logged as a client error
+     */
+    private static boolean answeredAsClientError(final Throwable e, final Response response) {
+        return response.getStatusInfo().getFamily() == Response.Status.Family.CLIENT_ERROR
+                && !causedBy(e, SERVER_FAILURE_EXCEPTIONS);
+    }
+
+    /**
      * Tells whether the exception is one of the expected outcomes of a request. It checks the same
      * exception sets as {@link #mapExceptionResponse(Throwable)}, in the same order, so the answer
      * agrees with the status the caller gets. The bad-request and malformed-multipart sets are not
@@ -302,7 +327,7 @@ public class ResponseUtil implements Serializable {
      * @param e the exception that was mapped
      * @return {@code true} when the exception is an expected outcome
      */
-    private static boolean isExpectedClientError(final Throwable e) {
+    private static boolean isExpectedOutcome(final Throwable e) {
         if (causedBy(e, SecurityException.class) || causedBy(e, DUPLICATE_EXCEPTIONS)
                 || causedBy(e, SECURITY_EXCEPTIONS)) {
             return true;

@@ -56,8 +56,8 @@ validate and a duplicate are normal outcomes. Do not log them at ERROR, and do n
 at the default level:
 
 - If the caller receives an exception or an error response, the caller already knows. An exception mapper that
-  answers with a 4xx status logs at DEBUG, or one WARN line without the stack trace when the input it rejects is
-  worth seeing. An exception that usually means a bug or an unexpected state, such as
+  answers with a 4xx status logs at DEBUG, or at WARN without the stack trace (with `Logger.warnAndDebug`) when the
+  input it rejects is worth seeing. An exception that usually means a bug or an unexpected state, such as
   `IllegalStateException`, keeps its stack trace even when the caller is answered with 400. A resource that
   catches an exception and answers with `ResponseUtil.mapExceptionResponse(e)` calls
   `ResponseUtil.mapExceptionResponse(getClass(), message, e)` instead of logging first: it applies this rule.
