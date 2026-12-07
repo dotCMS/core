@@ -30,17 +30,14 @@ import {
 } from '../../../../utils/field-interaction.util';
 import { getFieldVariablesParsed, stringToJson } from '../../../../utils/functions.util';
 import { DotFieldLoadingOverlayComponent } from '../../../dot-card-field/components/dot-field-loading-overlay/dot-field-loading-overlay.component';
-import { DEFAULT_TINYMCE_CONFIG } from '../../dot-edit-content-wysiwyg-field.constant';
+import {
+    DEFAULT_TINYMCE_CONFIG,
+    TINYMCE_DEFAULT_HEIGHT
+} from '../../dot-edit-content-wysiwyg-field.constant';
 import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-plugin.service';
 
 /** The part of TinyMCE's editor this component uses. */
 export type DotTinymceEditor = Pick<Editor, 'on' | 'getDoc' | 'execCommand' | 'remove'>;
-
-/**
- * TinyMCE's own default for `height` (the whole editor: menubar, toolbars, editing area and
- * status bar), used when no config sets one.
- */
-export const TINYMCE_DEFAULT_HEIGHT = 200;
 
 /**
  * Widths, in px, of the toolbar-button skeletons of the loading preview, by group. Shaped like
@@ -60,18 +57,37 @@ const PREVIEW_TOOLBAR_GROUPS: number[][] = [
  */
 const PREVIEW_MENUBAR_WIDTHS = [26, 26, 32, 38, 46, 36, 34, 30];
 
+/** TinyMCE's default `min_height`, in px (silver theme). */
+const TINYMCE_DEFAULT_MIN_HEIGHT = 100;
+
 /**
- * A config `height` as CSS: a number is pixels, a string is used as is.
+ * The height TinyMCE gives the whole editor for a config, as CSS. A number, or a string of
+ * pixels, is clamped to `min_height` / `max_height` as TinyMCE's silver theme does (`getHeight`);
+ * any other CSS length (`50%`, `30em`) is used as is, as TinyMCE does.
  *
- * @param height The config's `height`
- * @returns The CSS length, or `null` when the config sets none
+ * @param config The config the editor is created with
+ * @returns The editor's height as CSS
  */
-function toCssLength(height: unknown): string | null {
-    if (typeof height === 'number') {
-        return `${height}px`;
+function editorHeight(config: RawEditorOptions): string {
+    const { height, min_height, max_height } = config;
+    const pixels =
+        typeof height === 'number'
+            ? height
+            : typeof height === 'string' && /^\s*\d+(\.\d+)?(px)?\s*$/.test(height)
+              ? parseFloat(height)
+              : null;
+
+    if (pixels === null) {
+        return typeof height === 'string' && height.trim() ? height : `${TINYMCE_DEFAULT_HEIGHT}px`;
     }
 
-    return typeof height === 'string' && height.trim() ? height : null;
+    const minHeight = typeof min_height === 'number' ? min_height : TINYMCE_DEFAULT_MIN_HEIGHT;
+    const capped = Math.max(
+        minHeight,
+        typeof max_height === 'number' ? Math.min(pixels, max_height) : pixels
+    );
+
+    return `${capped}px`;
 }
 
 /**
@@ -205,7 +221,7 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
         const config = this.$editorConfig();
 
         return {
-            height: toCssLength(config.height) ?? `${TINYMCE_DEFAULT_HEIGHT}px`,
+            height: editorHeight(config),
             menubar: config.menubar !== false,
             toolbarRows: Array.from({ length: countToolbarRows(config) }, (_, row) => row),
             statusbar: config.statusbar !== false

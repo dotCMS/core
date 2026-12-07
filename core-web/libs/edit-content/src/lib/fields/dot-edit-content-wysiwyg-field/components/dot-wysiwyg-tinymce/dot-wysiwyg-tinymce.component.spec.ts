@@ -24,7 +24,10 @@ import {
     FieldInteractionDetail
 } from '../../../../models/dot-edit-content-form.interface';
 import { FIELD_AUTHOR_EVENT_FILTER } from '../../../../utils/field-interaction.util';
-import { DEFAULT_TINYMCE_CONFIG } from '../../dot-edit-content-wysiwyg-field.constant';
+import {
+    DEFAULT_TINYMCE_CONFIG,
+    TINYMCE_DEFAULT_HEIGHT
+} from '../../dot-edit-content-wysiwyg-field.constant';
 import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-plugin.service';
 
 const mockSystemWideConfig = { systemWideOption: 'value' };
@@ -264,16 +267,40 @@ describe('DotWysiwygTinymceComponent', () => {
             expect(container()?.getAttribute('aria-busy')).toBe('true');
         });
 
-        it('should keep the box at the editor height while it loads', () => {
+        it('should keep the box at the height the editor is created with', () => {
             renderStored();
 
-            // The default config sets no height: TinyMCE's own default.
-            expect(container()?.style.height).toBe('200px');
+            // No config sets a height: TinyMCE's own default, now explicit in the default config.
+            expect(container()?.style.height).toBe(`${TINYMCE_DEFAULT_HEIGHT}px`);
+            expect(container()?.style.height).toBe('400px');
 
-            respond({ height: 480 });
+            respond(mockSystemWideConfig);
 
-            expect(container()?.style.height).toBe('480px');
+            expect(spectator.query(EditorComponent)?.init?.height).toBe(TINYMCE_DEFAULT_HEIGHT);
+            expect(container()?.style.height).toBe(
+                `${spectator.query(EditorComponent)?.init?.height}px`
+            );
         });
+
+        it.each([
+            ['a number', { height: 480 }, '480px'],
+            ['a pixel string', { height: '520px' }, '520px'],
+            ['another CSS length', { height: '30em' }, '30em'],
+            ['a height under min_height', { height: 50 }, '100px'],
+            ['a height over max_height', { height: 900, max_height: 600 }, '600px'],
+            ['a min_height above the height', { height: 300, min_height: 350 }, '350px']
+        ])(
+            'should follow the get.vtl height when it sets %s, as TinyMCE sizes it',
+            (_case, config, expected) => {
+                renderStored();
+                respond(config);
+
+                expect(spectator.query(EditorComponent)?.init).toEqual(
+                    expect.objectContaining(config)
+                );
+                expect(container()?.style.height).toBe(expected);
+            }
+        );
 
         it('should shape the preview like the editor the config will build', () => {
             renderStored();
