@@ -1888,6 +1888,89 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: saving an existing favorite page through the contentlet API, whose queued
+     * permission reference reset runs on the reference writer after the commit.
+     * Given Scenario: The type passes CMS Owner to its contentlets, and a favorite with no rows of
+     * its own is on a site. The writer is held while an edit is saved, so the rows the save itself
+     * queued for the favorite in the reindex queue can be counted before the queued reset runs.
+     * The writer is then released and runs the reset.
+     * ExpectedResult: The queued task adds two rows for the favorite: the reset's own, queued
+     * before the task drops the permissions cached for the favorite, and one more after that, since
+     * the index reads permissions from the permission cache and an entry claimed in between could
+     * have been mapped from grants cached from the old reference.
+     */
+    @Test
+    public void test_queued_reset_of_a_saved_favorite_queues_a_reindex_after_dropping_cached_grants()
+            throws Exception {
+
+        final ContentletAPI contentletAPI = APILocator.getContentletAPI();
+        final ContentType contentType = prepareFirstInit();
+        new ContentTypeInitializer().init();
+        waitForPendingCleanupToFinish();
+
+        final Host site = new SiteDataGen().nextPersisted();
+        // the same name and settings PermissionBitFactoryImpl uses, so this is its submitter
+        final DotSubmitter referenceWriter = DotConcurrentFactory.getInstance().getSubmitter("permissionreferences",
+                new SubmitterConfigBuilder().poolSize(1).maxPoolSize(5).queueCapacity(10000).build());
+        final CountDownLatch writerBusy = new CountDownLatch(1);
+        final CountDownLatch releaseWriter = new CountDownLatch(1);
+        Contentlet live = null;
+        try {
+
+            live = moveToSite(new ContentletDataGen(contentType).setPolicy(IndexPolicy.WAIT_FOR)
+                    .setProperty("title", "favorite").setProperty("url", "/favorite-" + System.nanoTime())
+                    .nextPersistedAndPublish(), site);
+            final String identifier = live.getIdentifier();
+            final Contentlet edit = contentletAPI.checkout(live.getInode(), APILocator.systemUser(), false);
+            edit.setProperty("title", "edited");
+            edit.setIndexPolicy(IndexPolicy.DEFER);
+            Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", true);
+            ReindexThread.pause();
+            try {
+
+                referenceWriter.submit(() -> {
+                    writerBusy.countDown();
+                    Try.run(() -> releaseWriter.await(5, TimeUnit.MINUTES));
+                });
+                Assert.assertTrue("The permission reference writer did not start the blocking task",
+                        writerBusy.await(1, TimeUnit.MINUTES));
+                contentletAPI.checkin(edit, APILocator.systemUser(), false);
+                final int queuedBySave = queuedRowsFor(identifier);
+
+                releaseWriter.countDown();
+                referenceWriter.submit(() -> { }).get(1, TimeUnit.MINUTES);
+                final int queuedByTask = queuedRowsFor(identifier) - queuedBySave;
+
+                Assert.assertEquals("The queued reset must queue the favorite twice, the second time after it"
+                        + " drops the cached permissions; the save had queued " + queuedBySave + " rows", 2,
+                        queuedByTask);
+            } finally {
+
+                ReindexThread.unpause();
+                Config.setProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false);
+            }
+        } finally {
+
+            releaseWriter.countDown();
+            Try.run(() -> referenceWriter.submit(() -> { }).get(1, TimeUnit.MINUTES));
+            if (null != live) {
+                ContentletDataGen.destroy(live);
+            }
+            APILocator.getHostAPI().archive(site, APILocator.systemUser(), false);
+            APILocator.getHostAPI().delete(site, APILocator.systemUser(), false);
+        }
+    }
+
+    /**
+     * Counts the rows queued in the reindex queue for an identifier.
+     */
+    private static int queuedRowsFor(final String identifier) throws DotDataException {
+
+        return new DotConnect().setSQL("select count(*) as total from dist_reindex_journal where ident_to_index = ?")
+                .addParam(identifier).getInt("total");
+    }
+
+    /**
      * Method to test: saving a new language version of a favorite page through
      * {@link com.dotcms.content.elasticsearch.business.ESContentletAPIImpl#checkin}.
      * Given Scenario: The type passes CMS Owner to its contentlets. A favorite with no rows of its

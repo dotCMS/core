@@ -11687,8 +11687,10 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * reference write queued before the commit, such as the one a permission check during the
      * save computed from the site the favorite was on; the versions cached and the read decisions
      * made in between, from data read before the commit, are dropped again after that, the
-     * grants first. The reset queues the favorite for reindex itself. Failures are logged rather
-     * than thrown, since the save has already committed.
+     * grants first. The reset queues the favorite for reindex itself, before those last
+     * evictions, and the index reads permissions from the permission cache, so the favorite is
+     * queued once more after them. Failures are logged rather than thrown, since the save has
+     * already committed.
      *
      * @param favorite the favorite page just saved
      */
@@ -11731,6 +11733,17 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 // reference and cached grants from it, so they go again before the read decisions
                 permissionAPI.removePermissionableFromCache(favorite.getPermissionId());
                 CacheLocator.getPermissionCache().flushShortTermCache();
+                // the reset queued the favorite for reindex before this eviction, and the index
+                // reads the permissions from the permission cache, so an entry claimed in between
+                // may have mapped grants cached from the old reference; this one is queued after
+                try {
+
+                    APILocator.getReindexQueueAPI().addIdentifierReindex(favorite.getIdentifier());
+                } catch (final Exception e) {
+
+                    Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not queue the reindex of favorite"
+                            + " page " + favorite.getIdentifier() + ": " + e.getMessage(), e);
+                }
             });
         } catch (final Exception e) {
 
