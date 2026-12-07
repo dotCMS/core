@@ -37,6 +37,7 @@ import { loadDotLegacyEditorSidePanel } from '../components/dot-legacy-editor-si
 import { DotEditContentPanelHandlers } from '../models/dot-edit-content-panel-events.model';
 import { DotEditContentRequest } from '../models/dot-edit-content-request.model';
 import { DotOpenContentEvent } from '../models/dot-open-content-event.model';
+import { resolveContentHeading } from '../utils/content-heading.util';
 
 /** How to open a panel: the opener's injector, and handlers for any of the panel events. */
 export interface DotEditContentOpenOptions extends DotEditContentPanelHandlers {
@@ -211,9 +212,20 @@ export class DotEditContentOpenerService {
             : null;
 
         const ref = this.#sidePanels.open(component, {
-            heading: computed(
-                () => $request().title || $typeName() || $request().contentType || ''
-            ),
+            // The title, unless it is empty or the identifier dotCMS writes into it for a type
+            // with no title field; then the type's name, then its variable.
+            heading: computed(() => {
+                const shown = $request();
+                const contentlet = $contentlet();
+
+                return resolveContentHeading({
+                    title: shown.title,
+                    identifier: shown.identifier ?? contentlet?.identifier,
+                    inode: shown.inode ?? contentlet?.inode,
+                    contentTypeName: $typeName(),
+                    contentTypeVariable: shown.contentType
+                });
+            }),
             inputs,
             outputs: this.#outputs(options, url, depth, () =>
                 untracked(() => $contentlet() ?? asContentlet($request()))
