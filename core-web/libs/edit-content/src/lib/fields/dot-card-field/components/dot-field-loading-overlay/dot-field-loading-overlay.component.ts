@@ -18,7 +18,7 @@ import { Component, input } from '@angular/core';
     selector: 'dot-field-loading-overlay',
     templateUrl: './dot-field-loading-overlay.component.html',
     host: {
-        class: 'absolute inset-0 z-1 flex cursor-progress items-center justify-center rounded-[inherit] bg-white/40 backdrop-blur-[3px]',
+        class: 'absolute inset-0 z-1 flex items-center justify-center rounded-[inherit] bg-white/40 backdrop-blur-[3px]',
         'data-testid': 'field-loading-overlay'
     }
 })
