@@ -92,6 +92,25 @@ class ResponseUtilLoggingTest {
     }
 
     /**
+     * Given a caller that logs the exception's own message, and an
+     * {@link IllegalArgumentException} that has none,
+     * When a resource maps it,
+     * Then the caller still gets 400 and the WARN line reads "null", as the ERROR line did before.
+     */
+    @Test
+    void mapExceptionResponse_whenMessageIsNull_stillAnswersAndWarns() {
+        final Throwable exception = new IllegalArgumentException();
+
+        final Captured captured = capture(exception, null);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        final List<LogEvent> warnings = captured.atLeast(Level.WARN);
+        assertEquals("null", warnings.get(0).getMessage().getFormattedMessage());
+        assertTrue(warnings.stream().allMatch(event -> event.getLevel() == Level.WARN
+                && event.getThrown() == null), "one WARN without the stack trace");
+    }
+
+    /**
      * Given an {@link IllegalStateException}, which is answered with 400 but usually means a bug,
      * When a resource maps it,
      * Then the log keeps the ERROR line with the caller's message and the stack trace.
@@ -180,6 +199,10 @@ class ResponseUtilLoggingTest {
     }
 
     private static Captured capture(final Throwable exception) {
+        return capture(exception, MESSAGE);
+    }
+
+    private static Captured capture(final Throwable exception, final String message) {
         final Logger logger = (Logger) LogManager.getLogger(ResponseUtilLoggingTest.class);
         final Level previousLevel = logger.getLevel();
         final CapturingAppender appender = new CapturingAppender();
@@ -188,7 +211,7 @@ class ResponseUtilLoggingTest {
         logger.setLevel(Level.DEBUG);
         try {
             final Response response = ResponseUtil.mapExceptionResponse(
-                    ResponseUtilLoggingTest.class, MESSAGE, exception);
+                    ResponseUtilLoggingTest.class, message, exception);
             return new Captured(response, appender.events());
         } finally {
             logger.removeAppender(appender);

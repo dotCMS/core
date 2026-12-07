@@ -267,7 +267,8 @@ public class ResponseUtil implements Serializable {
         if (causedBy(e, UNEXPECTED_STATE_EXCEPTIONS)) {
             return false;
         }
-        Logger.warnAndDebug(logClass, message, e);
+        // warnAndDebug cannot take a null message; Logger.error printed it as "null"
+        Logger.warnAndDebug(logClass, String.valueOf(message), e);
         return true;
     }
 
