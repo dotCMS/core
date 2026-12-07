@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_PALETTE_SORT } from '@dotcms/dotcms-models';
-
 import { contract, DotStorageEntry, DotStorageTree, preference } from './dot-storage.entries';
 import { DOT_STORAGE, defineDotStorage } from './dot-storage.registry';
 
@@ -129,7 +127,7 @@ describe('dot-storage registry', () => {
             expect(sort.path).toBe('uve.palette.sort');
             expect(sort.kind).toBe('preference');
             expect(sort.scope).toBe('user');
-            expect(sort.defaultValue).toEqual(DEFAULT_PALETTE_SORT);
+            expect(sort.defaultValue).toEqual({ orderby: 'name', direction: 'ASC' });
         });
 
         it('accepts a sort whose fields are both allowed values', () => {
