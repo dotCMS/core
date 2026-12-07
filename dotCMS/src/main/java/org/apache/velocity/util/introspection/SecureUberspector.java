@@ -44,6 +44,7 @@ import org.apache.velocity.runtime.RuntimeServices;
 import org.apache.velocity.util.RuntimeServicesAware;
 
 import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.FieldVariable;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
@@ -345,7 +346,8 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     /**
      * Tells whether what a template reads from an object of this class goes through
      * {@link #readOnlyValue(Object, Object)}: the model types, the {@link #CONTENT_WRAPPERS}, the content types and
-     * fields the content type cache hands out (their dates, field lists and variable lists), and the
+     * fields the content type cache hands out (their dates, field lists and variable lists), the field variables those
+     * lists hold (their dates are as mutable as the field's own), and the
      * {@link #WORKFLOW_TYPES}, whose lists and maps (the processor's context maps, the dependencies' categories and
      * permissions) the actionlets that run after the current one read.
      *
@@ -356,6 +358,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     {
         return SecureIntrospectorImpl.isModelType(clazz) || isWorkflowType(clazz)
                 || ContentType.class.isAssignableFrom(clazz) || Field.class.isAssignableFrom(clazz)
+                || FieldVariable.class.isAssignableFrom(clazz)
                 || CONTENT_WRAPPERS.stream().anyMatch(wrapper -> wrapper.isAssignableFrom(clazz));
     }
 

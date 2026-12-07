@@ -1123,6 +1123,7 @@ public class SecureIntrospectorRenderTest {
             final long fieldTime = cachedTitle.modDate().getTime();
             final int variableCount = FactoryLocator.getFieldFactory().loadVariables(cachedTitle).size();
             assertTrue("the field has a variable to lose", variableCount > 0);
+            final long variableTime = cachedTitle.fieldVariables().get(0).modDate().getTime();
 
             final Context ctx = VelocityUtil.getBasicContext();
             ctx.put("type", cached);
@@ -1130,7 +1131,9 @@ public class SecureIntrospectorRenderTest {
             try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
                 VelocityUtil.eval("$type.constructWithFields([])$field.constructFieldVariables([])"
                         + "$type.modDate().setTime(0)$field.modDate().setTime(0)"
-                        + "$type.fields().clear()$type.fieldMap().clear()", ctx);
+                        + "$type.fields().clear()$type.fieldMap().clear()"
+                        + "$field.fieldVariables().get(0).modDate().setTime(0)"
+                        + "$field.fieldVariablesMap().get('hint').modDate().setTime(0)", ctx);
                 assertEquals("types and fields are still read", created.name() + "|title|" + fieldCount,
                         VelocityUtil.eval("$type.name()|$field.variable()|$type.fields().size()", ctx).trim());
             }
@@ -1144,6 +1147,8 @@ public class SecureIntrospectorRenderTest {
             assertEquals("the field's date is unchanged", fieldTime, reread.fieldMap().get("title").modDate().getTime());
             assertEquals("the field's variables are unchanged", variableCount,
                     reread.fieldMap().get("title").fieldVariables().size());
+            assertEquals("the field variable's date is unchanged", variableTime,
+                    reread.fieldMap().get("title").fieldVariables().get(0).modDate().getTime());
         } finally {
             ContentTypeDataGen.remove(created);
         }
