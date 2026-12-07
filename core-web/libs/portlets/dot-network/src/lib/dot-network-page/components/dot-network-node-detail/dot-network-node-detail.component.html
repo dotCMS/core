@@ -2,7 +2,7 @@
 @let tag = $statusTag();
 
 <div class="border-b border-surface">
-    <header class="mx-auto flex w-full max-w-[980px] items-start gap-3 px-5 py-4">
+    <header class="mx-auto flex w-full max-w-content items-start gap-3 px-5 py-4">
         <div class="flex min-w-0 flex-col gap-1">
             <div class="flex flex-wrap items-center gap-2.5">
                 <h2 class="m-0 text-lg font-semibold" data-testid="network-detail-id">
@@ -41,7 +41,7 @@
 </div>
 
 <div class="min-h-0 flex-1 overflow-auto">
-    <div class="mx-auto flex w-full max-w-[980px] flex-col gap-4 px-5 pt-4 pb-6">
+    <div class="mx-auto flex w-full max-w-content flex-col gap-4 px-5 pt-4 pb-6">
         @if (!current.responded) {
             <p-message severity="warn" data-testid="network-detail-not-responding">
                 {{ 'network.node.not-responding' | dm }}

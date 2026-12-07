@@ -75,9 +75,9 @@ describe('DotNetworkNodeListComponent', () => {
     });
 
     it('should place the status before the "Current node" marker', () => {
-        const card = spectator.queryAll(byTestId('network-node-card'))[0];
-        const status = card.querySelector('[data-testid="network-node-status"]');
-        const marker = card.querySelector('[data-testid="network-node-current"]');
+        const marker = spectator.query(byTestId('network-node-current'));
+        const card = marker?.closest('[data-testid="network-node-card"]');
+        const status = card?.querySelector('[data-testid="network-node-status"]');
 
         expect(status && marker && status.compareDocumentPosition(marker)).toBe(
             Node.DOCUMENT_POSITION_FOLLOWING
