@@ -40,7 +40,7 @@ A content author who added content to a bundle but has not sent it yet finds it 
 5. **Given** the Set Up dialog lists a content item, **When** the user clicks it or presses Enter on it, **Then** the content opens in the side panel over the dialog in the editor its type uses; saving or deleting there reloads the dialog's items, and closing the panel returns focus to the same row.
 6. **Given** the Set Up dialog, **When** the user chooses Configure, picks push options and an environment and sends, **Then** the bundle is sent, the dialog closes and the table refreshes so the bundle is no longer a New row.
 7. **Given** the Set Up dialog, **When** the user chooses Remove and confirms, **Then** the unsent bundle is deleted and disappears from the table.
-8. **Given** the status filter, **When** the user selects only **New**, **Then** only New rows show; **When** they select only other statuses, **Then** New rows are hidden; a search term narrows New rows by name as it does sent bundles.
+8. **Given** the status filter, **When** the user selects only **New**, **Then** only New rows show, all of them at once, with no further page; **When** they select only other statuses, **Then** New rows are hidden; a search term narrows New rows by name as it does sent bundles.
 9. **Given** New rows are shown, **When** the user selects one or more New rows (directly or with select-all) together with sent bundles and clicks bulk **Retry**, **Then** only the sent bundles are retried and the New rows are left untouched; bulk **Delete** removes every selected bundle, New ones included.
 10. **Given** the table at a typical desktop width (1280 px and up), **When** the user reads Date Entered and Last Update, **Then** every date and time is shown in full, never cut off.
 
@@ -221,7 +221,7 @@ A publisher looking at the queue sees, per bundle, who pushed it, or, on a serve
 - **FR-003**: A New row MUST offer **Set up** and a more-actions menu with only **Generate / download** and **Delete**; clicking the row or its item count MUST open Set up.
 - **FR-004**: The Set Up dialog MUST show one bundle's items (name and type, paged), let the user remove an item, and offer **Remove** (delete the bundle after confirming), **Download** and **Configure** (choose push options and an environment, then send). The table MUST refresh when the dialog closes.
 - **FR-005**: A content item in the Set Up dialog MUST open in the side panel over the dialog, by click or Enter, in the editor its type uses; a save or delete there MUST reload the dialog's items, and closing the panel MUST return focus to the item's row.
-- **FR-006**: The status filter MUST include a **New** option, combinable with the other statuses; a search term MUST narrow New rows by name.
+- **FR-006**: The status filter MUST include a **New** option, combinable with the other statuses; a search term MUST narrow New rows by name. New rows MUST NOT be paged: every New row that matches the filter and search shows above the first page of sent bundles, and on no other page. With only **New** selected, the table MUST show every unsent bundle at once and the page controls MUST have no further page to move to.
 - **FR-007**: New rows MUST reload on Refresh, after any change made from the queue, and when the browser tab regains focus.
 - **FR-008**: The toolbar MUST show **Upload Bundle**, and the **Publishing Environments** button per FR-011 and FR-012, when no bundles are selected; bulk actions replace them while bundles are selected.
 - **FR-009**: Bulk **Retry** MUST act only on selected bundles that have been sent; selected New rows MUST be skipped. Bulk **Delete** MUST include selected New rows.
@@ -229,7 +229,7 @@ A publisher looking at the queue sees, per bundle, who pushed it, or, on a serve
 
 **Publishing Environments — entry point and access**
 
-- **FR-011**: The **Publishing Environments** button MUST be shown only to CMS Admins and users with access to the Configuration tool.
+- **FR-011**: The **Publishing Environments** button MUST be shown only to users who can open the Publishing Queue (Beta) and are also CMS Admins or have access to the Configuration tool. Access to the Configuration tool alone does not make the button reachable, and having it does not change who may use the Publishing Queue.
 - **FR-012**: Clicking it MUST open a dialog titled "Publishing Environments", sized for the two-pane layout (about 1220 × 840 px, never larger than the browser window), with a footer holding **Cancel** and **Save**.
 - **FR-013**: The dialog MUST NOT add a menu entry, tool or address of its own; it is reachable only from the Publishing Queue (Beta) toolbar.
 - **FR-014**: Closing the dialog MUST leave the queue's search, status filter, selection and page unchanged.
@@ -254,7 +254,7 @@ A publisher looking at the queue sees, per bundle, who pushed it, or, on a serve
 - **FR-027**: On Save, each pending change MUST be sent once. When every change succeeds, the dialog MUST close and confirm the save. When some fail, the dialog MUST stay open, report how many were saved and how many failed, mark each failed environment or endpoint with the server's message, keep the failed changes pending and editable, and stop treating the successful ones as pending.
 - **FR-028**: A change that depends on another pending change (an endpoint of an environment created in the same Save) MUST NOT be sent when the change it depends on fails; it MUST stay pending, marked as waiting on it.
 - **FR-029**: When the outcome of a change is unknown (the connection was lost during Save), the change MUST stay pending and the user MUST be told to reopen the dialog to check what was saved before saving again.
-- **FR-030**: Delete Push History, Get Token, Check Integrity and the integrity fix and discard actions MUST take effect on the server immediately, not on Save, and MUST be offered only for environments and endpoints that are saved and have no pending changes.
+- **FR-030**: Delete Push History, Get Token, Check Integrity and the integrity fix and discard actions MUST take effect on the server immediately, not on Save. Delete Push History, Check Integrity and the integrity fix and discard actions MUST be offered only for environments and endpoints that are saved and have no pending changes. Get Token MUST be available in the endpoint form whether the endpoint is new, saved or has pending changes, since its only effect is to fill the form's token field; the token reaches the endpoint on Save.
 
 **Push history and integrity**
 
@@ -283,7 +283,7 @@ A publisher looking at the queue sees, per bundle, who pushed it, or, on a serve
 - **FR-042**: The system MUST tell, for every bundle in the queue, whether this server sent it or received it, in every status, including bundles pushed before this feature existed, without migrating existing data.
 - **FR-043**: For a received bundle, the system MUST report the host it came from; for a bundle uploaded manually, the user who uploaded it and no host.
 - **FR-044**: The publishing list and a bundle's details MUST report who pushed the bundle (when recorded), who created it, whether it was sent or received, and the host it came from (for received bundles); the list of unsent bundles MUST report who created each one. Each of these MUST be empty, not wrong, when it is not known.
-- **FR-045**: The queue table MUST show a "Pushed by" column: for a sent bundle, the pusher's full name (or the creator's when the pusher was not recorded) with a **Sent** tag; for a received bundle, a **Received** tag with "from {host}", or the uploader's name for a manual upload; for a New row, the creator. The bundle details dialog MUST show the same information.
+- **FR-045**: The queue table MUST show a "Pushed by" column: for a sent bundle, the pusher's full name (or the creator's when the pusher was not recorded) with a **Sent** tag; for a received bundle, a **Received** tag with "from {host}", or the uploader's name for a manual upload; for a New row, the creator. When whether a bundle was sent or received cannot be told (its publishing history cannot be read), the column MUST show the people it knows about with no Sent or Received tag, never a guessed one. The bundle details dialog MUST show the same information.
 - **FR-046**: The publishing list and bundle details MUST be available only to users with access to the Publishing Queue tool, since they now carry other users' names.
 - **FR-047**: Recording who pushed a bundle MUST NOT change how the publishing history is stored, so a rollback to an earlier version keeps reading it.
 
@@ -331,7 +331,7 @@ A publisher looking at the queue sees, per bundle, who pushed it, or, on a serve
 
 - The rule for who may manage environments is the one the server already applies: CMS Admin or access to the Configuration tool. No new permission or role is introduced.
 - Saving sends one server request per pending change; there is no all-or-nothing save on the server, which is why partial failures are reported per change (FR-027) rather than rolled back.
-- Delete Push History, Get Token and integrity checks are actions on existing server state, not configuration edits, so they act immediately even though edits wait for Save (FR-030). Both behaviors are visible in the design.
+- Delete Push History and integrity checks are actions on existing server state, not configuration edits, so they act immediately even though edits wait for Save (FR-030). Get Token also acts immediately, but on the receiving server: it only fetches a token into the form, so it needs no saved endpoint. Both behaviors are visible in the design.
 - "Receive From" (the list of receiving servers used when token-based push authentication is turned off) is not part of the dialog. Token-based authentication is on by default; installs that turn it off keep using the Configuration tab.
 - The Integrity results dialog and the discard prompt have no visual design yet; they follow the rest of the dialog's style, and the integrity results follow the Configuration tab's six-type dialog.
 - The users-and-roles picker searches the same users and roles the Configuration tab offers today.
