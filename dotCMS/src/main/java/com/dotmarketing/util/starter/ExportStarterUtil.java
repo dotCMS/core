@@ -65,6 +65,7 @@ import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileFilter;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -296,13 +297,16 @@ public class ExportStarterUtil {
 
     /**
      * Adds the specified list of file entries to the resulting Starter ZIP file. Nothing is logged here: the caller
-     * that handles the exception logs it.
+     * that handles the exception logs it. A failure to read a file and a failure to write into the ZIP are told apart
+     * by reading each file through a {@link SourceReadGuard}.
      *
      * @param fileEntries The list of {@link FileEntry} objects containing the information of the files being added
      *                    to the ZIP.
      * @param zip         The {@link ZipOutputStream} that will take the entry.
      *
-     * @throws DotRuntimeException  A file could not be opened for reading.
+     * @throws DotRuntimeException  A file could not be opened or read. If the read failed part-way, the ZIP keeps the
+     *                              part of the entry written so far, which is closed when the next entry starts or
+     *                              when the ZIP is finished.
      * @throws UncheckedIOException A file could not be written into the ZIP, for instance because the client of the
      *                              download has gone away. No later write can succeed, so the export must stop.
      */
@@ -310,13 +314,16 @@ public class ExportStarterUtil {
         for (final FileEntry entry : fileEntries) {
             final InputStream input;
             try {
-                input = entry.getInputStream();
+                input = new SourceReadGuard(entry.getInputStream());
             } catch (final IOException e) {
                 throw new DotRuntimeException(String.format("Could not read file '%s' for the starter file: %s",
                         entry.fileName(), e.getMessage()), e);
             }
             try (input) {
                 ZipUtil.addZipEntry(zip, entry.fileName(), input, true);
+            } catch (final SourceReadException e) {
+                throw new DotRuntimeException(String.format("Could not read file '%s' for the starter file: %s",
+                        entry.fileName(), e.getMessage()), e.getCause());
             } catch (final IOException e) {
                 throw new UncheckedIOException(String.format("An error occurred when streaming file '%s' into " +
                         "starter file: %s", entry.fileName(), e.getMessage()), e);
@@ -558,8 +565,9 @@ public class ExportStarterUtil {
     }
 
     /**
-     * Adds every file under the given asset folder to the Starter ZIP file. A file that cannot be read is logged and
-     * skipped. A failure to write into the ZIP stops the export, since the output can take nothing more.
+     * Adds every file under the given asset folder to the Starter ZIP file. A file that cannot be opened or read is
+     * logged and skipped, and the export goes on. A failure to write into the ZIP stops the export, since the output
+     * can take nothing more.
      *
      * @param zip        The {@link ZipOutputStream} which receives the files.
      * @param fileFilter The {@link FileFilter} that selects the asset files.
@@ -725,6 +733,55 @@ public class ExportStarterUtil {
                 Try.of(() -> APILocator.getHostAPI().findDefaultHost(APILocator.systemUser(), false).getHostname()).getOrElse("dotcms");
         return String.format(ASSETS_FILE_NAME.get(), StringUtils.sanitizeFileName(siteName),
                 DateUtil.EXPORTING_DATE_FORMAT.format(new Date()));
+    }
+
+    /**
+     * Reads a source file for the Starter ZIP and reports every failure of that file as a {@link SourceReadException},
+     * so that {@link #addFilesToZip(List, ZipOutputStream)} can tell a file that could not be read from a ZIP that
+     * could not be written.
+     */
+    private static final class SourceReadGuard extends FilterInputStream {
+
+        private SourceReadGuard(final InputStream source) {
+            super(source);
+        }
+
+        @Override
+        public int read() throws IOException {
+            try {
+                return super.read();
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+
+        @Override
+        public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+            try {
+                return super.read(buffer, offset, length);
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                super.close();
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+    }
+
+    /** A source file of the Starter ZIP could not be read; the cause is the original failure. */
+    private static final class SourceReadException extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        private SourceReadException(final IOException cause) {
+            super(cause.getMessage(), cause);
+        }
     }
 
     /**

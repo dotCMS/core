@@ -28,12 +28,15 @@ import com.liferay.portal.model.User;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -232,6 +235,92 @@ class ExportStarterUtilTest {
         assertTrue(errors.get(0).getMessage().getFormattedMessage().contains("two.txt"));
         assertNotNull(errors.get(0).getThrown(), "the ERROR carries the stack trace");
         assertEquals(List.of("assets/0/0/one.txt", "assets/0/0/three.txt"), zipEntryNames(output.toByteArray()));
+    }
+
+    /**
+     * Method to test: {@link ExportStarterUtil#streamCompressedAssets(OutputStream, boolean, long)}.
+     * Given scenario: three asset files, and the one written second (the export adds files in name order)
+     * fails part-way through being read.
+     * Expected result: the export finishes; the other two files are in the ZIP complete; the failed file keeps the
+     * partial entry it had before the failure, closed when the next entry starts, as it did before the export learned
+     * to stop on a closed output; and the failure is logged once, as an ERROR that names the file.
+     */
+    @Test
+    void streamCompressedAssets_fileFailsMidRead_isLoggedOnceAndExportContinues(@TempDir final Path assetRoot)
+            throws Exception {
+        final Path folder = Files.createDirectories(assetRoot.resolve("0").resolve("0"));
+        for (final String name : List.of("a.txt", "b.txt", "c.txt")) {
+            Files.writeString(folder.resolve(name), "content of " + name);
+        }
+        final Path failing = folder.resolve("b.txt");
+        final byte[] readBeforeFailure = "cont".getBytes(StandardCharsets.UTF_8);
+
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        final List<LogEvent> events;
+        try (MockedStatic<ConfigUtils> configUtils = mockStatic(ConfigUtils.class, CALLS_REAL_METHODS);
+                MockedStatic<Files> files = mockStatic(Files.class, CALLS_REAL_METHODS)) {
+            configUtils.when(ConfigUtils::getAssetPath).thenReturn(assetRoot.toString());
+            files.when(() -> Files.newInputStream(failing)).thenAnswer(invocation -> new FailingInputStream(
+                    readBeforeFailure));
+            events = captureLog(() -> new ExportStarterUtil().streamCompressedAssets(output, true, -1));
+        }
+
+        final List<LogEvent> errors = events.stream()
+                .filter(event -> event.getLevel().isMoreSpecificThan(Level.ERROR))
+                .collect(Collectors.toList());
+        assertEquals(1, errors.size(), () -> "errors: " + errors.stream()
+                .map(event -> event.getMessage().getFormattedMessage()).collect(Collectors.toList()));
+        assertTrue(errors.get(0).getMessage().getFormattedMessage().contains("b.txt"));
+        final Map<String, String> entries = zipEntries(output.toByteArray());
+        assertEquals(List.of("assets/0/0/a.txt", "assets/0/0/b.txt", "assets/0/0/c.txt"),
+                new ArrayList<>(entries.keySet()), "the failed file is in the middle of the ZIP");
+        assertEquals("content of a.txt", entries.get("assets/0/0/a.txt"));
+        assertEquals("cont", entries.get("assets/0/0/b.txt"), "the partial entry of the failed file");
+        assertEquals("content of c.txt", entries.get("assets/0/0/c.txt"));
+    }
+
+    /**
+     * Reads every entry of a ZIP file.
+     *
+     * @param zip the ZIP file's bytes
+     * @return the content of each entry as text, by entry name, in the order of the ZIP
+     */
+    private static Map<String, String> zipEntries(final byte[] zip) throws IOException {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        try (ZipInputStream input = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (ZipEntry entry = input.getNextEntry(); entry != null; entry = input.getNextEntry()) {
+                entries.put(entry.getName(), new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return entries;
+    }
+
+    /** A stream that returns the given bytes and then fails, as a disk read error would. */
+    private static final class FailingInputStream extends InputStream {
+
+        private final ByteArrayInputStream before;
+
+        private FailingInputStream(final byte[] before) {
+            this.before = new ByteArrayInputStream(before);
+        }
+
+        @Override
+        public int read() throws IOException {
+            final int next = before.read();
+            if (next < 0) {
+                throw new IOException("Input/output error");
+            }
+            return next;
+        }
+
+        @Override
+        public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+            final int count = before.read(buffer, offset, length);
+            if (count <= 0) {
+                throw new IOException("Input/output error");
+            }
+            return count;
+        }
     }
 
     /**

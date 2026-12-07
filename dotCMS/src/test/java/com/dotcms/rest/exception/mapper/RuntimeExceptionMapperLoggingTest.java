@@ -3,6 +3,8 @@ package com.dotcms.rest.exception.mapper;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dotmarketing.exception.DotRuntimeException;
@@ -129,6 +131,26 @@ class RuntimeExceptionMapperLoggingTest {
         assertEquals(List.of(), captured.atLeast(Level.WARN), "nothing at WARN or above");
     }
 
+    /**
+     * Given an exception without a message, for which building the error response itself fails
+     * (outside dev mode the response body is {@code Map.of("message", message)}, which refuses null),
+     * When the mapper answers it,
+     * Then the original exception is still logged at WARN with its stack trace, as it was before the
+     * mapper built the response first, and the mapping failure propagates.
+     */
+    @Test
+    void toResponse_whenMappingFails_stillLogsOriginalException() {
+        final RuntimeException exception = new UnsupportedOperationException();
+
+        final Captured captured = capture(exception);
+
+        assertNull(captured.response, "no response was built");
+        assertNotNull(captured.failure, "the mapping failure propagates");
+        final List<LogEvent> warnings = captured.atLeast(Level.WARN);
+        assertEquals(1, warnings.size(), "one WARN line");
+        assertSame(exception, warnings.get(0).getThrown(), "the WARN carries the original exception");
+    }
+
     private static void assertWarnWithStackTrace(final Captured captured) {
         final List<LogEvent> warnings = captured.atLeast(Level.WARN);
         assertEquals(1, warnings.size(), "one WARN line");
@@ -145,7 +167,9 @@ class RuntimeExceptionMapperLoggingTest {
         logger.setLevel(Level.DEBUG);
         try {
             final Response response = new RuntimeExceptionMapper().toResponse(exception);
-            return new Captured(response, appender.events());
+            return new Captured(response, appender.events(), null);
+        } catch (final RuntimeException mappingFailure) {
+            return new Captured(null, appender.events(), mappingFailure);
         } finally {
             logger.removeAppender(appender);
             logger.setLevel(previousLevel);
@@ -157,10 +181,14 @@ class RuntimeExceptionMapperLoggingTest {
 
         private final Response response;
         private final List<LogEvent> events;
+        /** What {@code toResponse} threw, or {@code null} when it returned a response. */
+        private final RuntimeException failure;
 
-        private Captured(final Response response, final List<LogEvent> events) {
+        private Captured(final Response response, final List<LogEvent> events,
+                final RuntimeException failure) {
             this.response = response;
             this.events = events;
+            this.failure = failure;
         }
 
         private List<LogEvent> atLeast(final Level level) {
