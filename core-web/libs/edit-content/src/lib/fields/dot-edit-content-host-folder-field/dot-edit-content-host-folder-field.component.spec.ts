@@ -23,6 +23,7 @@ import { DotEditContentHostFolderFieldComponent } from './dot-edit-content-host-
 import { HostFolderFiledStore } from './store/host-folder-field.store';
 
 import { HOST_FOLDER_TEXT_MOCK, TREE_SELECT_SITES_MOCK } from '../../utils/mocks';
+import { expectFieldLoading } from '../shared/testing/field-loading.testing';
 
 @Component({
     standalone: false,
@@ -255,7 +256,8 @@ describe('DotEditContentHostFolderFieldComponent', () => {
         const trigger = () => spectator.query(byTestId('host-folder-trigger')) as HTMLButtonElement;
         const copyButton = () =>
             spectator.query(byTestId('host-folder-copy'))?.querySelector('button');
-        const cardField = () => spectator.query('.field');
+        /** The Host/Folder loading state: the trigger's own skeleton, announced. */
+        const SKELETON = { status: true, skeleton: 'host-folder-trigger-skeleton' } as const;
 
         describe('while the sites load', () => {
             let sitesPage$: Subject<{
@@ -270,13 +272,11 @@ describe('DotEditContentHostFolderFieldComponent', () => {
             });
 
             it('should keep the trigger skeleton and mark the field busy', () => {
-                expect(spectator.query(byTestId('host-folder-trigger-skeleton'))).toBeTruthy();
-                expect(cardField()?.getAttribute('aria-busy')).toBe('true');
+                expectFieldLoading(spectator, { ...SKELETON, busy: true });
                 // The picker also renders outside the editor, so it marks its own host busy.
                 expect(spectator.query('dot-host-folder-field')?.getAttribute('aria-busy')).toBe(
                     'true'
                 );
-                expect(spectator.query(byTestId('field-loading-status'))).toBeTruthy();
             });
 
             it('should disable the trigger and the copy action, keeping the enabled look', () => {
@@ -307,12 +307,10 @@ describe('DotEditContentHostFolderFieldComponent', () => {
                 });
                 spectator.detectChanges();
 
-                expect(spectator.query(byTestId('host-folder-trigger-skeleton'))).toBeNull();
-                expect(cardField()?.getAttribute('aria-busy')).toBeNull();
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
                 expect(trigger().disabled).toBe(false);
                 expect(trigger()).not.toHaveClass('bg-(--p-inputtext-background)!');
                 expect(trigger()).not.toHaveClass('cursor-default!');
-                expect(spectator.query(byTestId('field-loading-status'))).toBeNull();
             });
 
             it('should leave the loading state when the sites request fails', () => {
@@ -320,7 +318,7 @@ describe('DotEditContentHostFolderFieldComponent', () => {
                 spectator.detectChanges();
 
                 expect(store.sitesLoadFailed()).toBe(true);
-                expect(cardField()?.getAttribute('aria-busy')).toBeNull();
+                expectFieldLoading(spectator, { busy: false });
                 expect(trigger().disabled).toBe(false);
             });
         });
@@ -335,7 +333,7 @@ describe('DotEditContentHostFolderFieldComponent', () => {
             spectator.detectChanges();
 
             expect(store.sitesLoadFailed()).toBe(true);
-            expect(cardField()?.getAttribute('aria-busy')).toBeNull();
+            expectFieldLoading(spectator, { busy: false });
         });
 
         it('should look exactly like today when ready and the form is disabled', () => {
@@ -347,7 +345,7 @@ describe('DotEditContentHostFolderFieldComponent', () => {
             expect(spectator.query('dot-host-folder-field')?.getAttribute('aria-busy')).toBeNull();
             expect(trigger()).not.toHaveClass('bg-(--p-inputtext-background)!');
             expect(trigger()).not.toHaveClass('cursor-default!');
-            expect(cardField()?.getAttribute('aria-busy')).toBeNull();
+            expectFieldLoading(spectator, { busy: false });
         });
     });
 });

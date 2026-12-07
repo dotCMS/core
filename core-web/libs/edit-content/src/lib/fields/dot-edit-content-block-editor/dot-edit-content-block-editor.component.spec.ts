@@ -19,6 +19,7 @@ import { DotEditContentBlockEditorComponent } from './dot-edit-content-block-edi
 
 import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { expectFieldLoading } from '../shared/testing/field-loading.testing';
 
 @Component({
     standalone: false,
@@ -473,7 +474,8 @@ describe('DotEditContentBlockEditorComponent — loading state', () => {
     };
 
     const overlay = () => spectator.query(byTestId('field-loading-overlay'));
-    const content = () => spectator.query(byTestId('block-editor-content'));
+    /** The Block Editor's loading state: its editor, inert under the glass overlay. */
+    const GLASS = { overlay: true, inert: 'block-editor-content' } as const;
 
     describe('while the flag is pending', () => {
         beforeEach(() => render());
@@ -484,9 +486,7 @@ describe('DotEditContentBlockEditorComponent — loading state', () => {
         });
 
         it('should make the editor inert under the overlay and mark the field busy', () => {
-            expect(overlay()).toBeTruthy();
-            expect(content()?.hasAttribute('inert')).toBe(true);
-            expect(spectator.query('.field')?.getAttribute('aria-busy')).toBe('true');
+            expectFieldLoading(spectator, { ...GLASS, busy: true });
         });
 
         it('should not dim the editor: the glass is the only treatment', () => {
@@ -501,9 +501,7 @@ describe('DotEditContentBlockEditorComponent — loading state', () => {
         answer(true);
 
         expect(spectator.query('dot-block-editor')).toBe(editor);
-        expect(overlay()).toBeNull();
-        expect(content()?.hasAttribute('inert')).toBe(false);
-        expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
+        expectFieldLoading(spectator, { ...GLASS, busy: false });
     });
 
     it('should swap in the legacy editor when the flag answers false', () => {
@@ -523,17 +521,14 @@ describe('DotEditContentBlockEditorComponent — loading state', () => {
         spectator.detectChanges();
 
         expect(spectator.query('dot-block-editor')).toBeTruthy();
-        expect(overlay()).toBeNull();
-        expect(content()?.hasAttribute('inert')).toBe(false);
+        expectFieldLoading(spectator, { ...GLASS, busy: false });
     });
 
     it('should look like today when ready and the form is disabled', () => {
         render(true);
         answer(true);
 
-        expect(overlay()).toBeNull();
-        expect(content()?.hasAttribute('inert')).toBe(false);
-        expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
+        expectFieldLoading(spectator, { ...GLASS, busy: false });
         expect(spectator.query('dot-block-editor')).toBeTruthy();
     });
 });

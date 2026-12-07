@@ -33,6 +33,7 @@ import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
+import { expectFieldLoading } from '../shared/testing/field-loading.testing';
 
 const RELATIONSHIP_FIELD_MOCK = createFakeRelationshipField({
     relationships: {
@@ -842,7 +843,8 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             loadingSpectator.detectChanges();
         };
 
-        const field = () => loadingSpectator.query('.field');
+        /** The Relationship loading state: skeleton rows, announced. */
+        const SKELETON = { status: true, skeleton: 'relationship-skeleton-row' } as const;
 
         beforeEach(() => {
             contentType$ = new Subject<DotCMSContentType>();
@@ -851,8 +853,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
         it('should show the loading state while the stored related items load', () => {
             render(mockContentlet);
 
-            expect(field()?.getAttribute('aria-busy')).toBe('true');
-            expect(loadingSpectator.query(byTestId('field-loading-status'))).toBeTruthy();
+            expectFieldLoading(loadingSpectator, { ...SKELETON, busy: true });
             expect(loadingSpectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(
                 3
             );
@@ -864,11 +865,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             contentType$.next(mockContentType);
             loadingSpectator.detectChanges();
 
-            expect(field()?.getAttribute('aria-busy')).toBeNull();
-            expect(loadingSpectator.query(byTestId('field-loading-status'))).toBeNull();
-            expect(loadingSpectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(
-                0
-            );
+            expectFieldLoading(loadingSpectator, { ...SKELETON, busy: false });
         });
 
         it('should leave the loading state when the request fails', () => {
@@ -877,15 +874,13 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             contentType$.error(new Error('boom'));
             loadingSpectator.detectChanges();
 
-            expect(field()?.getAttribute('aria-busy')).toBeNull();
-            expect(loadingSpectator.query(byTestId('field-loading-status'))).toBeNull();
+            expectFieldLoading(loadingSpectator, { ...SKELETON, busy: false });
         });
 
         it('should not show a loading state for new content, which has nothing to load', () => {
             render(createFakeContentlet({ inode: 'new-content' }));
 
-            expect(field()?.getAttribute('aria-busy')).toBeNull();
-            expect(loadingSpectator.query(byTestId('field-loading-status'))).toBeNull();
+            expectFieldLoading(loadingSpectator, { ...SKELETON, busy: false });
             expect(loadingSpectator.query(byTestId('relationship-field-empty'))).toBeTruthy();
         });
     });

@@ -29,6 +29,10 @@ import {
 } from '../../../../models/dot-edit-content-form.interface';
 import { FIELD_AUTHOR_EVENT_FILTER } from '../../../../utils/field-interaction.util';
 import {
+    MockAnimationFrames,
+    mockAnimationFrames
+} from '../../../shared/testing/field-loading.testing';
+import {
     DEFAULT_TINYMCE_CONFIG,
     TINYMCE_DEFAULT_HEIGHT
 } from '../../dot-edit-content-wysiwyg-field.constant';
@@ -124,15 +128,11 @@ describe('DotWysiwygTinymceComponent', () => {
      * `requestAnimationFrame` callbacks, run by hand: the preview goes two frames after the
      * editor's `onInit`, once TinyMCE's iframe has painted under it.
      */
-    let frames: FrameRequestCallback[];
+    let frames: MockAnimationFrames;
 
     /** Runs the next `count` animation frames, then change detection. */
     const runFrames = (count: number) => {
-        for (let frame = 0; frame < count; frame++) {
-            const pending = frames;
-            frames = [];
-            pending.forEach((callback) => callback(0));
-        }
+        frames.run(count);
         spectator.detectChanges();
     };
 
@@ -143,19 +143,10 @@ describe('DotWysiwygTinymceComponent', () => {
     };
 
     beforeEach(() => {
-        frames = [];
-        vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-            frames.push(callback);
-
-            return frames.length;
-        });
-        vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+        frames = mockAnimationFrames();
     });
 
-    afterEach(() => {
-        vi.mocked(window.requestAnimationFrame).mockRestore();
-        vi.mocked(window.cancelAnimationFrame).mockRestore();
-    });
+    afterEach(() => frames.restore());
 
     describe('system-wide config (/api/vtl/tinymceprops)', () => {
         it('should create the editor only once the config has settled, and only once (#38884)', fakeAsync(() => {

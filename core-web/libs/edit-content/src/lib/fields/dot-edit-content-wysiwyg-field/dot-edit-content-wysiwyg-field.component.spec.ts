@@ -38,6 +38,7 @@ import {
 import { DotEditContentMonacoEditorControlComponent } from '../../shared/dot-edit-content-monaco-editor-control/dot-edit-content-monaco-editor-control.component';
 import { DotEditContentStore } from '../../store/edit-content.store';
 import { FormReadOnlyReason } from '../../store/features/form-editability/form-editability.feature';
+import { expectFieldLoading, mockAnimationFrames } from '../shared/testing/field-loading.testing';
 
 const mockScrollIntoView = () => {
     Element.prototype.scrollIntoView = vi.fn();
@@ -269,22 +270,20 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
                 .forEach((request) => request.flush(mockSystemWideConfig));
             spectator.detectChanges();
             // The editor is ready once TinyMCE has initialised and painted (two frames later).
-            const frame = vi
-                .spyOn(window, 'requestAnimationFrame')
-                .mockImplementation((callback) => {
-                    callback(0);
-
-                    return 0;
+            const frames = mockAnimationFrames();
+            try {
+                spectator.query(DotWysiwygTinymceComponent)?.handleEditorInit({
+                    editor: {
+                        on: vi.fn(),
+                        getDoc: () => document.implementation.createHTMLDocument('tinymce'),
+                        execCommand: vi.fn(),
+                        remove: vi.fn()
+                    }
                 });
-            spectator.query(DotWysiwygTinymceComponent)?.handleEditorInit({
-                editor: {
-                    on: vi.fn(),
-                    getDoc: () => document.implementation.createHTMLDocument('tinymce'),
-                    execCommand: vi.fn(),
-                    remove: vi.fn()
-                }
-            });
-            frame.mockRestore();
+                frames.run(2);
+            } finally {
+                frames.restore();
+            }
             spectator.detectChanges();
         };
 
@@ -310,7 +309,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
             });
 
             it('should mark the field busy', () => {
-                expect(spectator.query('.field')?.getAttribute('aria-busy')).toBe('true');
+                expectFieldLoading(spectator, { busy: true, overlay: true });
             });
 
             it('should enable both, and stop being busy, once the editor is ready', () => {
@@ -318,7 +317,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
 
                 expect(spectator.query(Select)?.disabled()).toBe(false);
                 expect(languageVariablesDisabled()).toBe(false);
-                expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
+                expectFieldLoading(spectator, { busy: false, overlay: true });
             });
         });
 
@@ -327,8 +326,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
             initEditor();
 
             expect(spectator.query(Select)?.disabled()).toBe(true);
-            expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
-            expect(spectator.query(byTestId('field-loading-overlay'))).toBeNull();
+            expectFieldLoading(spectator, { busy: false, overlay: true });
         });
     });
 

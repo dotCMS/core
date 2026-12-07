@@ -16,6 +16,7 @@ import { DotEditContentCustomFieldComponent } from './dot-edit-content-custom-fi
 import { DotEditContentStore } from '../../store/edit-content.store';
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
+import { expectFieldLoading } from '../shared/testing/field-loading.testing';
 
 const MOCK_CONTENT_TYPE_NAME = 'test';
 const MOCK_INODE = 'test-inode';
@@ -455,15 +456,19 @@ describe('DotEditContentCustomFieldComponent', () => {
 
         const skeleton = () => spectator.query(byTestId('custom-field-skeleton'));
         const control = () => spectator.query(byTestId('custom-field-control')) as HTMLElement;
-        const status = () => spectator.query(byTestId('field-loading-status'));
+
+        /** A custom field's loading state: a skeleton, announced, over its inert control. */
+        const SKELETON = {
+            status: true,
+            skeleton: 'custom-field-skeleton',
+            inert: 'custom-field-control'
+        } as const;
 
         it('should show a skeleton and keep the iframe unreachable until its page loads', () => {
             mount([]);
 
             expect(spectator.component.$isLoading()).toBe(true);
-            expect(skeleton()).toBeTruthy();
-            expect(status()).toBeTruthy();
-            expect(control().hasAttribute('inert')).toBe(true);
+            expectFieldLoading(spectator, { ...SKELETON, busy: true });
             expect(control().classList).toContain('invisible');
         });
 
@@ -474,9 +479,7 @@ describe('DotEditContentCustomFieldComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.component.$isLoading()).toBe(false);
-            expect(skeleton()).toBeFalsy();
-            expect(status()).toBeFalsy();
-            expect(control().hasAttribute('inert')).toBe(false);
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
             expect(control().classList).not.toContain('invisible');
         });
 
@@ -486,16 +489,14 @@ describe('DotEditContentCustomFieldComponent', () => {
             spectator.flushEffects();
             spectator.detectChanges();
 
-            expect(skeleton()).toBeTruthy();
-            expect(control().hasAttribute('inert')).toBe(true);
+            expectFieldLoading(spectator, { ...SKELETON, busy: true });
 
             control().querySelector('script')?.dispatchEvent(new Event('load'));
             await spectator.fixture.whenStable();
             await Promise.resolve();
             spectator.detectChanges();
 
-            expect(skeleton()).toBeFalsy();
-            expect(control().hasAttribute('inert')).toBe(false);
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
         });
 
         it('should not show a skeleton for a native field without a template', async () => {
@@ -504,8 +505,7 @@ describe('DotEditContentCustomFieldComponent', () => {
             spectator.flushEffects();
             spectator.detectChanges();
 
-            expect(skeleton()).toBeFalsy();
-            expect(control().hasAttribute('inert')).toBe(false);
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
         });
 
         it('should look like today once ready and the form is not editable', () => {
