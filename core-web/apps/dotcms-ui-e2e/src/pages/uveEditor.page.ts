@@ -1,7 +1,29 @@
 import { expect, type FrameLocator, Locator, Page } from '@playwright/test';
 
+// Type-only, so Playwright's transpiler erases it and nothing from the library loads at run time.
+import type { DotPaletteSortOption, DotPaletteViewMode } from '@dotcms/dotcms-models';
+
 /** No persona — the default the editor itself applies when the address does not name one. */
 const NO_PERSONA_ID = 'modes.persona.no.persona';
+
+/** A palette sort written as `orderby:direction`, the two fields of a `DotPaletteSortOption`. */
+type PaletteSortKey = `${DotPaletteSortOption['orderby']}:${DotPaletteSortOption['direction']}`;
+
+/**
+ * The text the palette's sort and view menu shows for each item (Language.properties), keyed by
+ * the view or the sort the item sets. The menu has no "usage:ASC" item.
+ */
+const PALETTE_MENU_LABELS = {
+    view: { grid: 'Grid', list: 'List' } satisfies Record<DotPaletteViewMode, string>,
+    sort: {
+        'usage:DESC': 'Most Popular',
+        'name:ASC': 'A to Z',
+        'name:DESC': 'Z to A'
+    } satisfies Partial<Record<PaletteSortKey, string>>
+} as const;
+
+/** A sort the palette's menu offers, as `orderby:direction`. */
+export type PaletteMenuSort = keyof typeof PALETTE_MENU_LABELS.sort;
 
 /**
  * How long one attempt of a pointer-driven gesture waits before it is worth starting over, and how
@@ -227,22 +249,28 @@ export class UveEditorPage {
      *
      * @param view - The layout to pick: `grid` or `list`
      */
-    async setPaletteView(view: 'grid' | 'list') {
-        const name = view === 'list' ? 'List' : 'Grid';
-
-        await this.page.getByTestId('palette').getByTestId('sort-menu-button').click();
-        // PrimeNG's menu items take the raw i18n key as their accessible name, so match the text.
-        await this.page.getByRole('menu').getByText(name, { exact: true }).click();
+    async setPaletteView(view: DotPaletteViewMode) {
+        await this.pickPaletteMenuItem(PALETTE_MENU_LABELS.view[view]);
     }
 
     /**
      * Sorts the palette's content types, through the palette's sort and view menu.
      *
-     * @param option - The sort to pick, as the menu shows it
+     * @param sort - The sort to pick, as `orderby:direction`; `name:DESC` is "Z to A"
      */
-    async setPaletteSort(option: 'Most Popular' | 'A to Z' | 'Z to A') {
+    async setPaletteSort(sort: PaletteMenuSort) {
+        await this.pickPaletteMenuItem(PALETTE_MENU_LABELS.sort[sort]);
+    }
+
+    /**
+     * Opens the palette's sort and view menu and picks an item.
+     *
+     * @param label - The item's text, as the menu shows it
+     */
+    private async pickPaletteMenuItem(label: string) {
         await this.page.getByTestId('palette').getByTestId('sort-menu-button').click();
-        await this.page.getByRole('menu').getByText(option, { exact: true }).click();
+        // PrimeNG's menu items take the raw i18n key as their accessible name, so match the text.
+        await this.page.getByRole('menu').getByText(label, { exact: true }).click();
     }
 
     /**

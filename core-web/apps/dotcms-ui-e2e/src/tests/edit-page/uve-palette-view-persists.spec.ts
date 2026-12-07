@@ -95,7 +95,7 @@ test('keep the palette view, sort and favorites after a reload @critical', async
     const aToZ = await uve.paletteContentTypeNames();
 
     // The list empties while it reloads, so wait for a loaded page that starts elsewhere.
-    await uve.setPaletteSort('Z to A');
+    await uve.setPaletteSort('name:DESC');
     await expect
         .poll(async () => {
             const names = await uve.paletteContentTypeNames();
