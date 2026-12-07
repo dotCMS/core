@@ -40,6 +40,13 @@ import { EditContentState } from '../../edit-content.store';
 /** Status of a request that never got an answer: blocked, offline, aborted or timed out. */
 const NO_RESPONSE_STATUS = 0;
 
+/** The services that tell the author how a workflow action went. */
+interface WorkflowMessageServices {
+    messageService: MessageService;
+    dotHttpErrorManagerService: DotHttpErrorManagerService;
+    dotMessageService: DotMessageService;
+}
+
 /**
  * Tells the author a workflow action failed. Drops the "processing" spinner toast and hands the
  * error to {@link DotHttpErrorManagerService}, which shows the server's answer. A request that
@@ -51,15 +58,7 @@ const NO_RESPONSE_STATUS = 0;
  */
 function showFailedAction(
     error: HttpErrorResponse,
-    {
-        messageService,
-        dotHttpErrorManagerService,
-        dotMessageService
-    }: {
-        messageService: MessageService;
-        dotHttpErrorManagerService: DotHttpErrorManagerService;
-        dotMessageService: DotMessageService;
-    }
+    { messageService, dotHttpErrorManagerService, dotMessageService }: WorkflowMessageServices
 ): void {
     messageService.clear();
     dotHttpErrorManagerService.handle(error);
@@ -73,6 +72,28 @@ function showFailedAction(
             detail: dotMessageService.get('edit.content.error.workflow.unreachable.message')
         });
     }
+}
+
+/**
+ * Tells the author the workflow action was applied but the editor couldn't load the result (the
+ * refetch after it failed), so they should reload to see it. Not a failure of the action: saying
+ * the changes weren't applied would invite a retry of an action the server already applied. The
+ * error isn't handed to {@link DotHttpErrorManagerService}, whose dialog would read as one.
+ *
+ * @param services The services that show the message.
+ */
+function showRefreshFailure({
+    messageService,
+    dotMessageService
+}: Pick<WorkflowMessageServices, 'messageService' | 'dotMessageService'>): void {
+    messageService.clear();
+    messageService.add({
+        severity: 'warn',
+        // Stays until dismissed or the next action: the author has to act on it.
+        sticky: true,
+        summary: dotMessageService.get('edit.content.error.workflow.refresh.title'),
+        detail: dotMessageService.get('edit.content.error.workflow.refresh.message')
+    });
 }
 
 /**
@@ -328,8 +349,14 @@ export function withWorkflow() {
                                 );
                             }
 
+                            // Set once the action call has answered, before the refetch: an
+                            // error after that point is the refetch's, not the action's.
+                            let actionApplied = false;
+
                             return workflowActionsFireService.fireTo(options).pipe(
                                 switchMap((updatedContentlet) => {
+                                    actionApplied = true;
+
                                     // Use current contentlet if response is empty (reset action)
                                     // otherwise use the updated contentlet from response
                                     const contentlet =
@@ -429,20 +456,32 @@ export function withWorkflow() {
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
-                                        // LOADED makes the form editable again (isFormEditable);
-                                        // the content is unchanged, so the author's edits stay
-                                        // in the form. When the action succeeded but the refetch
-                                        // failed, this still reports a failure: telling them
-                                        // apart needs a load/save status split (deferred, #38858).
+                                        // LOADED makes the form editable again (isFormEditable)
+                                        // and the author's edits stay in the form either way.
+                                        if (!actionApplied) {
+                                            // The content is unchanged.
+                                            patchState(store, {
+                                                state: ComponentStatus.LOADED,
+                                                error: 'Error firing workflow action'
+                                            });
+                                            showFailedAction(error, {
+                                                messageService,
+                                                dotHttpErrorManagerService,
+                                                dotMessageService
+                                            });
+
+                                            return;
+                                        }
+
+                                        // The action was applied but the refetch failed, so the
+                                        // form still shows the version before it. Nothing marks
+                                        // it saved: the author is told to reload, which shows
+                                        // the saved version.
                                         patchState(store, {
                                             state: ComponentStatus.LOADED,
-                                            error: 'Error firing workflow action'
+                                            error: 'Error reloading the content after a workflow action'
                                         });
-                                        showFailedAction(error, {
-                                            messageService,
-                                            dotHttpErrorManagerService,
-                                            dotMessageService
-                                        });
+                                        showRefreshFailure({ messageService, dotMessageService });
                                     }
                                 })
                             );

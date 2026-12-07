@@ -369,6 +369,91 @@ describe('WorkflowFeature', () => {
                 });
             });
 
+            // #38858 review: the action itself succeeded and only the reload after it failed.
+            // Saying the changes were not applied would invite a retry of an action the server
+            // has already applied.
+            describe('when the action is applied but the editor cannot reload it', () => {
+                const notAppliedToast = {
+                    summary: 'edit.content.error.workflow.unreachable.title'
+                };
+                const refreshFailedToast = {
+                    severity: 'warn',
+                    sticky: true,
+                    summary: 'edit.content.error.workflow.refresh.title',
+                    detail: 'edit.content.error.workflow.refresh.message'
+                };
+
+                let refetch$: Subject<DotCMSContentlet>;
+
+                beforeEach(() => {
+                    dotMessageService.get.mockImplementation((key: string) => key);
+                    refetch$ = new Subject<DotCMSContentlet>();
+                    dotEditContentService.getContentById.mockReturnValue(refetch$);
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+                });
+
+                it.each([
+                    ['never answers', 0],
+                    ['answers with an error', 500]
+                ])(
+                    'should say the action was applied and to reload when the reload %s',
+                    (_case, status) => {
+                        const saved = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
+                        workflowActionsFireService.fireTo.mockReturnValue(of(saved));
+                        store.fireWorkflowAction(mockOptions);
+                        messageService.add.mockClear();
+
+                        refetch$.error(new HttpErrorResponse({ status }));
+
+                        expect(messageService.add).toHaveBeenCalledTimes(1);
+                        expect(messageService.add).toHaveBeenCalledWith(
+                            expect.objectContaining(refreshFailedToast)
+                        );
+                        expect(messageService.add).not.toHaveBeenCalledWith(
+                            expect.objectContaining(notAppliedToast)
+                        );
+                        // A server error dialog would read as a failed action.
+                        expect(
+                            spectator.inject(DotHttpErrorManagerService).handle
+                        ).not.toHaveBeenCalled();
+                        // Editable again; the author's edits stay in the form.
+                        expect(store.state()).toBe(ComponentStatus.LOADED);
+                        expect(store.workflowActionSuccess()).toBeNull();
+                    }
+                );
+
+                it('should still say the changes were not applied when the action itself fails', () => {
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+                    store.fireWorkflowAction(mockOptions);
+
+                    response$.error(new HttpErrorResponse({ status: 0 }));
+
+                    expect(messageService.add).toHaveBeenLastCalledWith(
+                        expect.objectContaining(notAppliedToast)
+                    );
+                    expect(messageService.add).not.toHaveBeenCalledWith(
+                        expect.objectContaining({ summary: refreshFailedToast.summary })
+                    );
+                });
+
+                it('should report a later action failure as not applied after an earlier one was applied', () => {
+                    const saved = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
+                    workflowActionsFireService.fireTo.mockReturnValue(of(saved));
+                    store.fireWorkflowAction(mockOptions);
+                    refetch$.error(new HttpErrorResponse({ status: 0 }));
+
+                    const response$ = new Subject<DotCMSContentlet>();
+                    workflowActionsFireService.fireTo.mockReturnValue(response$);
+                    store.fireWorkflowAction(mockOptions);
+                    response$.error(new HttpErrorResponse({ status: 0 }));
+
+                    expect(messageService.add).toHaveBeenLastCalledWith(
+                        expect.objectContaining(notAppliedToast)
+                    );
+                });
+            });
+
             it('should handle reset action correctly', fakeAsync(() => {
                 // Initialize contentlet first
                 const mockContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '123' };
