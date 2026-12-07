@@ -1869,9 +1869,12 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
             while (APILocator.getReindexQueueAPI().recordsInQueue() > 0 && System.currentTimeMillis() < deadline) {
                 DateUtil.sleep(1000);
             }
-            Assert.assertTrue("The reader must not find the favorite in a content search",
-                    contentletAPI.search("+contentType:" + ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME
-                            + " +identifier:" + identifier, 10, 0, null, readerUser, true).isEmpty());
+            final boolean found = !contentletAPI.search("+contentType:" + ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME
+                    + " +identifier:" + identifier, 10, 0, null, readerUser, true).isEmpty();
+            // built only after the failing read, so a failure explains itself
+            Assert.assertFalse("The reader must not find the favorite in a content search; "
+                    + (found ? describeIndexWindow(contentletAPI.find(liveInode, APILocator.systemUser(), false))
+                    : ""), found);
         } finally {
 
             if (null != live) {
@@ -2968,6 +2971,21 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
         return read.isFailure() ? "refused with " + read.getCause()
                 : "read " + read.get().getInode() + " on host " + read.get().getHost() + ", "
                         + describePermissions(read.get(), "favorite");
+    }
+
+    /**
+     * Describes what decides whether a content search finds a favorite for a user: its own
+     * permission rows, the references it has, the permissions cached for it, the rows queued for
+     * its identifier in the reindex queue, and how many rows the queue holds in all.
+     */
+    private static String describeIndexWindow(final Contentlet favorite) throws DotDataException {
+
+        return describePermissions(favorite, "favorite")
+                + ", queued rows for it=" + new DotConnect().setSQL("select inode_to_index, priority, dist_action,"
+                        + " time_entered from dist_reindex_journal where ident_to_index = ?")
+                        .addParam(favorite.getIdentifier()).loadObjectResults()
+                + ", queue size=" + new DotConnect().setSQL("select count(*) as total from dist_reindex_journal")
+                        .getInt("total");
     }
 
     /**

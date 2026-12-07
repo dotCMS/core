@@ -7117,13 +7117,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * no version, on a version in the DEFAULT variant; and when neither has one, on a version in
      * any variant, since a favorite may exist only in a variant other than DEFAULT. The first of
      * those that has versions decides, so versions in the requested variant that the user may not
-     * edit are not made editable by a version in another variant. When the identifier exists but no version of it can be loaded, or the stored
-     * version is not a favorite page, the save is refused. When nothing with that identifier is
-     * stored yet, the save creates the favorite, so WRITE on its content type applies. A save
-     * without a new version overwrites the version with the given inode, so it is judged on that
-     * version, and refused when that inode is not a version of the same favorite in the
-     * language and variant being saved; since the save also makes that version the working one,
-     * the working version it replaces, when it is another one, needs WRITE as well.
+     * edit are not made editable by a version in another variant. When the identifier exists but
+     * no version of it can be loaded, or the stored version is not a favorite page, the save is
+     * refused. When nothing with that identifier is stored yet, the save creates the favorite, so
+     * WRITE on its content type applies. A save without a new version overwrites the version with
+     * the given inode, so it is judged on that version, and refused when that inode is not a
+     * version of the same favorite in the language and variant being saved; since the save also
+     * makes that version the working one, the working version it replaces, when it is another
+     * one, needs WRITE as well.
      *
      * @param contentlet           the favorite page being checked in, with its identifier set
      * @param respectFrontendRoles whether front-end roles count towards the permission
