@@ -30,12 +30,14 @@ import { ComponentStatus, DotCMSWorkflow, DotContentletDepths } from '@dotcms/do
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import { saveStoreUIState, transformFormDataFn } from '../../../utils/functions.util';
 import {
     getContentletStateFromStatus,
     parseCurrentActions,
     rememberWorkflowScheme
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
+import { rememberTab } from '../ui/remembered-tab';
 
 /**
  * Status of a request that never got an answer: blocked, offline, aborted or timed out. It says
@@ -269,7 +271,9 @@ export function withWorkflow() {
                  * and handles the response or error. If the action is successful,
                  * it updates the store with the new contentlet and actions and asks the
                  * host to navigate to the saved content (the host decides how: router
-                 * navigation full-screen, in-place/no-op in a dialog).
+                 * navigation full-screen, in-place/no-op in a dialog). Before that, the tab
+                 * shown is remembered under the saved contentlet's identifier, so new content
+                 * saved from a later tab reopens on it (#38858).
                  * In case of an error, it sets the state back to LOADED with an error message
                  * (which makes the form editable again) and clears the "processing" toast.
                  * Every action fires in the experiment variant the editor was opened on, when
@@ -434,6 +438,24 @@ export function withWorkflow() {
                                                 error: null,
                                                 workflowActionSuccess: contentlet
                                             });
+                                        }
+
+                                        // Remember the tab shown under the saved contentlet, as
+                                        // closing it would. The full-screen host's first save of
+                                        // new content navigates to a new store, which reads the
+                                        // remembered tab from sessionStorage when it starts, so
+                                        // it is saved now rather than by the UI feature's effect,
+                                        // which runs later (#38858).
+                                        const lastTab = rememberTab(
+                                            transformFormDataFn(store.contentType()),
+                                            contentlet.identifier,
+                                            store.activeTab()
+                                        );
+
+                                        if (lastTab) {
+                                            const uiState = { ...store.uiState(), lastTab };
+                                            patchState(store, { uiState });
+                                            saveStoreUIState(uiState);
                                         }
 
                                         // Navigate to the saved content. The host decides how:

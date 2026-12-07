@@ -24,6 +24,7 @@ import {
     ComponentStatus,
     DotCMSContentlet,
     DotCMSContentType,
+    DotCMSContentTypeLayoutRow,
     DotCMSWorkflowStatus,
     DotContentletDepths
 } from '@dotcms/dotcms-models';
@@ -40,7 +41,8 @@ import {
     MOCK_WORKFLOW_DATA,
     MOCK_WORKFLOW_STATUS
 } from '../../../utils/edit-content.mock';
-import { CONTENT_TYPE_MOCK } from '../../../utils/mocks';
+import { getStoredUIState, transformFormDataFn } from '../../../utils/functions.util';
+import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import {
     getRememberedWorkflowScheme,
     parseCurrentActions,
@@ -48,6 +50,7 @@ import {
 } from '../../../utils/workflows.utils';
 import { EditContentState, initialRootState } from '../../edit-content.store';
 import { withContent } from '../content/content.feature';
+import { resolveTabOnLoad } from '../ui/remembered-tab';
 
 type DeleteFlags = { hasDeleteActionlet?: boolean; hasDestroyActionlet?: boolean };
 
@@ -274,6 +277,75 @@ describe('WorkflowFeature', () => {
                 });
                 expect(messageService.add).toHaveBeenCalled();
             }));
+
+            // #38858 review: in the full-screen editor the first save of new content navigates
+            // from `new/:contentType` to `:id`, which builds a new store that reads the remembered
+            // tab from sessionStorage. New content had no identifier to remember a tab under, so
+            // the saved content reopened on the first tab instead of the one it was saved from.
+            describe('the tab new content is saved from', () => {
+                const tabDivider = (name: string): DotCMSContentTypeLayoutRow => ({
+                    ...TAB_DIVIDER_MOCK,
+                    divider: { ...TAB_DIVIDER_MOCK.divider, id: `tab-${name}`, name }
+                });
+                // Tabs: Content (0), SEO (1), Advanced (2).
+                const THREE_TABS_TYPE: DotCMSContentType = {
+                    ...CONTENT_TYPE_MOCK,
+                    layout: [TAB_SINGLE_ROW_MOCK, tabDivider('SEO'), tabDivider('Advanced')]
+                };
+                const saved: DotCMSContentlet = {
+                    ...MOCK_CONTENTLET_1_TAB,
+                    inode: 'saved-inode',
+                    identifier: 'new-identifier'
+                };
+                const advancedTab = { identifier: 'new-identifier', title: 'Advanced', index: 2 };
+
+                beforeEach(() => {
+                    sessionStorage.clear();
+                    dotEditContentService.getContentById.mockReturnValue(of(saved));
+                    workflowActionsFireService.fireTo.mockReturnValue(of(saved));
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+                    patchState(store, {
+                        contentType: THREE_TABS_TYPE,
+                        contentlet: null,
+                        activeTab: 2,
+                        uiState: { ...store.uiState(), lastTab: null }
+                    });
+                });
+
+                afterEach(() => sessionStorage.clear());
+
+                it('should remember the tab under the saved identifier before navigating', fakeAsync(() => {
+                    let storedAtNavigation: ReturnType<typeof getStoredUIState>['lastTab'] = null;
+                    mockHost.goToSavedContent.mockImplementationOnce(() => {
+                        storedAtNavigation = getStoredUIState().lastTab;
+                    });
+
+                    store.fireWorkflowAction(mockOptions);
+                    tick();
+                    flush();
+
+                    expect(store.uiState().lastTab).toEqual(advancedTab);
+                    // What the store the navigation builds reads when it starts.
+                    expect(storedAtNavigation).toEqual(advancedTab);
+                }));
+
+                it('should reopen the saved content on that tab in a fresh store', fakeAsync(() => {
+                    store.fireWorkflowAction(mockOptions);
+                    tick();
+                    flush();
+
+                    const { lastTab } = getStoredUIState();
+                    const tabs = transformFormDataFn(THREE_TABS_TYPE);
+
+                    expect(resolveTabOnLoad(tabs, 'new-identifier', null, lastTab).activeTab).toBe(
+                        2
+                    );
+                    // The remembered tab belongs to the saved contentlet only.
+                    expect(
+                        resolveTabOnLoad(tabs, 'other-identifier', null, lastTab).activeTab
+                    ).toBe(0);
+                }));
+            });
 
             it('should handle error when firing workflow action', fakeAsync(() => {
                 const mockError = new HttpErrorResponse({ status: 500 });
