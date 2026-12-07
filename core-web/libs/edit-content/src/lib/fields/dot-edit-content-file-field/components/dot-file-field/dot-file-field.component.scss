@@ -44,7 +44,7 @@
 }
 
 .dot-file-field__container--disabled {
-    opacity: 0.5;
+    opacity: var(--p-disabled-opacity);
     pointer-events: none;
 }
 
@@ -106,7 +106,7 @@
 
     &:disabled {
         cursor: not-allowed;
-        color: var(--p-surface-400, #9ca3af);
+        color: var(--p-inputtext-disabled-color);
     }
 }
 
