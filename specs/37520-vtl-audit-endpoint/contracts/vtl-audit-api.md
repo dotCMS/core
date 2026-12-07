@@ -1,6 +1,8 @@
-# Contract: `/api/v1/index/migration/vtl-audit`
+# Contract: `/api/v1/index/migration/velocity`
 
-Resource: `com.dotcms.rest.api.v1.index.VtlAuditResource`, `@Path("/v1/index/migration/vtl-audit")`.
+Resource: `com.dotcms.rest.api.v1.index.VtlAuditResource`, `@Path("/v1/index/migration/velocity")`.
+The report is a list of *findings*; each write the operator makes is a *rewrite* with its own id and
+manifest, so publishing and reverting address that rewrite by id in the path.
 It lives next to `MigrationReadinessResource` and follows the same conventions:
 - `@Hidden` and `@Operation(tags = {"Internal APIs"})`;
 - responses are typed records serialized by Jackson, with no `ResponseEntityView` envelope (the
@@ -12,12 +14,12 @@ It lives next to `MigrationReadinessResource` and follows the same conventions:
 - 403 unless the caller is a CMS administrator **and** holds the migration role (FR-025);
 - one security log entry (FR-026).
 
-**Writing operations** (`_apply` with `dryRun=false`, `_publish`, `_revert`) return 409 while
+**Writing operations** (`POST /rewrites` with `dryRun=false`, `_publish`, `_revert`) return 409 while
 another one runs (FR-014a). The body is `{ "error": "WRITE_IN_PROGRESS", "runId": "<id>" }`.
 
 ## Ships first (no schema change)
 
-### `GET /vtl-audit`
+### `GET /velocity/findings`
 Query: `store` (repeatable, optional), `lockedOnly` (bool, FR-004a), `includeInformational` (bool,
 default false).
 
@@ -53,7 +55,7 @@ listed there: their uses are reported and counted under their fixed rules, `SUGG
 
 ## Ships after #38766
 
-### `POST /vtl-audit/_apply`
+### `POST /velocity/rewrites`
 Body:
 ```json
 { "dryRun": true, "targets": ["<field inode>", "<workflow action class id>"],
@@ -68,13 +70,13 @@ recorded (FR-010).
 
 `dryRun:false` returns 200, or 200 with an empty body when nothing was written (FR-014):
 ```json
-{ "runId": "…", "state": "APPLIED", "manifest": { …see GET /runs/{runId}… },
+{ "runId": "…", "state": "APPLIED", "manifest": { …see GET /velocity/rewrites/{runId}… },
   "skipped": [ { "objectId": "…", "reason": "LOCKED", "lockedBy": "…", "lockedOn": "…" } ],
   "goesLive": [ { "objectId": "…", "via": "#dotParse('/application/vtl/x.vtl') in template Home" } ] }
 ```
 
-### `POST /vtl-audit/_publish`
-Body: `{ "runId": "…" }`.
+### `POST /velocity/rewrites/{runId}/_publish`
+No body.
 - 200: `published`, `publishManually` (each with a reason: `MODIFIED_AFTER_APPLY`,
   `AUTHOR_CANNOT_PUBLISH`, `WOULD_PUBLISH_UNCHECKED_CONTAINERS` with the container list). The
   last reason covers containers outside the run and containers in the run that did not pass
@@ -82,17 +84,17 @@ Body: `{ "runId": "…" }`.
 - 404: unknown run.
 - 409: the run is reverted (FR-020).
 
-### `POST /vtl-audit/_revert`
-Body: `{ "runId": "…" }`.
+### `POST /velocity/rewrites/{runId}/_revert`
+No body.
 - 200: `restored`, `revertManually` (`MODIFIED_AFTER_APPLY`), `missing`, `rebuiltFromManifest`.
 - An already reverted run returns 200 with `"alreadyReverted": true` and no change (FR-022).
 - 404: unknown run.
 
-### `GET /vtl-audit/runs`
+### `GET /velocity/rewrites`
 Query: `page`, `perPage` (default 50). Returns 200 with `runId`, `createdAt`, `operator`,
 `objectsTouched` and `state`, newest first (FR-023).
 
-### `GET /vtl-audit/runs/{runId}`
+### `GET /velocity/rewrites/{runId}`
 - 200: the run plus every manifest entry. The previous code is included, because this is the
   backup an operator may need to restore by hand (FR-024, SC-008).
 - 404: unknown run.

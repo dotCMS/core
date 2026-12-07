@@ -42,7 +42,7 @@ import javax.ws.rs.core.Response;
  * the migration support role ({@link MigrationSupportAccess}); anyone else gets a 403 before
  * anything is read.</p>
  */
-@Path("/v1/index/migration/vtl-audit")
+@Path("/v1/index/migration/velocity")
 @Hidden
 public class VtlAuditResource {
 
@@ -76,6 +76,7 @@ public class VtlAuditResource {
      * @throws ForbiddenException  when the user is not a migration support user
      */
     @GET
+    @Path("/findings")
     @NoCache
     @Hidden
     @Operation(

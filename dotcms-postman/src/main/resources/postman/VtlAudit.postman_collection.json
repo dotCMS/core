@@ -1,7 +1,7 @@
 {
 	"info": {
 		"name": "VtlAudit",
-		"description": "GET /api/v1/index/migration/vtl-audit (issue #37520): only a CMS administrator who also holds the migration support role (os_migration_qa) gets the read-only VTL audit report; anonymous callers get 401, everyone else 403.",
+		"description": "GET /api/v1/index/migration/velocity/findings (issue #37520): only a CMS administrator who also holds the migration support role (os_migration_qa) gets the read-only VTL audit report; anonymous callers get 401, everyone else 403.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"item": [
@@ -396,7 +396,7 @@
 					}
 				],
 				"url": {
-					"raw": "{{serverURL}}/api/v1/index/migration/vtl-audit",
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings",
 					"host": [
 						"{{serverURL}}"
 					],
@@ -405,7 +405,8 @@
 						"v1",
 						"index",
 						"migration",
-						"vtl-audit"
+						"velocity",
+						"findings"
 					]
 				},
 				"auth": {
@@ -447,7 +448,7 @@
 					}
 				],
 				"url": {
-					"raw": "{{serverURL}}/api/v1/index/migration/vtl-audit",
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings",
 					"host": [
 						"{{serverURL}}"
 					],
@@ -456,7 +457,8 @@
 						"v1",
 						"index",
 						"migration",
-						"vtl-audit"
+						"velocity",
+						"findings"
 					]
 				},
 				"auth": {
@@ -505,7 +507,7 @@
 					}
 				],
 				"url": {
-					"raw": "{{serverURL}}/api/v1/index/migration/vtl-audit",
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings",
 					"host": [
 						"{{serverURL}}"
 					],
@@ -514,7 +516,8 @@
 						"v1",
 						"index",
 						"migration",
-						"vtl-audit"
+						"velocity",
+						"findings"
 					]
 				},
 				"auth": {
@@ -572,7 +575,7 @@
 					}
 				],
 				"url": {
-					"raw": "{{serverURL}}/api/v1/index/migration/vtl-audit",
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings",
 					"host": [
 						"{{serverURL}}"
 					],
@@ -581,7 +584,8 @@
 						"v1",
 						"index",
 						"migration",
-						"vtl-audit"
+						"velocity",
+						"findings"
 					]
 				},
 				"auth": {
@@ -632,7 +636,7 @@
 					}
 				],
 				"url": {
-					"raw": "{{serverURL}}/api/v1/index/migration/vtl-audit?store=DB_TEMPLATE&lockedOnly=true",
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings?store=DB_TEMPLATE&lockedOnly=true",
 					"host": [
 						"{{serverURL}}"
 					],
@@ -641,7 +645,8 @@
 						"v1",
 						"index",
 						"migration",
-						"vtl-audit"
+						"velocity",
+						"findings"
 					],
 					"query": [
 						{

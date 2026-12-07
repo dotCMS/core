@@ -43,7 +43,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * Integration tests for {@code GET /api/v1/index/migration/vtl-audit} ({@link VtlAuditResource},
+ * Integration tests for {@code GET /api/v1/index/migration/velocity/findings} ({@link VtlAuditResource},
  * issue #37520): only a CMS administrator who also holds the migration support role gets the
  * report; everyone else is refused before anything is read. The resource is called directly with
  * mocked requests, and its audit service is wrapped to record every call it receives.
@@ -199,7 +199,7 @@ public class VtlAuditResourceTest {
 
     private static HttpServletRequest baseRequest() {
         return new MockHeaderRequest(new MockSessionRequest(new MockAttributeRequest(
-                new MockHttpRequestIntegrationTest(site.getHostname(), "/api/v1/index/migration/vtl-audit")
+                new MockHttpRequestIntegrationTest(site.getHostname(), "/api/v1/index/migration/velocity/findings")
                         .request()).request()).request());
     }
 

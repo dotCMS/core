@@ -170,7 +170,7 @@ reference, without an error. Write `$item.contentObject.map.fieldName` instead (
 `$item.fieldName` is **not** a drop-in replacement: `ContentMap` may evaluate Velocity inside the
 value, and it returns objects rather than the stored value for categories, files and
 other field types. Switch to it only after checking what each field renders.
-The VTL audit (`GET /api/v1/index/migration/vtl-audit`) reports every `esSearch` call and
+The VTL audit (`GET /api/v1/index/migration/velocity/findings`) reports every `esSearch` call and
 classifies each member it reads accordingly.
 
 ### `$estool.raw(query)`
