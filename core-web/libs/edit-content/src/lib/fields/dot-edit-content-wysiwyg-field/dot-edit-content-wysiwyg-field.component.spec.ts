@@ -3,7 +3,7 @@ import { of } from 'rxjs';
 import { vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
@@ -18,7 +18,10 @@ import { DotLanguageVariableSelectorComponent } from '@dotcms/ui';
 import { DotMessagePipe, mockMatchMedia, monacoMock } from '@dotcms/utils-testing';
 
 import { DotWysiwygTinymceComponent } from './components/dot-wysiwyg-tinymce/dot-wysiwyg-tinymce.component';
-import { DotWysiwygTinymceService } from './components/dot-wysiwyg-tinymce/service/dot-wysiwyg-tinymce.service';
+import {
+    CONFIG_PATH,
+    DotWysiwygTinymceService
+} from './components/dot-wysiwyg-tinymce/service/dot-wysiwyg-tinymce.service';
 import { DotEditContentWYSIWYGFieldComponent } from './dot-edit-content-wysiwyg-field.component';
 import {
     AvailableEditor,
@@ -254,11 +257,68 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
         });
 
+        /**
+         * Answers `/api/vtl/tinymceprops` (the editor's own service makes the request) and, since
+         * TinyMCE never loads in jsdom, reports the editor ready as `onInit` would.
+         */
+        const initEditor = () => {
+            spectator
+                .inject(HttpTestingController)
+                .match(`${CONFIG_PATH}/tinymceprops`)
+                .forEach((request) => request.flush(mockSystemWideConfig));
+            spectator.detectChanges();
+            spectator.query(DotWysiwygTinymceComponent)?.handleEditorInit({
+                editor: {
+                    on: vi.fn(),
+                    getDoc: () => document.implementation.createHTMLDocument('tinymce'),
+                    execCommand: vi.fn(),
+                    remove: vi.fn()
+                }
+            });
+            spectator.detectChanges();
+        };
+
         it('should enable the dropdown and show the selector when the form is editable', () => {
             render(true, null);
+            initEditor();
 
             expect(spectator.query(Select)?.disabled()).toBe(false);
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
+
+        // #38884: the mode switch and the language variables wait for the editor's settings too.
+        describe('while the editor loads its settings', () => {
+            beforeEach(() => render(true, null));
+
+            it('should disable the dropdown and make the language variables inert', () => {
+                expect(spectator.query(Select)?.disabled()).toBe(true);
+                expect(
+                    spectator.query(byTestId('language-variable-selector'))?.hasAttribute('inert')
+                ).toBe(true);
+            });
+
+            it('should mark the field busy', () => {
+                expect(spectator.query('.field')?.getAttribute('aria-busy')).toBe('true');
+            });
+
+            it('should enable both, and stop being busy, once the editor is ready', () => {
+                initEditor();
+
+                expect(spectator.query(Select)?.disabled()).toBe(false);
+                expect(
+                    spectator.query(byTestId('language-variable-selector'))?.hasAttribute('inert')
+                ).toBe(false);
+                expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
+            });
+        });
+
+        it('should look like today when the editor is ready and the form is disabled', () => {
+            render(false, null);
+            initEditor();
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
+            expect(spectator.query(byTestId('field-loading-overlay'))).toBeNull();
         });
     });
 

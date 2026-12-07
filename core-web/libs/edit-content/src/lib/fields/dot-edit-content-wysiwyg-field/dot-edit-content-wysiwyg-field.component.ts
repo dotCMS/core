@@ -77,6 +77,12 @@ export class DotEditContentWYSIWYGFieldComponent extends BaseWrapperField {
     $tinyMCEComponent = viewChild(DotWysiwygTinymceComponent);
 
     /**
+     * Whether the TinyMCE editor is still loading its settings (#38884). The editor-mode dropdown
+     * and the language variables wait for it too. False in Code mode, which loads nothing.
+     */
+    protected readonly $isLoading = computed(() => this.$tinyMCEComponent()?.$isLoading() ?? false);
+
+    /**
      * Signal to get the Monaco component.
      */
     $monacoComponent = viewChild(DotEditContentMonacoEditorControlComponent);

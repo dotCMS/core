@@ -1,8 +1,9 @@
 @let field = $field();
 @let showLabel = $showLabel();
 @let fieldHasError = $hasError();
+@let isLoading = $isLoading();
 
-<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired">
+<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired" [loading]="isLoading">
     @if (showLabel) {
         <label dotCardFieldLabel [variableName]="field.variable" [isRequired]="isRequired">
             {{ field.name }}
@@ -20,12 +21,15 @@
                     [options]="editorOptions"
                     [(ngModel)]="$selectedEditorDropdown"
                     [ngModelOptions]="{ standalone: true }"
-                    [disabled]="$isDisabled()"
+                    [disabled]="$isDisabled() || isLoading"
                     (onChange)="onEditorChange($event.value)"
                     data-testId="editor-selector" />
 
                 @if (!$hasNoPermission()) {
+                    <!-- No `disabled` input: `inert` keeps it out of reach while the editor
+                         loads (#38884). -->
                     <dot-language-variable-selector
+                        [attr.inert]="isLoading ? '' : null"
                         data-testid="language-variable-selector"
                         (onSelectLanguageVariable)="onSelectLanguageVariable($event)" />
                 }

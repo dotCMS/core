@@ -15,7 +15,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
 import { DialogService } from 'primeng/dynamicdialog';
-import { ProgressSpinnerModule } from 'primeng/progressspinner';
 
 import { defaultIfEmpty } from 'rxjs/operators';
 
@@ -29,6 +28,7 @@ import {
     forwardFieldInteractions
 } from '../../../../utils/field-interaction.util';
 import { getFieldVariablesParsed, stringToJson } from '../../../../utils/functions.util';
+import { DotFieldLoadingOverlayComponent } from '../../../dot-card-field/components/dot-field-loading-overlay/dot-field-loading-overlay.component';
 import { DEFAULT_TINYMCE_CONFIG } from '../../dot-edit-content-wysiwyg-field.constant';
 import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-plugin.service';
 
@@ -37,7 +37,12 @@ export type DotTinymceEditor = Pick<Editor, 'on' | 'getDoc' | 'execCommand' | 'r
 
 @Component({
     selector: 'dot-wysiwyg-tinymce',
-    imports: [DotMessagePipe, EditorComponent, ProgressSpinnerModule, ReactiveFormsModule],
+    imports: [
+        DotFieldLoadingOverlayComponent,
+        DotMessagePipe,
+        EditorComponent,
+        ReactiveFormsModule
+    ],
     templateUrl: './dot-wysiwyg-tinymce.component.html',
     styleUrl: './dot-wysiwyg-tinymce.component.scss',
     viewProviders: [
@@ -81,11 +86,10 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
     $isFocused = signal(false);
 
     /**
-     * Whether TinyMCE has finished initialising (`onInit`). Until then — while the
-     * system-wide config loads and while TinyMCE builds its iframe — the field shows a
-     * loading overlay in the editor's place, so the form neither jumps nor looks broken.
+     * Version of the editor that last finished initialising (`onInit`), `null` before the first
+     * one has. See {@link $editorVersion}.
      */
-    $isEditorReady = signal(false);
+    readonly $initializedVersion = signal<number | null>(null);
 
     /**
      * A computed property that retrieves and parses custom TinyMCE properties that comes from
@@ -111,13 +115,46 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
 
     /**
      * Whether the system-wide configuration request has settled (answered or failed).
-     *
-     * `<editor>` reads `init` once, when it calls `tinymce.init()`, and never again, so it
-     * must not exist before the system-wide config is known: creating it earlier silently
-     * drops `get.vtl` whenever TinyMCE is already loaded (every in-app navigation and most
-     * full reloads). A failed request still settles, so the editor always opens.
      */
     $configReady = computed(() => this.$wideConfig() !== undefined);
+
+    /**
+     * Which editor to render: `0` for the one built with the basic config, `1` for the one built
+     * once `/api/vtl/tinymceprops` answered with a config of its own (#38884).
+     *
+     * The editor is created right away with the basic config and the stored value, so the author
+     * sees the content (under the loading overlay) instead of an empty box. But `<editor>` reads
+     * `init` once, when it calls `tinymce.init()`, and never again: an editor created before the
+     * system-wide config is known silently drops `get.vtl`. So when that config arrives the
+     * template renders the editor under a new version, which destroys the basic one and creates a
+     * new one with the final config, and the form control writes the stored value into it.
+     *
+     * A failed or empty answer (`null`, `{}`) changes nothing in the config, so the basic editor
+     * stays and no re-init happens.
+     */
+    readonly $editorVersion = computed(() => {
+        const wideConfig = this.$wideConfig();
+
+        return wideConfig && Object.keys(wideConfig).length > 0 ? 1 : 0;
+    });
+
+    /**
+     * Whether the editor is still loading (#38884): the system-wide config hasn't settled, or the
+     * editor for the current {@link $editorVersion} hasn't finished initialising. The editor is
+     * inert and covered by the loading overlay meanwhile, so nothing typed can be lost to the
+     * re-init.
+     */
+    readonly $isLoading = computed(
+        () => !this.$configReady() || this.$initializedVersion() !== this.$editorVersion()
+    );
+
+    /**
+     * The editor to render, keyed by {@link $editorVersion} in the template so a new version
+     * destroys the previous editor and creates a new one with this `init`.
+     */
+    protected readonly $editors = computed(() => [
+        { version: this.$editorVersion(), init: this.$editorConfig() }
+    ]);
 
     /**
      * A computed property that generates the configuration object for the TinyMCE editor.
@@ -161,7 +198,8 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
      * @param {string} content - The content to insert into the editor.
      */
     insertContent(content: string): void {
-        if (this.#editor) {
+        // While loading, the editor may be the basic one about to be replaced.
+        if (this.#editor && !this.$isLoading()) {
             this.#editor.execCommand('mceInsertContent', false, content);
         }
     }
@@ -179,10 +217,15 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
      * otherwise typing in the editor would not count as an edit and could be discarded silently.
      *
      * @param event TinyMCE's init event, carrying the editor
+     * @param version The {@link $editorVersion} the editor was created for; the current one when
+     * omitted
      */
-    handleEditorInit(event: { editor: DotTinymceEditor }): void {
+    handleEditorInit(
+        event: { editor: DotTinymceEditor },
+        version: number = this.$editorVersion()
+    ): void {
         this.#editor = event.editor;
-        this.$isEditorReady.set(true);
+        this.$initializedVersion.set(version);
         this.#editor.on('focus', () => this.$isFocused.set(true));
         this.#editor.on('blur', () => this.$isFocused.set(false));
 
