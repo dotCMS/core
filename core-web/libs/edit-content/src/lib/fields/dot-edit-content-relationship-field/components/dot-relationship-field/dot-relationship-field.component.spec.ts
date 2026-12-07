@@ -27,6 +27,7 @@ import { DotRelationshipFieldComponent } from './dot-relationship-field.componen
 import { DotOpenContentEvent } from '../../../../models/dot-open-content-event.model';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
+import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
 import { TableColumn } from '../../models/relationship.models';
 import { RelationshipFieldStore } from '../../store/relationship-field.store';
 
@@ -321,11 +322,11 @@ describe('DotRelationshipFieldComponent', () => {
         });
     });
 
-    // #38884: while the stored related items load, the table shows skeleton rows and the field
-    // takes no action.
     describe('Loading state', () => {
         const addButton = () =>
             spectator.query(byTestId('relationship-add-button'))?.querySelector('button');
+        /** The widget renders without `dot-card-field`, so there is no `aria-busy` to check. */
+        const SKELETON = { busyOn: null, skeleton: 'relationship-skeleton-row' } as const;
 
         describe('while the related items load', () => {
             // As the real store is while it loads: `initialize` has reset the columns, which only
@@ -339,21 +340,19 @@ describe('DotRelationshipFieldComponent', () => {
                 })
             );
 
-            it('should show three skeleton rows instead of the items or the empty message', () => {
-                expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(3);
-                expect(spectator.query(byTestId('relationship-field-empty'))).toBeNull();
-            });
-
             // The e2e row helpers tell related items from placeholders by this test id: an
             // unmarked placeholder row reads as an empty related item.
-            it('should mark every body row as a skeleton row, with nothing to drag', () => {
+            it('should show three skeleton body rows, with nothing to drag and no empty message', () => {
                 const rows = spectator.queryAll('tbody tr');
 
+                expectFieldLoading(spectator, { ...SKELETON, busy: true });
+                expect(spectator.component.$isLoading()).toBe(true);
                 expect(rows).toHaveLength(3);
                 rows.forEach((row) =>
                     expect(row.getAttribute('data-testid')).toBe('relationship-skeleton-row')
                 );
                 expect(spectator.queryAll(byTestId('relationship-drag-handle'))).toHaveLength(0);
+                expect(spectator.query(byTestId('relationship-field-empty'))).toBeNull();
             });
 
             it('should keep the usual header: Title, Language and Status, then the "+" cell', () => {
@@ -389,13 +388,10 @@ describe('DotRelationshipFieldComponent', () => {
                 expect(titleWidths).toEqual(['55%', '70%', '45%']);
             });
 
-            it('should disable the "+" button and hide the "Relate content" link', () => {
+            it('should disable the "+" button, both entries of its menu and the relate link', () => {
                 expect(addButton()?.disabled).toBe(true);
-                expect(spectator.query(byTestId('relationship-empty-relate-link'))).toBeNull();
-            });
-
-            it('should disable both entries of the "+" menu', () => {
                 expect(spectator.component.$menuItems().every((item) => item.disabled)).toBe(true);
+                expect(spectator.query(byTestId('relationship-empty-relate-link'))).toBeNull();
             });
 
             it('should not open the existing-content dialog', () => {
@@ -409,36 +405,23 @@ describe('DotRelationshipFieldComponent', () => {
 
                 expect(storeMock.deleteItem).not.toHaveBeenCalled();
             });
-
-            it('should report that it is loading', () => {
-                expect(spectator.component.$isLoading()).toBe(true);
-            });
         });
 
-        describe('once the related items have loaded', () => {
-            beforeEach(() => setup());
+        it('should render the items and enable the "+" button once loaded', () => {
+            setup();
 
-            it('should render the items, not skeleton rows', () => {
-                expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(0);
-            });
-
-            it('should enable the "+" button', () => {
-                expect(addButton()?.disabled).toBe(false);
-            });
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
+            expect(addButton()?.disabled).toBe(false);
         });
 
-        describe('ready, with the form disabled', () => {
-            beforeEach(() => {
-                setup();
-                spectator.component.setDisabledState(true);
-                spectator.detectChanges();
-            });
+        it("should keep today's disabled look when ready and the form is disabled", () => {
+            setup();
+            spectator.component.setDisabledState(true);
+            spectator.detectChanges();
 
-            it('should keep today\'s disabled look: items rendered, "+" disabled, no skeleton', () => {
-                expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(0);
-                expect(addButton()?.disabled).toBe(true);
-                expect(spectator.query(byTestId('relationship-drag-handle'))).toBeNull();
-            });
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
+            expect(addButton()?.disabled).toBe(true);
+            expect(spectator.query(byTestId('relationship-drag-handle'))).toBeNull();
         });
     });
 

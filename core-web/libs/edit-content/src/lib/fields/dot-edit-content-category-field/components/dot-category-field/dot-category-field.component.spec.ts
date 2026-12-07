@@ -28,6 +28,8 @@ import { CategoryFieldStore } from './../../store/content-category-field.store';
 import { DotCategoryFieldDialogComponent } from './../dot-category-field-dialog/dot-category-field-dialog.component';
 import { DotCategoryFieldComponent } from './dot-category-field.component';
 
+import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
+
 @Component({
     standalone: false,
     selector: 'dot-custom-host',
@@ -401,9 +403,7 @@ describe('DotCategoryFieldComponent', () => {
         }));
         */
     });
-    // #38884: while the stored categories load, chip skeletons stand in for the chips and
-    // neither "Select" nor "Clear all" does anything.
-    describe('Loading state (#38884)', () => {
+    describe('Loading state', () => {
         let hierarchy$: Subject<typeof CATEGORY_HIERARCHY_MOCK>;
 
         const render = (contentlet: DotCMSContentlet = CATEGORY_FIELD_CONTENTLET_MOCK) => {
@@ -432,6 +432,8 @@ describe('DotCategoryFieldComponent', () => {
 
         const selectButton = () => spectator.query<HTMLButtonElement>(byTestId('show-dialog-btn'));
         const clearAllButton = () => spectator.query<HTMLButtonElement>(byTestId('clear-all-btn'));
+        /** The widget renders without `dot-card-field`, so there is no `aria-busy` to check. */
+        const SKELETON = { busyOn: null, skeleton: 'category-chips-skeleton' } as const;
 
         describe('while the stored categories load', () => {
             beforeEach(() => {
@@ -445,12 +447,9 @@ describe('DotCategoryFieldComponent', () => {
                 service.getSelectedHierarchy.mockReturnValue(of(CATEGORY_HIERARCHY_MOCK));
             });
 
-            it('should show chip skeletons instead of the chips', () => {
-                expect(spectator.query(byTestId('category-chips-skeleton'))).toBeTruthy();
+            it('should show chip skeletons, look busy and disable "Clear all" and "Select"', () => {
+                expectFieldLoading(spectator, { ...SKELETON, busy: true });
                 expect(spectator.query(byTestId('category-chip-list'))).toBeNull();
-            });
-
-            it('should look busy and disabled', () => {
                 expect(spectator.element).toHaveClass(
                     [
                         'dot-category-field__container--has-categories',
@@ -458,9 +457,6 @@ describe('DotCategoryFieldComponent', () => {
                     ],
                     { strict: false }
                 );
-            });
-
-            it('should render "Clear all" and "Select", both disabled', () => {
                 expect(clearAllButton()?.disabled).toBe(true);
                 expect(selectButton()?.disabled).toBe(true);
             });
@@ -475,7 +471,7 @@ describe('DotCategoryFieldComponent', () => {
                 hierarchy$.next(CATEGORY_HIERARCHY_MOCK);
                 spectator.detectChanges();
 
-                expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
                 expect(spectator.query(byTestId('category-chip-list'))).toBeTruthy();
                 expect(selectButton()?.disabled).toBe(false);
                 expect(clearAllButton()?.disabled).toBe(false);
@@ -485,7 +481,7 @@ describe('DotCategoryFieldComponent', () => {
                 hierarchy$.error(new Error('boom'));
                 spectator.detectChanges();
 
-                expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
                 expect(selectButton()?.disabled).toBe(false);
             });
         });
@@ -494,7 +490,7 @@ describe('DotCategoryFieldComponent', () => {
             render({} as DotCMSContentlet);
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
             expect(selectButton()?.disabled).toBe(false);
         });
 
@@ -504,7 +500,7 @@ describe('DotCategoryFieldComponent', () => {
             spectator.hostComponent.formGroup.get(CATEGORY_FIELD_VARIABLE_NAME)?.disable();
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
             expect(spectator.query(byTestId('category-chip-list'))).toBeTruthy();
             expect(selectButton()?.disabled).toBe(true);
             expect(clearAllButton()?.disabled).toBe(true);

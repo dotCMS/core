@@ -33,6 +33,7 @@ import { DotFileFieldComponent } from './dot-file-field.component';
 
 import { BINARY_FIELD_MOCK, FILE_FIELD_MOCK, IMAGE_FIELD_MOCK } from '../../../../utils/mocks';
 import { IMAGE_EDITOR_LAUNCHER } from '../../../shared/image-editor-launcher';
+import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
 import {
     LegacyDialogImageEditorLauncher,
     LegacyDojoImageEditorLauncher
@@ -563,14 +564,17 @@ describe('DotFileFieldComponent', () => {
             expect(container).toHaveClass('dot-file-field__container--vertical');
         });
     });
-    // #38884: while the stored asset loads, the empty state shows, inert, under a glass overlay.
-    describe('Loading state (#38884)', () => {
+    describe('Loading state', () => {
         let asset$: Subject<DotCMSContentlet>;
 
         const container = () => spectator.query(byTestId('file-field-container'));
-        const overlay = () => spectator.query(byTestId('field-loading-overlay'));
-        const dropZone = () => spectator.query('.dot-file-field__drop-zone');
-        const actions = () => spectator.query('.dot-file-field__actions');
+        /** The widget's loading state: its own `aria-busy`, the empty state inert under glass. */
+        const glass = (busy: boolean, inert = true) => ({
+            busy,
+            busyOn: spectator.element,
+            overlay: true,
+            inert: inert ? ['.dot-file-field__drop-zone', '.dot-file-field__actions'] : []
+        });
 
         const startLoading = (field = IMAGE_FIELD_MOCK) => {
             spectator.setInput('field' as never, field);
@@ -588,24 +592,17 @@ describe('DotFileFieldComponent', () => {
         describe('while the stored asset loads', () => {
             beforeEach(() => startLoading());
 
-            it('should show the empty state under the overlay, not a preview or a spinner', () => {
-                expect(overlay()).toBeTruthy();
-                expect(dropZone()).toBeTruthy();
+            it('should show the empty state, inert and busy, under the overlay', () => {
+                expectFieldLoading(spectator, glass(true));
                 expect(spectator.query(byTestId('loading'))).toBeNull();
                 expect(spectator.query(byTestId('preview'))).toBeNull();
+                expect(spectator.component.$isLoading()).toBe(true);
             });
 
-            it('should make the drop zone and the actions inert', () => {
-                expect(dropZone()?.hasAttribute('inert')).toBe(true);
-                expect(actions()?.hasAttribute('inert')).toBe(true);
-            });
-
-            it('should mark the field busy without the disabled look', () => {
-                expect(spectator.element.getAttribute('aria-busy')).toBe('true');
+            it('should not look disabled or uploading', () => {
                 expect(container()).toHaveClass('dot-file-field__container--loading');
                 expect(container()).not.toHaveClass('dot-file-field__container--disabled');
                 expect(container()).not.toHaveClass('dot-file-field__container--uploading');
-                expect(spectator.component.$isLoading()).toBe(true);
             });
 
             it('should say it is checking for an image, without promising one', () => {
@@ -618,8 +615,7 @@ describe('DotFileFieldComponent', () => {
                 asset$.next(createFakeContentlet({ identifier: 'asset-identifier' }));
                 spectator.detectChanges();
 
-                expect(overlay()).toBeNull();
-                expect(spectator.element.getAttribute('aria-busy')).toBeNull();
+                expectFieldLoading(spectator, glass(false, false));
                 expect(spectator.query(byTestId('preview'))).toBeTruthy();
             });
 
@@ -627,9 +623,7 @@ describe('DotFileFieldComponent', () => {
                 asset$.error(new Error('boom'));
                 spectator.detectChanges();
 
-                expect(overlay()).toBeNull();
-                expect(dropZone()?.hasAttribute('inert')).toBe(false);
-                expect(spectator.element.getAttribute('aria-busy')).toBeNull();
+                expectFieldLoading(spectator, glass(false));
                 expect(spectator.component.$isLoading()).toBe(false);
             });
         });
@@ -645,9 +639,7 @@ describe('DotFileFieldComponent', () => {
         it('should not load for content without a stored file', () => {
             spectator.detectChanges();
 
-            expect(overlay()).toBeNull();
-            expect(spectator.element.getAttribute('aria-busy')).toBeNull();
-            expect(dropZone()?.hasAttribute('inert')).toBe(false);
+            expectFieldLoading(spectator, glass(false));
         });
 
         it('should look like today when ready and the form is disabled', () => {
@@ -655,10 +647,9 @@ describe('DotFileFieldComponent', () => {
             spectator.component.setDisabledState(true);
             spectator.detectChanges();
 
-            expect(overlay()).toBeNull();
+            expectFieldLoading(spectator, glass(false));
             expect(container()).toHaveClass('dot-file-field__container--disabled');
             expect(container()).not.toHaveClass('dot-file-field__container--loading');
-            expect(dropZone()?.hasAttribute('inert')).toBe(false);
         });
     });
 });
