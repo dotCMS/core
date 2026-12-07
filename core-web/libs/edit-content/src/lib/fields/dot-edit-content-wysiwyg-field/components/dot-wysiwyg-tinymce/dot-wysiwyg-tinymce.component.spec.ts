@@ -16,7 +16,11 @@ import { DotUploadFileService } from '@dotcms/data-access';
 import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { createFakeWYSIWYGField } from '@dotcms/utils-testing';
 
-import { DotTinymceEditor, DotWysiwygTinymceComponent } from './dot-wysiwyg-tinymce.component';
+import {
+    DotTinymceEditor,
+    DotWysiwygTinymceComponent,
+    EDITOR_INIT_TIMEOUT_MS
+} from './dot-wysiwyg-tinymce.component';
 import { DotWysiwygTinymceService } from './service/dot-wysiwyg-tinymce.service';
 
 import {
@@ -319,7 +323,7 @@ describe('DotWysiwygTinymceComponent', () => {
             expect(previewContent()?.innerHTML).toBe('');
         });
 
-        it('should keep Angular\'s sanitizer on the preview', () => {
+        it("should keep Angular's sanitizer on the preview", () => {
             renderStored('<p>Safe</p><img src="x" onerror="alert(1)">');
 
             expect(previewContent()?.querySelector('p')?.textContent).toBe('Safe');
@@ -363,7 +367,7 @@ describe('DotWysiwygTinymceComponent', () => {
             expect(spectator.queryAll('editor')).toHaveLength(1);
         });
 
-        it('should mark the container loading, which hides TinyMCE\'s own throbber, until ready', () => {
+        it("should mark the container loading, which hides TinyMCE's own throbber, until ready", () => {
             renderStored();
 
             expect(container()?.classList).toContain('dot-wysiwyg-tinymce__container--loading');
@@ -402,6 +406,64 @@ describe('DotWysiwygTinymceComponent', () => {
             spectator.component.insertContent('$text.get("key")');
 
             expect(editor.execCommand).toHaveBeenCalledTimes(1);
+        });
+
+        it('should stop loading without the editor when it never initialises (#38884)', () => {
+            vi.useFakeTimers();
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            try {
+                renderStored();
+                respond(mockSystemWideConfig);
+
+                vi.advanceTimersByTime(EDITOR_INIT_TIMEOUT_MS - 1);
+                spectator.detectChanges();
+
+                expect(preview()).toBeTruthy();
+                expect(overlays()).toHaveLength(1);
+
+                vi.advanceTimersByTime(1);
+                spectator.detectChanges();
+
+                expect(preview()).toBeNull();
+                expect(overlays()).toHaveLength(0);
+                expect(editorFrame()?.hasAttribute('inert')).toBe(false);
+                expect(container()?.getAttribute('aria-busy')).toBeNull();
+                expect(warn).toHaveBeenCalledTimes(1);
+            } finally {
+                warn.mockRestore();
+                vi.useRealTimers();
+            }
+        });
+
+        it('should not fall back once the editor has initialised', () => {
+            vi.useFakeTimers();
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            try {
+                renderStored();
+                respond(mockSystemWideConfig);
+                editorReady();
+
+                vi.advanceTimersByTime(EDITOR_INIT_TIMEOUT_MS);
+
+                expect(warn).not.toHaveBeenCalled();
+            } finally {
+                warn.mockRestore();
+                vi.useRealTimers();
+            }
+        });
+
+        it("should cancel the first init's pending swap when the editor initialises again", () => {
+            renderStored();
+            respond(mockSystemWideConfig);
+            spectator.component.handleEditorInit({ editor: fakeEditor() });
+            runFrames(1);
+            const pendingFrameId = vi.mocked(window.requestAnimationFrame).mock.results.at(-1)
+                ?.value as number;
+            vi.mocked(window.cancelAnimationFrame).mockClear();
+
+            spectator.component.handleEditorInit({ editor: fakeEditor() });
+
+            expect(window.cancelAnimationFrame).toHaveBeenCalledExactlyOnceWith(pendingFrameId);
         });
 
         it('should cancel the pending swap when the field is destroyed', () => {

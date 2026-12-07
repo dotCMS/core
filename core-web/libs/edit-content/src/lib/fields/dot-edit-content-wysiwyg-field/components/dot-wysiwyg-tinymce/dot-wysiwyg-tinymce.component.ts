@@ -5,11 +5,13 @@ import {
     ChangeDetectionStrategy,
     Component,
     computed,
+    effect,
     ElementRef,
     inject,
     input,
     OnDestroy,
-    signal
+    signal,
+    untracked
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
@@ -56,6 +58,14 @@ const PREVIEW_TOOLBAR_GROUPS: number[][] = [
  * Insert, Format, Tools, Table, Help.
  */
 const PREVIEW_MENUBAR_WIDTHS = [26, 26, 32, 38, 46, 36, 34, 30];
+
+/**
+ * How long, in ms, the editor gets to initialise once it is created before the field stops
+ * loading anyway (#38884). TinyMCE's script can fail to load (the loader only listens for `load`)
+ * or `tinymce.init` can throw on a bad `get.vtl` option; either way `onInit` never fires, and the
+ * field must not stay inert under the overlay for good.
+ */
+export const EDITOR_INIT_TIMEOUT_MS = 10_000;
 
 /** TinyMCE's default `min_height`, in px (silver theme). */
 const TINYMCE_DEFAULT_MIN_HEIGHT = 100;
@@ -176,6 +186,9 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
     /** The pending `requestAnimationFrame` of the swap, cancelled if the field is destroyed. */
     #swapFrameId: number | null = null;
 
+    /** The pending fallback that ends loading if the editor never initialises. */
+    #initTimeoutId: ReturnType<typeof setTimeout> | null = null;
+
     /**
      * A computed property that retrieves and parses custom TinyMCE properties that comes from
      * Field Variable with the name `tinymceprops`
@@ -207,7 +220,8 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
      * Whether the editor is still loading (#38884): the system-wide config hasn't settled, or the
      * editor created once it did hasn't finished initialising and painting. Meanwhile the field
      * shows a read-only preview of the stored value under the loading overlay, and the editor
-     * underneath is inert.
+     * underneath is inert. Ends without the editor if it hasn't initialised
+     * {@link EDITOR_INIT_TIMEOUT_MS} after it was created, so the field is never stuck loading.
      */
     readonly $isLoading = computed(() => !this.#editorReady());
 
@@ -297,6 +311,47 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
      */
     #editor: DotTinymceEditor | null = null;
 
+    constructor() {
+        // The editor exists from the moment the config settles: from then on it has
+        // EDITOR_INIT_TIMEOUT_MS to initialise before the field stops loading without it.
+        effect(() => {
+            if (this.$configReady()) {
+                untracked(() => this.#startInitTimeout());
+            }
+        });
+    }
+
+    /**
+     * Starts the fallback that ends loading if `onInit` never fires, unless the editor is already
+     * ready or a fallback is already pending.
+     */
+    #startInitTimeout(): void {
+        if (this.#editorReady() || this.#initTimeoutId !== null) {
+            return;
+        }
+
+        this.#initTimeoutId = setTimeout(() => {
+            this.#initTimeoutId = null;
+            console.warn(
+                `[DotWysiwygTinymceComponent] TinyMCE did not initialise within ${EDITOR_INIT_TIMEOUT_MS} ms; the field stops loading without it.`
+            );
+            this.#editorReady.set(true);
+        }, EDITOR_INIT_TIMEOUT_MS);
+    }
+
+    /** Cancels the pending init fallback and the pending swap frame, if any. */
+    #clearPendingReady(): void {
+        if (this.#initTimeoutId !== null) {
+            clearTimeout(this.#initTimeoutId);
+            this.#initTimeoutId = null;
+        }
+
+        if (this.#swapFrameId !== null) {
+            cancelAnimationFrame(this.#swapFrameId);
+            this.#swapFrameId = null;
+        }
+    }
+
     /**
      * Handles the initialization of the editor instance.
      *
@@ -310,6 +365,9 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
      * @param event TinyMCE's init event, carrying the editor
      */
     handleEditorInit(event: { editor: DotTinymceEditor }): void {
+        // A second init (TinyMCE re-created) must not leave the first one's frame running.
+        this.#clearPendingReady();
+
         this.#editor = event.editor;
         this.#editor.on('focus', () => this.$isFocused.set(true));
         this.#editor.on('blur', () => this.$isFocused.set(false));
@@ -330,13 +388,11 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
     }
 
     /**
-     * Stops forwarding the editor's interactions and removes the editor.
+     * Cancels the pending ready work, stops forwarding the editor's interactions and removes the
+     * editor.
      */
     ngOnDestroy(): void {
-        if (this.#swapFrameId !== null) {
-            cancelAnimationFrame(this.#swapFrameId);
-            this.#swapFrameId = null;
-        }
+        this.#clearPendingReady();
 
         this.#stopForwardingInteractions?.();
         this.#stopForwardingInteractions = null;
