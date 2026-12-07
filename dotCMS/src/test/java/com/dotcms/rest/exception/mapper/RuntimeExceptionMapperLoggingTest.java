@@ -27,9 +27,11 @@ import org.mockito.MockedStatic;
 
 /**
  * Covers what {@link RuntimeExceptionMapper} writes to the log: an expected client error (not found,
- * no permission) is logged at DEBUG only; any other 400 keeps one WARN line, with the stack trace when
- * the cause is an unexpected state; a server error (5xx) keeps its WARN line with the stack trace. The
- * response the client gets is unchanged.
+ * no permission) is logged at DEBUG only; any other 400 is logged at WARN through
+ * {@code Logger.warnAndDebug} (the status, the exception's message, the top stack frame) with the full
+ * stack trace at DEBUG, or as one WARN line with the stack trace when the cause is an unexpected
+ * state; a server error (5xx) keeps its WARN line with the stack trace. The response the client gets
+ * is unchanged.
  */
 class RuntimeExceptionMapperLoggingTest {
 

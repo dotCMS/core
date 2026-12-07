@@ -573,8 +573,8 @@ public class ExportStarterUtil {
 
     /**
      * Adds every file under the given asset folder to the Starter ZIP file. A file that cannot be opened or read, or
-     * whose entry the ZIP refuses, is logged and skipped, and the export goes on. A failure to write into the ZIP stops the export, since the output
-     * can take nothing more.
+     * whose entry the ZIP refuses, is logged and skipped, and the export goes on. A failure to write into the ZIP
+     * stops the export, since the output can take nothing more.
      *
      * @param zip        The {@link ZipOutputStream} which receives the files.
      * @param fileFilter The {@link FileFilter} that selects the asset files.

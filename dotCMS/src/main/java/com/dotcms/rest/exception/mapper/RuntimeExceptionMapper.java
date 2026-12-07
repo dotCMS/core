@@ -41,9 +41,10 @@ public class RuntimeExceptionMapper implements javax.ws.rs.ext.ExceptionMapper<R
      *     <li>An expected client error (not authenticated, no permission, duplicate, not found,
      *     content that does not validate, or a JAX-RS exception that carries its own 4xx status) is
      *     logged at DEBUG only: the caller is told, and nothing failed.</li>
-     *     <li>Any other client error (the bad-request types) keeps one WARN line with the message, and
-     *     the stack trace at DEBUG. When the cause is an unexpected state
-     *     ({@link #UNEXPECTED_STATE_EXCEPTIONS}) the WARN line keeps the stack trace.</li>
+     *     <li>Any other client error (the bad-request types) is logged at WARN through
+     *     {@link Logger#warnAndDebug(Class, String, Throwable)}: the status, the exception's message and
+     *     the top stack frame, with the full stack trace at DEBUG. When the cause is an unexpected state
+     *     ({@link #UNEXPECTED_STATE_EXCEPTIONS}) one WARN line keeps the stack trace instead.</li>
      *     <li>A server error keeps its WARN line with the stack trace.</li>
      * </ul>
      * If building the response fails (for instance for an exception without a message outside dev
