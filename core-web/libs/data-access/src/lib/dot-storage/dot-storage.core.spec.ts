@@ -618,9 +618,17 @@ describe('dotStorage: quota', () => {
         return new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     }
 
-    /** An error carrying only a legacy quota code, as older browsers throw it. */
-    function legacyQuotaError(name: string, code: number): Error {
-        return Object.assign(new Error('The quota has been exceeded.'), { name, code });
+    /**
+     * A DOMException carrying a legacy quota code under another name, as older browsers threw
+     * it. The constructor only sets `code` from a known name (22 comes with the name
+     * QuotaExceededError, and nothing produces 1014), so `code` is redefined on the instance.
+     */
+    function legacyQuotaError(name: string, code: number): DOMException {
+        const error = new DOMException('The quota has been exceeded.', name);
+
+        Object.defineProperty(error, 'code', { value: code });
+
+        return error;
     }
 
     /** The keys removed so far, in order. */
@@ -696,6 +704,18 @@ describe('dotStorage: quota', () => {
 
         expect(removedKeys(removeItem)).toEqual([CACHE_BROKEN]);
         expect(localStorage.getItem(TARGET_KEY)).not.toBeNull();
+    });
+
+    it('does not treat an error that is not a DOMException as full storage', () => {
+        const removeItem = fillStorage(Number.POSITIVE_INFINITY, {
+            name: 'QuotaExceededError',
+            code: 22
+        });
+
+        dotStorage.set(quota().target, 'saved');
+
+        expect(removeItem).not.toHaveBeenCalled();
+        expect(dotStorage.get(quota().target)).toBe('saved');
     });
 
     /**
