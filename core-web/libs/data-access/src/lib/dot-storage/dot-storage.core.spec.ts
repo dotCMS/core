@@ -988,3 +988,86 @@ describe('dotStorage: every kind reads safely', () => {
         }
     });
 });
+
+/**
+ * An entry the registry index doesn't know is reported in development: the startup sweep
+ * deletes the stored values of undeclared paths, so they would vanish on every load.
+ */
+describe('dotStorage: entries missing from the registry', () => {
+    let consoleError: MockInstance<typeof console.error>;
+
+    /** An entry whose path no `defineDotStorage` call declared. */
+    function undeclared<T>(entry: DotStorageEntry<T>, path: string): DotStorageEntry<T> {
+        return { ...entry, path };
+    }
+
+    beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        setDotStorageContext({ userId: USER_ID, loginAs: false });
+        consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+        sessionStorage.clear();
+    });
+
+    it('get reports the path and says the sweep deletes its stored values', () => {
+        dotStorage.get(undeclared(preference('x'), 'spec.unregistered.get'));
+
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(consoleError.mock.calls[0][0]).toContain('"spec.unregistered.get"');
+        expect(consoleError.mock.calls[0][0]).toContain('sweep');
+    });
+
+    it('set reports the path', () => {
+        dotStorage.set(undeclared(preference('x'), 'spec.unregistered.set'), 'y');
+
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(consoleError.mock.calls[0][0]).toContain('"spec.unregistered.set"');
+    });
+
+    it('remove reports the path', () => {
+        dotStorage.remove(undeclared(preference('x'), 'spec.unregistered.remove'));
+
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(consoleError.mock.calls[0][0]).toContain('"spec.unregistered.remove"');
+    });
+
+    it('take reports the path once', () => {
+        dotStorage.take(undeclared(handoff(asString), 'spec.unregistered.take'));
+
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(consoleError.mock.calls[0][0]).toContain('"spec.unregistered.take"');
+    });
+
+    it('reports a path only once, however often it is used', () => {
+        const entry = undeclared(preference('x'), 'spec.unregistered.once');
+
+        dotStorage.get(entry);
+        dotStorage.set(entry, 'y');
+        dotStorage.get(entry);
+        dotStorage.remove(entry);
+
+        expect(consoleError).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports nothing for a declared entry', () => {
+        dotStorage.set(view, 'list');
+        dotStorage.get(view);
+        dotStorage.remove(view);
+
+        expect(consoleError).not.toHaveBeenCalled();
+    });
+
+    it('still reads and writes the undeclared entry', () => {
+        const entry = undeclared(preference('x', { scope: 'app' }), 'spec.unregistered.works');
+
+        dotStorage.set(entry, 'y');
+
+        expect(dotStorage.get(entry)).toBe('y');
+        expect(localStorage.getItem('dotcms:app:spec.unregistered.works')).not.toBeNull();
+    });
+});
