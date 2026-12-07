@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { ConfirmationService, ConfirmEventType } from 'primeng/api';
+import { ConfirmationService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 
 import { take } from 'rxjs/operators';
@@ -39,6 +39,7 @@ import { DotPageEditorRequest } from '../../models/dot-edit-content-panel-events
 import { DotEditContentRequest, withoutUnset } from '../../models/dot-edit-content-request.model';
 import { DotLegacyScreenEvent, DotLegacyScreenRequest } from '../../models/dot-legacy-screen.model';
 import { DotOpenContentEvent } from '../../models/dot-open-content-event.model';
+import { unsavedChangesConfirmation } from '../../utils/unsaved-changes-confirmation';
 import { DotLegacyScreenSidePanelComponent } from '../dot-legacy-screen-side-panel/dot-legacy-screen-side-panel.component';
 
 /** The admin route every legacy portlet screen is served from. */
@@ -210,23 +211,16 @@ export class DotLegacyEditorSidePanelComponent implements DotSidePanelContent {
             return;
         }
 
-        this.#confirmation.confirm({
-            header: this.#messages.get('edit.content.unsaved.changes.title'),
-            message: this.#messages.get('edit.content.unsaved.changes.message'),
-            acceptLabel: this.#messages.get('edit.content.unsaved.changes.keep'),
-            rejectLabel: this.#messages.get('edit.content.unsaved.changes.discard'),
-            acceptIcon: 'hidden',
-            rejectIcon: 'hidden',
-            rejectButtonStyleClass: 'p-button-outlined',
-            // "Keep editing", or X / ESC on the prompt itself: stay open with the edits.
-            accept: () => undefined,
-            reject: (type?: ConfirmEventType) => {
-                if (type === ConfirmEventType.REJECT) {
+        this.#confirmation.confirm(
+            // "Keep editing", X or Escape: stay open with the edits.
+            unsavedChangesConfirmation(this.#messages, {
+                onDiscard: () => {
                     this.#dirty.set(false);
                     this.#panel.close();
-                }
-            }
-        });
+                },
+                onKeep: () => undefined
+            })
+        );
     }
 
     /**

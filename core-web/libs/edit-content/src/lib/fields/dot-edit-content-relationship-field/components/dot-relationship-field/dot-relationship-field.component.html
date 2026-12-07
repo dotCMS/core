@@ -105,7 +105,7 @@
     <ng-template pTemplate="body" let-item let-index="rowIndex" let-columns="columns">
         <tr
             [pReorderableRow]="index"
-            [class.opacity-50]="isDisabled"
+            [class.opacity-(--p-disabled-opacity)]="isDisabled"
             [class.cursor-not-allowed]="isDisabled"
             class="group">
             <!-- The handle is revealed by hovering or focusing the row, matching the remove button

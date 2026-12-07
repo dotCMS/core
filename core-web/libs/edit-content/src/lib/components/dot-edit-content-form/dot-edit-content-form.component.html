@@ -1,7 +1,7 @@
 @let contentType = $store.contentType();
 @let contentlet = $store.contentlet();
 @let showSidebar = $store.isSidebarOpen();
-@let activeIndex = $activeIndex();
+@let activeIndex = $store.activeTab();
 @let tabs = $tabs();
 
 <!-- TODO: Handle the error, no form -->
@@ -103,6 +103,7 @@
                                                 [contentType]="contentType"
                                                 [contentlet]="contentlet"
                                                 [field]="field"
+                                                [attr.data-field-variable]="field.variable"
                                                 [class.hidden]="hiddenFields[field.variable]"
                                                 (disabledWYSIWYGChange)="
                                                     onDisabledWYSIWYGChange($event)

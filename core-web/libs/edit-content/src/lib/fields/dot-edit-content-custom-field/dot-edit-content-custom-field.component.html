@@ -8,7 +8,16 @@
             {{ field.name }}
         </label>
     }
-    <dot-card-field-content>
+    <!--
+        The bridge writes what the author types even into a disabled control, so the field's own
+        content takes no input (inert, also inside an iframe) while the form is not editable.
+    -->
+    @let isDisabled = $isDisabled();
+    <dot-card-field-content
+        data-testId="custom-field-content"
+        [attr.inert]="isDisabled ? '' : null"
+        [attr.aria-disabled]="isDisabled || null"
+        [class.opacity-(--p-disabled-opacity)]="isDisabled">
         @if ($isIframeStrategy()) {
             <dot-iframe-field
                 [field]="field"

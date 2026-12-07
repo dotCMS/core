@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { ConfirmationService, ConfirmEventType, MenuItem } from 'primeng/api';
+import { ConfirmationService, MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogModule } from 'primeng/dynamicdialog';
@@ -30,7 +30,6 @@ import {
 import { ComponentStatus, DotCMSWorkflowAction, DotContentletDepths } from '@dotcms/dotcms-models';
 import { DotCollapseBreadcrumbComponent, DotMessagePipe } from '@dotcms/ui';
 
-import { FormValues } from '../../models/dot-edit-content-form.interface';
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import {
     EDIT_CONTENT_HOST,
@@ -38,6 +37,7 @@ import {
 } from '../../services/host/edit-content-host.model';
 import { DotRelatedContentNavigationStore } from '../../store/dot-related-content-navigation.store';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { unsavedChangesConfirmation } from '../../utils/unsaved-changes-confirmation';
 import { DotEditContentCompareComponent } from '../dot-edit-content-compare/dot-edit-content-compare.component';
 import { DotEditContentFormComponent } from '../dot-edit-content-form/dot-edit-content-form.component';
 import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-edit-content-sidebar.component';
@@ -277,13 +277,17 @@ export class DotEditContentLayoutComponent {
                 return;
             }
 
-            this.markFormPristine();
+            // Untracked: marking the form saved reads and writes the store's form state, which
+            // must not become a dependency of this effect.
+            untracked(() => {
+                this.markFormPristine();
 
-            // Report the save to the host: full-screen ignores it (URL is the
-            // source of truth), the dialog forwards it to whoever opened it.
-            this.#host.reportSaved(success);
+                // Report the save to the host: full-screen ignores it (URL is the
+                // source of truth), the dialog forwards it to whoever opened it.
+                this.#host.reportSaved(success);
 
-            this.$store.clearWorkflowActionSuccess();
+                this.$store.clearWorkflowActionSuccess();
+            });
         });
     }
 
@@ -333,32 +337,22 @@ export class DotEditContentLayoutComponent {
     }
 
     /**
-     * Shows the unsaved-changes confirmation dialog.
-     * Calls onConfirm when the user chooses "Discard changes",
-     * calls onCancel when the user chooses "Keep editing" or dismisses.
+     * Shows the unsaved-changes prompt (see {@link unsavedChangesConfirmation}). "Discard changes"
+     * marks the form saved and runs `onConfirm`; "Keep editing", X or Escape runs `onCancel`.
+     *
+     * @param onConfirm Runs when the author discards the changes
+     * @param onCancel Runs when the author keeps editing
      */
     #confirmIfDirty(onConfirm: () => void, onCancel: () => void): void {
-        this.confirmationService.confirm({
-            header: this.#dotMessageService.get('edit.content.unsaved.changes.title'),
-            message: this.#dotMessageService.get('edit.content.unsaved.changes.message'),
-            acceptLabel: this.#dotMessageService.get('edit.content.unsaved.changes.keep'),
-            rejectLabel: this.#dotMessageService.get('edit.content.unsaved.changes.discard'),
-            acceptIcon: 'hidden',
-            rejectIcon: 'hidden',
-            rejectButtonStyleClass: 'p-button-outlined',
-            // "Keep editing" → cancel action
-            accept: () => onCancel(),
-            reject: (type?: ConfirmEventType) => {
-                if (type === ConfirmEventType.REJECT) {
-                    // "Discard changes" → proceed
+        this.confirmationService.confirm(
+            unsavedChangesConfirmation(this.#dotMessageService, {
+                onDiscard: () => {
                     this.markFormPristine();
                     onConfirm();
-                } else {
-                    // X / ESC on the confirm dialog itself → keep editing
-                    onCancel();
-                }
-            }
-        });
+                },
+                onKeep: onCancel
+            })
+        );
     }
 
     /**
@@ -394,12 +388,22 @@ export class DotEditContentLayoutComponent {
         }
     }
 
+    /**
+     * Whether the form holds values that differ from the saved ones. Read from the store, which
+     * decides dirty by value, never from the FormGroup's `dirty` flag (load-time writes set it).
+     *
+     * @returns True when the author has unsaved edits
+     */
     hasUnsavedChanges(): boolean {
-        return this.$editContentForm()?.form?.dirty ?? false;
+        return this.$store.isFormDirty();
     }
 
+    /**
+     * Makes the form's current values the saved ones: after a save lands, or when the author
+     * chooses "Discard changes".
+     */
     markFormPristine(): void {
-        this.$editContentForm()?.form?.markAsPristine();
+        this.$store.markFormSaved();
     }
 
     /**
@@ -415,9 +419,8 @@ export class DotEditContentLayoutComponent {
      */
     confirmClose(onProceed: () => void): void {
         // While the content is still loading/saving the form is disabled, so the user cannot have
-        // edited anything — close without prompting. (Async field CVAs that transiently mark the
-        // form dirty during load are already handled by the form's `#userTouched` gate, which keeps
-        // it pristine until a real interaction.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
+        // edited anything — close without prompting. (Load-time writes from async field CVAs never
+        // make the form dirty: the store adopts them as the baseline.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
         // which also waits on the sidebar and would leave a window where the form is visible and
         // editable but the guard is still bypassed, discarding a real edit silently.
         if (
@@ -474,15 +477,6 @@ export class DotEditContentLayoutComponent {
             languageId: currentLocale ? currentLocale.id.toString() : '',
             identifier: this.$store.currentIdentifier()
         });
-    }
-
-    /**
-     * Handles form value changes and updates the store.
-     *
-     * @param value - The updated form values
-     */
-    onFormChange(value: FormValues) {
-        this.$store.onFormChange(value);
     }
 
     /**
