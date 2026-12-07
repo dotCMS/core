@@ -26,6 +26,13 @@ public class FocalPointImageFilter extends ImageFilter {
         return new String[] {"fp (float,float) specifies the focal point for a file"};
     }
 
+    /** Pass through during lookup unless the request needs to write focal-point metadata. */
+    @Override
+    public File cachePath(final File file, final File metadataSource, final Map<String, String[]> parameters) {
+        return needsOverwrite(file, parameters) && util.parseFocalPointFromParams(parameters).isPresent()
+                ? null : file;
+    }
+
     @Override
     public File runFilter(final File file, final Map<String, String[]> parameters) {
 

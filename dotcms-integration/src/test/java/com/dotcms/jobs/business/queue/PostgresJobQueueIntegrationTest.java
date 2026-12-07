@@ -23,6 +23,7 @@ import com.dotmarketing.util.Logger;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -32,7 +33,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -704,13 +707,13 @@ public class PostgresJobQueueIntegrationTest {
         String job1Id = jobQueue.createJob(queueName, new HashMap<>());
         String job2Id = jobQueue.createJob(queueName, new HashMap<>());
 
-        Awaitility.await().atMost(1, TimeUnit.SECONDS)
-                .pollInterval(50, TimeUnit.MILLISECONDS)
-                .until(() -> true);// Ensure some time passes
-        LocalDateTime checkpointTime = LocalDateTime.now();
-        Awaitility.await().atMost(1, TimeUnit.SECONDS)
-                .pollInterval(50, TimeUnit.MILLISECONDS)
-                .until(() -> true);// Ensure some more time passes
+        // The stored updated_at values are rounded and the query compares them strictly with the
+        // checkpoint, so the checkpoint is truncated to milliseconds and the clock is moved past it on
+        // both sides: job2's creation is not later than the checkpoint and job1's update is strictly
+        // later than it.
+        awaitClockPast(LocalDateTime.now());
+        final LocalDateTime checkpointTime = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        awaitClockPast(checkpointTime);
 
         // Update job1 and create a new job after the checkpoint
         Job job1 = jobQueue.getJob(job1Id);
@@ -720,11 +723,59 @@ public class PostgresJobQueueIntegrationTest {
         Set<String> jobIdsToCheck = new HashSet<>(Arrays.asList(job1Id, job2Id, job3Id));
         List<Job> updatedJobs = jobQueue.getUpdatedJobsSince(jobIdsToCheck, checkpointTime);
 
-        assertEquals(2, updatedJobs.size());
         Set<String> updatedJobIds = updatedJobs.stream().map(Job::id).collect(Collectors.toSet());
-        assertTrue(updatedJobIds.contains(job1Id));
-        assertTrue(updatedJobIds.contains(job3Id));
-        assertFalse(updatedJobIds.contains(job2Id));
+        final Supplier<String> diagnostics = () -> describeJobsSince(
+                checkpointTime, updatedJobIds, Map.of("job1 (updated after checkpoint)", job1Id,
+                        "job2 (untouched)", job2Id, "job3 (created after checkpoint)", job3Id));
+        assertEquals(2, updatedJobs.size(), diagnostics);
+        assertTrue(updatedJobIds.contains(job1Id), diagnostics);
+        assertTrue(updatedJobIds.contains(job3Id), diagnostics);
+        assertFalse(updatedJobIds.contains(job2Id), diagnostics);
+    }
+
+    /**
+     * Waits until the clock is at least two milliseconds past the given time. The extra millisecond
+     * covers the rounding of a stored timestamp.
+     *
+     * @param time the time the clock has to move past
+     */
+    private static void awaitClockPast(final LocalDateTime time) {
+        Awaitility.await().atMost(1, TimeUnit.SECONDS)
+                .pollInterval(1, TimeUnit.MILLISECONDS)
+                .until(() -> LocalDateTime.now().isAfter(time.plus(2, ChronoUnit.MILLIS)));
+    }
+
+    /**
+     * Builds a failure message for {@link #test_getUpdatedJobsSince()}: the checkpoint, the current
+     * JVM time, the ids the query returned, and for each job its row in {@code job} and its rows in
+     * {@code job_history}, read straight from the database. It is only evaluated when an assertion
+     * fails.
+     *
+     * @param checkpoint the time passed to {@code getUpdatedJobsSince}
+     * @param returnedIds the job ids the query returned
+     * @param jobsByLabel the job ids to describe, keyed by a label naming each job's role in the test
+     * @return a multi-line description of the jobs' persisted state
+     */
+    private String describeJobsSince(final LocalDateTime checkpoint, final Set<String> returnedIds,
+            final Map<String, String> jobsByLabel) {
+        final StringBuilder message = new StringBuilder("checkpoint=").append(checkpoint)
+                .append(", now=").append(LocalDateTime.now())
+                .append(", returned ids=").append(returnedIds);
+        new TreeMap<>(jobsByLabel).forEach((label, jobId) -> {
+            message.append("\n").append(label).append(' ').append(jobId).append(": ");
+            try {
+                message.append("job row=").append(new DotConnect().setSQL(
+                        "SELECT queue_name, state, created_at, updated_at, execution_node "
+                                + "FROM job WHERE id = ?").addParam(jobId).loadObjectResults());
+                message.append(", history=").append(new DotConnect().setSQL(
+                        "SELECT state, created_at, execution_node FROM job_history "
+                                + "WHERE job_id = ? ORDER BY created_at").addParam(jobId)
+                        .loadObjectResults());
+            } catch (DotDataException e) {
+                message.append("could not read the rows: ").append(e);
+            }
+        });
+        return message.toString();
     }
 
     /**

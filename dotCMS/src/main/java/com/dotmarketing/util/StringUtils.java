@@ -333,15 +333,22 @@ public class StringUtils {
         return builder;
     } // builder.
 
+    /**
+     * Lowercases space-delimited tokens that do not match the regex, preserving spaces.
+     */
     public static String lowercaseStringExceptMatchingTokens(final String query,
             final String regex) {
+        if (query.isEmpty()) {
+            return query;
+        }
 
         final StringTokenizer tokenizer = new StringTokenizer(query, " ", true);
         final StringBuilder loweredString = new StringBuilder();
+        final Matcher matcher = Pattern.compile(regex).matcher("");
 
-        while(tokenizer.hasMoreElements()) {
+        while (tokenizer.hasMoreElements()) {
             String token = tokenizer.nextToken();
-            if(!token.matches(regex)) {
+            if (!matcher.reset(token).matches()) {
                 token = token.toLowerCase();
             }
             loweredString.append(token);

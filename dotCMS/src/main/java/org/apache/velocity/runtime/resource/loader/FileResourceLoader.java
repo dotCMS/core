@@ -85,7 +85,7 @@ public class FileResourceLoader extends ResourceLoader
 
         if (Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"Do unicode file recognition:  " + unicode);
+            Logger.debug(this,() -> "Do unicode file recognition:  " + unicode);
         }
 
         if (Logger.isDebugEnabled(this.getClass()))

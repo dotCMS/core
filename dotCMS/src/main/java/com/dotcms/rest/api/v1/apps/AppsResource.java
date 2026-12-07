@@ -221,6 +221,12 @@ public class AppsResource {
     public final Response createApp(
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response,
+            @RequestBody(
+                    description = AppDescriptorUploadSchema.DESCRIPTION,
+                    required = true,
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA,
+                            schema = @Schema(implementation = AppDescriptorUploadSchema.class)))
             final FormDataMultiPart multipart
     ) {
         try {
@@ -506,6 +512,12 @@ public class AppsResource {
     public final Response importSecrets(
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response,
+            @RequestBody(
+                    description = AppSecretsImportSchema.DESCRIPTION,
+                    required = true,
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA,
+                            schema = @Schema(implementation = AppSecretsImportSchema.class)))
             final FormDataMultiPart form
     ) {
         try {

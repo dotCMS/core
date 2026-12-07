@@ -5,7 +5,7 @@ import {
     createComponentFactory,
     mockProvider
 } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { EMPTY, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -18,17 +18,25 @@ import { Tooltip } from 'primeng/tooltip';
 import {
     DotCategoriesService,
     DotContentTypeService,
+    DotContentDriveExportService,
     DotContentletService,
     DotHttpErrorManagerService,
     DotLanguagesService,
     DotMessageService,
+    DotPropertiesService,
     DotTagsService
 } from '@dotcms/data-access';
-import { DotCMSContentTypeField, DotContentDriveItem } from '@dotcms/dotcms-models';
+import {
+    DotCMSContentTypeField,
+    DotContentDriveExportResult,
+    DotContentDriveItem,
+    FEATURE_FLAG_NOT_FOUND
+} from '@dotcms/dotcms-models';
 import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import {
     DOT_FIELD_FILTER_HOST,
     DOT_FILTER_FACADE,
+    DotContentTypeFilterChipComponent,
     DotFieldFilterHost,
     DotFilterFacade,
     DotFilterValue,
@@ -39,14 +47,18 @@ import { createFakeTextField, mockLocales, MockDotMessageService } from '@dotcms
 
 import { DotContentDriveToolbarComponent } from './dot-content-drive-toolbar.component';
 
-import { DIALOG_TYPE } from '../../shared/constants';
+import { DEFAULT_PAGE, DIALOG_TYPE } from '../../shared/constants';
 import { MOCK_BASE_TYPES, MOCK_CONTENT_TYPES, MOCK_ITEMS } from '../../shared/mocks';
 import {
     DotContentDriveActionExecution,
     DotContentDriveFilters,
+    DotContentDriveStatus,
     DotContentDriveViewType
 } from '../../shared/models';
-import { DotContentDriveNavigationService } from '../../shared/services';
+import {
+    DotContentDriveExportStateService,
+    DotContentDriveNavigationService
+} from '../../shared/services';
 import { DotContentDriveStore } from '../../store/dot-content-drive.store';
 import { hasNonDefaultFilters } from '../../utils/functions';
 
@@ -187,7 +199,15 @@ describe('DotContentDriveToolbarComponent', () => {
                 languages: signal(mockLocales),
                 defaultLanguageId: vi.fn().mockReturnValue(1),
                 viewType: viewTypeSignal,
-                setViewType: vi.fn()
+                setViewType: vi.fn(),
+                // Read by the Export button this toolbar renders (#37900): whether the listing has
+                // anything to export, and the request it exports.
+                status: signal(DotContentDriveStatus.LOADED),
+                items: signal<DotContentDriveItem[]>([]),
+                pages: signal([DEFAULT_PAGE]),
+                $request: signal({ assetPath: '//demo.dotcms.com/' }),
+                // Selection mode sends the browsed site's identifier as `siteId`.
+                currentSite: signal({ identifier: 'site-001', hostname: 'demo.dotcms.com' })
             }),
             mockProvider(DotContentTypeService, {
                 getContentTypes: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES)),
@@ -201,7 +221,21 @@ describe('DotContentDriveToolbarComponent', () => {
                         }
                     })
                 ),
-                getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES))
+                getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
+                // The Export button fetches the one filtered type to rule out Forms.
+                getContentType: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES[0]))
+            }),
+            mockProvider(DotContentDriveExportService, {
+                export: vi.fn().mockReturnValue(EMPTY)
+            }),
+            // The real flag both Export buttons share, provided per test so an export a test leaves
+            // running cannot disable the next test's buttons.
+            DotContentDriveExportStateService,
+            // That service reads the export selection limit (FR-004a). The testing backend never
+            // answers, and a configuration read that never answers keeps the fixture unstable, so
+            // `whenStable()` would hang: answer it with nothing configured.
+            mockProvider(DotPropertiesService, {
+                getKey: vi.fn().mockReturnValue(of(FEATURE_FLAG_NOT_FOUND))
             }),
             // The shared DotLanguageFilterComponent fetches the language list on init, so without
             // this the toolbar's render reaches for /api/v2/languages and the spec fails on a
@@ -248,6 +282,9 @@ describe('DotContentDriveToolbarComponent', () => {
         messageServiceSpy.clear.mockClear();
         spectator = createComponent();
         store = spectator.inject(DotContentDriveStore, true);
+        // The mock is shared by every test and clearAllMocks keeps a return value a test set, so
+        // reset it here: otherwise a test's never-answering export leaks into the tests after it.
+        spectator.inject(DotContentDriveExportService).export.mockReturnValue(EMPTY);
         spectator.detectChanges();
     });
 
@@ -294,6 +331,16 @@ describe('DotContentDriveToolbarComponent', () => {
     it('should render the content type filter', () => {
         const field = spectator.query('[data-testid="content-type-filter"]');
         expect(field).toBeTruthy();
+    });
+
+    // The New menu and the upload dialog call the dotAsset base type "Asset"; the filter has to say
+    // the same, through Content Drive's own label rather than the server's "DotAsset" (#38379).
+    it("should name the dotAsset base type with Content Drive's own label in the type filter", () => {
+        const chip = spectator.query(DotContentTypeFilterChipComponent);
+
+        expect(chip?.$baseTypeLabels()).toEqual({
+            DOTASSET: 'content-drive.base-type.dotasset'
+        });
     });
 
     it('should render the search input', () => {
@@ -674,6 +721,158 @@ describe('DotContentDriveToolbarComponent', () => {
         });
     });
 
+    describe('Export button (#37900)', () => {
+        it('should sit in the Upload / Add New block when nothing is selected', async () => {
+            await settleToolbarAnimation(spectator);
+
+            // The block is the row Upload and Add New share: the parent of the Upload button and the Add New wrapper.
+            const block = spectator.query(byTestId('upload-asset-button'))?.parentElement;
+            const exportButton = spectator.query(byTestId('export-button'));
+
+            expect(block).toBeTruthy();
+            expect(block?.contains(spectator.query(byTestId('add-new-tooltip')))).toBe(true);
+            expect(exportButton).toBeTruthy();
+            expect(block?.contains(exportButton)).toBe(true);
+            // FR-035: first in the block, right before Upload, as it is in selection mode.
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton?.nextElementSibling).toBe(
+                spectator.query(byTestId('upload-asset-button'))
+            );
+        });
+
+        // Selection mode (US2, FR-035): Upload and Add New are hidden while anything is selected,
+        // so the button moves to the selection block, and it is first there as it is in the
+        // creation block: before the workflow actions and the Workflow Center button.
+        it('should be the first element of the selection block, before the workflow actions', async () => {
+            selectedItemsSignal.set([MOCK_ITEMS[0], MOCK_ITEMS[1]]);
+            await settleToolbarAnimation(spectator);
+
+            // The block is the row the workflow actions sit in.
+            const block = spectator.query(byTestId('workflow-actions'))?.parentElement;
+            const actionCenterButton = spectator.query(byTestId('action-center-button'));
+            const exportButtons = spectator.queryAll(byTestId('export-button'));
+            const exportButton = exportButtons[0];
+
+            expect(block).toBeTruthy();
+            expect(actionCenterButton).toBeTruthy();
+            expect(exportButtons).toHaveLength(1);
+            expect(exportButton.parentElement).toBe(block);
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton.nextElementSibling).toBe(
+                spectator.query(byTestId('workflow-actions'))
+            );
+            expect(block?.lastElementChild).toBe(actionCenterButton);
+            // The creation block is gone, so the button cannot be sitting in it.
+            expect(spectator.query(byTestId('upload-asset-button'))).toBeNull();
+        });
+
+        it('should stay first in the selection block when the Workflow Center button is not shown', async () => {
+            await settleToolbarAnimation(spectator);
+            // The Workflow Center button shows whenever anything is selected, so the selection
+            // block without it is reached by showing the block over an empty selection. This
+            // catches an Export button placed inside the Workflow Center button's `@if`.
+            spectator.component.$animationState.set({
+                addNewButton: false,
+                workflowActions: true
+            });
+            spectator.detectChanges();
+
+            const workflowActions = spectator.query(byTestId('workflow-actions'));
+            const block = workflowActions?.parentElement;
+            const exportButtons = spectator.queryAll(byTestId('export-button'));
+            const exportButton = exportButtons[0];
+
+            expect(block).toBeTruthy();
+            expect(spectator.query(byTestId('action-center-button'))).toBeNull();
+            expect(exportButtons).toHaveLength(1);
+            expect(exportButton.parentElement).toBe(block);
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton.nextElementSibling).toBe(workflowActions);
+        });
+
+        // Changing the selection switches the one Export button between its modes while an export
+        // may still be running; it must not start a second export until the first ends (#37900
+        // T106, FR-036, US1 scenario 10).
+        describe('while an export runs and the selection changes', () => {
+            let answer: Subject<DotContentDriveExportResult>;
+            let exportService: SpyObject<DotContentDriveExportService>;
+
+            /** The native button of the Export button showing now: the toolbar shows one at a time. */
+            const exportButton = () =>
+                spectator
+                    .query(byTestId('content-drive-export-button'))
+                    ?.querySelector('button') as HTMLButtonElement | null;
+
+            /** Settles the toolbar and lets the Export button's content type fetch answer. */
+            const settle = async () => {
+                await settleToolbarAnimation(spectator);
+                await spectator.fixture.whenStable();
+                spectator.detectChanges();
+            };
+
+            /** Checks the Export button showing now knows an export runs: it cannot be clicked. */
+            const expectExportBlocked = () => {
+                expect(exportButton()).toBeTruthy();
+                expect(exportButton()?.disabled).toBe(true);
+            };
+
+            beforeEach(() => {
+                // Filtered to one non-Form type, so the button shows with nothing selected too.
+                filtersSignal.set({ contentType: [MOCK_CONTENT_TYPES[0].variable] });
+                exportService = spectator.inject(DotContentDriveExportService);
+                answer = new Subject<DotContentDriveExportResult>();
+                exportService.export.mockReturnValue(answer);
+            });
+
+            it('should block the button beside the workflow actions when something is selected', async () => {
+                await settle();
+                expect(exportButton()?.disabled).toBe(false);
+                spectator.click(exportButton() as HTMLElement);
+
+                selectedItemsSignal.set([MOCK_ITEMS[0]]);
+                await settle();
+
+                expect(spectator.query(byTestId('workflow-actions'))).toBeTruthy();
+                expectExportBlocked();
+
+                spectator.click(exportButton() as HTMLElement);
+
+                expect(exportService.export).toHaveBeenCalledTimes(1);
+            });
+
+            it('should block the button in the Upload / Add New block when the selection is cleared', async () => {
+                selectedItemsSignal.set([MOCK_ITEMS[0]]);
+                await settle();
+                expect(exportButton()?.disabled).toBe(false);
+                spectator.click(exportButton() as HTMLElement);
+
+                selectedItemsSignal.set([]);
+                await settle();
+
+                expect(spectator.query(byTestId('upload-asset-button'))).toBeTruthy();
+                expectExportBlocked();
+
+                spectator.click(exportButton() as HTMLElement);
+
+                expect(exportService.export).toHaveBeenCalledTimes(1);
+            });
+
+            it('should enable the button again once the export ends', async () => {
+                await settle();
+                spectator.click(exportButton() as HTMLElement);
+                selectedItemsSignal.set([MOCK_ITEMS[0]]);
+                await settle();
+                expectExportBlocked();
+
+                answer.next({ kind: 'empty' });
+                answer.complete();
+                spectator.detectChanges();
+
+                expect(exportButton()?.disabled).toBe(false);
+            });
+        });
+    });
+
     describe('Workflow Center button', () => {
         it('should not offer it with no selection', async () => {
             selectedItemsSignal.set([]);
@@ -879,17 +1078,38 @@ describe('DotContentDriveToolbarComponent', () => {
             await settleToolbarAnimation(spectator);
         };
 
-        it('should disable Upload and Add New without CAN_ADD_CHILDREN', async () => {
+        // Asserted on the rendered button, not on the component's protected signal (PR #38054
+        // review): the signal is an implementation detail, the disabled control is the behavior.
+        it('should disable Add New without CAN_ADD_CHILDREN', async () => {
             await withPermissions(['READ', 'EDIT']);
 
             expect(spectator.query(byTestId('upload-asset-button'))).toBeTruthy();
-            expect(spectator.component.$canAddChildren()).toBe(false);
+            expect(addNewButton(spectator)?.disabled).toBe(true);
         });
 
-        it('should enable them when the folder accepts children', async () => {
+        it('should enable Add New when the folder accepts children', async () => {
             await withPermissions(['READ', 'EDIT', 'CAN_ADD_CHILDREN']);
 
-            expect(spectator.component.$canAddChildren()).toBe(true);
+            expect(addNewButton(spectator)?.disabled).toBe(false);
+        });
+
+        // #37896: Upload now also holds "Import CSV", and an import places rows by its CSV, not in
+        // this folder, so Upload is offered whatever the folder allows. Which upload types it then
+        // lists is the shell's call (see the shell's Upload menu tests).
+        it('should keep Upload enabled without CAN_ADD_CHILDREN', async () => {
+            await withPermissions(['READ', 'EDIT']);
+
+            const upload = spectator
+                .query(byTestId('upload-asset-button'))
+                ?.querySelector('button');
+
+            expect(upload?.disabled).toBe(false);
+        });
+
+        it('should not explain Upload with the add-children tooltip', async () => {
+            await withPermissions(['READ', 'EDIT']);
+
+            expect(spectator.query(byTestId('upload-asset-tooltip'))).toBeNull();
         });
 
         // All site content spans every folder in the site, which for a while was read as "there is
@@ -943,13 +1163,13 @@ describe('DotContentDriveToolbarComponent', () => {
             it('should refuse creation when the site root refuses children', async () => {
                 await atRootWithSite(false);
 
-                expect(spectator.component.$canAddChildren()).toBe(false);
+                expect(addNewButton(spectator)?.disabled).toBe(true);
             });
 
             it('should allow creation when the site root accepts children', async () => {
                 await atRootWithSite(true);
 
-                expect(spectator.component.$canAddChildren()).toBe(true);
+                expect(addNewButton(spectator)?.disabled).toBe(false);
             });
 
             // Optimistic while in flight, so the buttons do not start disabled and then flip on for
@@ -957,7 +1177,7 @@ describe('DotContentDriveToolbarComponent', () => {
             it('should allow creation while the site lookup is still in flight', async () => {
                 await atRootWithSite(undefined);
 
-                expect(spectator.component.$canAddChildren()).toBe(true);
+                expect(addNewButton(spectator)?.disabled).toBe(false);
             });
 
             // A folder's own permissions are the more specific answer and must win: the root can
@@ -966,16 +1186,16 @@ describe('DotContentDriveToolbarComponent', () => {
                 siteCanAddChildrenSignal.set(false);
                 await withPermissions(['READ', 'CAN_ADD_CHILDREN']);
 
-                expect(spectator.component.$canAddChildren()).toBe(true);
+                expect(addNewButton(spectator)?.disabled).toBe(false);
             });
         });
 
         it('should say why the buttons are off', async () => {
             await withPermissions(['READ']);
 
-            expect(spectator.component.$addChildrenTooltip()).toBe(
-                'content-drive.add-new.no-add-children'
-            );
+            const tooltip = spectator.query('[data-testid="add-new-tooltip"]', { read: Tooltip });
+
+            expect(tooltip?.content).toBe('content-drive.add-new.no-add-children');
         });
 
         // A disabled button computes `pointer-events: none`, so a tooltip bound to it would never

@@ -51,7 +51,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @CloseDBIfOpened
     @Override
     public Optional<VersionedIndices> loadIndices(String version) throws DotDataException {
-        Logger.debug(this, "Loading indices for version: " + version);
+        Logger.debug(this, () -> "Loading indices for version: " + version);
 
         // Cache holds the canonical tagged form — same as what the DB returns.
         VersionedIndices cached = cache.get(version);
@@ -98,7 +98,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @WrapInTransaction
     @Override
     public void saveIndices(VersionedIndices indicesInfo) throws DotDataException {
-        Logger.debug(this, "Saving indices with embedded version: " + indicesInfo.version());
+        Logger.debug(this, () -> "Saving indices with embedded version: " + indicesInfo.version());
 
         // Apply the .os tag idempotently before INSERT (DB row uses the canonical tagged form).
         final VersionedIndices tagged = tagOS(indicesInfo);
@@ -119,7 +119,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @WrapInTransaction
     @Override
     public void removeVersion(String version) throws DotDataException {
-        Logger.debug(this, "Removing version: " + version);
+        Logger.debug(this, () -> "Removing version: " + version);
 
         // Remove from database
         indicesFactory.removeVersion(version);
@@ -134,7 +134,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @CloseDBIfOpened
     @Override
     public boolean versionExists(String version) throws DotDataException {
-        Logger.debug(this, "Checking if version exists: " + version);
+        Logger.debug(this, () -> "Checking if version exists: " + version);
         return indicesFactory.versionExists(version);
     }
 
@@ -144,7 +144,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @CloseDBIfOpened
     @Override
     public int getIndicesCount(String version) throws DotDataException {
-        Logger.debug(this, "Getting indices count for version: " + version);
+        Logger.debug(this, () -> "Getting indices count for version: " + version);
         return indicesFactory.getIndicesCount(version);
     }
 
@@ -152,7 +152,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
      * {@inheritDoc}
      */
     public Instant extractTimestamp(String indexName) throws DotDataException {
-        Logger.debug(this, "Extracting timestamp from index name: " + indexName);
+        Logger.debug(this, () -> "Extracting timestamp from index name: " + indexName);
 
         if (!UtilMethods.isSet(indexName)) {
             throw new DotDataException("Index name cannot be null or empty");
@@ -216,7 +216,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @CloseDBIfOpened
     @Override
     public Optional<VersionedIndices> loadDefaultVersionedIndices() throws DotDataException {
-        Logger.debug(this, "Loading default versioned indices for version: " + VersionedIndices.OPENSEARCH_3X);
+        Logger.debug(this, () -> "Loading default versioned indices for version: " + VersionedIndices.OPENSEARCH_3X);
         return loadIndices(VersionedIndices.OPENSEARCH_3X);
     }
 
@@ -252,7 +252,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
      */
     public void clearCache() {
         cache.clearCache();
-        Logger.info(this, "VersionedIndicesAPI cache cleared");
+        Logger.debug(this, "VersionedIndicesAPI cache cleared");
     }
 
     /**

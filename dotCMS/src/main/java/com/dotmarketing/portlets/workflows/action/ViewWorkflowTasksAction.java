@@ -26,7 +26,7 @@ public class ViewWorkflowTasksAction extends DotPortletAction {
 	public ActionForward render(ActionMapping mapping, ActionForm form, PortletConfig config, RenderRequest req,
 								RenderResponse res) throws Exception {
 
-		Logger.debug(this, "Running ViewWorkflowTasksAction!!!!=" + req.getWindowState());
+		Logger.debug(this, () -> "Running ViewWorkflowTasksAction!!!!=" + req.getWindowState());
 
 		try {
 

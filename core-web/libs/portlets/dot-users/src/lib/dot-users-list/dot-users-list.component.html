@@ -9,7 +9,7 @@
 <p-toolbar
     class="justify-start gap-1 border-x-0! border-t-0! px-3"
     [pt]="{ root: { class: 'py-0!' } }">
-    <div class="flex w-full items-center gap-2 py-[17.5px]">
+    <div class="flex w-full items-center gap-3 py-5">
         <p-iconField iconPosition="left">
             <p-inputIcon>
                 <span class="material-symbols-rounded text-xl! leading-none" aria-hidden="true">
@@ -28,6 +28,7 @@
         </p-iconField>
 
         <dot-users-filter-by data-testid="users-filter-by" />
+        <dot-users-filter-status data-testid="users-filter-status" />
 
         <!--
             Selection ↔ New swap with fade + slide, without the height
@@ -150,11 +151,12 @@
         [rowHover]="true"
         [scrollable]="true"
         scrollHeight="flex"
-        [sortField]="store.sortField()"
-        [sortOrder]="store.sortOrder() === 'DESC' ? -1 : 1"
+        [sortField]="initialSortField"
+        [sortOrder]="initialSortOrder"
         [selection]="store.selectedUsers()"
         (selectionChange)="store.setSelectedUsers($event)"
         dataKey="userId"
+        [attr.aria-busy]="$isLoading()"
         data-testid="users-table">
         <ng-template pTemplate="header">
             <!--
@@ -189,89 +191,86 @@
             </tr>
         </ng-template>
 
+        <!--
+            A reload (filter, search, page, sort) keeps the current rows on
+            screen, dimmed, until the new ones arrive — the same thing the
+            Pages listing does. Swapping every row for a skeleton and back
+            read as a blink. The skeleton only shows on the first load, when
+            there are no rows yet (see `emptymessage`).
+        -->
         <ng-template pTemplate="body" let-user>
-            @if ($isLoading()) {
-                <tr data-testid="users-loading-row" class="cursor-default hover:bg-transparent!">
-                    <td><p-skeleton height="1.5rem" width="1.5rem" /></td>
-                    <td><p-skeleton height="1.5rem" width="60%" /></td>
-                    <td><p-skeleton height="1.5rem" width="50%" /></td>
-                    <td><p-skeleton height="1.5rem" width="50%" /></td>
-                    <td><p-skeleton height="1.5rem" width="40%" /></td>
-                    <td><p-skeleton height="1.5rem" width="70%" /></td>
-                    <td><p-skeleton height="1.5rem" width="1.5rem" /></td>
-                </tr>
-            } @else {
-                <tr
-                    data-testid="users-row"
-                    class="group cursor-pointer"
-                    (click)="openEditDialog(user)">
-                    <td (click)="$event.stopPropagation()">
-                        <p-tableCheckbox [value]="user" />
-                    </td>
-                    <td data-testid="users-cell-user">
-                        <div class="flex items-center gap-3">
-                            <p-avatar
-                                [label]="initials(user)"
-                                shape="circle"
-                                size="normal"
-                                data-testid="users-cell-avatar" />
-                            <div class="flex flex-col">
-                                <span class="flex items-center gap-2 font-medium">
-                                    {{ user.fullName || user.name }}
-                                    @if (!user.active) {
-                                        <p-tag
-                                            [value]="'users.inactive' | dm"
-                                            severity="secondary"
-                                            data-testid="users-inactive-chip" />
-                                    }
-                                </span>
-                                <span class="text-xs text-slate-500">{{ user.userId }}</span>
-                            </div>
+            <tr
+                data-testid="users-row"
+                class="group cursor-pointer transition-opacity duration-150"
+                [class.opacity-50]="$isLoading()"
+                (click)="openEditDialog(user)">
+                <td (click)="$event.stopPropagation()">
+                    <p-tableCheckbox [value]="user" />
+                </td>
+                <td data-testid="users-cell-user">
+                    <div class="flex items-center gap-3">
+                        <p-avatar
+                            [label]="initials(user)"
+                            shape="circle"
+                            size="normal"
+                            data-testid="users-cell-avatar" />
+                        <div class="flex flex-col">
+                            <span class="flex items-center gap-2 font-medium">
+                                {{ user.fullName || user.name }}
+                                @if (!user.active) {
+                                    <p-tag
+                                        [value]="'users.inactive' | dm"
+                                        severity="secondary"
+                                        data-testid="users-inactive-chip" />
+                                }
+                            </span>
+                            <span class="text-xs text-slate-500">{{ user.userId }}</span>
                         </div>
-                    </td>
-                    <td data-testid="users-cell-email">{{ user.emailAddress }}</td>
-                    <td data-testid="users-cell-roles">
-                        @if ($rolesByUserId()[user.userId]; as roles) {
-                            <span>{{ roles.visible }}</span>
-                            @if (roles.more > 0) {
-                                <span class="text-slate-500 italic">
-                                    {{ 'users.roles.and-more' | dm: [roles.more.toString()] }}
-                                </span>
-                            }
+                    </div>
+                </td>
+                <td data-testid="users-cell-email">{{ user.emailAddress }}</td>
+                <td data-testid="users-cell-roles">
+                    @if ($rolesByUserId()[user.userId]; as roles) {
+                        <span>{{ roles.visible }}</span>
+                        @if (roles.more > 0) {
+                            <span class="text-slate-500 italic">
+                                {{ 'users.roles.and-more' | dm: [roles.more.toString()] }}
+                            </span>
                         }
-                    </td>
-                    <td data-testid="users-cell-access">
-                        <div class="flex flex-wrap gap-1">
-                            @if (user.admin) {
-                                <p-tag
-                                    [value]="'users.access.cms-admin' | dm"
-                                    severity="secondary"
-                                    styleClass="whitespace-nowrap"
-                                    data-testid="users-access-cms-admin-chip" />
-                            }
-                            @if (user.backendUser) {
-                                <p-tag
-                                    [value]="'users.access.backend' | dm"
-                                    severity="secondary"
-                                    styleClass="whitespace-nowrap"
-                                    data-testid="users-access-backend-chip" />
-                            }
-                            @if (user.frontendUser) {
-                                <p-tag
-                                    [value]="'users.access.frontend' | dm"
-                                    severity="secondary"
-                                    styleClass="whitespace-nowrap"
-                                    data-testid="users-access-frontend-chip" />
-                            }
-                        </div>
-                    </td>
-                    <td class="whitespace-nowrap" data-testid="users-cell-last-login">
-                        @if (user.lastLoginDate) {
-                            {{ user.lastLoginDate | date: 'MM/dd/yyyy, h:mm a' }}
+                    }
+                </td>
+                <td data-testid="users-cell-access">
+                    <div class="flex flex-wrap gap-1">
+                        @if (user.admin) {
+                            <p-tag
+                                [value]="'users.access.cms-admin' | dm"
+                                severity="secondary"
+                                styleClass="whitespace-nowrap"
+                                data-testid="users-access-cms-admin-chip" />
                         }
-                    </td>
-                    <td (click)="$event.stopPropagation()" data-testid="users-cell-actions">
-                        <!--
+                        @if (user.backendUser) {
+                            <p-tag
+                                [value]="'users.access.backend' | dm"
+                                severity="secondary"
+                                styleClass="whitespace-nowrap"
+                                data-testid="users-access-backend-chip" />
+                        }
+                        @if (user.frontendUser) {
+                            <p-tag
+                                [value]="'users.access.frontend' | dm"
+                                severity="secondary"
+                                styleClass="whitespace-nowrap"
+                                data-testid="users-access-frontend-chip" />
+                        }
+                    </div>
+                </td>
+                <td class="whitespace-nowrap" data-testid="users-cell-last-login">
+                    @if (user.lastLoginDate) {
+                        {{ user.lastLoginDate | date: 'MM/dd/yyyy, h:mm a' }}
+                    }
+                </td>
+                <td (click)="$event.stopPropagation()" data-testid="users-cell-actions">
+                    <!--
                             Kebab is always rendered because `Add to Bundle`
                             works without an enterprise license (bundles are
                             plain archives — same story in `dot-plugins`).
@@ -292,50 +291,61 @@
                             reach the trigger; without that the button would
                             only be interactable when the pointer hovers.
                         -->
-                        <p-menu
-                            #rowMenu
-                            [model]="menuItemsFor(user)"
-                            [popup]="true"
-                            appendTo="body" />
-                        <button
-                            type="button"
-                            pButton
-                            [rounded]="true"
-                            [text]="true"
-                            icon="pi pi-ellipsis-v"
-                            class="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100"
-                            [attr.aria-label]="'users.actions.more.aria' | dm"
-                            (click)="openRowMenu($event, rowMenu)"
-                            data-testid="users-row-more-btn"></button>
-                    </td>
-                </tr>
-            }
+                    <p-menu #rowMenu [model]="menuItemsFor(user)" [popup]="true" appendTo="body" />
+                    <button
+                        type="button"
+                        pButton
+                        [rounded]="true"
+                        [text]="true"
+                        icon="pi pi-ellipsis-v"
+                        class="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100"
+                        [attr.aria-label]="'users.actions.more.aria' | dm"
+                        (click)="openRowMenu($event, rowMenu)"
+                        data-testid="users-row-more-btn"></button>
+                </td>
+            </tr>
         </ng-template>
 
         <ng-template pTemplate="emptymessage">
-            <tr class="hover:bg-transparent!">
-                <td colspan="7" class="border-none p-0 text-center">
-                    <div
-                        class="mx-auto flex h-full max-w-100 flex-col items-center justify-center gap-4 p-6"
-                        data-testid="users-empty-state">
-                        <div class="flex size-20 items-center justify-center rounded-full">
-                            <span
-                                class="material-symbols-rounded text-6xl! text-surface-500"
-                                aria-hidden="true">
-                                group
-                            </span>
+            @if ($isLoading()) {
+                @for (row of $skeletonRows; track $index) {
+                    <tr
+                        data-testid="users-loading-row"
+                        class="cursor-default hover:bg-transparent!">
+                        <td><p-skeleton height="1.5rem" width="1.5rem" /></td>
+                        <td><p-skeleton height="1.5rem" width="60%" /></td>
+                        <td><p-skeleton height="1.5rem" width="50%" /></td>
+                        <td><p-skeleton height="1.5rem" width="50%" /></td>
+                        <td><p-skeleton height="1.5rem" width="40%" /></td>
+                        <td><p-skeleton height="1.5rem" width="70%" /></td>
+                        <td><p-skeleton height="1.5rem" width="1.5rem" /></td>
+                    </tr>
+                }
+            } @else {
+                <tr class="hover:bg-transparent!">
+                    <td colspan="7" class="border-none p-0 text-center">
+                        <div
+                            class="mx-auto flex h-full max-w-100 flex-col items-center justify-center gap-4 p-6"
+                            data-testid="users-empty-state">
+                            <div class="flex size-20 items-center justify-center rounded-full">
+                                <span
+                                    class="material-symbols-rounded text-6xl! text-surface-500"
+                                    aria-hidden="true">
+                                    group
+                                </span>
+                            </div>
+                            <div class="flex flex-col text-center">
+                                <h3 class="m-0 text-lg font-medium text-gray-800">
+                                    {{ 'users.empty.state.title' | dm }}
+                                </h3>
+                                <p class="m-0 text-base leading-6 text-color">
+                                    {{ 'users.empty.state.description' | dm }}
+                                </p>
+                            </div>
                         </div>
-                        <div class="flex flex-col text-center">
-                            <h3 class="m-0 text-lg font-medium text-gray-800">
-                                {{ 'users.empty.state.title' | dm }}
-                            </h3>
-                            <p class="m-0 text-base leading-6 text-color">
-                                {{ 'users.empty.state.description' | dm }}
-                            </p>
-                        </div>
-                    </div>
-                </td>
-            </tr>
+                    </td>
+                </tr>
+            }
         </ng-template>
     </p-table>
 </div>
@@ -402,3 +412,5 @@
 @if ($addToBundleAssetId(); as assetId) {
     <dot-add-to-bundle [assetIdentifier]="assetId" (cancel)="$addToBundleAssetId.set(null)" />
 }
+
+<dot-toast position="top-center" />

@@ -89,8 +89,7 @@ public class UserPaginator implements PaginatorOrdered<Map<String, Object>> {
     /**
      * Tells whether the calling user receives the full data map of every listed user, or only the
      * {@link #DIRECTORY_KEYS}. The full profile goes to CMS Administrators and to users with access to the Users
-     * portlet, the portlet that displays the account-state fields; both the legacy {@link PortletID#USERS} id and
-     * the Angular {@link PortletID#USERS_BETA} id count, so a user-manager on either portlet sees the full list.
+     * portlet ({@link PortletID#USERS}), the portlet that displays the account-state fields.
      * <p>This matches the legacy Users-portlet DWR calls, which gate on the Users portlet alone. It is, by design, a
      * lower bar than the one the single-user endpoints in {@code UserResource} ({@code findUserById}, the
      * {@code includeRoles} option) apply -- those also require the Roles portlet -- so a caller holding the Users
@@ -229,7 +228,7 @@ public class UserPaginator implements PaginatorOrdered<Map<String, Object>> {
     /**
      * Returns the Roles the given User holds <b>directly</b> -- i.e., rows in {@code users_cms_roles} -- as minimal
      * {@link SmallRoleView}s. Roles reached through the hierarchy (children of a held Role) are excluded, and so is
-     * the User's own personal Role, mirroring the legacy Users portlet Roles tab ({@code UserAjax#getUserRoles}).
+     * the User's own personal Role, as the removed legacy Users screen's Roles tab did.
      * <p>Personal Roles are recognized the way the legacy code did -- their ID-based {@code DBFQN} hangs under the
      * {@code cms_users} root Role -- rather than through {@link Role#isUser()}, whose name-based {@code FQN} check
      * would also swallow any ordinary root Role whose name happens to start with {@code "User"}.</p>

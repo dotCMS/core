@@ -6,6 +6,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
+import com.dotmarketing.util.UUIDGenerator;
 
 
 public class PushPublishingEndPointDataGen extends AbstractDataGen<PushPublishingEndPoint> {
@@ -62,7 +63,7 @@ public class PushPublishingEndPointDataGen extends AbstractDataGen<PushPublishin
         publishingEndPoint.setPort(port);
         publishingEndPoint.setEnabled(enabled);
         publishingEndPoint.setServerName(
-                new StringBuilder(serverName == null ? "ServerName_" + System.currentTimeMillis()
+                new StringBuilder(serverName == null ? "ServerName_" + UUIDGenerator.generateUuid()
                         : serverName)
         );
         publishingEndPoint.setGroupId(environment.getId());

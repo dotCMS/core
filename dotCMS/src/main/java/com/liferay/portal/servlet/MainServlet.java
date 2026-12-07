@@ -28,6 +28,7 @@ import com.dotcms.repackage.com.httpbridge.webproxy.http.TaskController;
 import com.dotcms.repackage.org.apache.struts.Globals;
 import com.dotcms.repackage.org.apache.struts.action.ActionServlet;
 import com.dotcms.repackage.org.apache.struts.tiles.TilesUtilImpl;
+import com.dotcms.security.ContentSecurityPolicyUtil;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.exception.DotRuntimeException;
@@ -44,7 +45,6 @@ import com.liferay.portal.ejb.PortletManagerUtil;
 import com.liferay.portal.ejb.UserManagerUtil;
 import com.liferay.portal.events.EventsProcessor;
 import com.liferay.portal.job.JobScheduler;
-import com.liferay.portal.model.Company;
 import com.liferay.portal.model.Portlet;
 import com.liferay.portal.model.User;
 import com.liferay.portal.struts.MultiMessageResources;
@@ -59,9 +59,7 @@ import com.liferay.portal.util.WebAppPool;
 import com.liferay.portal.util.WebKeys;
 import com.liferay.util.GetterUtil;
 import com.liferay.util.Http;
-import com.liferay.util.ParamUtil;
 import com.liferay.util.StringUtil;
-import com.liferay.util.servlet.EncryptedServletRequest;
 import com.liferay.util.servlet.UploadServletRequest;
 import org.apache.commons.beanutils.PropertyUtils;
 import org.apache.commons.beanutils.SuppressPropertiesBeanIntrospector;
@@ -106,7 +104,7 @@ public class MainServlet extends ActionServlet {
       try {
         APILocator.getPluginAPI().setPluginJarDir(new File(config.getServletContext().getRealPath("/WEB-INF/lib")));
       } catch (IOException e1) {
-        Logger.debug(InitServlet.class, "IOException: " + e1.getMessage(), e1);
+        Logger.debug(InitServlet.class, e1, () -> "IOException: " + e1.getMessage());
       }
       
       // Make sure the primary search store for the current migration phase is up before running
@@ -234,7 +232,20 @@ public class MainServlet extends ActionServlet {
     super.service(req, res);
   }
 
+  /**
+   * Serves a portal request under {@code /c}. Every response this servlet produces is back-end
+   * content, so the back-end Content-Security-Policy is written first. Site pages under a root
+   * folder named {@code c} never get here, because {@code CMSFilter} serves them before this servlet.
+   *
+   * @param req the current request
+   * @param res the current response
+   * @throws IOException      if writing the response fails
+   * @throws ServletException if the portal request processor fails
+   */
+  @Override
   public void service(HttpServletRequest req, HttpServletResponse res) throws IOException, ServletException {
+
+    ContentSecurityPolicyUtil.addBackendHeader(res);
 
     if (!PortalInstances.matches()) {
       String html = ContentUtil.get("messages/en_US/init.html");
@@ -360,13 +371,6 @@ public class MainServlet extends ActionServlet {
     if ((contentType != null) && (contentType.startsWith("multipart/form-data"))) {
 
       req = new UploadServletRequest(req);
-    } else if (ParamUtil.get(req, WebKeys.ENCRYPT, false)) {
-      try {
-        Company company = CompanyLocalManagerUtil.getCompany(companyId);
-
-        req = new EncryptedServletRequest(req, company.getKeyObj());
-      } catch (Exception e) {
-      }
     }
 
     // Current URL

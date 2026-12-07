@@ -14,7 +14,7 @@ import java.util.Set;
  * Restricts the administrative legacy Struts action directories to the portlets that own them.
  *
  * <p>{@link #RESTRICTED_DIRECTORIES} names the action directories whose screens administer the
- * instance itself — scheduled jobs, maintenance, sites, users, roles and languages — together with
+ * instance itself — scheduled jobs, maintenance, sites and user filters — together with
  * the portlets that may reach them. CMS administrators may reach all of them.</p>
  *
  * <p>Anything not named here is left as it was. That is deliberate: the legacy screens link to each
@@ -27,16 +27,6 @@ import java.util.Set;
 public final class StrutsPathAccess {
 
     /**
-     * Beta-period ids of the Users and Roles portlets. {@code portlet.xml} declares {@code
-     * users-beta} and {@code roles-beta} alongside the shipped {@code users} and {@code roles},
-     * and a user may hold only the beta one; the legacy screens below are the same screens either
-     * way. {@link PortletID} has no constant for them yet, so they are named here as literals.
-     * Remove when the beta portlets are promoted and their ids disappear from {@code portlet.xml}.
-     */
-    private static final String USERS_BETA = "users-beta";
-    private static final String ROLES_BETA = "roles-beta";
-
-    /**
      * Administrative action directories and the portlets allowed to reach them. Keys have no
      * leading slash and carry no action name, for example {@code ext/scheduler}.
      */
@@ -44,12 +34,7 @@ public final class StrutsPathAccess {
             "ext/scheduler", Set.of(PortletID.JOBS.toString()),
             "ext/cmsmaintenance", Set.of(PortletID.MAINTENANCE.toString()),
             "ext/hostadmin", Set.of(PortletID.SITES.toString()),
-            "ext/useradmin", Set.of(PortletID.USERS.toString(), USERS_BETA),
-            "ext/userfilter", Set.of(PortletID.USERS.toString(), USERS_BETA),
-            "ext/roleadmin", Set.of(PortletID.USERS.toString(), USERS_BETA,
-                    PortletID.ROLES.toString(), ROLES_BETA),
-            "ext/languages_manager", Set.of(PortletID.LANGUAGES.toString(),
-                    PortletID.LOCALES.toString()));
+            "ext/userfilter", Set.of(PortletID.USERS.toString()));
 
     private StrutsPathAccess() {
         throw new AssertionError("StrutsPathAccess is a utility class");

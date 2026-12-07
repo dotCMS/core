@@ -27,6 +27,27 @@ export interface DotWorkflowActionParams {
 export type DotContentletState = 'new' | 'existing' | 'reset' | 'copy';
 
 /**
+ * What the workflow area of the sidebar Actions tab shows (#38648). The store resolves it in
+ * this order, first match wins:
+ *
+ * - `loading`: the editor or the content's lock permission is still loading (a skeleton).
+ * - `ok`: a current scheme with actions (the workflow action buttons).
+ * - `none`: read-only content, a historical version, or no content type (nothing).
+ * - `assign-denied`: the type has no scheme and assigning one came back 403.
+ * - `assign`: the type has no scheme; the user can assign some.
+ * - `select`: no current scheme and two or more usable ones; the user picks one.
+ * - `no-actions`: schemes are assigned but none offers an action in this state.
+ */
+export type WorkflowSelectionState =
+    | 'loading'
+    | 'ok'
+    | 'none'
+    | 'assign-denied'
+    | 'assign'
+    | 'select'
+    | 'no-actions';
+
+/**
  * Type for the view state of the activity sidebar.
  *
  * @export

@@ -154,7 +154,7 @@ public class SAMLHelper {
                         (String) session.getAttribute(SamlWebInterceptor.ORIGINAL_REQUEST):
                         request.getRequestURI();
 
-                Logger.debug(this,"SAML, uri: " + uri);
+                Logger.debug(this,() -> "SAML, uri: " + uri);
 
                 session.removeAttribute(SamlWebInterceptor.ORIGINAL_REQUEST);
 
@@ -173,7 +173,7 @@ public class SAMLHelper {
 
                     // “$TIMEDATE: SAML login success for $host (frontend|backend) from $REQUEST_ADDR for user $username”
                     SecurityLogger.logInfo(SecurityLogger.class, this.getClass() + " - " + log);
-                    Logger.info(this, log);
+                    Logger.debug(this, () -> log);
                 } catch (Exception e) {
 
                     Logger.error(this, e.getMessage(), e);
@@ -457,19 +457,28 @@ public class SAMLHelper {
             }
         } else {
 
-            Logger.info(this, ()->"The build roles strategy is 'none'. No user roles were added/changed.");
+            Logger.debug(this, ()->"The build roles strategy is 'none'. No user roles were added/changed.");
         }
     }
 
+    /**
+     * Assigns the roles a SAML sign-in grants, after {@link #addRoles} has cleared the user's roles (unless the
+     * strategy is {@code staticadd}). The user gets the IdP roles (strategies {@code all} and {@code idp}), the
+     * back-end and front-end roles when {@code enableBackend} / {@code enableFrontend} are on, and the existing
+     * roles listed in {@code role.extra} (every strategy except {@code idp}). No role is created here, and no
+     * role is assigned unless one of these settings names it.
+     *
+     * @param user                          the signed-in user
+     * @param attributesBean                attributes from the assertion, including the IdP roles
+     * @param identityProviderConfiguration the SAML configuration of the site
+     * @param buildRolesStrategy            the {@code build.roles} strategy in use
+     * @throws DotDataException if a role cannot be loaded or assigned
+     */
     private void handleRoles(final User user, final Attributes attributesBean,
                              final IdentityProviderConfiguration identityProviderConfiguration,
                              final String buildRolesStrategy) throws DotDataException {
 
         this.addRolesFromIDP(user, attributesBean, identityProviderConfiguration, buildRolesStrategy);
-
-        // Add SAML User role
-        UserHelper.getInstance().addRole(user, DotSamlConstants.DOTCMS_SAML_USER_ROLE, true, true);
-        Logger.debug(this, ()->"Default SAML User role has been assigned");
 
         // System access roles based on enableBackend/enableFrontend config flags.
         // addRole dedupes against DOTCMS_SAML_OPTIONAL_USER_ROLE entries.
@@ -482,7 +491,7 @@ public class SAMLHelper {
             UserHelper.getInstance().addRole(user, Role.DOTCMS_FRONT_END_USER, false, false);
         }
 
-        // the only strategy that does not include the saml user role is the "idp"
+        // role.extra applies to every strategy except "idp", which takes its roles from the IdP alone
         if (!DotSamlConstants.DOTCMS_SAML_BUILD_ROLES_IDP_VALUE.equalsIgnoreCase(buildRolesStrategy)) {
             // Add DOTCMS_SAML_OPTIONAL_USER_ROLE
             if (this.getSamlConfigurationService().getConfigAsString(identityProviderConfiguration,
@@ -493,15 +502,18 @@ public class SAMLHelper {
 
                 for (final String roleExtra : rolesExtra){
 
-                    UserHelper.getInstance().addRole(user, roleExtra, false, false);
-                    Logger.debug(this, () -> "Optional user role: " +
-                            this.getSamlConfigurationService().getConfigAsString(identityProviderConfiguration,
-                                    SamlName.DOTCMS_SAML_OPTIONAL_USER_ROLE) + " has been assigned");
+                    // "SAML User, Other" lists "Other", not " Other"
+                    final String roleKey = roleExtra.trim();
+                    if (roleKey.isEmpty()) {
+                        continue;
+                    }
+                    UserHelper.getInstance().addRole(user, roleKey, false, false);
+                    Logger.debug(this, () -> "Optional user role: " + roleKey + " has been processed");
                 }
             }
         } else {
 
-            Logger.info(this, "The build roles strategy is 'idp'. No saml_user_role has been added");
+            Logger.debug(this, "The build roles strategy is 'idp'. The role.extra roles have not been added");
         }
     }
 
@@ -588,7 +600,7 @@ public class SAMLHelper {
             return;
         }
 
-        Logger.info(this, "Roles have been ignore by the build roles strategy: " + buildRolesStrategy
+        Logger.debug(this, () -> "Roles have been ignore by the build roles strategy: " + buildRolesStrategy
                 + ", or roles have been not set from the IdP");
     }
 

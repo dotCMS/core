@@ -1,7 +1,6 @@
 package com.dotmarketing.common.reindex;
 
 import com.dotcms.contenttype.model.type.ContentType;
-import java.math.BigDecimal;
 import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,15 +13,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import org.apache.commons.lang.StringUtils;
 import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.business.WrapInTransaction;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.db.Params;
 import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.util.Config;
@@ -58,6 +60,18 @@ public class ReindexQueueFactory {
             "RETRY_FAILED_INDEX_TIMES", 5);
 
     private static final ConcurrentLinkedQueue<ReindexEntry> queue = new ConcurrentLinkedQueue<>();
+
+    /**
+     * Rows that failed at least once: every priority except the four fresh band values (0, 100,
+     * 200, 300). Parked rows (at or above {@code ERROR}) are included. Written as ranges, not as
+     * {@code MOD(priority, 100) <> 0}, so PostgreSQL can use the index on {@code priority}: the
+     * Maintenance screen polls the count every few seconds while a full reindex holds millions of
+     * rows. Holds while {@code RETRY_FAILED_INDEX_TIMES} is below 100 (#37270).
+     */
+    private static final String FAILED_PREDICATE = "((priority > 0 AND priority < 100)"
+            + " OR (priority > 100 AND priority < 200)"
+            + " OR (priority > 200 AND priority < 300)"
+            + " OR priority > 300)";
 
     public ConcurrentLinkedQueue<ReindexEntry> getLocalQueue() {
         return queue;
@@ -104,9 +118,7 @@ public class ReindexQueueFactory {
         } catch (Exception e) {
             throw new DotDataException(e.getMessage(), e);
         }
-        if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
-            ReindexThread.unpause();
-        }
+        unpauseReindexingServers();
     }
 
     protected void addStructureReindexEntries(final ContentType contentType)
@@ -126,9 +138,7 @@ public class ReindexQueueFactory {
         } catch (Exception ex) {
             Logger.fatal(this, "Error  unlocking the reindex journal table" + ex);
         }
-        if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
-            ReindexThread.unpause();
-        }
+        unpauseReindexingServers();
     }
 
     protected boolean areRecordsLeftToIndex() throws DotDataException {
@@ -170,11 +180,7 @@ public class ReindexQueueFactory {
      */
     protected boolean hasReindexRecords() throws DotDataException {
         DotConnect dc = new DotConnect();
-        String sql = DbConnectionFactory.isMsSql()
-                ? "SELECT TOP 1 id from dist_reindex_journal where priority >= ? and  priority < ?"
-                : DbConnectionFactory.isOracle() ?
-                        "select 1 from dist_reindex_journal where priority >= ? and  priority < ? and rownum=1"
-                        : "select 1 from dist_reindex_journal where priority >= ? and  priority < ? limit 1";
+        String sql = "select 1 from dist_reindex_journal where priority >= ? and  priority < ? limit 1";
         dc.setSQL(sql);
 
         dc.addParam(Priority.REINDEX.dbValue());
@@ -182,6 +188,13 @@ public class ReindexQueueFactory {
         return !dc.loadResults().isEmpty();
     }
 
+    /**
+     * Deletes every row above the REINDEX band, without logging: used where every content is
+     * requeued right after (full reindex start, boot without indices). See
+     * {@link #clearParkedRecords()} for the operator's clear (#37270).
+     *
+     * @throws DotDataException if the journal cannot be updated
+     */
     protected void deleteFailedRecords() throws DotDataException {
         DotConnect dc = new DotConnect();
         dc.setSQL("DELETE From dist_reindex_journal where priority > ?");
@@ -190,19 +203,47 @@ public class ReindexQueueFactory {
     }
 
 
+    /**
+     * Counts the rows that failed at least once, parked or still being retried. Describes the same
+     * rows as {@link #getFailedReindexRecords()} (#37270).
+     *
+     * @return the number of failed rows
+     * @throws DotDataException if the journal cannot be read
+     */
     protected long failedRecordCount() throws DotDataException {
-        DotConnect dc = new DotConnect();
-        return dc.setSQL("SELECT count(*) as count from dist_reindex_journal where priority >= ? ")
-                .addParam(Priority.ERROR.dbValue()).getInt("count");
+        return new DotConnect()
+                .setSQL("SELECT count(*) as count FROM dist_reindex_journal WHERE "
+                        + FAILED_PREDICATE)
+                .getInt("count");
+    }
+
+    /**
+     * Counts the rows that gave up: their retries ran out and the reindex queue no longer reads
+     * them. This is what a reindex skipped, as opposed to rows that are still being retried.
+     *
+     * @return the number of parked rows
+     * @throws DotDataException if the journal cannot be read
+     */
+    protected long parkedRecordCount() throws DotDataException {
+        return new DotConnect()
+                .setSQL("SELECT count(*) as count FROM dist_reindex_journal WHERE priority >= ?")
+                .addParam(Priority.ERROR.dbValue())
+                .getInt("count");
     }
 
 
+    /**
+     * Lists the rows that failed at least once, parked or still being retried, whatever band they
+     * were queued at. Describes the same rows as {@link #failedRecordCount()} (#37270).
+     *
+     * @return the failed rows, with their last failure reason
+     * @throws DotDataException if the journal cannot be read
+     */
     @CloseDBIfOpened
     protected List<ReindexEntry> getFailedReindexRecords() throws DotDataException {
         final DotConnect dc = new DotConnect();
-        dc.setSQL(
-                "SELECT id, ident_to_index, priority, dist_action, index_val, time_entered FROM dist_reindex_journal WHERE priority > ?");
-        dc.addParam(ReindexQueueFactory.Priority.REINDEX.dbValue());
+        dc.setSQL("SELECT id, ident_to_index, priority, dist_action, index_val, time_entered"
+                + " FROM dist_reindex_journal WHERE " + FAILED_PREDICATE);
         final List<Map<String, Object>> failedRecords = dc.loadObjectResults();
         final List<ReindexEntry> failed = new ArrayList<>();
         long identifier;
@@ -212,15 +253,10 @@ public class ReindexQueueFactory {
                     map.get("index_val"))
                     : StringUtils.EMPTY;
 
-            if (DbConnectionFactory.isOracle()) {
-                BigDecimal rowVal = (BigDecimal) map.get("id");
-                identifier = Long.valueOf(rowVal.toPlainString());
-                rowVal = (BigDecimal) map.get("priority");
-                priority = Integer.valueOf(rowVal.toPlainString());
-            } else {
-                identifier = (Long) map.get("id");
-                priority = Integer.parseInt(map.get("priority").toString());
-            }
+
+            identifier = (Long) map.get("id");
+            priority = Integer.parseInt(map.get("priority").toString());
+
 
             final ReindexEntry ridx = ReindexEntry.builder()
                     .id(identifier)
@@ -291,6 +327,78 @@ public class ReindexQueueFactory {
     }
 
 
+    /**
+     * Tells whether another journal row for the same identifier is already parked as failed. A
+     * single save can queue more than one row for an identifier; each row is parked on its own.
+     *
+     * @param identifier the content identifier
+     * @param exceptId   the row to leave out, usually the one being parked
+     * @return {@code true} when another row of the identifier is already parked
+     * @throws DotDataException if the journal cannot be read
+     */
+    protected boolean hasOtherParkedEntry(final String identifier, final long exceptId)
+            throws DotDataException {
+        return !new DotConnect()
+                .setSQL("SELECT 1 FROM dist_reindex_journal WHERE ident_to_index = ?"
+                        + " AND priority >= ? AND id <> ? LIMIT 1")
+                .addParam(identifier)
+                .addParam(Priority.ERROR.dbValue())
+                .addParam(exceptId)
+                .loadObjectResults().isEmpty();
+    }
+
+    /**
+     * Deletes the parked rows, the ones whose retries ran out, and returns their identifiers so the
+     * caller can record what was dropped (#37270). Rows still being retried are kept. A single
+     * {@code DELETE … RETURNING} makes the returned set exactly the deleted set: a row that parks
+     * between a separate read and the delete would otherwise be dropped without a trace.
+     *
+     * <p>Not used when a full reindex starts or the server boots without indices: those requeue
+     * every content right after and keep the wider {@link #deleteFailedRecords()}.</p>
+     *
+     * @return the identifiers of the deleted rows, one per row
+     * @throws DotDataException if the journal cannot be updated
+     */
+    protected List<String> clearParkedRecords() throws DotDataException {
+        return new DotConnect()
+                .setSQL("DELETE FROM dist_reindex_journal WHERE priority >= ?"
+                        + " RETURNING ident_to_index")
+                .addParam(Priority.ERROR.dbValue())
+                .loadObjectResults().stream()
+                .map(row -> (String) row.get("ident_to_index"))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Sends every parked row back to the queue (#37270). Each row returns to the band it was
+     * queued at, with a fresh retry budget: the parked value minus {@code ERROR}, rounded down to
+     * the hundred (705 → 300, 505 → 100). It keeps its row id, so a newer row for the same
+     * identifier still supersedes it. A parked reindex row whose content no longer exists comes
+     * back as a delete, so its stale document leaves the index instead of the row being dropped
+     * when the content cannot be loaded. The server is cleared and the row is stamped now:
+     * left with an old timestamp, the stale-row requeue would take it for a stuck one as soon as
+     * it is picked up. Must run inside a transaction so both statements apply together.
+     *
+     * @return how many rows were requeued, and how many of them as deletes
+     * @throws DotDataException if the journal cannot be updated
+     */
+    protected ParkedRecordsRetry retryParkedRecords() throws DotDataException {
+        final int asDelete = new DotConnect().executeUpdate(
+                "UPDATE dist_reindex_journal SET dist_action = ?"
+                        + " WHERE priority >= ? AND dist_action = ?"
+                        + " AND NOT EXISTS (SELECT 1 FROM contentlet_version_info cvi"
+                        + " WHERE cvi.identifier = dist_reindex_journal.ident_to_index)",
+                ReindexAction.DELETE.ordinal(), Priority.ERROR.dbValue(),
+                ReindexAction.REINDEX.ordinal());
+        final int requeued = new DotConnect().executeUpdate(
+                "UPDATE dist_reindex_journal SET priority = ((priority - ?) / 100) * 100,"
+                        + " serverid = NULL, time_entered = ? WHERE priority >= ?",
+                Priority.ERROR.dbValue(), DbConnectionFactory.now(), Priority.ERROR.dbValue());
+        resetLastIdReindexed();
+        unpauseReindexingServers();
+        return new ParkedRecordsRetry(requeued, asDelete);
+    }
+
     protected void markAsFailed(ReindexEntry idx, String cause) throws DotDataException {
         final int newPriority =
                 (idx.errorCount() >= REINDEX_MAX_FAILURE_ATTEMPTS) ? Priority.ERROR.dbValue()
@@ -303,9 +411,7 @@ public class ReindexQueueFactory {
         dc.addParam(cause);
         dc.addParam(idx.getId());
         dc.loadResult();
-        if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
-            ReindexThread.unpause();
-        }
+        unpauseReindexingServers();
     }
 
 
@@ -364,19 +470,19 @@ public class ReindexQueueFactory {
             return;
         }
         int myIndex = reindexingServers.indexOf(APILocator.getServerAPI().readServerId());
+        if (myIndex < 0) {
+            resetLastIdReindexed();
+            // Full reindexes keep the outer loop running even when this node owns no work.
+            LockSupport.parkNanos(Duration.ofSeconds(1).toNanos());
+            return;
+        }
         final int priorityLevel = Priority.ERROR.dbValue();
         DotConnect db = new DotConnect();
 
-        if (DbConnectionFactory.isOracle()) {
-            db.setSQL("select * from (select * from dist_reindex_journal where MOD(id, ?) = ?"
-                    + " and priority <= ? and id > ? ORDER BY priority ASC) where ROWNUM <= 2000");
-        } else if (DbConnectionFactory.isMsSql()) {
-            db.setSQL("select TOP 2000 * from dist_reindex_journal where id % ? = ?"
-                    + " and priority <= ? and id > ? ORDER BY priority ASC");
-        } else {
-            db.setSQL("select * from dist_reindex_journal where MOD(id, ?) = ?"
-                    + " and priority <= ? and id > ? ORDER BY priority ASC LIMIT 2000");
-        }
+
+        db.setSQL("select * from dist_reindex_journal where MOD(id, ?) = ?"
+                + " and priority <= ? and id > ? ORDER BY priority ASC LIMIT 2000");
+
 
         db.addParam(reindexingServers.size());
         db.addParam(myIndex);
@@ -556,10 +662,17 @@ public class ReindexQueueFactory {
         return Long.parseLong(c);
     }
 
+    /**
+     * Queues every contentlet under the folder's path for reindexing at NORMAL priority, stamped
+     * with the current time.
+     *
+     * @param folder the folder whose content is reindexed
+     * @throws DotDataException if the journal rows cannot be written
+     */
     protected void refreshContentUnderFolder(Folder folder) throws DotDataException {
         final String sql =
-                " INSERT INTO dist_reindex_journal(inode_to_index,ident_to_index,priority,dist_action) "
-                        + " SELECT distinct identifier.id, identifier.id, ?, ? "
+                " INSERT INTO dist_reindex_journal(inode_to_index,ident_to_index,priority,dist_action,time_entered) "
+                        + " SELECT distinct identifier.id, identifier.id, ?, ?, " + timestampSQL()
                         + " FROM contentlet join identifier ON contentlet.identifier=identifier.id "
                         + " WHERE identifier.host_inode=? AND identifier.parent_path LIKE ? ";
         DotConnect dc = new DotConnect();
@@ -570,16 +683,22 @@ public class ReindexQueueFactory {
         String folderPath = APILocator.getIdentifierAPI().find(folder.getIdentifier()).getPath();
         dc.addParam(folderPath + "%");
         dc.loadResult();
-        if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
-            ReindexThread.unpause();
-        }
+        unpauseReindexingServers();
     }
 
+    /**
+     * Queues every contentlet on the site whose parent path starts with the given path for
+     * reindexing at NORMAL priority, stamped with the current time.
+     *
+     * @param hostId the site identifier
+     * @param folderPath the folder path prefix
+     * @throws DotDataException if the journal rows cannot be written
+     */
     protected void refreshContentUnderFolderPath(String hostId, String folderPath)
             throws DotDataException {
         final String sql =
-                " INSERT INTO dist_reindex_journal(inode_to_index,ident_to_index,priority,dist_action) "
-                        + " SELECT distinct identifier.id, identifier.id, ?, ? "
+                " INSERT INTO dist_reindex_journal(inode_to_index,ident_to_index,priority,dist_action,time_entered) "
+                        + " SELECT distinct identifier.id, identifier.id, ?, ?, " + timestampSQL()
                         + " FROM contentlet join identifier ON contentlet.identifier=identifier.id "
                         + " WHERE identifier.host_inode=? AND identifier.parent_path LIKE ? ";
         DotConnect dc = new DotConnect();
@@ -589,9 +708,7 @@ public class ReindexQueueFactory {
         dc.addParam(hostId);
         dc.addParam(folderPath + "%");
         dc.loadResult();
-        if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
-            ReindexThread.unpause();
-        }
+        unpauseReindexingServers();
     }
 
     protected void addIdentifierReindex(final String identifier, final int priority)
@@ -636,9 +753,7 @@ public class ReindexQueueFactory {
                     .addParam(ReindexAction.REINDEX.ordinal()).addParam(date).loadResult();
 
         }
-        if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
-            ReindexThread.unpause();
-        }
+        unpauseReindexingServers();
 
         return identifiers.size();
     }
@@ -659,16 +774,21 @@ public class ReindexQueueFactory {
 
         }
 
-        if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
-            ReindexThread.unpause();
-        }
+        unpauseReindexingServers();
         return identifiers.size();
     }
 
+    /**
+     * Queues every contentlet on the site, and every asset whose permissions come from the site,
+     * for reindexing at STRUCTURE priority, stamped with the current time.
+     *
+     * @param host the site whose content is reindexed
+     * @throws DotDataException if the journal rows cannot be written
+     */
     protected void refreshContentUnderHost(final Host host) throws DotDataException {
         String sql =
-                " INSERT INTO dist_reindex_journal(inode_to_index,ident_to_index,priority,dist_action) "
-                        + " SELECT id, id, ?, ? "
+                " INSERT INTO dist_reindex_journal(inode_to_index,ident_to_index,priority,dist_action,time_entered) "
+                        + " SELECT id, id, ?, ?, " + timestampSQL()
                         + " FROM identifier "
                         + " WHERE asset_type='contentlet' and identifier.host_inode=?";
         final DotConnect dc = new DotConnect();
@@ -679,17 +799,15 @@ public class ReindexQueueFactory {
         dc.loadResult();
 
         // https://github.com/dotCMS/dotCMS/issues/2229
-        sql = " INSERT INTO dist_reindex_journal(inode_to_index,ident_to_index,priority,dist_action) "
-                + " SELECT asset_id, asset_id, ?, ? "
+        sql = " INSERT INTO dist_reindex_journal(inode_to_index,ident_to_index,priority,dist_action,time_entered) "
+                + " SELECT asset_id, asset_id, ?, ?, " + timestampSQL()
                 + " FROM permission_reference " + " WHERE reference_id=?";
         dc.setSQL(sql);
         dc.addParam(Priority.STRUCTURE.dbValue());
         dc.addParam(ReindexAction.REINDEX.ordinal());
         dc.addParam(host.getIdentifier());
         dc.loadResult();
-        if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
-            ReindexThread.unpause();
-        }
+        unpauseReindexingServers();
     }
 
     static long lastTimeIRequedRecords = 0;
@@ -716,7 +834,14 @@ public class ReindexQueueFactory {
                 .addParam(olderThan).addParam(Priority.ERROR.dbValue());
 
         dc.loadResult();
+        unpauseReindexingServers();
+    }
+
+    private void unpauseReindexingServers() {
         if (!Config.getBooleanProperty("ALLOW_MANUAL_REINDEX_UNPAUSE", false)) {
+            // Local unpause is a no-op while RUNNING, but selected peers may still be paused.
+            HibernateUtil.addCommitListener("wakeReindexingServers",
+                    () -> CacheLocator.getSystemCache().remove("REINDEX_THREAD_PAUSED"));
             ReindexThread.unpause();
         }
     }

@@ -153,7 +153,7 @@ public class ClusterLogCollector {
                 final byte[] body = entry.getValue().join();
                 if (body != null) {
                     peerLogs.put(label, body);
-                    Logger.info(this, "Received log from " + label
+                    Logger.debug(this, () -> "Received log from " + label
                             + " (" + body.length + " bytes)");
                 } else {
                     final String msg = "Server " + label + " — no successful response";
@@ -204,7 +204,7 @@ public class ClusterLogCollector {
                                                 final int readTimeout,
                                                 final Server peer) {
 
-        Logger.info(this, "Requesting log from peer server " + peer.serverId + ": " + url);
+        Logger.debug(this, () -> "Requesting log from peer server " + peer.serverId + ": " + url);
 
         final HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))

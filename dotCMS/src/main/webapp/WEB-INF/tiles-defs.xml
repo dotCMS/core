@@ -579,47 +579,6 @@
 
 
 
-	<!-- HTMLPage -->
-	<definition name="portlet.ext.htmlpages.view" extends="portal">
-		<put name="content" value="/portlet/ext/htmlpages/view.jsp" />
-	</definition>
-	<definition name="portlet.ext.htmlpages" extends="portal">
-		<put name="portlet_sub_nav"
-			value="/portlet/ext/htmlpages/sub_nav.jsp" />
-	</definition>
-	<definition name="portlet.ext.htmlpages.view_htmlpages"
-		extends="portlet.ext.htmlpages">
-		<put name="content"
-			value="/portlet/ext/htmlpages/view_htmlpages.jsp" />
-	</definition>
-	<definition name="portlet.ext.htmlpages.edit_htmlpage"
-		extends="portlet.ext.htmlpages">
-		<put name="content"
-			value="/portlet/ext/htmlpages/edit_htmlpages.jsp" />
-	</definition>
-	<definition name="portlet.ext.htmlpages.preview_htmlpage"
-		extends="portlet.ext.htmlpages">
-		<put name="content"
-			value="/portlet/ext/htmlpages/preview_htmlpage.jsp" />
-	</definition>
-	<definition name="portlet.ext.htmlpages.publish_htmlpages"
-		extends="portlet.ext.htmlpages">
-		<put name="content"
-			value="/portlet/ext/htmlpages/publish_htmlpages.jsp" />
-	</definition>
-	<definition name="portlet.ext.htmlpages.extranet.send_to_friend"
-		extends="portlet.ext.htmlpages">
-		<put name="content"
-			value="/portlet/ext/htmlpages/send_to_friend.jsp" />
-	</definition>
-	<definition
-		name="portlet.ext.htmlpages.extranet.send_to_friend_thanks"
-		extends="portlet.ext.htmlpages">
-		<put name="content"
-			value="/portlet/ext/htmlpages/send_to_friend_thanks.jsp" />
-	</definition>
-	<!-- HTMLPage -->
-
 	<!-- VirtualLink -->
 	<definition name="portlet.ext.virtuallinks.view" extends="portal">
 		<put name="content" value="/portlet/ext/virtuallinks/view.jsp" />
@@ -648,40 +607,6 @@
 
 
 
-	<!-- languages manager -->
-
-
-	<definition name="portlet.ext.languages_manager.view"
-		extends="portal">
-		<put name="content"
-			value="/portlet/ext/languagesmanager/view.jsp" />
-	</definition>
-
-	<definition name="portlet.ext.languages_manager" extends="portal">
-		<put name="portlet_sub_nav"
-			value="/portlet/ext/languagesmanager/sub_nav.jsp" />
-	</definition>
-
-	<definition name="portlet.ext.languages_manager.view_languages"
-		extends="portlet.ext.languages_manager">
-		<put name="content"
-			value="/portlet/ext/languagesmanager/view_languages.jsp" />
-	</definition>
-
-
-	<definition name="portlet.ext.languages_manager.edit_language_keys"
-		extends="portlet.ext.languages_manager">
-		<put name="content"
-			value="/portlet/ext/languagesmanager/edit_language_keys.jsp" />
-	</definition>
-
-	<definition name="portlet.ext.languages_manager.edit_language"
-		extends="portlet.ext.languages_manager">
-		<put name="content"
-			value="/portlet/ext/languagesmanager/edit_language.jsp" />
-	</definition>
-
-	<!-- languages manager-->
 
 
 
@@ -803,42 +728,6 @@
 
 	<!-- /MailingList -->
 
-
-	<!-- Director -->
-	<definition name="portlet.ext.director" extends="portal">
-		<put name="portlet_sub_nav"
-			value="/portlet/ext/director/sub_nav.jsp" />
-	</definition>
-	<definition name="portlet.ext.director.unlock_contentlet"
-		extends="portlet.ext.director">
-		<put name="content"
-			value="/portlet/ext/director/unlock_contentlet.jsp" />
-	</definition>
-	<definition name="portlet.ext.director.unlock_htmlpage"
-		extends="portlet.ext.director">
-		<put name="content"
-			value="/portlet/ext/director/unlock_htmlpage.jsp" />
-	</definition>
-	<definition name="portlet.ext.director.unlock_template"
-		extends="portlet.ext.director">
-		<put name="content"
-			value="/portlet/ext/director/unlock_template.jsp" />
-	</definition>
-	<definition name="portlet.ext.director.unlock_link"
-		extends="portlet.ext.director">
-		<put name="content"
-			value="/portlet/ext/director/unlock_link.jsp" />
-	</definition>
-	<definition name="portlet.ext.director.unlock_popup_link"
-		extends="portlet.ext.director">
-		<put name="content"
-			value="/portlet/ext/director/unlock_link.jsp" />
-	</definition>
-	<definition name="portlet.ext.director.unlock_file"
-		extends="portlet.ext.director">
-		<put name="content"
-			value="/portlet/ext/director/unlock_file.jsp" />
-	</definition>
 
 	<!-- Link -->
 	<definition name="portlet.ext.links.view" extends="portal">
@@ -1090,24 +979,6 @@
 	</definition>
 
 	<!-- End User Manager Manager -->
-
-	<!-- User Admin  -->
-
-	<definition name="portlet.ext.useradmin.view_users" extends="portal">
-		<put name="portlet_sub_nav" value="/portlet/ext/useradmin/sub_nav.jsp" />
-		<put name="content" value="/portlet/ext/useradmin/view_users.jsp" />
-	</definition>
-
-	<!-- END User Admin -->
-
-	<!-- User Admin  -->
-
-	<definition name="portlet.ext.roleadmin.view_roles" extends="portal">
-		<put name="portlet_sub_nav" value="/portlet/ext/roleadmin/sub_nav.jsp" />
-		<put name="content" value="/portlet/ext/roleadmin/view_roles.jsp" />
-	</definition>
-
-	<!-- END User Admin -->
 
 	<!-- Begin User Filter Manager -->
 	<definition name="portlet.ext.userfilter" extends="portal">

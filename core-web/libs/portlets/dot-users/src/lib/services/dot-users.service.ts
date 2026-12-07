@@ -95,13 +95,18 @@ export interface DotUserDetail extends DotUserListItem {
  *   with Access-toggle deltas applied, so membership is preserved on
  *   every save — omitting `roles` (the alternative "don't touch" mode)
  *   is not used by this UI.
+ * - `active` and `male` follow the "absent means do not touch" rule:
+ *   the backend leaves the stored status/gender alone when the field is
+ *   missing. On an edit we only send `active` when the user actually
+ *   moved the toggle, so an otherwise unrelated save cannot reinstate a
+ *   user another administrator deactivated while the dialog was open.
  */
 export interface DotUserFormPayload {
     userId?: string;
     firstName: string;
     lastName: string;
     email: string;
-    active: boolean;
+    active?: boolean;
     password?: string;
     middleName?: string;
     nickName?: string;
@@ -204,9 +209,16 @@ export interface DotUsersPaginatedParams {
      * System role key to constrain the result set to users who hold that role
      * (e.g. `DOTCMS_BACK_END_USER`, `DOTCMS_FRONT_END_USER`). The backend
      * accepts it repeatably or as a comma-separated list; the FE currently
-     * uses a single value from the "Filter by" chip.
+     * uses a single value from the "Role" chip.
      */
     roleKey?: string;
+    /**
+     * Account status to constrain the result set to: `active` users can
+     * sign in, `inactive` users were deactivated. Omit for both. The
+     * backend accepts it from CMS Administrators and users with the Users
+     * portlet (403 otherwise).
+     */
+    status?: 'active' | 'inactive';
     /**
      * Ask the backend to inline each row's directly assigned roles as
      * `roles: DotUserListRole[]` (#37236). Additive — omitting the flag
@@ -237,6 +249,7 @@ export class DotUsersService {
             ['includeanonymous', params.includeAnonymous ? 'true' : undefined],
             ['includedefault', params.includeDefault ? 'true' : undefined],
             ['roleKey', params.roleKey],
+            ['status', params.status],
             ['includeRoles', params.includeRoles ? 'true' : undefined]
         ];
 

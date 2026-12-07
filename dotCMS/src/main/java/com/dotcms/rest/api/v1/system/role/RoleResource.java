@@ -8,6 +8,7 @@ import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.annotation.SwaggerCompliant;
 import com.dotcms.rest.exception.BadRequestException;
+import com.dotcms.rest.exception.ConflictException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
 import com.dotcms.util.PaginationUtil;
@@ -17,6 +18,8 @@ import com.dotcms.util.pagination.UserPaginator;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.ApiProvider;
 import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.DuplicateRoleException;
+import com.dotmarketing.business.DuplicateRoleKeyException;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.PermissionAPI;
@@ -103,6 +106,10 @@ import static com.dotcms.util.CollectionsUtils.list;
 public class RoleResource implements Serializable {
 
 	private static final String ROLE_ID_SEPARATOR = ",";
+
+	private static final String PERMISSIONABLE_DESCRIPTION = "Id of an asset whose permissions the "
+			+ "caller is editing. A caller without the Roles or Users portlet may read roles when "
+			+ "they hold EDIT_PERMISSIONS on this asset";
 
 	private final WebResource webResource;
 	private final RoleAPI roleAPI;
@@ -273,7 +280,8 @@ public class RoleResource implements Serializable {
 
 	/**
 	 * Add a new role
-	 * Only admins can add roles.
+	 * Only admins can add roles. A key that is already taken, or a name already used under
+	 * the same parent, is answered with a 409 carrying the same message as an update.
 	 */
 	@Operation(
 		operationId = "createRole",
@@ -291,8 +299,11 @@ public class RoleResource implements Serializable {
 		@ApiResponse(responseCode = "401", 
 					description = "Unauthorized - authentication required",
 					content = @Content(mediaType = "application/json")),
-		@ApiResponse(responseCode = "403", 
+		@ApiResponse(responseCode = "403",
 					description = "Forbidden - admin permissions required",
+					content = @Content(mediaType = "application/json")),
+		@ApiResponse(responseCode = "409",
+					description = "Conflict - duplicate role key, or duplicate role name under the same parent",
 					content = @Content(mediaType = "application/json"))
 	})
 	@POST
@@ -340,6 +351,16 @@ public class RoleResource implements Serializable {
 					Try.of(()->LanguageUtil.get(user,"Role-Save-Name-Failed")).getOrElse("Role Name not valid"),
 					"Role-Save-Name-Failed", e);
 
+		} catch (final DuplicateRoleKeyException e) {
+			ActivityLogger.logInfo(getClass(), "Error Adding Role. Duplicate Key", "Date: " + date + ";  "+ "User:" + user.getUserId());
+			AdminLogger.log(getClass(), "Error Adding Role. Duplicate Key", "Date: " + date + ";  "+ "User:" + user.getUserId());
+			throw new ConflictException(
+					"A role with key '" + roleForm.getRoleKey() + "' already exists", e);
+		} catch (final DuplicateRoleException e) {
+			ActivityLogger.logInfo(getClass(), "Error Adding Role. Duplicate Name", "Date: " + date + ";  "+ "User:" + user.getUserId());
+			AdminLogger.log(getClass(), "Error Adding Role. Duplicate Name", "Date: " + date + ";  "+ "User:" + user.getUserId());
+			throw new ConflictException(
+					"A role named '" + roleForm.getRoleName() + "' already exists under the same parent", e);
 		} catch(DotDataException | DotStateException e) {
 			ActivityLogger.logInfo(getClass(), "Error Adding Role", "Date: " + date + ";  "+ "User:" + user.getUserId());
 			AdminLogger.log(getClass(), "Error Adding Role", "Date: " + date + ";  "+ "User:" + user.getUserId());
@@ -500,8 +521,103 @@ public class RoleResource implements Serializable {
 	}
 
 	/**
-	 * Grants a role to a user. Idempotent, mirroring the legacy DWR
-	 * {@code RoleAjax#addUserToRole} path: granting a role the user already holds — directly
+	 * Locks a role so it cannot be edited or deleted until it is unlocked. The caller must be a
+	 * backend user with access to the Roles portlet and the CMS Administrator role.
+	 *
+	 * @param request  the current request
+	 * @param response the current response
+	 * @param roleId   id of the role to lock
+	 * @return the locked role, in the same shape as GET /v1/roles/{roleid}
+	 */
+	@Operation(
+		operationId = "lockRole",
+		summary = "Lock a role",
+		description = "Locks a role. A locked role cannot be updated or deleted until it is unlocked. " +
+				"Locking a role that is already locked changes nothing."
+	)
+	@ApiResponses(value = {
+		@ApiResponse(responseCode = "200",
+					description = "Role locked",
+					content = @Content(mediaType = "application/json",
+									  schema = @Schema(implementation = ResponseEntityRoleDetailView.class))),
+		@ApiResponse(responseCode = "401",
+					description = "Unauthorized - authentication required",
+					content = @Content(mediaType = "application/json")),
+		@ApiResponse(responseCode = "403",
+					description = "Forbidden - admin permissions required",
+					content = @Content(mediaType = "application/json")),
+		@ApiResponse(responseCode = "404",
+					description = "Role not found",
+					content = @Content(mediaType = "application/json"))
+	})
+	@PUT
+	@Path("/{roleid}/_lock")
+	@Produces(MediaType.APPLICATION_JSON)
+	public ResponseEntityRoleDetailView lockRole(
+			final @Context HttpServletRequest request,
+			final @Context HttpServletResponse response,
+			@Parameter(description = "Id of the role to lock", required = true)
+			final @PathParam("roleid") String roleId) throws DotDataException, DotSecurityException {
+
+		return this.setRoleLocked(request, response, roleId, true);
+	}
+
+	/**
+	 * Unlocks a role so it can be edited and deleted again. The caller must be a backend user
+	 * with access to the Roles portlet and the CMS Administrator role.
+	 *
+	 * @param request  the current request
+	 * @param response the current response
+	 * @param roleId   id of the role to unlock
+	 * @return the unlocked role, in the same shape as GET /v1/roles/{roleid}
+	 */
+	@Operation(
+		operationId = "unlockRole",
+		summary = "Unlock a role",
+		description = "Unlocks a role so it can be updated and deleted again. Unlocking a role that is " +
+				"not locked changes nothing."
+	)
+	@ApiResponses(value = {
+		@ApiResponse(responseCode = "200",
+					description = "Role unlocked",
+					content = @Content(mediaType = "application/json",
+									  schema = @Schema(implementation = ResponseEntityRoleDetailView.class))),
+		@ApiResponse(responseCode = "401",
+					description = "Unauthorized - authentication required",
+					content = @Content(mediaType = "application/json")),
+		@ApiResponse(responseCode = "403",
+					description = "Forbidden - admin permissions required",
+					content = @Content(mediaType = "application/json")),
+		@ApiResponse(responseCode = "404",
+					description = "Role not found",
+					content = @Content(mediaType = "application/json"))
+	})
+	@PUT
+	@Path("/{roleid}/_unlock")
+	@Produces(MediaType.APPLICATION_JSON)
+	public ResponseEntityRoleDetailView unlockRole(
+			final @Context HttpServletRequest request,
+			final @Context HttpServletResponse response,
+			@Parameter(description = "Id of the role to unlock", required = true)
+			final @PathParam("roleid") String roleId) throws DotDataException, DotSecurityException {
+
+		return this.setRoleLocked(request, response, roleId, false);
+	}
+
+	/** Shared body of the lock and unlock endpoints: authorizes, applies the state, returns the role. */
+	private ResponseEntityRoleDetailView setRoleLocked(final HttpServletRequest request,
+			final HttpServletResponse response, final String roleId, final boolean locked)
+			throws DotDataException, DotSecurityException {
+
+		final User user = this.initRequireRolesPortletAndCmsAdmin(request, response);
+		final Role role = this.roleHelper.setRoleLocked(roleId, locked, user);
+		return new ResponseEntityRoleDetailView(
+				this.roleHelper.toRoleViews(List.of(role), true, this.roleAPI).get(0));
+	}
+
+	/**
+	 * Grants a role to a user. Idempotent, like the removed legacy Roles screen's grant: granting
+	 * a role the user already holds — directly
 	 * or inherited through the role hierarchy — returns 200 and changes nothing. The only
 	 * grant gate is the role's {@code editUsers} flag (403). The caller must be a backend
 	 * user with access to the Roles portlet and the CMS Administrator role.
@@ -967,11 +1083,13 @@ public class RoleResource implements Serializable {
 
 
 	/**
-	 * Load role based on the role id.
+	 * Load role based on the role id. The caller needs the Roles or Users portlet, or
+	 * EDIT_PERMISSIONS on the asset named by {@code permissionable}.
 	 *
 	 * @param roleId id of the role to search for.
 	 * @param loadChildrenRoles true - will add the data of all children roles of the requested role.
 	 * 							false - will only show the data of the requested role.
+	 * @param permissionable id of the asset whose permissions the caller is editing, optional
 	 * @return {@link RoleView} role requested.
 	 * @throws DotDataException
 	 * @throws DotSecurityException
@@ -979,7 +1097,10 @@ public class RoleResource implements Serializable {
 	@Operation(
 		operationId = "loadRoleByRoleId",
 		summary = "Load role by role ID",
-		description = "Load role based on the role id with optional children roles"
+		description = "Load role based on the role id with optional children roles. Requires the "
+				+ "Roles or Users portlet, or EDIT_PERMISSIONS on the asset named by permissionable. "
+				+ "A caller admitted through permissionable may not read personal roles or their "
+				+ "root, and gets 0 for every user count."
 	)
 	@ApiResponses(value = {
 		@ApiResponse(responseCode = "200", 
@@ -993,9 +1114,11 @@ public class RoleResource implements Serializable {
 					description = "Unauthorized - authentication required",
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "403", 
-					description = "Forbidden - backend user required",
+					description = "Forbidden - backend user with the Roles or Users portlet, or "
+							+ "EDIT_PERMISSIONS on the permissionable asset, required; personal "
+							+ "roles take the Roles or Users portlet",
 					content = @Content(mediaType = "application/json")),
-		@ApiResponse(responseCode = "404", 
+		@ApiResponse(responseCode = "404",
 					description = "Role not found",
 					content = @Content(mediaType = "application/json"))
 	})
@@ -1007,12 +1130,15 @@ public class RoleResource implements Serializable {
 									 @Parameter(description = "Role ID", required = true)
 									 @PathParam   ("roleid") final String roleId,
 									 @Parameter(description = "Load children roles", required = false)
-									 @DefaultValue("true") @QueryParam("loadChildrenRoles") final boolean loadChildrenRoles)
+									 @DefaultValue("true") @QueryParam("loadChildrenRoles") final boolean loadChildrenRoles,
+									 @Parameter(description = PERMISSIONABLE_DESCRIPTION, required = false)
+									 @QueryParam("permissionable") final String permissionable)
 			throws DotDataException, DotSecurityException {
 
-		new WebResource.InitBuilder(this.webResource).requiredBackendUser(true)
+		final User user = new WebResource.InitBuilder(this.webResource).requiredBackendUser(true)
 				.requiredFrontendUser(false).requestAndResponse(request, response)
-				.rejectWhenNoUser(true).init();
+				.rejectWhenNoUser(true).init().getUser();
+		final boolean readsRoles = this.checkCanReadRoles(user, permissionable, "GET /v1/roles/{roleid}");
 
 		final Role role = this.roleAPI.loadRoleById(roleId);
 
@@ -1020,18 +1146,28 @@ public class RoleResource implements Serializable {
 
 			throw new DoesNotExistException("The role: " + roleId + " does not exists");
 		}
+		if (!readsRoles && this.isPersonalRoleOrUsersRoot(role)) {
+
+			Logger.warn(this, "User '" + user.getUserId() + "' may not read personal role '"
+					+ roleId + "' through an asset's permissions");
+			throw new ForbiddenException("Reading personal roles requires the Roles or Users portlet");
+		}
 
 		return Response.ok(new ResponseEntityRoleDetailView(
-				this.roleHelper.toRoleViews(List.of(role), loadChildrenRoles, this.roleAPI)
+				this.roleHelper.toRoleViews(List.of(role), loadChildrenRoles, readsRoles, this.roleAPI)
 						.get(0))).build();
 
 	}
 
 	/**
-	 * Loads the root roles.
+	 * Loads the root roles. The caller needs the Roles or Users portlet, or EDIT_PERMISSIONS on
+	 * the asset named by {@code permissionable}; the Permissions tab names the asset it edits.
 	 *
 	 * @param loadChildrenRoles true - will add the data of all children roles of the requested role.
 	 * 							false - will only show the data of the requested role.
+	 * @param fullHierarchy true - every descendant of the root roles is nested, at any depth
+	 *                      (this takes precedence over {@code loadChildrenRoles}).
+	 * @param permissionable id of the asset whose permissions the caller is editing, optional
 	 * @return list of {@link RoleView}
 	 * @throws DotDataException
 	 * @throws DotSecurityException
@@ -1039,7 +1175,10 @@ public class RoleResource implements Serializable {
 	@Operation(
 		operationId = "loadRootRoles",
 		summary = "Load root roles",
-		description = "Loads the root roles with optional children roles"
+		description = "Loads the root roles with optional children roles, or with the whole "
+				+ "hierarchy when fullHierarchy is true. Requires the Roles or Users portlet, or "
+				+ "EDIT_PERMISSIONS on the asset named by permissionable. A caller admitted through "
+				+ "permissionable gets 0 for every user count."
 	)
 	@ApiResponses(value = {
 		@ApiResponse(responseCode = "200", 
@@ -1050,7 +1189,8 @@ public class RoleResource implements Serializable {
 					description = "Unauthorized - authentication required",
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "403", 
-					description = "Forbidden - backend user required",
+					description = "Forbidden - backend user with the Roles or Users portlet, or "
+							+ "EDIT_PERMISSIONS on the permissionable asset, required",
 					content = @Content(mediaType = "application/json"))
 	})
 	@GET
@@ -1058,17 +1198,24 @@ public class RoleResource implements Serializable {
 	public Response loadRootRoles(@Context final HttpServletRequest request,
 								  @Context final HttpServletResponse response,
 								  @Parameter(description = "Load children roles", required = false)
-								  @DefaultValue("true") @QueryParam("loadChildrenRoles") final boolean loadChildrenRoles)
+								  @DefaultValue("true") @QueryParam("loadChildrenRoles") final boolean loadChildrenRoles,
+								  @Parameter(description = "Load every descendant of the root roles at any depth, "
+										  + "instead of their direct children only", required = false)
+								  @DefaultValue("false") @QueryParam("fullHierarchy") final boolean fullHierarchy,
+								  @Parameter(description = PERMISSIONABLE_DESCRIPTION, required = false)
+								  @QueryParam("permissionable") final String permissionable)
 			throws DotDataException, DotSecurityException {
 
-		new WebResource.InitBuilder(this.webResource).requiredBackendUser(true)
+		final User user = new WebResource.InitBuilder(this.webResource).requiredBackendUser(true)
 				.requiredFrontendUser(false).requestAndResponse(request, response)
-				.rejectWhenNoUser(true).init();
+				.rejectWhenNoUser(true).init().getUser();
+		final boolean readsRoles = this.checkCanReadRoles(user, permissionable, "GET /v1/roles");
 
 		final List<Role> rootRoles = this.roleAPI.findRootRoles();
 
-		return Response.ok(new ResponseEntityRoleViewListView(
-				this.roleHelper.toRoleViews(rootRoles, loadChildrenRoles, this.roleAPI))).build();
+		return Response.ok(new ResponseEntityRoleViewListView(fullHierarchy
+				? this.roleHelper.toRoleHierarchyViews(rootRoles, readsRoles, this.roleAPI)
+				: this.roleHelper.toRoleViews(rootRoles, loadChildrenRoles, readsRoles, this.roleAPI))).build();
 	}
 
 	/**
@@ -1094,6 +1241,10 @@ public class RoleResource implements Serializable {
 	 * Want to include workflow roles (by default is false)
 	 * /api/v1/roles/_search?includeWorkflowRoles=true
 	 *
+	 * The caller needs the Roles or Users portlet. The results include users' personal roles, so,
+	 * unlike the other role reads, naming an asset whose permissions the caller may edit is not
+	 * enough.
+	 *
 	 * @return list of {@link Role}
 	 * @throws DotDataException
 	 * @throws DotSecurityException
@@ -1104,12 +1255,17 @@ public class RoleResource implements Serializable {
 	@Operation(
 		operationId = "searchRoles",
 		summary = "Search Roles",
-		description = "Search and filter roles by name, key, or ID with pagination support. Includes options to filter by workflow roles.",
+		description = "Search and filter roles by name, key, or ID with pagination support. Includes options to filter by workflow roles. "
+				+ "Requires the Roles or Users portlet.",
 		responses = {
 					@ApiResponse(
 							responseCode = "200",
 							content = @Content(mediaType = "application/json",
-									schema = @Schema(implementation = ResponseEntitySmallRoleView.class)))})
+									schema = @Schema(implementation = ResponseEntitySmallRoleView.class))),
+					@ApiResponse(
+							responseCode = "403",
+							description = "Forbidden - backend user with the Roles or Users portlet required",
+							content = @Content(mediaType = "application/json"))})
 	public Response searchRoles(@Context final HttpServletRequest request,
 								@Context final HttpServletResponse response,
 								@Parameter(name = "searchName", description = "Value to filter by role name")
@@ -1131,6 +1287,7 @@ public class RoleResource implements Serializable {
 		final InitDataObject initDataObject = new WebResource.InitBuilder(this.webResource).requiredBackendUser(true)
 				.requiredFrontendUser(false).requestAndResponse(request, response)
 				.rejectWhenNoUser(true).init();
+		this.checkCanReadRoles(initDataObject.getUser(), null, "GET /v1/roles/_search");
 
 		Logger.debug(this, ()-> "Searching role, searchName: " + searchName + ", searchKey: " + searchKey + ", roleId: " + roleId
 				+ ", start: " + startParam + ", count: " + count + ", includeUserRoles: " + includeUserRoles + ", includeWorkflowRoles: " + includeWorkflowRoles);
@@ -1290,9 +1447,52 @@ public class RoleResource implements Serializable {
 	}
 
 	/**
+	 * Refuses a caller who may not read roles. Roles are readable by a CMS Administrator, by a
+	 * user with the Roles or the Users portlet ({@link RoleAPI#canReadRoles(User)}), and by a user
+	 * who names, as {@code permissionable}, an asset whose permissions they may edit: the
+	 * Permissions tab picks roles to grant on that asset.
+	 *
+	 * @param user           the user making the request
+	 * @param permissionable the id of the asset the caller is editing permissions on, or null
+	 * @param endpoint       the endpoint being called, for the log
+	 * @return {@code true} when the caller holds the Roles or Users portlet (or is an
+	 *         administrator), {@code false} when only the named asset lets them read roles
+	 * @throws ForbiddenException when the caller may not read roles
+	 * @throws DotDataException   if the caller's portlets or permissions cannot be read
+	 */
+	private boolean checkCanReadRoles(final User user, final String permissionable,
+									  final String endpoint) throws DotDataException {
+
+		if (this.roleAPI.canReadRoles(user)) {
+			return true;
+		}
+		if (this.roleHelper.canEditPermissionsOf(permissionable, user)) {
+			return false;
+		}
+		Logger.warn(this, "User '" + user.getUserId() + "' may not read roles through " + endpoint
+				+ ": it takes the Roles or Users portlet, or edit-permissions on the named asset");
+		throw new ForbiddenException("Reading roles requires the Roles or Users portlet");
+	}
+
+	/**
+	 * Whether the role is the root of the personal roles or one user's personal role. Personal
+	 * roles name the users of the system, so a caller who reads roles only to grant them on an
+	 * asset does not get them; the Permissions tab adds a single user through its user selector.
+	 *
+	 * @param role the role being read
+	 * @return {@code true} for the personal roles root and its children
+	 * @throws DotDataException if the personal roles root cannot be loaded
+	 */
+	private boolean isPersonalRoleOrUsersRoot(final Role role) throws DotDataException {
+
+		final Role usersRoot = this.roleAPI.loadRoleByKey(RoleAPI.USERS_ROOT_ROLE_KEY);
+		return null != usersRoot && (usersRoot.getId().equals(role.getId())
+				|| usersRoot.getId().equals(role.getParent()));
+	}
+
+	/**
 	 * Whether a user may see which users hold a role and which roles a user holds; the rule
-	 * lives in {@link RoleHelper#canReadRoleMembership(User)} and is shared with the legacy
-	 * DWR listing.
+	 * lives in {@link RoleHelper#canReadRoleMembership(User)}.
 	 *
 	 * @param user the user making the request
 	 * @return {@code true} when the user may read role membership
