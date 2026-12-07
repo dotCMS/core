@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -286,7 +287,8 @@ class ExportStarterUtilTest {
      * file {@code b.txt} in the folder {@code a}, since the export turns backslashes into slashes; a third file
      * follows them.
      * Expected result: the ZIP refuses the second of the two as a duplicate entry; that is logged once, as an ERROR
-     * that names the file, and the export goes on with the third file.
+     * that names the file, and the export goes on with the third file. The test skips itself where a backslash
+     * separates folders (Windows) or is not allowed in a file name.
      */
     @Test
     void streamCompressedAssets_duplicateEntryName_isLoggedOnceAndExportContinues(@TempDir final Path assetRoot)
@@ -294,8 +296,11 @@ class ExportStarterUtilTest {
         final Path folder = Files.createDirectories(assetRoot.resolve("0").resolve("0"));
         Files.writeString(Files.createDirectories(folder.resolve("a")).resolve("b.txt"), "nested");
         Files.writeString(folder.resolve("c.txt"), "content of c.txt");
+        final Path backslashName = folder.resolve("a\\b.txt");
+        assumeTrue(backslashName.getFileName().toString().equals("a\\b.txt"),
+                "a backslash separates folders on this file system");
         try {
-            Files.writeString(folder.resolve("a\\b.txt"), "backslash");
+            Files.writeString(backslashName, "backslash");
         } catch (final IOException | InvalidPathException e) {
             assumeFalse(true, "the file system does not allow a backslash in a file name");
         }
