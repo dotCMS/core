@@ -456,13 +456,25 @@ Phase 2; they quietly go on answering from the engine the rest of the site has l
 **fail outright in Phase 3** when it is gone. Find them now: the audit is cheap here and there is no
 symptom to find them by later. Background: [R5](#r5-vtl-templates-and-viewtools).
 
-**Do this** over the customer's templates, widgets, and `.vtl` files:
+**Do this:** ask dotCMS for the audit. Most of the customer's Velocity lives in the database —
+templates, containers, content type fields, workflow steps — where a `grep` over files never sees it.
+The audit reads every one of those, plus `.vtl` file assets and DotAssets, without rendering or
+changing anything:
 
 ```bash
-grep -rn "esSearch\|esRaw" <path-to-customer-vtl>
+curl -s -H "Authorization: Bearer <token>" \
+  "https://<dotcms-host>/api/v1/index/migration/velocity/findings" | jq '.totals, .findings'
 ```
 
-**Every hit is a template that must be reworked before Stage 5.** Do it during Stage 3 or 4, while
+The caller must be a CMS Administrator who also holds the migration support role
+(`os_migration_qa`); anyone else gets a 403. Each finding names the object, the field, the line, the
+version (draft or live), and whether the call can be rewritten mechanically (`AUTO_REWRITABLE`) or
+needs a person (`MANUAL`). `UNRESOLVED_INCLUDE` marks an include whose path is computed at render
+time: open that template and follow the include by hand. On a version that does not have the
+endpoint yet (404), fall back to `grep -rn "esSearch\|esRaw"` over an export of the customer's
+templates, containers and `.vtl` files.
+
+**Every finding is a template that must be reworked before Stage 5.** Do it during Stage 3 or 4, while
 Elasticsearch is still live and you can compare old and new output side by side. The safe replacements
 are `$estool.search(...)` and `$estool.raw(...)`.
 
@@ -538,7 +550,7 @@ can switch then.
 ### ▸ Gate 0 — do not continue until
 
 - [ ] You have the working and live contentlet counts.
-- [ ] You have grepped the VTL for `esSearch` / `esRaw` and listed the hits.
+- [ ] You have run the VTL audit (`/api/v1/index/migration/velocity/findings`) and listed the findings.
 - [ ] You have graded every OSGi plugin, and **every Level-2/3 plugin has a named owner**.
 - [ ] You know the Site Search index count and whether crawls can be run on demand.
 - [ ] You have chosen a path, or explicitly deferred the choice to Stage 2.
