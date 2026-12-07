@@ -137,11 +137,12 @@ already applies the site clause inside folders and is not affected by this defec
 - **FR-004**: A folder listing contains only the folder's own site's content. System Host content
   is not part of a folder listing, whether "Show System Host" is on or off; it continues to appear
   at the site root when the toggle is on. This is already what the index-only builder returns (it
-  filters by the folder's inode), so the database path and the index-only path agree. It also
-  needs no extra code: System Host owns only the system folder, so its content always sits at `/`
-  and cannot match a real folder's path (checked on a local instance: 105 System Host
-  contentlets, all at `/`, and one folder, the system folder). The decision is recorded here so a
-  future change that lets System Host own folders has to revisit it.
+  filters by the folder's inode), so the database path and the index-only path agree. Content
+  Drive enforces it in code by excluding System Host for every request inside a folder. In
+  practice System Host content sits at `/` (checked on a local instance: 105 System Host
+  contentlets, all at `/`), but a System Host folder at a site folder's path can be created, and
+  the folder query matches by path, so without the exclusion its content would appear in that
+  site's folder listing whenever the toggle is on.
 - **FR-005**: The legacy browser endpoint's folder listings and searches return exactly what they
   return today.
 

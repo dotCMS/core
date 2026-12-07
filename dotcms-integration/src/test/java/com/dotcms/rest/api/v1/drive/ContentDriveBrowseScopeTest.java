@@ -15,15 +15,16 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.Treeable;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
-import com.dotmarketing.business.Treeable;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.util.Config;
 import com.liferay.portal.model.User;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.enterprise.context.ApplicationScoped;
 import org.junit.AfterClass;
@@ -428,7 +429,7 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
                 () -> requestAt(childFolderPath).browseScope(BrowseScope.ROOT).build());
     }
 
-    // ------------------------------------------------------------- #38280: a folder stays on its site
+    // --------------------------------------------------- #38280: a folder stays on its site
 
     /**
      * A folder lists its own site's content and nothing from the folder with the same path on
@@ -490,25 +491,54 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
      * FR-004). The toggle still adds it at the site root, which
      * {@link #testAllSiteContentHonoursTheSystemHostToggle()} covers.
      *
-     * <p>This holds before and after the fix, because System Host content sits at {@code /} and
-     * cannot share a real folder's path. It is here so that the decision stays true if that ever
-     * changes.</p>
+     * <p>System Host content normally sits at {@code /}, so the test gives System Host a folder at
+     * the same path as the one listed. With the toggle on, the folder query used to let System Host
+     * rows in and matched that content by its path; the folder branch now excludes System Host
+     * outright, so the decision holds in code rather than in the data.</p>
      */
     @Test
     public void testFolderListingExcludesSystemHostContentEvenWithTheToggleOn()
             throws DotDataException, DotSecurityException {
-        final Set<String> inodes = driveInodes(requestAt(childFolderPath)
-                .includeSystemHost(true)
-                .build());
+        // System Host content normally sits at `/`, which no real folder shares, so this builds the
+        // case that would otherwise be impossible to observe: a System Host folder with the same
+        // path as the folder being listed, holding content. Created here rather than in the class
+        // fixture because a System Host folder is visible to every other test, including the
+        // System Host scope's "it has no folders" check in this class.
+        final Folder systemHostFolder = new FolderDataGen().name(childFolder.getName())
+                .site(systemHost).nextPersisted();
+        Contentlet samePathSharedItem = null;
+        try {
+            samePathSharedItem = new ContentletDataGen(type.id())
+                    .host(systemHost)
+                    .folder(systemHostFolder)
+                    .setProperty("title", "scope-nested-shared-" + System.currentTimeMillis())
+                    .nextPersisted();
 
-        assertFalse("System Host content must not appear inside a folder",
-                inodes.contains(workingInode(systemHostItem)));
+            final Set<String> inodes = driveInodes(requestAt(childFolderPath)
+                    .includeSystemHost(true)
+                    .build());
+
+            assertTrue("The folder's own content must be listed",
+                    inodes.contains(workingInode(nestedItem)));
+            assertFalse("System Host content at the folder's path must not appear inside it",
+                    inodes.contains(workingInode(samePathSharedItem)));
+            assertFalse("System Host content at the root must not appear inside a folder",
+                    inodes.contains(workingInode(systemHostItem)));
+        } finally {
+            if (null != samePathSharedItem) {
+                APILocator.getContentletAPI().destroy(samePathSharedItem, systemUser, false);
+            }
+            APILocator.getFolderAPI().delete(systemHostFolder, systemUser, false);
+        }
     }
 
     /**
-     * The legacy browser query, which never dropped the site clause, keeps listing only the
-     * folder's own site (#38280, FR-005). It shares the query builder the fix relies on, so this
-     * guards the other caller of that builder.
+     * A folder query built with the shared builder's defaults, the way the legacy browser code
+     * builds its own, keeps listing only the folder's own site (#38280, FR-005).
+     *
+     * <p>This checks the builder's default, which the fix relies on and does not change, so it
+     * passes before and after. It does not go through the {@code /api/v1/browser} resource; that
+     * resource never sets {@code ignoreSiteForFolders}, which is why the default is what it runs.</p>
      */
     @Test
     public void testLegacyBrowserFolderListingStaysOnTheFoldersSite()
@@ -547,8 +577,11 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
      * <p>A text filter is what routes a request through the index at all. Without one neither
      * heuristic is consulted and a test using this would quietly assert nothing, so it is applied
      * here rather than left to each caller to remember.</p>
+     *
+     * @param request    builds the request to run, a fresh builder per search path
+     * @param assertions what must hold, given the heuristic's name and the inodes it returned
      */
-    private void underBothSearchPaths(final BrowseScope scope,
+    private void underBothSearchPaths(final Supplier<DriveRequestForm.Builder> request,
             final BiConsumer<String, Set<String>> assertions)
             throws DotDataException, DotSecurityException {
         final String original = Config.getStringProperty("BROWSE_API_HEURISTIC_TYPE",
@@ -559,8 +592,7 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
 
                 assertions.accept(heuristic, inodesFrom(
                         new ContentDriveHelper(new BrowserAPIImpl()).driveSearch(
-                                requestAt(siteRootPath)
-                                        .browseScope(scope)
+                                request.get()
                                         .filters(QueryFilters.builder().text("scope").build())
                                         .build(),
                                 systemUser)));
@@ -587,7 +619,8 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
         final String rootInode = workingInode(rootItem);
         final String nestedInode = workingInode(nestedItem);
 
-        underBothSearchPaths(BrowseScope.SYSTEM_HOST, (heuristic, inodes) -> {
+        underBothSearchPaths(() -> requestAt(siteRootPath).browseScope(BrowseScope.SYSTEM_HOST),
+                (heuristic, inodes) -> {
             assertFalse("Site root content leaked into System Host under " + heuristic,
                     inodes.contains(rootInode));
             assertFalse("Folder content leaked into System Host under " + heuristic,
@@ -605,11 +638,31 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
         final String nestedInode = workingInode(nestedItem);
         final String sharedInode = workingInode(systemHostItem);
 
-        underBothSearchPaths(BrowseScope.ROOT, (heuristic, inodes) -> {
+        underBothSearchPaths(() -> requestAt(siteRootPath).browseScope(BrowseScope.ROOT),
+                (heuristic, inodes) -> {
             assertFalse("Folder content leaked into the site root under " + heuristic,
                     inodes.contains(nestedInode));
             assertFalse("Shared content leaked into the site root under " + heuristic,
                     inodes.contains(sharedInode));
         });
+    }
+
+    /**
+     * Searching inside a folder never returns the same folder's content from another site,
+     * whichever path serves the request (#38280, FR-001). The default path is covered by
+     * {@link #testFolderSearchReturnsOnlyItsOwnSitesMatches()}; this one adds the index-only path,
+     * which scopes the folder in its own query and must keep agreeing with the database path.
+     *
+     * <p>Only the exclusion is asserted, for the read-your-writes reason given on
+     * {@link #testSystemHostScopeAdmitsNoSiteContentUnderEitherSearchPath()}.</p>
+     */
+    @Test
+    public void testFolderSearchStaysOnItsSiteUnderEitherSearchPath()
+            throws DotDataException, DotSecurityException {
+        final String otherSiteInode = workingInode(otherSiteNestedItem);
+
+        underBothSearchPaths(() -> requestAt(childFolderPath), (heuristic, inodes) ->
+                assertFalse("Another site's content leaked into the folder under " + heuristic,
+                        inodes.contains(otherSiteInode)));
     }
 }
