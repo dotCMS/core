@@ -5,8 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Iterator;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -28,6 +31,8 @@ import java.util.Set;
  * @param os          the sort values of the last document scanned or returned; null before the
  *                    first reverse page
  * @param orphansDone whether the documents without {@code identifier_dotraw} were already reported
+ * @param filters     the filters the walk was issued for; a call that resumes it must send the same
+ *                    ones, since the position only means something for them
  */
 public record DriftCursor(
         int version,
@@ -36,7 +41,8 @@ public record DriftCursor(
         Step step,
         DbKey db,
         OsKey os,
-        boolean orphansDone) {
+        boolean orphansDone,
+        DriftFilters filters) {
 
     /** The only cursor format version. */
     public static final int VERSION = 1;
@@ -53,6 +59,9 @@ public record DriftCursor(
     /** Longest physical index name accepted in a cursor. */
     public static final int MAX_INDEX_LENGTH = 255;
 
+    /** Longest content type variable accepted in a cursor, the same bound the request has. */
+    public static final int MAX_CONTENT_TYPE_LENGTH = 255;
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static final String F_VERSION = "v";
@@ -62,8 +71,31 @@ public record DriftCursor(
     private static final String F_DB = "db";
     private static final String F_OS = "os";
     private static final String F_ORPHANS_DONE = "orphansDone";
-    private static final Set<String> FIELDS =
-            Set.of(F_VERSION, F_SLOT, F_INDEX, F_STEP, F_DB, F_OS, F_ORPHANS_DONE);
+    private static final String F_CONTENT_TYPE = "contentType";
+    private static final String F_SINCE = "since";
+    private static final Set<String> FIELDS = Set.of(F_VERSION, F_SLOT, F_INDEX, F_STEP, F_DB, F_OS,
+            F_ORPHANS_DONE, F_CONTENT_TYPE, F_SINCE);
+
+    /** Reads a missing filter set as no filter. */
+    public DriftCursor {
+        filters = filters == null ? DriftFilters.NONE : filters;
+    }
+
+    /**
+     * A cursor of a walk without filters.
+     *
+     * @param version     format version
+     * @param slot        the slot being walked
+     * @param index       the physical OpenSearch index being walked
+     * @param step        which direction the walk is in
+     * @param db          the last database key scanned or returned
+     * @param os          the sort values of the last document scanned or returned
+     * @param orphansDone whether the documents without {@code identifier_dotraw} were already reported
+     */
+    public DriftCursor(final int version, final DriftSlot slot, final String index, final Step step,
+            final DbKey db, final OsKey os, final boolean orphansDone) {
+        this(version, slot, index, step, db, os, orphansDone, DriftFilters.NONE);
+    }
 
     /** The two directions of a walk. */
     public enum Step {
@@ -127,6 +159,12 @@ public record DriftCursor(
                     .add(os.inode());
         }
         json.put(F_ORPHANS_DONE, orphansDone);
+        if (filters.hasContentType()) {
+            json.put(F_CONTENT_TYPE, filters.contentType());
+        }
+        if (filters.hasSince()) {
+            json.put(F_SINCE, filters.since().toString());
+        }
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(json.toString().getBytes(StandardCharsets.UTF_8));
     }
@@ -179,7 +217,37 @@ public record DriftCursor(
             throw invalid("its orphansDone value is not a boolean");
         }
         return new DriftCursor(VERSION, slot, index, step, dbKey(json.get(F_DB)),
-                osKey(json.get(F_OS)), orphansDone.booleanValue());
+                osKey(json.get(F_OS)), orphansDone.booleanValue(), filters(json));
+    }
+
+    /** The filters a cursor was issued for; absent fields mean no filter. */
+    private static DriftFilters filters(final JsonNode json) {
+        final JsonNode contentType = json.get(F_CONTENT_TYPE);
+        final JsonNode since = json.get(F_SINCE);
+        Instant sinceValue = null;
+        if (since != null) {
+            try {
+                sinceValue = Instant.parse(text(since, MAX_INDEX_LENGTH, F_SINCE));
+            } catch (DateTimeException e) {
+                throw invalid("its since value is not an instant");
+            }
+        }
+        return new DriftFilters(contentType == null ? null
+                : text(contentType, MAX_CONTENT_TYPE_LENGTH, F_CONTENT_TYPE), sinceValue);
+    }
+
+    /**
+     * Whether a request's filters are the ones this cursor was issued for. The content type is compared
+     * ignoring case, as the filter itself is.
+     *
+     * @param requested the filters of the call resuming the walk
+     * @return true when the walk can resume with them
+     */
+    public boolean issuedFor(final DriftFilters requested) {
+        final String mine = filters.hasContentType() ? filters.contentType() : null;
+        final String theirs = requested.hasContentType() ? requested.contentType() : null;
+        final boolean sameType = mine == null ? theirs == null : mine.equalsIgnoreCase(theirs);
+        return sameType && Objects.equals(filters.since(), requested.since());
     }
 
     private static Step parseStep(final String value) {

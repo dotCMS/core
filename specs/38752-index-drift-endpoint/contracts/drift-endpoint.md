@@ -49,7 +49,7 @@ Field rules: see `data-model.md` (IndexDriftPage, IndexDriftRow). `cursor` absen
 
 | Status | When | Body message (no internals, no migration wording on 403) |
 |--------|------|-------------------------------------------------------------|
-| 400 | invalid `index`/`limit`/`since`/`contentType`, malformed or foreign-slot cursor, or a `limit` below the block of documents without `identifier_dotraw` (`min(total, 1000)`) | names the bad parameter, or the smallest `limit` that holds the block |
+| 400 | invalid `index`/`limit`/`since`/`contentType`, malformed or foreign-slot cursor, a cursor sent with other `contentType`/`since` than the call that issued it, or a `limit` below the block of documents without `identifier_dotraw` (`min(total, 1000)`) | names the bad parameter, or the smallest `limit` that holds the block |
 | 401 | no authenticated backend user | standard |
 | 403 | not a migration support user | `Access denied` |
 | 409 | cursor's index is no longer the slot's active index | restart the report |

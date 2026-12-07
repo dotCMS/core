@@ -52,6 +52,7 @@ No content field value is carried (FR-002), with the stated `journalReason` exce
 | `db` | `[identifier, lang, variantId]` — last key scanned or returned (FR-007); null before the first window |
 | `os` | the four sort values of the last document returned or scanned; null before the first reverse page |
 | `orphansDone` | whether documents without `identifier_dotraw` were already reported |
+| `contentType`, `since` | the filters the walk was issued for, absent when unset; a call resuming the walk must send the same ones (content type compared ignoring case) or gets 400 |
 
 Encoded size ≤ 2 KiB. Strings bounded to their column lengths. Any violation → 400.
 

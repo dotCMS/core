@@ -152,6 +152,10 @@ public class IndexDriftService {
         // read the index store or asked OpenSearch anything.
         final DriftCursor resume = request.cursor() == null ? null
                 : DriftCursor.decode(request.cursor(), request.slot());
+        if (resume != null && !resume.issuedFor(request.filters())) {
+            throw new DriftException(Kind.BAD_REQUEST, "The cursor was issued for other filters;"
+                    + " send the same contentType and since, or start a new walk without a cursor.");
+        }
         final MigrationPhase current = phase.get();
         if (current.isMigrationNotStarted()) {
             throw new DriftException(Kind.CONFLICT,
@@ -167,7 +171,9 @@ public class IndexDriftService {
                 throw new DriftException(Kind.UNAVAILABLE,
                         "The time limit was reached before the walk could start; try again.");
             }
-            return walk(request, current, start, deadline);
+            // A database read: asked now, with the whole budget ahead, not after the walk used it.
+            final boolean reindexing = fullReindexInProgress.getAsBoolean();
+            return walk(request, current, start, deadline, reindexing);
         });
     }
 
@@ -192,9 +198,11 @@ public class IndexDriftService {
      * documents without {@code identifier_dotraw} are reported as one block: when it does not fit in
      * what is left of the call, the call ends before it and the cursor keeps it for the next call; when
      * it would not fit even in an empty call, the call fails asking for a larger limit.
+     *
+     * @param reindexing whether a full reindex was running when the call started
      */
     private IndexDriftPage walk(final Request request, final MigrationPhase current,
-            final DriftCursor start, final Instant deadline) {
+            final DriftCursor start, final Instant deadline, final boolean reindexing) {
         final DriftSlot slot = request.slot();
         final String osIndex = start.index();
         final DriftFilters filters = request.filters();
@@ -274,15 +282,16 @@ public class IndexDriftService {
         }
 
         final String cursor = complete ? null
-                : new DriftCursor(DriftCursor.VERSION, slot, osIndex, step, db, os, orphansDone)
-                        .encode();
+                : new DriftCursor(DriftCursor.VERSION, slot, osIndex, step, db, os, orphansDone,
+                        filters).encode();
         return new IndexDriftPage(slot.wireName(), IndexDriftPage.ENGINE, osIndex,
-                new IndexDriftPage.Phase(current.ordinal(), current.name()), notices(current, filters),
+                new IndexDriftPage.Phase(current.ordinal(), current.name()), notices(current, filters, reindexing),
                 orphanTotal != null && orphanTotal > orphanRows ? orphanTotal : null,
                 List.copyOf(rows), stoppedOnDeadline, cursor);
     }
 
-    private List<String> notices(final MigrationPhase current, final DriftFilters filters) {
+    private static List<String> notices(final MigrationPhase current, final DriftFilters filters,
+            final boolean reindexing) {
         final List<String> notices = new ArrayList<>(5);
         notices.add(NOTICE_POINT_IN_TIME);
         switch (current) {
@@ -293,7 +302,7 @@ public class IndexDriftService {
                 // Phase 0 never reaches a walk.
             }
         }
-        if (fullReindexInProgress.getAsBoolean()) {
+        if (reindexing) {
             notices.add(NOTICE_FULL_REINDEX);
         }
         if (filters.hasContentType()) {

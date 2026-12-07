@@ -9,13 +9,15 @@ import com.dotcms.content.index.migration.drift.DriftCursor.DbKey;
 import com.dotcms.content.index.migration.drift.DriftCursor.OsKey;
 import com.dotcms.content.index.migration.drift.DriftCursor.Step;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
 
 /**
  * The cursor is the only state a walk keeps between calls, and it comes back from the caller, so
  * every value in it is untrusted. These tests prove it survives a round trip and that anything
- * malformed, oversized or aimed at another slot is rejected as a bad request.
+ * malformed, oversized or aimed at another slot is rejected as a bad request. The cursor also records
+ * the filters it was issued for, so a caller cannot resume a walk with different ones.
  */
 class DriftCursorTest {
 
@@ -150,5 +152,30 @@ class DriftCursorTest {
     @Test
     void decode_empty_rejected() {
         assertBadRequest("", DriftSlot.WORKING);
+    }
+
+    /** The filters the walk was issued for come back with the cursor. */
+    @Test
+    void roundTrip_carriesFilters() {
+        final DriftCursor cursor = new DriftCursor(1, DriftSlot.WORKING, INDEX, Step.PAGE,
+                new DbKey("abc", 1, "DEFAULT"), null, false,
+                new DriftFilters("Blog", Instant.parse("2026-11-01T00:00:00Z")));
+        assertEquals(cursor, DriftCursor.decode(cursor.encode(), DriftSlot.WORKING));
+    }
+
+    /** A cursor without filter fields was issued for a walk without filters. */
+    @Test
+    void decode_withoutFilterFields_noFilters() {
+        final String encoded = b64("{\"v\":1,\"slot\":\"working\",\"index\":\"" + INDEX
+                + "\",\"step\":\"PAGE\",\"db\":null,\"os\":null,\"orphansDone\":false}");
+        assertEquals(DriftFilters.NONE, DriftCursor.decode(encoded, DriftSlot.WORKING).filters());
+    }
+
+    /** A {@code since} that is not an instant is rejected like any other malformed value. */
+    @Test
+    void decode_malformedSince_rejected() {
+        assertBadRequest(b64("{\"v\":1,\"slot\":\"working\",\"index\":\"" + INDEX
+                + "\",\"step\":\"PAGE\",\"db\":null,\"os\":null,\"orphansDone\":false,"
+                + "\"since\":\"yesterday\"}"), DriftSlot.WORKING);
     }
 }

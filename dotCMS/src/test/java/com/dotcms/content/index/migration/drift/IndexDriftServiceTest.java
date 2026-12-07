@@ -40,7 +40,8 @@ import org.junit.jupiter.api.Test;
  * One call of the report repeats iterations until it has {@code limit} rows, the walk ends, or its
  * deadline is reached. These tests drive the loop with fake steps and a fake clock and prove where it
  * stops, what cursor it hands back, when it refuses to answer (the slot's index changed, is missing,
- * or the phase has no OpenSearch target), and which notices it attaches.
+ * or the phase has no OpenSearch target, or the cursor was issued for other filters), and which notices
+ * it attaches.
  */
 class IndexDriftServiceTest {
 
@@ -567,5 +568,71 @@ class IndexDriftServiceTest {
         assertEquals(List.of("a"), page.rows().stream().map(IndexDriftRow::identifier).toList());
         assertTrue(page.stoppedOnDeadline());
         assertEquals(dbKey("k"), DriftCursor.decode(page.cursor(), DriftSlot.WORKING).db());
+    }
+
+    private static final DriftFilters BLOG = new DriftFilters("Blog", null);
+
+    /**
+     * A cursor resumes the walk it was issued for. Resumed with other filters it would skip rows those
+     * filters match, so the call refuses before reading anything.
+     */
+    @Test
+    void cursorFromOtherFilters_rejectedBeforeWalking() {
+        final String cursor = new DriftCursor(1, DriftSlot.WORKING, INDEX, Step.PAGE, dbKey("m"),
+                null, false, DriftFilters.NONE).encode();
+
+        final DriftException e = assertThrows(DriftException.class,
+                () -> service().run(request(1000, cursor, BLOG)));
+
+        assertEquals(DriftException.Kind.BAD_REQUEST, e.kind());
+        verify(pageStep, never()).next(any(), any(), any(), any(), anyInt());
+    }
+
+    /** The content type is compared ignoring case, as the filter itself is. */
+    @Test
+    void cursorFromSameFilters_otherCase_accepted() {
+        final String cursor = new DriftCursor(1, DriftSlot.WORKING, INDEX, Step.PAGE, dbKey("m"),
+                null, false, new DriftFilters("blog", null)).encode();
+        when(pageStep.next(DriftSlot.WORKING, INDEX, dbKey("m"), BLOG, 1000))
+                .thenReturn(new DriftPageStep.Iteration(List.of(), dbKey("z"), true));
+        when(reverseStep.next(DriftSlot.WORKING, INDEX, null, BLOG, 1000))
+                .thenReturn(new DriftReverseStep.Iteration(List.of(), null, true));
+
+        assertNull(service().run(request(1000, cursor, BLOG)).cursor());
+    }
+
+    /** The cursor a call hands back records the call's filters. */
+    @Test
+    void cursorHandedBack_carriesFilters() {
+        when(pageStep.next(DriftSlot.WORKING, INDEX, null, BLOG, 1)).thenReturn(
+                new DriftPageStep.Iteration(List.of(missing("a")), dbKey("a"), false));
+
+        final IndexDriftPage page = service().run(request(1, null, BLOG));
+
+        assertEquals(BLOG, DriftCursor.decode(page.cursor(), DriftSlot.WORKING).filters());
+    }
+
+    /**
+     * Whether a full reindex runs is a database read inside the call's transaction. It is asked when
+     * the call starts, with the whole budget ahead, rather than after the walk used it up.
+     */
+    @Test
+    void fullReindex_askedBeforeTheWalk() {
+        final Instant start = clock.instant();
+        final List<Instant> asked = new ArrayList<>();
+        final IndexDriftService service = new IndexDriftService(() -> phase, slot -> activeIndex,
+                name -> indexExists, () -> {
+                    asked.add(clock.instant());
+                    return true;
+                }, pageStep, reverseStep, annotator, PASS_THROUGH, clock);
+        when(pageStep.next(DriftSlot.WORKING, INDEX, null, DriftFilters.NONE, 1000)).thenAnswer(inv -> {
+            clock.advance(Duration.ofSeconds(11));
+            return new DriftPageStep.Iteration(List.of(), dbKey("z"), false);
+        });
+
+        final IndexDriftPage page = service.run(request(1000, null, DriftFilters.NONE));
+
+        assertEquals(List.of(start), asked);
+        assertTrue(page.notices().contains(IndexDriftService.NOTICE_FULL_REINDEX));
     }
 }
