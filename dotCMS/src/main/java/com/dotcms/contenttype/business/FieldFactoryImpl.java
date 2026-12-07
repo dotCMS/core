@@ -170,6 +170,12 @@ public class FieldFactoryImpl implements FieldFactory {
                 .asList() : Collections.emptyList();
   }
 
+  /**
+   * Deletes a field and its variables, and drops the field's Velocity resource, as saving the field does.
+   *
+   * @param field the field to delete
+   * @throws DotDataException if the field cannot be deleted
+   */
   @Override
   public void delete(Field field) throws DotDataException {
       deleteFieldInDb(field);

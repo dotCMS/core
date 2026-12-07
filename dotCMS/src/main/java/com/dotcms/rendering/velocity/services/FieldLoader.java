@@ -70,6 +70,15 @@ public class FieldLoader implements DotLoader {
 	}
 	
 
+    /**
+     * Loads the Velocity code of a field resource. A constant field that no longer exists (a page cached before the
+     * field was deleted can still ask for it) loads as empty content; any other missing field still throws.
+     *
+     * @param key the key of the field resource
+     * @return the Velocity code of the field, empty for a deleted constant field
+     * @throws DotDataException     if the field cannot be read, or is missing and is not a constant field
+     * @throws DotSecurityException if the content holding the field's value cannot be read
+     */
     @Override
     public InputStream writeObject(final VelocityResourceKey key) throws DotDataException, DotSecurityException {
         try {
