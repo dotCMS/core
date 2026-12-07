@@ -132,7 +132,7 @@ Values the product stores are easy to recognize, and values that are no longer d
 - **Login As starts or ends while the editor is open**: reads switch to the admin's own values, and per-user writes stop (or resume) accordingly.
 - **Another tab writes a value**: the open screen updates to it. If that write is corrupt or fails its check, the screen shows the default.
 - **A content type in favorites is later deleted or renamed**: the stored favorite stays until the user removes it, as it does today.
-- **Content Drive "New" dialog**: it reuses the palette. It always shows grid view (it forces grid when picking a content type). It reads and writes the same saved sort and favorites as the UVE palette, which is accepted.
+- **Content Drive "New" dialog**: it reuses the palette in selection mode, which always shows grid view, hides the grid/list switch and doesn't show favorites. The only saved choice it can change is the sort, and it uses the same saved sort as the UVE palette. This replaces the opt-out added in #36079 on purpose. Before this change the palette saved to browser-wide keys shared by everyone on that browser, so turning saving off kept the dialog from changing them. Now the values are saved per user, and in this dialog only the sort can change. So the opt-out no longer protects anything, and the same list of content types keeps the same order for that user in both places. Separate entries for the dialog would bring back a split this work removes, for a single control.
 - **Two developers declare the same path**: the registry is one tree, so a duplicate path fails at build time.
 
 ## Requirements *(mandatory)*
