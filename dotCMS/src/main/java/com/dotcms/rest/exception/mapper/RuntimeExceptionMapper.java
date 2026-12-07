@@ -67,8 +67,8 @@ public class RuntimeExceptionMapper implements javax.ws.rs.ext.ExceptionMapper<R
             Logger.debug(this, exception,
                     () -> "Answered " + response.getStatus() + ": " + exception.getMessage());
         } else if (clientError && !causedBy(exception, UNEXPECTED_STATE_EXCEPTIONS)) {
-            Logger.warnAndDebug(this.getClass(),
-                    "Answered " + response.getStatus() + ": " + exception.getMessage(), exception);
+            // warnAndDebug writes the exception's message on its own WARN line
+            Logger.warnAndDebug(this.getClass(), "Answered " + response.getStatus(), exception);
         } else {
             warn(exception);
         }

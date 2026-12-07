@@ -1,14 +1,16 @@
 package com.dotcms.rest.exception.mapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.util.ConfigUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -21,6 +23,7 @@ import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 /**
  * Covers what {@link RuntimeExceptionMapper} writes to the log: an expected client error (not found,
@@ -99,7 +102,9 @@ class RuntimeExceptionMapperLoggingTest {
     /**
      * Given an {@link IllegalArgumentException}, which resources throw for input they refuse,
      * When the mapper answers it,
-     * Then it answers 400 and logs the message at WARN, with the stack trace only at DEBUG.
+     * Then it answers 400 and logs three WARN lines through {@code Logger.warnAndDebug}: the status, the
+     * exception's message, and the top frame of the stack, which is only at DEBUG in full. The message
+     * is written once.
      */
     @Test
     void toResponse_whenIllegalArgument_logsWarnWithoutStackTrace() {
@@ -107,9 +112,14 @@ class RuntimeExceptionMapperLoggingTest {
 
         assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
         final List<LogEvent> warnings = captured.atLeast(Level.WARN);
-        assertFalse(warnings.isEmpty(), "a WARN line");
-        assertTrue(warnings.stream().anyMatch(event -> event.getMessage().getFormattedMessage()
-                .contains("bad identifier")), "the WARN names the failure");
+        final List<String> lines = warnings.stream()
+                .map(event -> event.getMessage().getFormattedMessage())
+                .collect(Collectors.toList());
+        assertEquals(3, lines.size(), () -> "WARN lines: " + lines);
+        assertEquals("Answered 400", lines.get(0));
+        assertEquals("bad identifier", lines.get(1));
+        assertTrue(lines.get(2).contains(RuntimeExceptionMapperLoggingTest.class.getName()),
+                () -> "the top frame: " + lines.get(2));
         assertTrue(warnings.stream().allMatch(event -> event.getThrown() == null),
                 "no stack trace at WARN");
         assertTrue(captured.events.stream().anyMatch(event -> event.getLevel() == Level.DEBUG
@@ -134,7 +144,8 @@ class RuntimeExceptionMapperLoggingTest {
     /**
      * Given an exception without a message, for which building the error response itself fails
      * (outside dev mode the response body is {@code Map.of("message", message)}, which refuses null),
-     * When the mapper answers it,
+     * When the mapper answers it outside dev mode (dev mode is pinned off: there the body is a
+     * {@code HashMap} and the mapping does not fail),
      * Then the original exception is still logged at WARN with its stack trace, as it was before the
      * mapper built the response first, and the mapping failure propagates.
      */
@@ -142,7 +153,11 @@ class RuntimeExceptionMapperLoggingTest {
     void toResponse_whenMappingFails_stillLogsOriginalException() {
         final RuntimeException exception = new UnsupportedOperationException();
 
-        final Captured captured = capture(exception);
+        final Captured captured;
+        try (MockedStatic<ConfigUtils> configUtils = mockStatic(ConfigUtils.class, CALLS_REAL_METHODS)) {
+            configUtils.when(ConfigUtils::isDevMode).thenReturn(false);
+            captured = capture(exception);
+        }
 
         assertNull(captured.response, "no response was built");
         assertNotNull(captured.failure, "the mapping failure propagates");
