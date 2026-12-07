@@ -73,7 +73,11 @@ import { HostFolderFiledStore } from '../../store/host-folder-field.store';
     ],
     templateUrl: './host-folder-field.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'flex items-center w-full' },
+    host: {
+        class: 'flex items-center w-full',
+        // Here, not on `dot-card-field`: the picker also renders outside the editor's fields.
+        '[attr.aria-busy]': '$isLoading() || null'
+    },
     providers: [
         HostFolderFiledStore,
         {
@@ -149,7 +153,7 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * (#38884). Today's trigger skeleton stays; the trigger and the copy action are disabled
      * meanwhile, so the picker can't open on half-loaded data. Ends on success and error alike.
      */
-    readonly $isLoading = computed(() => this.store.showTriggerLoading());
+    override readonly $isLoading = computed(() => this.store.showTriggerLoading());
 
     /**
      * Whether the path was just copied, used to briefly show a check icon on the copy button.
@@ -268,7 +272,7 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * flag in sync (the overlay panel drives visibility; the store drives icon state).
      */
     toggleOverlay(event: Event): void {
-        if (this.$isDisabled() || this.$isLoading()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 

@@ -268,7 +268,6 @@ describe('DotWysiwygTinymceComponent', () => {
             expect(overlays()).toHaveLength(1);
             // The overlay's status message must stay reachable: never inside the inert preview.
             expect(overlays()[0].closest('[inert]')).toBeNull();
-            expect(container()?.getAttribute('aria-busy')).toBe('true');
         });
 
         it('should keep the box at the height the editor is created with', () => {
@@ -363,7 +362,6 @@ describe('DotWysiwygTinymceComponent', () => {
             expect(overlays()).toHaveLength(0);
             expect(editorFrame()?.hasAttribute('inert')).toBe(false);
             expect(container()?.style.height).toBe('');
-            expect(container()?.getAttribute('aria-busy')).toBeNull();
             expect(spectator.queryAll('editor')).toHaveLength(1);
         });
 
@@ -427,7 +425,6 @@ describe('DotWysiwygTinymceComponent', () => {
                 expect(preview()).toBeNull();
                 expect(overlays()).toHaveLength(0);
                 expect(editorFrame()?.hasAttribute('inert')).toBe(false);
-                expect(container()?.getAttribute('aria-busy')).toBeNull();
                 expect(warn).toHaveBeenCalledTimes(1);
             } finally {
                 warn.mockRestore();

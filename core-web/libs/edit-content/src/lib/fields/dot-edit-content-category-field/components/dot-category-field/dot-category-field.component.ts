@@ -55,8 +55,7 @@ import { sameInodes } from '../../utils/category-field.utils';
         class: 'dot-category-field__container',
         '[class.dot-category-field__container--has-categories]':
             '$hasSelectedCategories() || $isLoading()',
-        '[class.dot-category-field__container--disabled]': '$isInteractionDisabled()',
-        '[attr.aria-busy]': '$isLoading() || null'
+        '[class.dot-category-field__container--disabled]': '$isInteractionDisabled()'
     },
     providers: [
         CategoriesService,
@@ -101,15 +100,7 @@ export class DotCategoryFieldComponent
      * shows chip-shaped skeletons and "Select" and "Clear all" are disabled. False for content
      * with no stored categories, which has nothing to load.
      */
-    readonly $isLoading = computed(() => this.store.isLoadingSelected());
-
-    /**
-     * Whether the author can't act on the field: the form is disabled (read-only, saving, no
-     * permission) or the stored categories are still loading.
-     */
-    protected readonly $isInteractionDisabled = computed(
-        () => this.$isDisabled() || this.$isLoading()
-    );
+    override readonly $isLoading = computed(() => this.store.isLoadingSelected());
 
     /** Widths of the chip-shaped skeletons shown while the stored categories load. */
     protected readonly skeletonChips = ['4.5rem', '6rem', '5rem', '7rem', '4rem'];

@@ -41,7 +41,6 @@ import {
 import { RelationshipFieldStore } from './../../store/relationship-field.store';
 import { AddRelationshipsComponent } from './../add-relationships/add-relationships.component';
 
-
 import { LanguagePipe } from '../../../../pipes/language.pipe';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
@@ -296,15 +295,7 @@ export class DotRelationshipFieldComponent
      * Whether the stored related items are still loading (#38884). The table shows skeleton rows
      * meanwhile, and nothing can be added, removed or reordered.
      */
-    readonly $isLoading = computed(() => this.store.isLoading());
-
-    /**
-     * Whether the author can't act on the field: the form is disabled (read-only, saving, no
-     * permission) or the field is still loading.
-     */
-    protected readonly $isInteractionDisabled = computed(
-        () => this.$isDisabled() || this.$isLoading()
-    );
+    override readonly $isLoading = computed(() => this.store.isLoading());
 
     /**
      * Placeholder rows shown while the related items load. Only their count and title widths

@@ -601,7 +601,7 @@ describe('DotFileFieldComponent', () => {
             });
 
             it('should mark the field busy without the disabled look', () => {
-                expect(container()?.getAttribute('aria-busy')).toBe('true');
+                expect(spectator.element.getAttribute('aria-busy')).toBe('true');
                 expect(container()).toHaveClass('dot-file-field__container--loading');
                 expect(container()).not.toHaveClass('dot-file-field__container--disabled');
                 expect(container()).not.toHaveClass('dot-file-field__container--uploading');
@@ -619,7 +619,7 @@ describe('DotFileFieldComponent', () => {
                 spectator.detectChanges();
 
                 expect(overlay()).toBeNull();
-                expect(container()?.getAttribute('aria-busy')).toBeNull();
+                expect(spectator.element.getAttribute('aria-busy')).toBeNull();
                 expect(spectator.query(byTestId('preview'))).toBeTruthy();
             });
 
@@ -629,7 +629,7 @@ describe('DotFileFieldComponent', () => {
 
                 expect(overlay()).toBeNull();
                 expect(dropZone()?.hasAttribute('inert')).toBe(false);
-                expect(container()?.getAttribute('aria-busy')).toBeNull();
+                expect(spectator.element.getAttribute('aria-busy')).toBeNull();
                 expect(spectator.component.$isLoading()).toBe(false);
             });
         });
@@ -646,7 +646,7 @@ describe('DotFileFieldComponent', () => {
             spectator.detectChanges();
 
             expect(overlay()).toBeNull();
-            expect(container()?.getAttribute('aria-busy')).toBeNull();
+            expect(spectator.element.getAttribute('aria-busy')).toBeNull();
             expect(dropZone()?.hasAttribute('inert')).toBe(false);
         });
 

@@ -111,7 +111,9 @@ const SVG_MIME_TYPE = 'image/svg+xml';
         // a dropzone and buttons. The widget is the named thing. No aria-required — ARIA defines it
         // on radiogroup, not on a plain group.
         role: 'group',
-        '[attr.aria-labelledby]': '$labelledBy() || null'
+        '[attr.aria-labelledby]': '$labelledBy() || null',
+        // Here, not on `dot-card-field`: the widget also renders outside the editor's fields.
+        '[attr.aria-busy]': '$isLoading() || null'
     },
     changeDetection: ChangeDetectionStrategy.OnPush
 })
@@ -327,7 +329,7 @@ export class DotFileFieldComponent
      * Whether the stored asset is still loading (#38884). The empty state shows, inert, under a
      * loading overlay. False for content with no stored file, which has nothing to load.
      */
-    readonly $isLoading = computed(() => this.store.isLoading());
+    override readonly $isLoading = computed(() => this.store.isLoading());
 
     /**
      * The overlay's message while the stored asset loads. Neutral on purpose: the field may turn

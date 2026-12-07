@@ -474,7 +474,6 @@ describe('DotEditContentBlockEditorComponent — loading state', () => {
 
     const overlay = () => spectator.query(byTestId('field-loading-overlay'));
     const content = () => spectator.query(byTestId('block-editor-content'));
-    const frame = () => spectator.query(byTestId('block-editor-frame'));
 
     describe('while the flag is pending', () => {
         beforeEach(() => render());
@@ -487,7 +486,6 @@ describe('DotEditContentBlockEditorComponent — loading state', () => {
         it('should make the editor inert under the overlay and mark the field busy', () => {
             expect(overlay()).toBeTruthy();
             expect(content()?.hasAttribute('inert')).toBe(true);
-            expect(frame()?.getAttribute('aria-busy')).toBe('true');
             expect(spectator.query('.field')?.getAttribute('aria-busy')).toBe('true');
         });
 

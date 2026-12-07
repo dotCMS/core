@@ -350,13 +350,17 @@ describe('DotRelationshipFieldComponent', () => {
                 expect(headers).toHaveLength(5);
                 expect(spectator.query(byTestId('relationship-locale-header'))).toBeTruthy();
                 expect(spectator.query(byTestId('relationship-status-header'))).toBeTruthy();
-                expect(headers[4].querySelector('[data-testid="relationship-add-button"]')).toBeTruthy();
+                expect(
+                    headers[4].querySelector('[data-testid="relationship-add-button"]')
+                ).toBeTruthy();
             });
 
             it('should fill every skeleton row with a cell per column', () => {
                 const rows = spectator.queryAll(byTestId('relationship-skeleton-row'));
                 const titleWidths = rows.map(
-                    (row) => (row.querySelectorAll('td')[1].querySelector('.p-skeleton') as HTMLElement)?.style.width
+                    (row) =>
+                        (row.querySelectorAll('td')[1].querySelector('.p-skeleton') as HTMLElement)
+                            ?.style.width
                 );
 
                 rows.forEach((row) => {
@@ -371,12 +375,6 @@ describe('DotRelationshipFieldComponent', () => {
                     expect(cells[4].querySelector('span.size-10')).toBeTruthy();
                 });
                 expect(titleWidths).toEqual(['55%', '70%', '45%']);
-            });
-
-            it('should mark the table busy', () => {
-                expect(
-                    spectator.query(byTestId('relationship-field-table'))?.getAttribute('aria-busy')
-                ).toBe('true');
             });
 
             it('should disable the "+" button and hide the "Relate content" link', () => {
@@ -410,9 +408,6 @@ describe('DotRelationshipFieldComponent', () => {
 
             it('should render the items, not skeleton rows', () => {
                 expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(0);
-                expect(
-                    spectator.query(byTestId('relationship-field-table'))?.getAttribute('aria-busy')
-                ).toBeNull();
             });
 
             it('should enable the "+" button', () => {

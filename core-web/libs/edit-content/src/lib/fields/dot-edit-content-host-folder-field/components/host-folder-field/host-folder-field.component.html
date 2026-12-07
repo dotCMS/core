@@ -1,9 +1,9 @@
 @let hasError = $hasError();
 @let confirmedNode = store.confirmedNode();
 @let displayPath = store.displayPath();
-@let isDisabled = $isDisabled();
 @let isSearching = store.isSearching();
 @let isLoading = $isLoading();
+@let isInteractionDisabled = $isInteractionDisabled();
 
 <div class="flex w-full items-center gap-2">
     <!-- The caller may supply its own trigger — a filter chip, say — while this component keeps
@@ -48,8 +48,7 @@
                 [class.ng-invalid]="hasError"
                 [class.ng-dirty]="hasError"
                 [class.border-(--p-inputtext-invalid-border-color)]="hasError"
-                [disabled]="isDisabled || isLoading"
-                [attr.aria-busy]="isLoading || null"
+                [disabled]="isInteractionDisabled"
                 [style.background]="isLoading ? 'var(--p-inputtext-background)' : null"
                 [style.cursor]="isLoading ? 'progress' : null"
                 [attr.id]="$controlId() || null"
@@ -99,7 +98,7 @@
                     severity="secondary"
                     type="button"
                     data-testid="host-folder-copy"
-                    [disabled]="!confirmedNode || isDisabled || isLoading"
+                    [disabled]="!confirmedNode || isInteractionDisabled"
                     [attr.aria-label]="'dot.file.field.host.folder.copy.tooltip' | dm"
                     [pTooltip]="'dot.file.field.host.folder.copy.tooltip' | dm"
                     tooltipPosition="bottom"

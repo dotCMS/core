@@ -11,7 +11,6 @@
     [class.dot-wysiwyg-tinymce__container--focused]="$isFocused()"
     [class.dot-wysiwyg-tinymce__container--loading]="isLoading"
     [style.height]="isLoading ? preview.height : null"
-    [attr.aria-busy]="isLoading || null"
     class="dot-wysiwyg-tinymce__container relative rounded-(--p-inputtext-border-radius)">
     @if ($configReady()) {
         <!-- Visible from the start, so its iframe paints under the preview; `isolate` keeps
@@ -47,7 +46,9 @@
                     </div>
                 }
                 @for (row of preview.toolbarRows; track row) {
-                    <div class="dot-wysiwyg-tinymce__preview-row" data-testid="wysiwyg-preview-toolbar">
+                    <div
+                        class="dot-wysiwyg-tinymce__preview-row"
+                        data-testid="wysiwyg-preview-toolbar">
                         @for (group of previewToolbarGroups; track $index) {
                             <span class="dot-wysiwyg-tinymce__preview-group">
                                 @for (width of group; track $index) {

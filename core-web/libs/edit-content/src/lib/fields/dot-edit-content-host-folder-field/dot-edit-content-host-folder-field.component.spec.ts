@@ -272,7 +272,10 @@ describe('DotEditContentHostFolderFieldComponent', () => {
             it('should keep the trigger skeleton and mark the field busy', () => {
                 expect(spectator.query(byTestId('host-folder-trigger-skeleton'))).toBeTruthy();
                 expect(cardField()?.getAttribute('aria-busy')).toBe('true');
-                expect(trigger().getAttribute('aria-busy')).toBe('true');
+                // The picker also renders outside the editor, so it marks its own host busy.
+                expect(spectator.query('dot-host-folder-field')?.getAttribute('aria-busy')).toBe(
+                    'true'
+                );
                 expect(spectator.query(byTestId('field-loading-status'))).toBeTruthy();
             });
 
@@ -338,7 +341,7 @@ describe('DotEditContentHostFolderFieldComponent', () => {
             spectator.detectChanges();
 
             expect(trigger().disabled).toBe(true);
-            expect(trigger().getAttribute('aria-busy')).toBeNull();
+            expect(spectator.query('dot-host-folder-field')?.getAttribute('aria-busy')).toBeNull();
             expect(trigger().style.background).toBe('');
             expect(trigger().style.cursor).toBe('');
             expect(cardField()?.getAttribute('aria-busy')).toBeNull();

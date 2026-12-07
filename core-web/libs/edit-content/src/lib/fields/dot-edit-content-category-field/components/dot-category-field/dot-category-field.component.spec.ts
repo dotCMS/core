@@ -450,8 +450,7 @@ describe('DotCategoryFieldComponent', () => {
                 expect(spectator.query(byTestId('category-chip-list'))).toBeNull();
             });
 
-            it('should mark the widget busy', () => {
-                expect(spectator.element.getAttribute('aria-busy')).toBe('true');
+            it('should look busy and disabled', () => {
                 expect(spectator.element).toHaveClass(
                     'dot-category-field__container--has-categories',
                     'dot-category-field__container--disabled'
@@ -475,7 +474,6 @@ describe('DotCategoryFieldComponent', () => {
 
                 expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
                 expect(spectator.query(byTestId('category-chip-list'))).toBeTruthy();
-                expect(spectator.element.getAttribute('aria-busy')).toBeNull();
                 expect(selectButton()?.disabled).toBe(false);
                 expect(clearAllButton()?.disabled).toBe(false);
             });
@@ -485,7 +483,6 @@ describe('DotCategoryFieldComponent', () => {
                 spectator.detectChanges();
 
                 expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
-                expect(spectator.element.getAttribute('aria-busy')).toBeNull();
                 expect(selectButton()?.disabled).toBe(false);
             });
         });
@@ -495,7 +492,6 @@ describe('DotCategoryFieldComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
-            expect(spectator.element.getAttribute('aria-busy')).toBeNull();
             expect(selectButton()?.disabled).toBe(false);
         });
 
@@ -507,7 +503,6 @@ describe('DotCategoryFieldComponent', () => {
 
             expect(spectator.query(byTestId('category-chips-skeleton'))).toBeNull();
             expect(spectator.query(byTestId('category-chip-list'))).toBeTruthy();
-            expect(spectator.element.getAttribute('aria-busy')).toBeNull();
             expect(selectButton()?.disabled).toBe(true);
             expect(clearAllButton()?.disabled).toBe(true);
         });

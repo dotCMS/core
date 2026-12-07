@@ -164,6 +164,14 @@ export abstract class BaseWrapperField<
     );
 
     /**
+     * Whether the author can't act on the field's own controls: the form isn't editable (see
+     * {@link $isDisabled}) or the field is still loading (see {@link $isLoading}).
+     */
+    protected readonly $isInteractionDisabled = computed(
+        () => this.$isDisabled() || this.$isLoading()
+    );
+
+    /**
      * Whether the current user has no permission to edit this content (`readOnlyReason` is
      * 'no-permission'). Use it for UI that should disappear for a read-only user but stay put
      * while a save runs, so it doesn't flicker (#38724 R4). False outside the editor.

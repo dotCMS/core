@@ -15,10 +15,7 @@
              editor exists, so nothing may be typed yet. When the flag answers `true` the overlay
              goes and the same editor stays; only `false` swaps in the legacy editor. -->
         @if (isNewBlockEditorEnabled() !== false) {
-            <div
-                class="relative rounded-lg"
-                [attr.aria-busy]="isLoading || null"
-                data-testid="block-editor-frame">
+            <div class="relative rounded-lg" data-testid="block-editor-frame">
                 <div [attr.inert]="isLoading ? '' : null" data-testid="block-editor-content">
                     <dot-block-editor
                         [languageId]="$languageId()"
