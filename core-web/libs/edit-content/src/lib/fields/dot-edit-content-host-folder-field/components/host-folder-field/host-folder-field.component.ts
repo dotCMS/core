@@ -148,11 +148,7 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      */
     readonly store = inject(HostFolderFiledStore);
 
-    /**
-     * Whether the field is still loading the sites and the folder tree it needs to show its value
-     * (#38884). Today's trigger skeleton stays; the trigger and the copy action are disabled
-     * meanwhile, so the picker can't open on half-loaded data. Ends on success and error alike.
-     */
+    /** Whether the sites and folder tree are still loading; ends on error too. */
     override readonly $isLoading = this.store.showTriggerLoading;
 
     /**

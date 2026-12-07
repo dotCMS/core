@@ -49,7 +49,7 @@
 }
 
 .dot-file-field__container--loading {
-    // #38884: nothing inside is usable until the stored asset arrives, so no hover border either.
+    // Nothing is usable until the stored asset arrives, so no hover border either.
     pointer-events: none;
 }
 

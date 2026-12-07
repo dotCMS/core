@@ -77,16 +77,10 @@ export class DotEditContentWYSIWYGFieldComponent extends BaseWrapperField {
      */
     $tinyMCEComponent = viewChild(DotWysiwygTinymceComponent);
 
-    /**
-     * Whether the TinyMCE editor is still loading its settings (#38884). The editor-mode dropdown
-     * and the language variables wait for it too. False in Code mode, which loads nothing.
-     */
+    /** Whether TinyMCE is still loading; false in Code mode, which loads nothing. */
     protected override readonly $isLoading = loadingOf(this.$tinyMCEComponent);
 
-    /**
-     * TinyMCE hands its value to the form from its own events, outside Angular's change
-     * detection, so ready is reported one task after loading ends.
-     */
+    /** TinyMCE writes its value from its own events, outside change detection. */
     protected override readonly settleLoadingNextTask = true;
 
     /**

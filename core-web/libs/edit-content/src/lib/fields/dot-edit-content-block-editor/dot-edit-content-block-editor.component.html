@@ -10,10 +10,8 @@
         </label>
     }
     <dot-card-field-content>
-        <!-- While FEATURE_FLAG_NEW_BLOCK_EDITOR resolves (#38884), the default (new) editor
-             renders the stored content, inert, under the loading overlay: the flag decides which
-             editor exists, so nothing may be typed yet. When the flag answers `true` the overlay
-             goes and the same editor stays; only `false` swaps in the legacy editor. -->
+        <!-- While the flag resolves, the new editor renders inert under the overlay; only
+             `false` swaps in the legacy editor. -->
         @if (isNewBlockEditorEnabled() !== false) {
             <div class="relative rounded-lg" data-testid="block-editor-frame">
                 <div [attr.inert]="isLoading ? '' : null" data-testid="block-editor-content">

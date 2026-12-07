@@ -103,12 +103,7 @@ export class DotEditContentFileFieldComponent extends BaseWrapperField<
         this.valueUpdated.emit(event);
     }
 
-    /** The file widget, which owns the request for the stored asset. */
     protected readonly $fileField = viewChild(DotFileFieldComponent);
 
-    /**
-     * Whether the stored asset is still loading (#38884). False for content with no stored file,
-     * which has nothing to load.
-     */
     protected override readonly $isLoading = loadingOf(this.$fileField);
 }

@@ -57,8 +57,7 @@ export class DotEditContentBlockEditorComponent extends BaseWrapperField {
      * Resolves the `FEATURE_FLAG_NEW_BLOCK_EDITOR` flag — `undefined` while the HTTP request
      * is in flight, then `true` / `false` once it returns. Per the project-wide rule, a missing
      * flag resolves to `true` (`getFeatureFlag`), so the new editor renders unless the flag is
-     * explicitly `false`. A failed request resolves to `true` as well, so the field never stays
-     * loading (#38884).
+     * explicitly `false`. A failed request resolves to `true` too, so loading always ends.
      */
     readonly isNewBlockEditorEnabled = toSignal(
         this.dotPropertiesService
@@ -66,18 +65,12 @@ export class DotEditContentBlockEditorComponent extends BaseWrapperField {
             .pipe(catchError(() => of(true)))
     );
 
-    /**
-     * Whether the flag that decides which editor to render is still resolving (#38884). Applies
-     * to new content too: until it answers, the editor the author would type into may be replaced.
-     */
+    /** Whether the flag that decides which editor to render is still resolving. */
     protected override readonly $isLoading = computed(
         () => this.isNewBlockEditorEnabled() === undefined
     );
 
-    /**
-     * The editor that stays (or the legacy one swapped in) hands its value to the form from its
-     * own events, outside Angular's change detection, so ready is reported one task later.
-     */
+    /** The editor writes its value from its own events, outside change detection. */
     protected override readonly settleLoadingNextTask = true;
 
     /**

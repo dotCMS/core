@@ -95,14 +95,9 @@ export class DotCategoryFieldComponent
      */
     $hasSelectedCategories = computed(() => this.store.selected().length > 0);
 
-    /**
-     * Whether the categories the contentlet already has are still loading (#38884): the chips row
-     * shows chip-shaped skeletons and "Select" and "Clear all" are disabled. False for content
-     * with no stored categories, which has nothing to load.
-     */
+    /** Whether the stored categories are still loading. */
     override readonly $isLoading = this.store.isLoadingSelected;
 
-    /** Widths of the chip-shaped skeletons shown while the stored categories load. */
     protected readonly skeletonChips = ['4.5rem', '6rem', '5rem', '7rem', '4rem'];
 
     /**

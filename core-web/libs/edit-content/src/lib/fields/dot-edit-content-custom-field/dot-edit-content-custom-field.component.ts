@@ -93,22 +93,12 @@ export class DotEditContentCustomFieldComponent extends BaseWrapperField<Content
      */
     $isIframeStrategy = computed(() => this.$renderMode() === DotRenderModes.IFRAME);
 
-    /** The iframe custom field, when the field renders in an iframe. */
     protected readonly $iframeField = viewChild(IframeFieldComponent);
 
-    /** The native custom field, when the field renders as a component. */
     protected readonly $nativeField = viewChild(NativeFieldComponent);
 
-    /**
-     * Whether the field's own page (iframe) or script (native) is still loading (#38884). Applies
-     * to new content too: there is nothing to interact with until the field has loaded.
-     */
     protected override readonly $isLoading = loadingOf(this.$iframeField, this.$nativeField);
 
-    /**
-     * The field's own page or scripts write its value, outside Angular's change detection and
-     * possibly a task after they report loaded (an iframe's `load` handler, a script's callback),
-     * so ready is reported one task later.
-     */
+    /** The page or scripts write the value outside change detection, possibly a task later. */
     protected override readonly settleLoadingNextTask = true;
 }

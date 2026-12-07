@@ -15,18 +15,10 @@ export abstract class BaseControlValueAccessor<T>
     $value = signal<T>(null);
     $isDisabled = signal<boolean>(false);
 
-    /**
-     * Whether the widget is still loading the data it needs before the author can use it
-     * (#38884). False unless a widget that loads overrides it; it must end on success and on
-     * failure alike.
-     */
+    /** Whether the widget is still loading; overriding widgets must end it on failure too. */
     readonly $isLoading: Signal<boolean> = signal(false).asReadonly();
 
-    /**
-     * Whether the author can't act on the widget: its control is disabled, or it is still
-     * loading. The one rule templates and handlers check before letting the author change the
-     * value.
-     */
+    /** Whether the author can't act on the widget: disabled or still loading. */
     protected readonly $isInteractionDisabled = computed(
         () => this.$isDisabled() || this.$isLoading()
     );

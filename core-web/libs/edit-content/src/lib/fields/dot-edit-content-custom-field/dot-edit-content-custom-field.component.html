@@ -24,10 +24,8 @@
         [attr.inert]="isDisabled ? '' : null"
         [attr.aria-disabled]="isDisabled || null"
         [class.opacity-(--p-disabled-opacity)]="isDisabled">
-        <!-- #38884: one input-high skeleton while the page or script loads. The real height is
-             unknown until the field reports it, so this covers the most common case. The field
-             keeps loading underneath, hidden and unreachable until it is ready, but still laid
-             out so its page or scripts can measure themselves. -->
+        <!-- The field stays laid out (invisible, not hidden) so its page or scripts can measure
+             themselves while loading. -->
         @if (isLoading) {
             <p-skeleton
                 width="100%"

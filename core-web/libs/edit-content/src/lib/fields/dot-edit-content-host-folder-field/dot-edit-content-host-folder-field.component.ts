@@ -55,12 +55,8 @@ export class DotEditContentHostFolderFieldComponent extends BaseWrapperField {
      */
     $contentlet = input.required<DotCMSContentlet>({ alias: 'contentlet' });
 
-    /** The site/folder picker, which owns the sites and folders requests. */
     protected readonly $hostFolderField = viewChild(DotHostFolderFieldComponent);
 
-    /**
-     * Whether the sites and folders the field needs are still loading (#38884). Applies to new
-     * content too: a required field preselects the current site, which needs the same requests.
-     */
+    /** Applies to new content too: a required field preselects the current site. */
     protected override readonly $isLoading = loadingOf(this.$hostFolderField);
 }

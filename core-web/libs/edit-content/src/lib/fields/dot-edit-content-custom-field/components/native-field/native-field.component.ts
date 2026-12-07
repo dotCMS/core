@@ -115,11 +115,7 @@ export class NativeFieldComponent implements OnInit, OnDestroy, DotFieldLoadable
      * Whether the custom field is mounted.
      */
     $isBridgeReady = signal(false);
-    /**
-     * Whether the field is still mounting its template and running its scripts (#38884). Ends
-     * once the scripts have been inserted (an external one counts on `load` or `error`), or right
-     * away when there is nothing to mount.
-     */
+    /** Whether the template and its scripts are still being mounted. */
     readonly #isLoading = signal(true);
     readonly $isLoading = this.#isLoading.asReadonly();
     /**

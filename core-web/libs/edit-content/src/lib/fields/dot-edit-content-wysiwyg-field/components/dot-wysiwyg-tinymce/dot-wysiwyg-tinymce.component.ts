@@ -43,16 +43,10 @@ import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-pl
 /** The part of TinyMCE's editor this component uses. */
 export type DotTinymceEditor = Pick<Editor, 'on' | 'getDoc' | 'execCommand' | 'remove'>;
 
-/*
- * The preview constants below, like the metrics in the component's stylesheet, copy TinyMCE
- * 6.8.3's default config and oxide skin: re-check them when TinyMCE is upgraded.
- */
+// The preview constants and the stylesheet metrics copy TinyMCE 6.8.3's default config and
+// oxide skin: re-check them when TinyMCE is upgraded.
 
-/**
- * Widths, in px, of the toolbar-button skeletons of the loading preview, by group. Shaped like
- * the default `toolbar1`: undo redo | bold italic | four alignments | lists, indents, image, hr.
- * TinyMCE moves what does not fit into a "more" button, so the real toolbar is one row too.
- */
+/** Toolbar-button skeleton widths (px) per group, shaped like the default `toolbar1`. */
 const PREVIEW_TOOLBAR_GROUPS: number[][] = [
     [34, 34],
     [34, 34],
@@ -60,17 +54,12 @@ const PREVIEW_TOOLBAR_GROUPS: number[][] = [
     [44, 44, 34, 34, 34, 34]
 ];
 
-/**
- * Widths, in px, of the menu-item skeletons of the loading preview's menubar: File, Edit, View,
- * Insert, Format, Tools, Table, Help.
- */
+/** Menubar skeleton widths (px): File, Edit, View, Insert, Format, Tools, Table, Help. */
 const PREVIEW_MENUBAR_WIDTHS = [26, 26, 32, 38, 46, 36, 34, 30];
 
 /**
- * How long, in ms, the editor gets to initialise once it is created before the field stops
- * loading anyway (#38884). TinyMCE's script can fail to load (the loader only listens for `load`)
- * or `tinymce.init` can throw on a bad `get.vtl` option; either way `onInit` never fires, and the
- * field must not stay inert under the overlay for good.
+ * How long (ms) the editor gets to initialise before the field stops loading anyway: if TinyMCE's
+ * script fails or `tinymce.init` throws on a bad `get.vtl` option, `onInit` never fires.
  */
 export const EDITOR_INIT_TIMEOUT_MS = 10_000;
 
@@ -78,12 +67,8 @@ export const EDITOR_INIT_TIMEOUT_MS = 10_000;
 const TINYMCE_DEFAULT_MIN_HEIGHT = 100;
 
 /**
- * The height TinyMCE gives the whole editor for a config, as CSS. A number, or a string of
- * pixels, is clamped to `min_height` / `max_height` as TinyMCE's silver theme does (`getHeight`);
- * any other CSS length (`50%`, `30em`) is used as is, as TinyMCE does.
- *
- * @param config The config the editor is created with
- * @returns The editor's height as CSS
+ * The editor's CSS height for a config: pixel values are clamped to `min_height` / `max_height`
+ * as TinyMCE's silver theme does; other CSS lengths are used as is.
  */
 function editorHeight(config: RawEditorOptions): string {
     const { height, min_height, max_height } = config;
@@ -107,13 +92,7 @@ function editorHeight(config: RawEditorOptions): string {
     return `${capped}px`;
 }
 
-/**
- * How many toolbar rows a config renders: one per non-empty `toolbarN` option, else one per entry
- * of a `toolbar` array, else none when `toolbar` is `false`, else one.
- *
- * @param config The editor config
- * @returns The number of toolbar rows
- */
+/** How many toolbar rows a config renders, as TinyMCE counts them. */
 function countToolbarRows(config: RawEditorOptions): number {
     const options = config as Record<string, unknown>;
     const numbered = Object.keys(options).filter(
@@ -159,7 +138,6 @@ function countToolbarRows(config: RawEditorOptions): number {
 export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLoadable {
     #dotWysiwygPluginService = inject(DotWysiwygPluginService);
     #dotWysiwygTinymceService = inject(DotWysiwygTinymceService);
-    /** The form the field's control lives in, to read the stored value for the preview. */
     readonly #controlContainer = inject(ControlContainer);
     /** The field's own element, where interactions inside the editor iframe are forwarded. */
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -184,16 +162,11 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
      */
     $isFocused = signal(false);
 
-    /**
-     * Whether the editor is ready: it has initialised (`onInit`) and two animation frames have
-     * passed, so TinyMCE's iframe has painted under the preview before the preview goes.
-     */
+    /** Initialised and two frames later, so TinyMCE's iframe has painted under the preview. */
     readonly #editorReady = signal(false);
 
-    /** The pending `requestAnimationFrame` of the swap, cancelled if the field is destroyed. */
     #swapFrameId: number | null = null;
 
-    /** The pending fallback that ends loading if the editor never initialises. */
     #initTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
     /**
@@ -219,31 +192,19 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
     );
 
     /**
-     * Whether the system-wide configuration request has settled (answered or failed). The
-     * template creates `<editor>` only then.
+     * Whether the system-wide configuration request has settled (answered or failed).
      *
-     * `<editor>` reads `init` once, when it calls `tinymce.init()`, and never again, so it must
-     * not exist before the system-wide config is known: creating it earlier silently drops
-     * `get.vtl` whenever TinyMCE is already loaded (every in-app navigation and most full
-     * reloads). A failed request still settles, so the editor always opens.
+     * `<editor>` reads `init` once, when it calls `tinymce.init()`, and never again, so it
+     * must not exist before the system-wide config is known: creating it earlier silently
+     * drops `get.vtl` whenever TinyMCE is already loaded (every in-app navigation and most
+     * full reloads). A failed request still settles, so the editor always opens.
      */
     $configReady = computed(() => this.$wideConfig() !== undefined);
 
-    /**
-     * Whether the editor is still loading (#38884): the system-wide config hasn't settled, or the
-     * editor created once it did hasn't finished initialising and painting. Meanwhile the field
-     * shows a read-only preview of the stored value under the loading overlay, and the editor
-     * underneath is inert. Ends without the editor if it hasn't initialised
-     * {@link EDITOR_INIT_TIMEOUT_MS} after it was created, so the field is never stuck loading.
-     */
+    /** Whether the editor is still loading; the field shows a read-only preview meanwhile. */
     readonly $isLoading = computed(() => !this.#editorReady());
 
-    /**
-     * The shape of the read-only preview shown while the editor loads: the same total height,
-     * menubar and toolbar rows as the editor the current config will build, so the switch to the
-     * real editor moves nothing. Follows the config: the default one until the system-wide config
-     * settles, then the final one.
-     */
+    /** The preview's shape, matching the editor the config builds so the swap moves nothing. */
     protected readonly $preview = computed(() => {
         const config = this.$editorConfig();
 
@@ -255,17 +216,11 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
         };
     });
 
-    /**
-     * The stored value, rendered read-only in the preview. Angular's sanitizer cleans it, as for
-     * any `[innerHTML]` binding. Read once, in `ngOnInit` (the field input isn't set before), since
-     * nothing can change it while the editor loads.
-     */
+    /** The stored value shown in the preview (sanitised by `[innerHTML]`), read in `ngOnInit`. */
     protected previewHtml = '';
 
-    /** Toolbar-button skeleton groups of the preview: widths of the buttons in each group. */
     protected readonly previewToolbarGroups = PREVIEW_TOOLBAR_GROUPS;
 
-    /** Menu-item skeleton widths of the preview's menubar, when the config shows one. */
     protected readonly previewMenubarWidths = PREVIEW_MENUBAR_WIDTHS;
 
     /**
@@ -310,7 +265,6 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
      * @param {string} content - The content to insert into the editor.
      */
     insertContent(content: string): void {
-        // While loading, the editor is inert and still hidden under the preview.
         if (this.#editor && !this.$isLoading()) {
             this.#editor.execCommand('mceInsertContent', false, content);
         }
@@ -322,8 +276,7 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
     #editor: DotTinymceEditor | null = null;
 
     constructor() {
-        // The editor exists from the moment the config settles: from then on it has
-        // EDITOR_INIT_TIMEOUT_MS to initialise before the field stops loading without it.
+        // The init fallback starts when the config settles, which is when `<editor>` is created.
         effect(() => {
             if (this.$configReady()) {
                 untracked(() => this.#startInitTimeout());
@@ -331,18 +284,13 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
         });
     }
 
-    /**
-     * Reads the stored value the loading preview shows.
-     */
+    /** Reads the stored value the loading preview shows. */
     ngOnInit(): void {
         const value = this.#controlContainer.control?.get(this.$field().variable)?.value;
         this.previewHtml = typeof value === 'string' ? value : '';
     }
 
-    /**
-     * Starts the fallback that ends loading if `onInit` never fires, unless the editor is already
-     * ready or a fallback is already pending.
-     */
+    /** Starts the fallback that ends loading if `onInit` never fires. */
     #startInitTimeout(): void {
         if (this.#editorReady() || this.#initTimeoutId !== null) {
             return;
@@ -377,13 +325,12 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
      * so they are forwarded from this field's element (see {@link forwardFieldInteractions});
      * otherwise typing in the editor would not count as an edit and could be discarded silently.
      *
-     * The preview and the overlay stay two animation frames longer, so TinyMCE's iframe has
-     * painted underneath them before they go (#38884).
+     * The preview stays two animation frames longer, so TinyMCE's iframe paints under it first.
      *
      * @param event TinyMCE's init event, carrying the editor
      */
     handleEditorInit(event: { editor: DotTinymceEditor }): void {
-        // A second init (TinyMCE re-created) must not leave the first one's frame running.
+        // A re-created editor must not leave the previous init's frame running.
         this.#clearPendingReady();
 
         this.#editor = event.editor;
@@ -406,8 +353,7 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
     }
 
     /**
-     * Cancels the pending ready work, stops forwarding the editor's interactions and removes the
-     * editor.
+     * Stops forwarding the editor's interactions and removes the editor.
      */
     ngOnDestroy(): void {
         this.#clearPendingReady();

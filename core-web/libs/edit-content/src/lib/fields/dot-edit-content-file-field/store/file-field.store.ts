@@ -467,7 +467,7 @@ export const FileFieldStore = signalStore(
                 pipe(
                     tap(() => {
                         // `loading`, not `uploading`: this is the stored asset, not one the
-                        // author picked (#38884). Success and error both leave this status.
+                        // author picked. Success and error both leave this status.
                         patchState(store, { fileStatus: 'loading' });
                     }),
                     switchMap((id) => {

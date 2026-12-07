@@ -34,9 +34,8 @@ export class RelationshipField {
     }
 
     /**
-     * Body rows for related content only. Excludes the empty-state row and the skeleton rows the
-     * table shows while its related items load (#38884), so a count or a title read waits for the
-     * real rows instead of matching the placeholders.
+     * Body rows for related content only, excluding the empty-state row and the loading
+     * skeleton rows, so a count or a title read waits for the real rows.
      */
     private dataRows(): Locator {
         return this.table.locator(

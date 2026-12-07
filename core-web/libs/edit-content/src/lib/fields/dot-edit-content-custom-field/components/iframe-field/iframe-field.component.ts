@@ -275,14 +275,9 @@ export class IframeFieldComponent implements OnDestroy, DotFieldLoadable {
         iframeEl.style.zIndex = '1000';
     }
 
-    /** Whether the inline iframe has fired its `load` event. */
     readonly #iframeLoaded = signal(false);
 
-    /**
-     * Whether the field is still loading its page (#38884): an inline iframe that hasn't fired
-     * `load`. The modal mode shows its read-only input and "Open" button right away, and loads
-     * its page only when opened, so it is never loading here.
-     */
+    /** Whether the inline iframe hasn't loaded yet; the modal mode loads only when opened. */
     readonly $isLoading = computed(
         () => !!this.$src() && !this.$fieldConfig().showAsModal && !this.#iframeLoaded()
     );

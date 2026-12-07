@@ -271,9 +271,8 @@ export class DotRelationshipFieldComponent
     $totalColumns = computed(() => this.$columns().length + this.store.staticColumns());
 
     /**
-     * The table's data columns. The store has none until its load answers (`initialize` resets
-     * them), so while the stored items load the default Title / Language / Status columns stand
-     * in: the header keeps its usual shape and the skeleton rows get cells (#38884).
+     * The table's data columns; the defaults stand in until the store's load answers, so the
+     * skeleton rows get cells.
      */
     protected readonly $columns = computed((): TableColumn[] => {
         const columns = this.store.columns();
@@ -291,16 +290,10 @@ export class DotRelationshipFieldComponent
      */
     $canNavigate = computed(() => !this.$isDisabled());
 
-    /**
-     * Whether the stored related items are still loading (#38884). The table shows skeleton rows
-     * meanwhile, and nothing can be added, removed or reordered.
-     */
+    /** Whether the stored related items are still loading. */
     override readonly $isLoading = this.store.isLoading;
 
-    /**
-     * Placeholder rows shown while the related items load. Only their count and title widths
-     * matter: the body renders skeleton cells for them.
-     */
+    /** Placeholder rows shown while loading; only their count and title widths matter. */
     protected readonly skeletonRows: { width: string }[] = [
         { width: '55%' },
         { width: '70%' },

@@ -85,10 +85,8 @@ export const DEFAULT_WYSIWYG_FIELD_MONACO_CONFIG: MonacoEditorConstructionOption
 };
 
 /**
- * TinyMCE's own default height for the whole editor (menubar, toolbars, editing area and status
- * bar), in px: its silver theme registers `height` with `Math.max(textarea height, 400)`, and the
- * textarea it replaces is never taller. Set explicitly in {@link DEFAULT_TINYMCE_CONFIG} so the
- * loading preview reads the same value the editor is built with (#38884).
+ * TinyMCE's default height (px) for the whole editor, set explicitly so the loading preview
+ * reads the same value the editor is built with.
  */
 export const TINYMCE_DEFAULT_HEIGHT = 400;
 

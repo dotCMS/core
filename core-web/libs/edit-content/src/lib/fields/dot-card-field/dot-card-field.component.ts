@@ -64,23 +64,10 @@ export class DotCardFieldComponent {
      */
     $isRequired = input<boolean>(false, { alias: 'isRequired' });
 
-    /**
-     * Whether the field is still loading the data it needs before the author can use it (#38884):
-     * related items, sites and folders, selected categories, the stored file, the editor's
-     * settings, or a custom field's page.
-     *
-     * Marks the field `aria-busy`. The visual loading state (skeleton or glass) and blocking
-     * interaction are the field's own job, since only the field knows what its control looks like;
-     * telling the editor's store is `BaseWrapperField`'s.
-     */
+    /** Whether the field is still loading; marks it `aria-busy`. */
     $loading = input<boolean>(false, { alias: 'loading' });
 
-    /**
-     * What to announce to assistive technology while the field loads, already translated, e.g.
-     * "Loading related content…". For fields whose loading state is a skeleton, which says
-     * nothing to a screen reader; a glass overlay announces its own message, so those fields
-     * leave it unset.
-     */
+    /** Translated message announced while a skeleton field loads; overlays announce their own. */
     $loadingMessage = input<string | null>(null, { alias: 'loadingMessage' });
 
     readonly #el = inject(ElementRef<HTMLElement>);

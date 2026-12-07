@@ -39,10 +39,7 @@ export type CategoryFieldState = {
     categories: DotCategory[][];
     keyParentPath: string[]; // Delete when we have the endpoint for this
     state: ComponentStatus;
-    /**
-     * Whether the categories the contentlet already has are still loading (#38884). Separate from
-     * `state`, which the dialog's list and search reuse once the field is ready.
-     */
+    /** Whether the stored categories are loading; apart from `state`, which the dialog reuses. */
     isLoadingSelected: boolean;
     mode: CategoryFieldViewMode;
     // search
@@ -181,8 +178,6 @@ export const CategoryFieldStore = signalStore(
                             (item) => item.key
                         );
 
-                        // Nothing stored (new content, or no category picked yet): there is no
-                        // hierarchy to fetch, and the field is usable right away.
                         if (selectedKeys.length === 0) {
                             patchState(store, {
                                 field,

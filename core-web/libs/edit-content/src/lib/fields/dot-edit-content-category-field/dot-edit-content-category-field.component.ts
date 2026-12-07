@@ -57,12 +57,7 @@ export class DotEditContentCategoryFieldComponent extends BaseWrapperField {
      */
     $contentlet = input.required<DotCMSContentlet>({ alias: 'contentlet' });
 
-    /** The category widget, which owns the request for the stored categories' hierarchy. */
     protected readonly $categoryField = viewChild(DotCategoryFieldComponent);
 
-    /**
-     * Whether the categories the contentlet already has are still loading (#38884). False for
-     * content with no stored categories, which has nothing to load.
-     */
     protected override readonly $isLoading = loadingOf(this.$categoryField);
 }

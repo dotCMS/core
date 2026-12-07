@@ -107,10 +107,7 @@ export const RelationshipFieldStore = signalStore(
          * Below that there is nothing to expand and nothing to collapse.
          */
         $canToggleAll: computed(() => state.data().length > RELATED_PAGE_SIZE),
-        /**
-         * Whether the field is still loading its stored related items (#38884). Ends on success
-         * and on error alike, so a failed request never leaves the field disabled.
-         */
+        /** Whether the stored related items are still loading; ends on error too. */
         isLoading: computed(() => state.status() === ComponentStatus.LOADING),
         /**
          * Checks if the create new content button is disabled based on the selection mode and the number of items.
@@ -190,10 +187,8 @@ export const RelationshipFieldStore = signalStore(
 
                         return { ...params, existingData, storedItems };
                     }),
-                    // LOADING only when there are related items to show (#38884): the stored ones,
-                    // or the ones carried over into a manual translation. With nothing stored
-                    // (new content) the field is usable right away; its requests only fill in
-                    // the columns and the "+" dialog's content type.
+                    // LOADING only when there are related items to show (stored or carried into a
+                    // translation); otherwise the requests only fill in columns and the dialog.
                     tap(({ storedItems }) => {
                         patchState(store, {
                             ...initialState,

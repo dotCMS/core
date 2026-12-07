@@ -2,10 +2,8 @@
 @let isLoading = $isLoading();
 @let preview = $preview();
 
-<!-- #38884: TinyMCE is created once, when the system-wide config has settled, so get.vtl always
-     applies. Until it has initialised and painted, a read-only preview shaped like it (same
-     frame, toolbar, height and content padding) shows the stored value under the loading
-     overlay; the box keeps the editor's height the whole time, so nothing moves at the swap. -->
+<!-- TinyMCE is created once the system-wide config has settled, so get.vtl always applies.
+     Until it has painted, a read-only preview shaped like it shows the stored value. -->
 <div
     [class.dot-wysiwyg-tinymce__container--error]="$hasError()"
     [class.dot-wysiwyg-tinymce__container--focused]="$isFocused()"

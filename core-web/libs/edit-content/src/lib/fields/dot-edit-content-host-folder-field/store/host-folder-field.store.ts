@@ -997,10 +997,7 @@ export const HostFolderFiledStore = signalStore(
     withMethods((store, dotHttpErrorManagerService = inject(DotHttpErrorManagerService)) => {
         const dotBrowsingService = inject(DotBrowsingService);
 
-        /**
-         * Reports a failed site lookup and carries on with no site, so the field ends in a state
-         * it can leave instead of loading forever (#38884).
-         */
+        /** Reports a failed site lookup and carries on with no site, so loading always ends. */
         const orNullSite = () =>
             catchError<TreeNodeItem | null, Observable<TreeNodeItem | null>>(
                 (error: HttpErrorResponse) => {
@@ -1041,7 +1038,7 @@ export const HostFolderFiledStore = signalStore(
                     switchMap(({ path, isRequired }) => {
                         const hostnameFromPath = path ? extractHostnameFromPath(path) : null;
                         // A failed lookup only loses the pinned site; the sites page below
-                        // still decides whether the field can load (#38884: never stuck loading).
+                        // still decides whether the field can load.
                         const pinned$ = hostnameFromPath
                             ? dotBrowsingService
                                   .resolveSiteByHostname(hostnameFromPath, SITE_PAGE_LIMIT)

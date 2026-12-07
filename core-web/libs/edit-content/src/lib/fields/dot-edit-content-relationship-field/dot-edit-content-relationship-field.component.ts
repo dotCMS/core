@@ -56,12 +56,7 @@ export class DotEditContentRelationshipFieldComponent extends BaseWrapperField<C
      */
     $contentlet = input.required<DotCMSContentlet>({ alias: 'contentlet' });
 
-    /** The relationship table, which owns the request for the related items. */
     protected readonly $relationshipField = viewChild(DotRelationshipFieldComponent);
 
-    /**
-     * Whether the stored related items are still loading (#38884): the field is busy and its
-     * table shows skeleton rows. False for new content, which has nothing to load.
-     */
     protected override readonly $isLoading = loadingOf(this.$relationshipField);
 }

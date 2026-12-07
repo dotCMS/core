@@ -80,29 +80,17 @@ export abstract class BaseWrapperField<
     /** Bumped on every control event, to give `$hasError` something to depend on. */
     protected $controlRevision = signal(0);
 
-    /**
-     * Whether the field is still loading the data it needs before the author can use it (#38884).
-     * False unless a wrapper overrides it, usually with {@link loadingOf} over the `viewChild` of
-     * the widget that owns the request.
-     *
-     * Bind it to `dot-card-field`'s `loading`, which marks the field `aria-busy`. This class tells
-     * the editor's store about it (see {@link #reportLoading}), so a value the field takes while
-     * loading never counts as an author edit.
-     */
+    /** Whether the field is still loading; usually {@link loadingOf} over its widget queries. */
     protected readonly $isLoading: Signal<boolean> = signal(false).asReadonly();
 
     /**
-     * Whether the field's ready report waits one more task after the render in which its loading
-     * ended. Off by default: the widgets that load through a field store (relationship, site or
-     * folder, category, file) write their loaded value from a component effect during that render,
-     * which Angular always runs before after-render hooks, so ready can be reported right after it.
-     *
-     * Fields whose value is written by code outside Angular's change detection, possibly a task
-     * later, turn it on: a custom field's own page or scripts, TinyMCE and the block editor.
+     * Whether the ready report waits one more task after the render in which loading ended.
+     * Store-backed widgets write their loaded value from a component effect, which Angular runs
+     * before after-render hooks, so they don't need it. Fields written from outside change
+     * detection (custom field page, TinyMCE, block editor) do.
      */
     protected readonly settleLoadingNextTask: boolean = false;
 
-    /** The variable this field reported as loading, until it reports it ready again. */
     #reportedVariable: string | null = null;
 
     #settleTimeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -163,10 +151,7 @@ export abstract class BaseWrapperField<
         () => !(this.editContentStore?.isFormEditable?.() ?? true)
     );
 
-    /**
-     * Whether the author can't act on the field's own controls: the form isn't editable (see
-     * {@link $isDisabled}) or the field is still loading (see {@link $isLoading}).
-     */
+    /** Whether the author can't act on the field: the form isn't editable or it is loading. */
     protected readonly $isInteractionDisabled = computed(
         () => this.$isDisabled() || this.$isLoading()
     );
@@ -204,12 +189,9 @@ export abstract class BaseWrapperField<
     }
 
     /**
-     * Keeps the editor's store told whether this field is loading (`withForm.setFieldLoading`).
-     *
-     * Loading is reported at once. Ready is reported after the render in which loading ended, so the
-     * value the field's widget writes as its loading ends is still a load-time write, whatever user
-     * event is in flight; with {@link settleLoadingNextTask}, one task after that render. A field
-     * destroyed while loading closes its report.
+     * Reports this field's loading state to the store. Loading is reported at once; ready only
+     * after the render in which loading ended (one task later with {@link settleLoadingNextTask}),
+     * so the value the widget writes as loading ends still counts as a load-time write.
      */
     #reportLoading(): void {
         effect(() => {
@@ -230,10 +212,7 @@ export abstract class BaseWrapperField<
         });
     }
 
-    /**
-     * Tells the store this field is loading, unless a report is already open; cancels a pending
-     * ready report. Outside the editor, with no store, nothing is reported.
-     */
+    /** Opens a loading report, unless one is open; cancels a pending ready report. */
     #openLoadingReport(): void {
         clearTimeout(this.#settleTimeoutId);
         const variable = this.$field()?.variable;
@@ -245,10 +224,7 @@ export abstract class BaseWrapperField<
         this.editContentStore.setFieldLoading(variable, true);
     }
 
-    /**
-     * Closes the open report now, or one task later for a field that settles late (see
-     * {@link settleLoadingNextTask}).
-     */
+    /** Closes the open report now, or one task later with {@link settleLoadingNextTask}. */
     #closeLoadingReportAfterRender(): void {
         if (!this.#reportedVariable) {
             return;

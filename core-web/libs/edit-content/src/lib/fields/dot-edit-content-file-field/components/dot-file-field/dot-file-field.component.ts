@@ -325,16 +325,10 @@ export class DotFileFieldComponent
         initialValue: false
     });
 
-    /**
-     * Whether the stored asset is still loading (#38884). The empty state shows, inert, under a
-     * loading overlay. False for content with no stored file, which has nothing to load.
-     */
+    /** Whether the stored asset is still loading. */
     override readonly $isLoading = this.store.isLoading;
 
-    /**
-     * The overlay's message while the stored asset loads. Neutral on purpose: the field may turn
-     * out to be empty, so it doesn't promise an image or a file.
-     */
+    /** The overlay's message; neutral, since the field may turn out to be empty. */
     protected readonly $loadingMessageKey = computed(() =>
         this.$field()?.fieldType === INPUT_TYPES.Image
             ? 'dot.edit.content.field.loading.image'

@@ -8,9 +8,8 @@
     [class.dot-file-field__container--uploading]="store.isUploading()"
     [class.dot-file-field__container--loading]="isLoading"
     [class.border-color-error]="$hasError()">
-    <!-- #38884: while the stored asset loads there may or may not be a file, so no preview shape
-         is drawn. The normal empty state shows, inert, under the loading overlay: if the field is
-         empty the overlay goes and nothing moves; if not, the preview fills the same box. -->
+    <!-- While the stored asset loads the empty state shows, inert, under the overlay: there
+         may or may not be a file. -->
     @switch (isLoading ? 'init' : store.fileStatus()) {
         @case ('init') {
             <div

@@ -26,7 +26,7 @@
 
     // TinyMCE shows its own throbber (a 60% white layer at z-index 1299) when its content CSS
     // takes over 500 ms to load. Under our loading overlay it would only wash the message out,
-    // so it stays hidden while the field is loading (#38884).
+    // so it stays hidden while the field is loading.
     .dot-wysiwyg-tinymce__container--loading ::ng-deep .tox-throbber {
         display: none !important;
     }
@@ -35,7 +35,7 @@
         display: none;
     }
 
-    // The read-only preview shown while the editor loads (#38884). Its metrics copy TinyMCE's
+    // The read-only preview shown while the editor loads. Its metrics copy TinyMCE's
     // oxide skin (node_modules/tinymce/skins/ui/oxide/skin.min.css) and content CSS
     // (skins/content/default/content.min.css), with the frame this component gives
     // `.tox-tinymce` above, so the real editor lands exactly where the preview was.

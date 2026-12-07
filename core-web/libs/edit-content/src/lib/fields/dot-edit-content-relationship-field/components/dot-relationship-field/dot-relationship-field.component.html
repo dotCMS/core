@@ -105,8 +105,6 @@
 
     <ng-template pTemplate="body" let-item let-index="rowIndex" let-columns="columns">
         @if (isLoading) {
-            <!-- #38884: a placeholder row with the same cells as a real one, while the stored
-                 related items load. -->
             <tr aria-hidden="true" data-testid="relationship-skeleton-row">
                 <td class="w-12 min-w-12"></td>
                 @for (column of columns; track $index) {
