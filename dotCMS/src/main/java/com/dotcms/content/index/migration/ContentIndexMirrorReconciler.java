@@ -10,15 +10,14 @@ import com.dotcms.content.index.IndexConfigHelper;
 import com.dotcms.content.index.IndexTag;
 import com.dotcms.content.index.VersionedIndices;
 import com.dotcms.content.index.domain.IndexStats;
+import com.dotcms.content.index.migration.ContentSlotIndices.Lookup;
+import com.dotcms.content.index.migration.ContentSlotIndices.SlotPointers;
 import com.dotcms.content.index.migration.MirrorStatus.IndexKind;
 import com.dotcms.content.index.migration.MirrorStatus.Verdict;
 import com.dotcms.content.index.opensearch.ContentletIndexOperationsOS;
 import com.dotcms.content.index.opensearch.OSIndexAPIImpl;
-import com.dotmarketing.business.APILocator;
 import com.dotmarketing.common.db.DotConnect;
-import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.util.Logger;
-import com.dotmarketing.util.UtilMethods;
 import com.google.common.annotations.VisibleForTesting;
 import io.vavr.control.Try;
 import java.util.ArrayList;
@@ -71,16 +70,15 @@ public class ContentIndexMirrorReconciler {
     private final IndexAPI osImpl;
     private final ContentletIndexOperations esOps;
     private final ContentletIndexOperations osOps;
-    private final Supplier<IndiciesInfo> indiciesSupplier;
-    private final Supplier<Optional<VersionedIndices>> versionedIndicesSupplier;
+    private final ContentSlotIndices slotIndices;
     private final Supplier<DatabaseCounts> databaseCountsSupplier;
 
     public ContentIndexMirrorReconciler() {
         this(new ESIndexAPI(), CDIUtils.getBeanThrows(OSIndexAPIImpl.class),
                 new ContentletIndexOperationsES(),
                 CDIUtils.getBeanThrows(ContentletIndexOperationsOS.class),
-                ContentIndexMirrorReconciler::loadIndicies,
-                ContentIndexMirrorReconciler::loadVersionedIndices,
+                ContentSlotIndices::loadIndicies,
+                ContentSlotIndices::loadVersionedIndices,
                 ContentIndexMirrorReconciler::loadDatabaseCountsQuietly);
     }
 
@@ -94,8 +92,7 @@ public class ContentIndexMirrorReconciler {
         this.osImpl = osImpl;
         this.esOps = esOps;
         this.osOps = osOps;
-        this.indiciesSupplier = indiciesSupplier;
-        this.versionedIndicesSupplier = versionedIndicesSupplier;
+        this.slotIndices = new ContentSlotIndices(indiciesSupplier, versionedIndicesSupplier);
         this.databaseCountsSupplier = databaseCountsSupplier;
     }
 
@@ -148,7 +145,7 @@ public class ContentIndexMirrorReconciler {
 
     /** Per-index mirror status, plus why it came back empty when it did. */
     public ContentMirrors mirrors() {
-        final PointerLookup lookup = activePointers();
+        final Lookup lookup = slotIndices.lookup();
         if (lookup.failure() != null) {
             return new ContentMirrors(List.of(), Optional.of(lookup.failure()));
         }
@@ -186,7 +183,7 @@ public class ContentIndexMirrorReconciler {
         }
     }
 
-    private List<MirrorStatus> statusesFor(final PointerLookup pointers,
+    private List<MirrorStatus> statusesFor(final Lookup pointers,
             final Map<String, IndexStats> esStats, final Map<String, IndexStats> osStats,
             final Map<String, String> unreachable) {
         final DatabaseCounts dbCounts = databaseCountsSupplier.get();
@@ -196,101 +193,6 @@ public class ContentIndexMirrorReconciler {
         addStatus(out, IndexKind.CONTENT_LIVE, pointers.live(), esStats, osStats, unreachable,
                 dbCounts == null ? null : dbCounts.live());
         return out;
-    }
-
-    /**
-     * One slot's physical index name on each engine, exactly as its own store records it: the
-     * Elasticsearch name cluster-prefixed and un-tagged, the OpenSearch name additionally carrying
-     * {@code .os}. Either may be {@code null} when that engine has no pointer for the slot.
-     *
-     * <p>Two independent names rather than one derived from the other, because after a Phase 3
-     * reindex they are <em>not</em> the same generation: OpenSearch advances to the newly built pair
-     * while Elasticsearch keeps naming the index it held at cutover. Deriving one from the other
-     * would report "Elasticsearch has no copy" for an index that exists and holds content — the
-     * divergence has to be followed, not assumed away (issue #37635).</p>
-     */
-    private record SlotPointers(String es, String os) {
-
-        boolean isUnset() {
-            return !UtilMethods.isSet(es) && !UtilMethods.isSet(os);
-        }
-    }
-
-    /**
-     * The outcome of reading the index stores: one {@link SlotPointers} per slot, or the reason a
-     * read failed.
-     *
-     * <p>Three distinguishable outcomes, which is the whole point of the type: pointers present;
-     * no pointers (read fine, nothing registered); or {@code failure} set (a store could not be read,
-     * so nothing at all is known).</p>
-     */
-    private record PointerLookup(SlotPointers working, SlotPointers live, String failure) {
-
-        static PointerLookup of(final SlotPointers working, final SlotPointers live) {
-            return new PointerLookup(working, live, null);
-        }
-
-        static PointerLookup failed(final String reason) {
-            return new PointerLookup(null, null, reason);
-        }
-
-        boolean hasNoPointers() {
-            return working.isUnset() && live.isUnset();
-        }
-    }
-
-    /**
-     * Reads the active pointers for both engines.
-     *
-     * <p>Before Phase 3 the two engines are kept on one generation by construction, so the single
-     * Elasticsearch name yields the OpenSearch one by tagging. From Phase 3 on they can diverge, so
-     * each engine's name is read from its own store — see {@link SlotPointers}. The Elasticsearch
-     * store may legitimately have nothing there: an installation that reindexed at Phase 3 on a build
-     * that still purged those rows has lost the name for good, and the report then says the copy is
-     * absent, which at that point is all that can honestly be said.</p>
-     *
-     * <p>A store read that throws is reported as a failure rather than as an empty store: the loaders
-     * propagate so the policy lives here, in the one place that knows the difference matters. Either
-     * store failing is fatal to the report — half a comparison would be presented as a whole one.</p>
-     */
-    private PointerLookup activePointers() {
-        final IndiciesInfo info;
-        try {
-            info = indiciesSupplier.get();
-        } catch (Exception e) {
-            return readFailure("the Elasticsearch index store", e);
-        }
-        final String esWorking = info == null ? null : info.getWorking();
-        final String esLive = info == null ? null : info.getLive();
-
-        if (!IndexConfigHelper.isMigrationComplete()) {
-            return PointerLookup.of(
-                    new SlotPointers(esWorking, tagOrNull(esWorking)),
-                    new SlotPointers(esLive, tagOrNull(esLive)));
-        }
-
-        final Optional<VersionedIndices> versioned;
-        try {
-            versioned = versionedIndicesSupplier.get();
-        } catch (Exception e) {
-            return readFailure("the OpenSearch index store", e);
-        }
-        return PointerLookup.of(
-                new SlotPointers(esWorking,
-                        versioned.flatMap(VersionedIndices::working).orElse(null)),
-                new SlotPointers(esLive,
-                        versioned.flatMap(VersionedIndices::live).orElse(null)));
-    }
-
-    private static String tagOrNull(final String esName) {
-        return UtilMethods.isSet(esName) ? IndexTag.OS.tag(esName) : null;
-    }
-
-    /** Logs the store read failure and turns it into the reason carried back to the operator. */
-    private static PointerLookup readFailure(final String store, final Exception e) {
-        Logger.warn(ContentIndexMirrorReconciler.class,
-                "Could not read " + store + " for migration readiness: " + e.getMessage(), e);
-        return PointerLookup.failed(store + " could not be read: " + e.getMessage());
     }
 
     /**
@@ -482,24 +384,4 @@ public class ContentIndexMirrorReconciler {
         return value instanceof Number ? ((Number) value).longValue() : null;
     }
 
-    /**
-     * The Elasticsearch index store — the source of the active pointers before Phase 3.
-     *
-     * <p>Propagates rather than swallowing: a read that threw is a different fact from a store that
-     * holds nothing, and only {@link #activePointers()} can act on the difference. Returning
-     * {@code null} for both would make the report tell an operator to reindex when the real problem
-     * is that the database could not be read (issue #37635).</p>
-     */
-    private static IndiciesInfo loadIndicies() {
-        return Try.of(() -> APILocator.getIndiciesAPI().loadIndicies())
-                .getOrElseThrow(e -> new DotRuntimeException(
-                        "Could not load content indices for migration readiness", e));
-    }
-
-    /** The OpenSearch index store — the Phase 3 source of the active pointers. Propagates, as above. */
-    private static Optional<VersionedIndices> loadVersionedIndices() {
-        return Try.of(() -> APILocator.getVersionedIndicesAPI().loadDefaultVersionedIndices())
-                .getOrElseThrow(e -> new DotRuntimeException(
-                        "Could not load the OpenSearch index store for migration readiness", e));
-    }
 }
