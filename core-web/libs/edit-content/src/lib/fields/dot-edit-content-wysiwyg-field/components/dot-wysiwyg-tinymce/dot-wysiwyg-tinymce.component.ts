@@ -43,6 +43,11 @@ import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-pl
 /** The part of TinyMCE's editor this component uses. */
 export type DotTinymceEditor = Pick<Editor, 'on' | 'getDoc' | 'execCommand' | 'remove'>;
 
+/*
+ * The preview constants below, like the metrics in the component's stylesheet, copy TinyMCE
+ * 6.8.3's default config and oxide skin: re-check them when TinyMCE is upgraded.
+ */
+
 /**
  * Widths, in px, of the toolbar-button skeletons of the loading preview, by group. Shaped like
  * the default `toolbar1`: undo redo | bold italic | four alignments | lists, indents, image, hr.
