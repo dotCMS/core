@@ -188,7 +188,9 @@ public abstract class AbstractManagementServlet extends HttpServlet {
 
 ### **Port Configuration**
 
-The infrastructure filter reads the management port from the same environment variable used by Tomcat:
+The infrastructure filter reads the management port from the same place Tomcat reads it to bind the
+management connector: the `CMS_MANAGEMENT_PORT` JVM system property, otherwise the
+`CMS_MANAGEMENT_PORT` environment variable, otherwise 8090.
 
 ```xml
 <!-- server.xml -->
@@ -201,18 +203,23 @@ The infrastructure filter reads the management port from the same environment va
 ```java
 // InfrastructureManagementFilter.java
 private int getManagementPortFromEnvironment() {
-    String portEnv = System.getenv("CMS_MANAGEMENT_PORT");
-    if (portEnv != null && !portEnv.trim().isEmpty()) {
-        return Integer.parseInt(portEnv.trim());
+    // System properties override environment variables, as in Tomcat
+    final String value = EnvironmentVariablesService.getInstance().getenv()
+            .get("CMS_MANAGEMENT_PORT");
+    if (value == null || value.isBlank()) {
+        return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT; // 8090
     }
-    // Fallback to Config if environment variable not set
-    int configPort = Config.getIntProperty("CMS_MANAGEMENT_PORT", -1);
-    if (configPort != -1) {
-        return configPort;
+    try {
+        return Integer.parseInt(value.trim());
+    } catch (NumberFormatException e) {
+        return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT; // 8090
     }
-    return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT; // 8090
 }
 ```
+
+Set `CMS_MANAGEMENT_PORT` as an environment variable or a JVM system property. A value set only in
+the dotCMS configuration (a properties file or a `DOT_CMS_MANAGEMENT_PORT` variable) moves neither
+the connector nor the filter.
 
 ### **Port Validation Logic**
 
@@ -480,9 +487,8 @@ curl -H "X-Forwarded-Port: 8090" http://localhost:8080/dotmgt/livez  # → 404
 
 ```properties
 # dotmarketing-config.properties
-
-# Management port (uses CMS_MANAGEMENT_PORT environment variable)
-CMS_MANAGEMENT_PORT=8090
+# (the management port is not set here: use the CMS_MANAGEMENT_PORT environment variable
+#  or JVM system property, which Tomcat also reads for the connector)
 
 # Disable strict port checking for complex Docker setups
 management.port.strict.check.enabled=true

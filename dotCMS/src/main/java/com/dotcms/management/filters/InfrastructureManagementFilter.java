@@ -3,6 +3,7 @@ package com.dotcms.management.filters;
 import com.dotcms.management.config.InfrastructureConstants;
 import com.dotcms.util.HttpRequestDataUtil;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.EnvironmentVariablesService;
 import com.dotmarketing.util.Logger;
 
 import javax.servlet.*;
@@ -27,6 +28,9 @@ import java.io.IOException;
  * This enables multiple management services without filter changes.
  */
 public class InfrastructureManagementFilter implements Filter {
+
+    /** The last unusable management port value warned about, so the warning is not repeated per request. */
+    private volatile String lastInvalidPortValue;
 
     @Override
     public void init(FilterConfig filterConfig) throws ServletException {
@@ -97,32 +101,31 @@ public class InfrastructureManagementFilter implements Filter {
     }
 
     /**
-     * Gets the management port from the same environment variable used by server.xml.
-     * This ensures we use the exact same port configuration without duplication.
-     * 
-     * server.xml uses: port="${CMS_MANAGEMENT_PORT:-8090}"
-     * We check both the direct environment variable and Config system for testing.
+     * Returns the management port, read the way Tomcat reads it to bind the management connector
+     * in server.xml ({@code port="${CMS_MANAGEMENT_PORT:-8090}"}): the {@code CMS_MANAGEMENT_PORT}
+     * JVM system property, otherwise the {@code CMS_MANAGEMENT_PORT} environment variable, otherwise
+     * the default 8090. A blank value or one that is not a number also gives the default.
+     *
+     * <p>The dotCMS configuration (properties files, {@code DOT_}-prefixed variables) is not read:
+     * a value set only there does not move the connector, so it must not decide which connector
+     * serves the management endpoints either.</p>
+     *
+     * @return the port the management connector listens on
      */
     private int getManagementPortFromEnvironment() {
-        // First check the exact same environment variable that server.xml uses
-        String portEnv = System.getenv(InfrastructureConstants.Ports.MANAGEMENT_PORT_PROPERTY);
-        if (portEnv != null && !portEnv.trim().isEmpty()) {
-            try {
-                return Integer.parseInt(portEnv.trim());
-            } catch (NumberFormatException e) {
-                Logger.warn(this, "Invalid CMS_MANAGEMENT_PORT environment variable: " + portEnv + 
-                          ", using default: " + InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
-            }
+        final String value = EnvironmentVariablesService.getInstance().getenv()
+                .get(InfrastructureConstants.Ports.MANAGEMENT_PORT_PROPERTY);
+        if (value == null || value.isBlank()) {
+            return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT;
         }
-        
-        // Fallback to Config system (handles DOT_ prefixed env vars and properties for testing)
         try {
-            return Config.getIntProperty(InfrastructureConstants.Ports.MANAGEMENT_PORT_PROPERTY, 
-                                       InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
-        } catch (Exception e) {
-            // Handle ConversionException or other Config exceptions gracefully
-            Logger.warn(this, "Invalid CMS_MANAGEMENT_PORT configuration: " + e.getMessage() + 
-                      ", using default: " + InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
+            return Integer.parseInt(value.trim());
+        } catch (final NumberFormatException e) {
+            if (!value.equals(lastInvalidPortValue)) {
+                lastInvalidPortValue = value;
+                Logger.warn(this, "CMS_MANAGEMENT_PORT is not a number, using default: "
+                        + InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
+            }
             return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT;
         }
     }
