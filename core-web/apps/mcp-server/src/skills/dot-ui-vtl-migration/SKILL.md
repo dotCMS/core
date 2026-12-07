@@ -26,7 +26,7 @@ When the user asks to migrate **all** custom fields, every legacy field, or "the
 | Manual checks against dijit validation state | `DotCustomFieldApi.getField('id').getValidationState()` |
 | No legacy equivalent | `DotCustomFieldApi.getField('id').onValidationChange(cb)` |
 | `dojo.ready(fn)` | `DotCustomFieldApi.ready(fn)` |
-| `dojo.byId('el')` | `document.getElementById('el')` |
+| `dojo.byId('el')` | `document.getElementById('el')` for your own markup. For another field's input or editor (`dojo.byId('body')`, `tinymce.get('body')`), use `DotCustomFieldApi.getField('body').getValue()` |
 | `dijit.byId('id')` | `DotCustomFieldApi.getField('id')` |
 | `dijit.form.*` widgets | Native HTML + **DaisyUI** classes (`input`, `btn`, `select`, etc.) |
 | `dojoType="..."` attribute | Remove; use semantic HTML + DaisyUI components |

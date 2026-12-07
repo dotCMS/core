@@ -395,6 +395,20 @@ describe('mcp-server boot smoke test', () => {
             .filter((file) => upstream.test(readFileSync(join(scriptsDir, file), 'utf8')));
         expect(reachingUpstream).toEqual([]);
     });
+
+    // An MCP client hands the agent `vtl_migration.py` as text, so the agent writes the file
+    // itself and has nothing to compare it with. The instance-migration guide gives it the
+    // SHA-256 to check against. If the script changes and the guide does not, the agent would
+    // reject the real script, or accept a stale one.
+    it('documents the SHA-256 of the migration script the agent has to write to disk', () => {
+        const skillDir = join(__dirname, '..', 'skills', 'dot-ui-vtl-migration');
+        const sha256 = createHash('sha256')
+            .update(readFileSync(join(skillDir, 'scripts', 'vtl_migration.py')))
+            .digest('hex');
+        const guide = readFileSync(join(skillDir, 'reference', 'instance-migration.md'), 'utf8');
+
+        expect(guide).toContain(sha256);
+    });
 });
 
 /** `core-web/apps/mcp-server`, where `project.json` and `scripts/` live. */

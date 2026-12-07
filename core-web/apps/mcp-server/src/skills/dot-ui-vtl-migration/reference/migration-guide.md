@@ -287,10 +287,33 @@ DotCustomFieldApi.ready(() => {
 | Deprecated | Replacement |
 |---|---|
 | `dojo.ready()` | `DotCustomFieldApi.ready()` |
-| `dojo.byId()` | `document.getElementById()` |
+| `dojo.byId()` | `document.getElementById()` for an element in your own markup. For another field's input or editor, use `DotCustomFieldApi.getField()` (see "Reading another field" below) |
 | `dojo.require()` | Remove entirely |
 | `dijit.byId()` | `DotCustomFieldApi.getField()` |
 | `dijit.form.*` | Native HTML elements |
+
+#### Reading another field (including WYSIWYG)
+
+Legacy code often reads a sibling field through the DOM or its editor widget:
+`dojo.byId("body").value`, `tinymce.get("body")`, `dijit.byId("body")`. In the new editor none of
+those exist: there is no element with the field's id and no global TinyMCE instance for it. A
+literal swap to `document.getElementById("body")` returns `null`, and code written as
+`el ? el.value : ""` silently reads an empty string, so the field "works" and shows the wrong
+result. Read it through the field API instead. `getValue()` is synchronous and returns the field's
+value; for a WYSIWYG field that is HTML, so strip the tags before counting or comparing text.
+
+```js
+// Old
+var editor = window.tinymce && tinymce.get("body");
+var text = editor ? editor.getContent({ format: "text" }) : dojo.byId("body").value;
+
+// New
+const bodyField = DotCustomFieldApi.getField("body");
+const text = String(bodyField.getValue() || "").replace(/<[^>]+>/g, " ").trim();
+```
+
+Only use `document.getElementById()` for elements your own template renders (a label, a button, a
+modal), never for another field of the content type.
 
 **Old (deprecated):**
 ```js
@@ -797,7 +820,7 @@ Be consistent when writing `<script>` tags in migrated VTL files:
 - Manual DOM show/hide of fields → `field.show()` / `field.hide()`
 - Manual DOM enable/disable of fields → `field.enable()` / `field.disable()`
 - `dojo.ready` → `DotCustomFieldApi.ready`
-- `dojo.byId` → `document.getElementById`
+- `dojo.byId` → `document.getElementById` for your own markup; `DotCustomFieldApi.getField` for another field
 - `dijit.byId` → `DotCustomFieldApi.getField`
 - Remove `dojoType` attributes
 - Remove `dijit*` CSS classes
@@ -954,7 +977,7 @@ These two commands round-trip all ten migrated custom fields in the repository b
 - [ ] `DotCustomFieldApi.set(` → Replace with `getField().setValue()`
 - [ ] `DotCustomFieldApi.onChangeField(` → Replace with `getField().onChange()`
 - [ ] `dojo.ready` → Replace with `DotCustomFieldApi.ready()`
-- [ ] `dojo.byId` → Replace with `document.getElementById()`
+- [ ] `dojo.byId` → Replace with `document.getElementById()` for your own markup, or `getField().getValue()` when it reads another field (`tinymce.get("body")` and `dojo.byId("body")` do not exist in the new editor)
 - [ ] `dijit.byId` → Replace with `DotCustomFieldApi.getField()`
 - [ ] `dojoType=` → Remove attribute, update HTML element type
 - [ ] `class="dijit` → Remove dijit classes
@@ -974,7 +997,7 @@ These two commands round-trip all ten migrated custom fields in the repository b
 ### 4. Remove Dojo/Dijit
 - [ ] Remove all `dojo.require()` statements
 - [ ] Replace `dojo.ready()` with `DotCustomFieldApi.ready()`
-- [ ] Replace `dojo.byId()` with `document.getElementById()`
+- [ ] Replace `dojo.byId()` with `document.getElementById()` for your own markup, or with `DotCustomFieldApi.getField()` when it reads another field
 - [ ] Replace `dijit.byId()` with `DotCustomFieldApi.getField()`
 
 ### 5. Update HTML elements
