@@ -113,6 +113,41 @@ class StatusExceptionMapperLoggingTest {
         captured.assertWarnWithStackTrace(exception);
     }
 
+    /**
+     * Given a search backend that rejects a request because it is overloaded,
+     * When the mapper answers the 429 it reports,
+     * Then it answers 429 and keeps its WARN line with the stack trace: this is backend state, not
+     * bad input.
+     */
+    @Test
+    void openSearchMapper_whenTooManyRequests_logsWarnWithStackTrace() {
+        final OpenSearchException exception = openSearchException(429);
+
+        final Captured captured = capture(OpenSearchExceptionMapper.class,
+                () -> new OpenSearchExceptionMapper().toResponse(exception));
+
+        assertEquals(Response.Status.TOO_MANY_REQUESTS.getStatusCode(),
+                captured.response.getStatus());
+        captured.assertWarnWithStackTrace(exception);
+    }
+
+    /**
+     * Given a search on an index that does not exist,
+     * When the mapper answers the 404 OpenSearch reports,
+     * Then it answers 404 and keeps its WARN line with the stack trace: a missing index is backend
+     * state, not bad input.
+     */
+    @Test
+    void openSearchMapper_whenIndexNotFound_logsWarnWithStackTrace() {
+        final OpenSearchException exception = openSearchException(404);
+
+        final Captured captured = capture(OpenSearchExceptionMapper.class,
+                () -> new OpenSearchExceptionMapper().toResponse(exception));
+
+        assertEquals(Response.Status.NOT_FOUND.getStatusCode(), captured.response.getStatus());
+        captured.assertWarnWithStackTrace(exception);
+    }
+
     private static OpenSearchException openSearchException(final int status) {
         return new OpenSearchException(ErrorResponse.of(response -> response
                 .status(status)

@@ -15,9 +15,11 @@ public class OpenSearchExceptionMapper implements ExceptionMapper<OpenSearchExce
 
     /**
      * Answers with the status OpenSearch reported, or 500 when it reported none that HTTP knows. A
-     * client error, usually a query the search backend refused, is logged as one WARN line with the
-     * stack trace at DEBUG (see {@link ResponseUtil#logClientError}). A server error keeps its WARN
-     * line with the stack trace.
+     * 400 means the search backend refused the query, so it is logged as one WARN line with the
+     * stack trace at DEBUG (see {@link ResponseUtil#logClientError}). Every other status keeps its
+     * WARN line with the stack trace: other 4xx statuses from OpenSearch, such as 404 for a missing
+     * index, 409 for a version conflict or 429 for an overloaded cluster, describe the state of the
+     * backend rather than bad input.
      *
      * @param exception the error OpenSearch returned
      * @return the error response for the caller
@@ -33,8 +35,9 @@ public class OpenSearchExceptionMapper implements ExceptionMapper<OpenSearchExce
         final Status status = Status.fromStatusCode(exception.status());
         final Response response = ExceptionMapperUtil.createResponse(entity, message,
                 status != null ? status : Status.INTERNAL_SERVER_ERROR);
-        if (!ResponseUtil.logClientError(this.getClass(), exception.getMessage(), exception,
-                response)) {
+        if (status != Status.BAD_REQUEST
+                || !ResponseUtil.logClientError(this.getClass(), exception.getMessage(), exception,
+                        response)) {
             Logger.warn(this.getClass(), exception.getMessage(), exception);
         }
         return response;

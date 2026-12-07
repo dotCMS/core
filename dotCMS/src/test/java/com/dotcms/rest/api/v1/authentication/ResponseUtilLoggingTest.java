@@ -118,6 +118,7 @@ class ResponseUtilLoggingTest {
      */
     @Test
     void mapExceptionResponse_whenMappingFails_logsTheOriginalAtError() {
+        // relies on dev mode being off: in dev mode the entity is a HashMap and a null message does not throw
         final Throwable exception = new IllegalStateException();
         final Logger logger = (Logger) LogManager.getLogger(ResponseUtilLoggingTest.class);
         final Level previousLevel = logger.getLevel();
