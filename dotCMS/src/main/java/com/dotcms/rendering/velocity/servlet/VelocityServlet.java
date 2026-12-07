@@ -186,10 +186,10 @@ public class VelocityServlet extends HttpServlet {
             }
             response.getOutputStream().write(pageHtml.getBytes());
         } catch (ResourceNotFoundException rnfe) {
-            Logger.warnAndDebug(this.getClass(), "ResourceNotFoundException" + rnfe.toString(), rnfe);
+            Logger.debug(this, rnfe, () -> "Page not found for URI '" + uri + "': " + rnfe.getMessage());
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
         } catch (DotSecurityException dse) {
-            Logger.warnAndDebug(this.getClass(), dse.getMessage(),dse);
+            Logger.debug(this, dse, () -> "Access denied to URI '" + uri + "': " + dse.getMessage());
             handleSecurityException(user, request, response);
             return;
         } catch (HTMLPageAssetNotFoundException hpnfe) {
