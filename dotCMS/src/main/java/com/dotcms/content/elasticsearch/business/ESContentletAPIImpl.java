@@ -11676,13 +11676,14 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * from where the favorite inherited its permissions before the save. Its versions cached in
      * the contentlet cache, such as its unchanged live version, still name the site and folder it
      * had when they were loaded, and a permission lookup that finds no permission reference works
-     * out the favorite's parent from the version it is given; so they are evicted, and the read
-     * decisions cached for them are flushed, at once. Its permission reference is then reset again
-     * on this node's permission reference writer, behind any reference write queued before the
-     * commit, such as the one a permission check during the save computed from the site the
-     * favorite was on; the versions cached and the read decisions made in between, from data read
-     * before the commit, are dropped again after that. Failures are logged rather than thrown,
-     * since the save has already committed.
+     * out the favorite's parent from the version it is given; so they are evicted at once, then
+     * the grants cached for the favorite, which a lookup before the commit may have worked out
+     * from its old reference, and then the read decisions made from them. Its permission
+     * reference is then reset again on this node's permission reference writer, behind any
+     * reference write queued before the commit, such as the one a permission check during the
+     * save computed from the site the favorite was on; the versions cached and the read decisions
+     * made in between, from data read before the commit, are dropped again after that. Failures
+     * are logged rather than thrown, since the save has already committed.
      *
      * @param favorite the favorite page just saved
      */
@@ -11697,6 +11698,10 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 .getOrElse(List.of(favorite.getInode()));
         final ContentletCache contentletCache = CacheLocator.getContentletCache();
         versions.forEach(contentletCache::remove);
+        // the reset inside the transaction dropped the favorite's resolved grants, but a lookup on
+        // another connection before the commit could still read the old reference and cache them
+        // again, so they go before the read decisions made from them
+        permissionAPI.removePermissionableFromCache(favorite.getPermissionId());
         CacheLocator.getPermissionCache().flushShortTermCache();
         try {
 
