@@ -220,6 +220,9 @@ public class ResponseUtil implements Serializable {
      *     before.</li>
      * </ul>
      *
+     * If building the response fails, the exception is logged at ERROR with its stack trace, as
+     * before, and the failure is rethrown.
+     *
      * @param logClass the class the line is logged under, usually the resource
      * @param message  what the resource was doing, the same text it logged before
      * @param e        the exception the resource caught
@@ -227,7 +230,13 @@ public class ResponseUtil implements Serializable {
      */
     public static Response mapExceptionResponse(final Class<?> logClass, final String message,
             final Throwable e) {
-        final Response response = mapExceptionResponse(e);
+        final Response response;
+        try {
+            response = mapExceptionResponse(e);
+        } catch (final RuntimeException mappingFailure) {
+            Logger.error(logClass, message, e);
+            throw mappingFailure;
+        }
         if (!logClientError(logClass, message, e, response)) {
             Logger.error(logClass, message, e);
         }

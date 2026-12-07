@@ -3,6 +3,7 @@ package com.dotcms.rest.api.v1.authentication;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dotmarketing.business.DotStateException;
@@ -92,14 +93,13 @@ class ResponseUtilLoggingTest {
     }
 
     /**
-     * Given a caller that logs the exception's own message, and an
-     * {@link IllegalArgumentException} that has none,
+     * Given a caller whose message is null, and an {@link IllegalArgumentException},
      * When a resource maps it,
      * Then the caller still gets 400 and the WARN line reads "null", as the ERROR line did before.
      */
     @Test
     void mapExceptionResponse_whenMessageIsNull_stillAnswersAndWarns() {
-        final Throwable exception = new IllegalArgumentException();
+        final Throwable exception = new IllegalArgumentException("bad identifier");
 
         final Captured captured = capture(exception, null);
 
@@ -108,6 +108,35 @@ class ResponseUtilLoggingTest {
         assertEquals("null", warnings.get(0).getMessage().getFormattedMessage());
         assertTrue(warnings.stream().allMatch(event -> event.getLevel() == Level.WARN
                 && event.getThrown() == null), "one WARN without the stack trace");
+    }
+
+    /**
+     * Given an exception without a message, for which building the response itself fails,
+     * When a resource maps it,
+     * Then the original exception is still logged at ERROR with its stack trace, as before, and
+     * the failure to build the response reaches the caller.
+     */
+    @Test
+    void mapExceptionResponse_whenMappingFails_logsTheOriginalAtError() {
+        final Throwable exception = new IllegalStateException();
+        final Logger logger = (Logger) LogManager.getLogger(ResponseUtilLoggingTest.class);
+        final Level previousLevel = logger.getLevel();
+        final CapturingAppender appender = new CapturingAppender();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            assertThrows(RuntimeException.class, () -> ResponseUtil.mapExceptionResponse(
+                    ResponseUtilLoggingTest.class, MESSAGE, exception));
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(previousLevel);
+            appender.stop();
+        }
+        final List<LogEvent> events = appender.events();
+        assertEquals(1, events.size(), "one line");
+        assertEquals(Level.ERROR, events.get(0).getLevel());
+        assertSame(exception, events.get(0).getThrown());
     }
 
     /**
