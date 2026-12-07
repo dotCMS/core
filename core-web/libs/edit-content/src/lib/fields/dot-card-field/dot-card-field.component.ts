@@ -30,7 +30,7 @@ import {
             <div class="field-error-marker"></div>
         }
 
-        <div class="field">
+        <div class="field" [attr.aria-busy]="$loading() || null">
             <ng-content select="label[dotCardFieldLabel]" />
             <ng-content select="dot-card-field-content" />
             <ng-content select="dot-card-field-footer" />
@@ -57,6 +57,16 @@ export class DotCardFieldComponent {
      * states it.
      */
     $isRequired = input<boolean>(false, { alias: 'isRequired' });
+
+    /**
+     * Whether the field is still loading the data it needs before the author can use it (#38884):
+     * related items, sites and folders, selected categories, the stored file, the editor's
+     * settings, or a custom field's page.
+     *
+     * Marks the field `aria-busy`. The visual loading state (skeleton or glass) and blocking
+     * interaction are the field's own job, since only the field knows what its control looks like.
+     */
+    $loading = input<boolean>(false, { alias: 'loading' });
 
     readonly #el = inject(ElementRef<HTMLElement>);
 

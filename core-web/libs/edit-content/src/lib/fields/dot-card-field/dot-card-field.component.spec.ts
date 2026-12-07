@@ -182,4 +182,33 @@ describe('DotCardFieldComponent', () => {
             expect(must('[role="combobox"]').getAttribute('aria-required')).toBeNull();
         });
     });
+    describe('loading state (#38884)', () => {
+        const renderLoading = (loading: boolean) => {
+            spectator = createHost(
+                `<dot-card-field [hasError]="false" [loading]="${loading}">
+                    <label dotCardFieldLabel variableName="title">Title</label>
+                    <dot-card-field-content><input id="title" /></dot-card-field-content>
+                </dot-card-field>`
+            );
+            spectator.detectChanges();
+        };
+
+        it('should mark the field busy while it is loading', () => {
+            renderLoading(true);
+
+            expect(must('.field').getAttribute('aria-busy')).toBe('true');
+        });
+
+        it('should not mark the field busy once it is ready', () => {
+            renderLoading(false);
+
+            expect(must('.field').getAttribute('aria-busy')).toBeNull();
+        });
+
+        it('should not mark the field busy when no loading state is given', () => {
+            render();
+
+            expect(must('.field').getAttribute('aria-busy')).toBeNull();
+        });
+    });
 });
