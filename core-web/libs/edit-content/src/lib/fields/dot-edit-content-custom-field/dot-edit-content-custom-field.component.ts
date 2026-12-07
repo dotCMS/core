@@ -20,9 +20,9 @@ import { NativeFieldComponent } from './components/native-field/native-field.com
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
-import { DotFieldLoadingStatusComponent } from '../dot-card-field/components/dot-field-loading-status/dot-field-loading-status.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadingOf } from '../shared/field-loading.util';
 
 /**
  * This component renders custom fields in the DotCMS content editor.
@@ -46,8 +46,7 @@ import { BaseWrapperField } from '../shared/base-wrapper-field';
         DotCardFieldLabelComponent,
         IframeFieldComponent,
         NativeFieldComponent,
-        SkeletonModule,
-        DotFieldLoadingStatusComponent
+        SkeletonModule
     ],
     templateUrl: './dot-edit-content-custom-field.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -104,7 +103,12 @@ export class DotEditContentCustomFieldComponent extends BaseWrapperField<Content
      * Whether the field's own page (iframe) or script (native) is still loading (#38884). Applies
      * to new content too: there is nothing to interact with until the field has loaded.
      */
-    protected readonly $isLoading = computed(
-        () => this.$iframeField()?.$isLoading() ?? this.$nativeField()?.$isLoading() ?? false
-    );
+    protected override readonly $isLoading = loadingOf(this.$iframeField, this.$nativeField);
+
+    /**
+     * The field's own page or scripts write its value, outside Angular's change detection and
+     * possibly a task after they report loaded (an iframe's `load` handler, a script's callback),
+     * so ready is reported one task later.
+     */
+    protected override readonly settleLoadingNextTask = true;
 }

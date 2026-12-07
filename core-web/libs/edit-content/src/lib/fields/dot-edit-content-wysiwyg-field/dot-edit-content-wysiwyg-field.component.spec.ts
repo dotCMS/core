@@ -225,6 +225,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
                         {
                             provide: DotEditContentStore,
                             useValue: {
+                                setFieldLoading: vi.fn(),
                                 isFormEditable: signal(isFormEditable),
                                 readOnlyReason: signal(readOnlyReason),
                                 hasAttemptedSubmit: signal(false)

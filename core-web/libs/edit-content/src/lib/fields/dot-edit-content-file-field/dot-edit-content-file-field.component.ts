@@ -1,7 +1,6 @@
 import {
     ChangeDetectionStrategy,
     Component,
-    computed,
     inject,
     input,
     output,
@@ -29,6 +28,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadingOf } from '../shared/field-loading.util';
 
 @Component({
     selector: 'dot-edit-content-file-field',
@@ -110,5 +110,5 @@ export class DotEditContentFileFieldComponent extends BaseWrapperField<
      * Whether the stored asset is still loading (#38884). False for content with no stored file,
      * which has nothing to load.
      */
-    protected readonly $isLoading = computed(() => this.$fileField()?.$isLoading() ?? false);
+    protected override readonly $isLoading = loadingOf(this.$fileField);
 }

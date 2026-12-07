@@ -2,15 +2,12 @@ import {
     afterRenderEffect,
     ChangeDetectionStrategy,
     Component,
-    DestroyRef,
-    effect,
     ElementRef,
     inject,
-    input,
-    untracked
+    input
 } from '@angular/core';
 
-import { DotEditContentStore } from '../../store/edit-content.store';
+import { DotFieldLoadingStatusComponent } from './components/dot-field-loading-status/dot-field-loading-status.component';
 
 /**
  * The shell every field in the new Edit Contentlet renders inside.
@@ -30,6 +27,7 @@ import { DotEditContentStore } from '../../store/edit-content.store';
  */
 @Component({
     selector: 'dot-card-field',
+    imports: [DotFieldLoadingStatusComponent],
     template: `
         @if ($hasError()) {
             <div class="field-error-marker"></div>
@@ -37,6 +35,9 @@ import { DotEditContentStore } from '../../store/edit-content.store';
 
         <div class="field" [attr.aria-busy]="$loading() || null">
             <ng-content select="label[dotCardFieldLabel]" />
+            @if ($loading() && $loadingMessage(); as message) {
+                <dot-field-loading-status [message]="message" />
+            }
             <ng-content select="dot-card-field-content" />
             <ng-content select="dot-card-field-footer" />
         </div>
@@ -68,38 +69,23 @@ export class DotCardFieldComponent {
      * related items, sites and folders, selected categories, the stored file, the editor's
      * settings, or a custom field's page.
      *
-     * Marks the field `aria-busy` and tells the store the field is loading, so a value it takes
-     * meanwhile never counts as an author edit (see `withForm.setFieldLoading`). The visual loading
-     * state (skeleton or glass) and blocking interaction are the field's own job, since only the
-     * field knows what its control looks like.
+     * Marks the field `aria-busy`. The visual loading state (skeleton or glass) and blocking
+     * interaction are the field's own job, since only the field knows what its control looks like;
+     * telling the editor's store is `BaseWrapperField`'s.
      */
     $loading = input<boolean>(false, { alias: 'loading' });
 
+    /**
+     * What to announce to assistive technology while the field loads, already translated, e.g.
+     * "Loading related content…". For fields whose loading state is a skeleton, which says
+     * nothing to a screen reader; a glass overlay announces its own message, so those fields
+     * leave it unset.
+     */
+    $loadingMessage = input<string | null>(null, { alias: 'loadingMessage' });
+
     readonly #el = inject(ElementRef<HTMLElement>);
 
-    /** Absent where the field renders outside the editor (no form state to keep). */
-    readonly #store = inject(DotEditContentStore, { optional: true });
-
-    /** The variable this field reported as loading, until it reports it ready again. */
-    #reportedVariable: string | null = null;
-
-    #settleTimeoutId: ReturnType<typeof setTimeout> | undefined;
-
     constructor() {
-        // Loading starts at once. Ready is reported one task later: a field writes the value it
-        // loaded in the same change detection that ends its loading (the relationship rows, the
-        // selected categories, the preselected site), and that write must still count as
-        // load-time, whatever user event is in flight.
-        effect(() => {
-            const loading = this.$loading();
-            untracked(() => (loading ? this.#reportLoading() : this.#reportReadySoon()));
-        });
-
-        inject(DestroyRef).onDestroy(() => {
-            clearTimeout(this.#settleTimeoutId);
-            this.#reportReady();
-        });
-
         // afterRenderEffect rather than a template binding: the control is projected content this
         // component never declares. Re-runs whenever `isRequired` changes, so a conditionally-
         // required field stays honest.
@@ -148,50 +134,5 @@ export class DotCardFieldComponent {
                 control.removeAttribute('aria-required');
             }
         });
-    }
-
-    /**
-     * Tells the store this field is loading, unless a report is already open. The variable comes
-     * from the editor's `[data-field-variable]` wrapper; outside the editor nothing is reported.
-     */
-    #reportLoading(): void {
-        clearTimeout(this.#settleTimeoutId);
-        if (!this.#store || this.#reportedVariable) {
-            return;
-        }
-
-        const variable = (this.#el.nativeElement as HTMLElement)
-            .closest('[data-field-variable]')
-            ?.getAttribute('data-field-variable');
-
-        if (variable) {
-            this.#reportedVariable = variable;
-            this.#store.setFieldLoading(variable, true);
-        }
-    }
-
-    /**
-     * Reports the field ready after the current task, so the value it writes as its loading ends
-     * is still a load-time write. Loading again before then cancels it.
-     */
-    #reportReadySoon(): void {
-        if (!this.#reportedVariable) {
-            return;
-        }
-
-        clearTimeout(this.#settleTimeoutId);
-        this.#settleTimeoutId = setTimeout(() => this.#reportReady());
-    }
-
-    /**
-     * Closes this field's open loading report, if any.
-     */
-    #reportReady(): void {
-        if (!this.#reportedVariable) {
-            return;
-        }
-
-        this.#store?.setFieldLoading(this.#reportedVariable, false);
-        this.#reportedVariable = null;
     }
 }

@@ -70,7 +70,15 @@ export class DotEditContentBlockEditorComponent extends BaseWrapperField {
      * Whether the flag that decides which editor to render is still resolving (#38884). Applies
      * to new content too: until it answers, the editor the author would type into may be replaced.
      */
-    protected readonly $isLoading = computed(() => this.isNewBlockEditorEnabled() === undefined);
+    protected override readonly $isLoading = computed(
+        () => this.isNewBlockEditorEnabled() === undefined
+    );
+
+    /**
+     * The editor that stays (or the legacy one swapped in) hands its value to the form from its
+     * own events, outside Angular's change detection, so ready is reported one task later.
+     */
+    protected override readonly settleLoadingNextTask = true;
 
     /**
      * A signal that holds the field.

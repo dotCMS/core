@@ -35,6 +35,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadingOf } from '../shared/field-loading.util';
 import {
     getCurrentEditorFromDisabled,
     updateDisabledWYSIWYGOnEditorSwitch
@@ -80,7 +81,13 @@ export class DotEditContentWYSIWYGFieldComponent extends BaseWrapperField {
      * Whether the TinyMCE editor is still loading its settings (#38884). The editor-mode dropdown
      * and the language variables wait for it too. False in Code mode, which loads nothing.
      */
-    protected readonly $isLoading = computed(() => this.$tinyMCEComponent()?.$isLoading() ?? false);
+    protected override readonly $isLoading = loadingOf(this.$tinyMCEComponent);
+
+    /**
+     * TinyMCE hands its value to the form from its own events, outside Angular's change
+     * detection, so ready is reported one task after loading ends.
+     */
+    protected override readonly settleLoadingNextTask = true;
 
     /**
      * Signal to get the Monaco component.

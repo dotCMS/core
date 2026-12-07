@@ -28,6 +28,7 @@ import { createFormBridge, FormBridge } from '@dotcms/edit-content-bridge';
 import { WINDOW } from '@dotcms/utils';
 
 import { DotEditContentStore } from '../../../../store/edit-content.store';
+import { DotFieldLoadable } from '../../../shared/field-loading.util';
 
 /**
  * Renders custom fields using the native web components approach.
@@ -53,7 +54,7 @@ import { DotEditContentStore } from '../../../../store/edit-content.store';
     ],
     imports: [ButtonModule, InputTextModule, DialogModule, ReactiveFormsModule]
 })
-export class NativeFieldComponent implements OnInit, OnDestroy {
+export class NativeFieldComponent implements OnInit, OnDestroy, DotFieldLoadable {
     /**
      * The DOM sanitizer to validate the template code structure.
      * Note: We use sanitize() for validation only, not for blocking scripts/styles,

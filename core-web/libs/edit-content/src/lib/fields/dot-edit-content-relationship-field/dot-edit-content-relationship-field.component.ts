@@ -1,7 +1,6 @@
 import {
     ChangeDetectionStrategy,
     Component,
-    computed,
     CUSTOM_ELEMENTS_SCHEMA,
     inject,
     input,
@@ -17,9 +16,9 @@ import { DotRelationshipFieldComponent } from './components/dot-relationship-fie
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
-import { DotFieldLoadingStatusComponent } from '../dot-card-field/components/dot-field-loading-status/dot-field-loading-status.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadingOf } from '../shared/field-loading.util';
 
 @Component({
     selector: 'dot-edit-content-relationship-field',
@@ -30,7 +29,6 @@ import { BaseWrapperField } from '../shared/base-wrapper-field';
         DotCardFieldFooterComponent,
         DotCardFieldLabelComponent,
         DotRelationshipFieldComponent,
-        DotFieldLoadingStatusComponent,
         DotMessagePipe
     ],
     templateUrl: './dot-edit-content-relationship-field.component.html',
@@ -65,7 +63,5 @@ export class DotEditContentRelationshipFieldComponent extends BaseWrapperField<C
      * Whether the stored related items are still loading (#38884): the field is busy and its
      * table shows skeleton rows. False for new content, which has nothing to load.
      */
-    protected readonly $isLoading = computed(
-        () => this.$relationshipField()?.$isLoading() ?? false
-    );
+    protected override readonly $isLoading = loadingOf(this.$relationshipField);
 }

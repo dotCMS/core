@@ -32,6 +32,7 @@ import {
 } from '../../../../utils/field-interaction.util';
 import { createCustomFieldConfig } from '../../../../utils/functions.util';
 import { INPUT_TEXT_OPTIONS } from '../../../dot-edit-content-text-field/utils';
+import { DotFieldLoadable } from '../../../shared/field-loading.util';
 
 /**
  * Renders custom fields using the legacy iframe-based approach (VTL templates).
@@ -65,7 +66,7 @@ import { INPUT_TEXT_OPTIONS } from '../../../dot-edit-content-text-field/utils';
         '[class.no-label]': '!$showLabel()'
     }
 })
-export class IframeFieldComponent implements OnDestroy {
+export class IframeFieldComponent implements OnDestroy, DotFieldLoadable {
     /**
      * The field to render.
      */

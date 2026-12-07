@@ -76,6 +76,7 @@ describe('DotEditContentBlockEditorComponent', () => {
             {
                 provide: DotEditContentStore,
                 useValue: {
+                    setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
                     currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
                 }
@@ -113,6 +114,7 @@ describe('DotEditContentBlockEditorComponent', () => {
                     {
                         provide: DotEditContentStore,
                         useValue: {
+                            setFieldLoading: vi.fn(),
                             hasAttemptedSubmit: signal(false),
                             currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
                         }
@@ -217,6 +219,7 @@ describe('DotEditContentBlockEditorComponent — required indicator', () => {
             {
                 provide: DotEditContentStore,
                 useValue: {
+                    setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
                     currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
                 }
@@ -319,6 +322,7 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
             {
                 provide: DotEditContentStore,
                 useValue: {
+                    setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
                     currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
                 }
@@ -422,6 +426,7 @@ describe('DotEditContentBlockEditorComponent — loading state', () => {
             {
                 provide: DotEditContentStore,
                 useValue: {
+                    setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
                     currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
                 }

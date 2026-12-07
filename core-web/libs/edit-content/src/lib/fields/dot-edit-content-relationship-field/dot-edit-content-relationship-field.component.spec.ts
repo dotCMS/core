@@ -138,6 +138,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             }),
             mockProvider(DotCurrentUserService),
             mockProvider(DotEditContentStore, {
+                setFieldLoading: vi.fn(),
                 // BaseWrapperField gates required errors on this.
                 hasAttemptedSubmit: submitAttempted,
                 contentType: vi.fn().mockReturnValue(null),
@@ -626,6 +627,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
         }),
         mockProvider(DotCurrentUserService),
         mockProvider(DotEditContentStore, {
+            setFieldLoading: vi.fn(),
             // BaseWrapperField gates required errors on this.
             hasAttemptedSubmit: submitAttempted,
             contentType: vi.fn().mockReturnValue(null),

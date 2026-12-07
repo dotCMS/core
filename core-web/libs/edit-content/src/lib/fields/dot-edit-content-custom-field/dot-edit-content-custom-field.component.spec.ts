@@ -61,6 +61,7 @@ describe('DotEditContentCustomFieldComponent', () => {
             {
                 provide: DotEditContentStore,
                 useValue: {
+                    setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: submitAttempted,
                     isFormEditable: formEditable,
                     setFieldVisibility: vi.fn()
@@ -547,6 +548,7 @@ describe('DotEditContentCustomFieldComponent', () => {
                 {
                     provide: DotEditContentStore,
                     useValue: {
+                        setFieldLoading: vi.fn(),
                         hasAttemptedSubmit: submitAttempted,
                         setFieldVisibility: vi.fn()
                     }

@@ -1,5 +1,4 @@
-import { SpectatorHost, createHostFactory } from '@openng/spectator/vitest';
-import { vi } from 'vitest';
+import { SpectatorHost, byTestId, createHostFactory } from '@openng/spectator/vitest';
 
 import { Component } from '@angular/core';
 
@@ -7,8 +6,6 @@ import { DotCardFieldContentComponent } from './components/dot-card-field-conten
 import { DotCardFieldFooterComponent } from './components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from './components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from './dot-card-field.component';
-
-import { DotEditContentStore } from '../../store/edit-content.store';
 
 @Component({
     standalone: false,
@@ -186,9 +183,10 @@ describe('DotCardFieldComponent', () => {
         });
     });
     describe('loading state (#38884)', () => {
-        const renderLoading = (loading: boolean) => {
+        const renderLoading = (loading: boolean, loadingMessage: string | null = null) => {
+            const message = loadingMessage ? `loadingMessage="${loadingMessage}"` : '';
             spectator = createHost(
-                `<dot-card-field [hasError]="false" [loading]="${loading}">
+                `<dot-card-field [hasError]="false" [loading]="${loading}" ${message}>
                     <label dotCardFieldLabel variableName="title">Title</label>
                     <dot-card-field-content><input id="title" /></dot-card-field-content>
                 </dot-card-field>`
@@ -213,109 +211,29 @@ describe('DotCardFieldComponent', () => {
 
             expect(must('.field').getAttribute('aria-busy')).toBeNull();
         });
-    });
 
-    describe('reporting loading to the editor (#38884)', () => {
-        const setFieldLoading = vi.fn();
+        it('should announce the loading message while the field loads', () => {
+            renderLoading(true, 'Loading related content…');
 
-        const createReportingHost = createHostFactory({
-            component: DotCardFieldComponent,
-            host: MockHostComponent,
-            imports: [DotCardFieldContentComponent],
-            providers: [{ provide: DotEditContentStore, useValue: { setFieldLoading } }],
-            detectChanges: false
+            const status = spectator.query(byTestId('field-loading-status'));
+
+            expect(status).toHaveText('Loading related content…');
+            expect(status?.getAttribute('role')).toBe('status');
+            // Inside the busy region, and never between the label and `.field`.
+            expect(status?.closest('.field')).toBe(must('.field'));
+            expect(must('.field > label')).toBeTruthy();
         });
 
-        let reporting: SpectatorHost<
-            DotCardFieldComponent,
-            MockHostComponent & { loading: boolean }
-        >;
+        it('should announce nothing once the field is ready', () => {
+            renderLoading(false, 'Loading related content…');
 
-        const renderInField = (loading: boolean, variable: string | null = 'title') => {
-            const attr = variable ? `data-field-variable="${variable}"` : '';
-            reporting = createReportingHost(
-                `<div ${attr}>
-                    <dot-card-field [hasError]="false" [loading]="loading">
-                        <dot-card-field-content><input id="title" /></dot-card-field-content>
-                    </dot-card-field>
-                </div>`,
-                { hostProps: { loading } }
-            );
-            reporting.detectChanges();
-        };
-
-        beforeEach(() => {
-            vi.useFakeTimers();
-            setFieldLoading.mockClear();
+            expect(spectator.query(byTestId('field-loading-status'))).toBeNull();
         });
 
-        afterEach(() => vi.useRealTimers());
+        it('should announce nothing for a field with no loading message (a glass field)', () => {
+            renderLoading(true);
 
-        it('should report the field loading at once', () => {
-            renderInField(true);
-
-            expect(setFieldLoading).toHaveBeenCalledExactlyOnceWith('title', true);
-        });
-
-        it('should report the field ready only after the current task', () => {
-            renderInField(true);
-
-            reporting.setHostInput({ loading: false });
-            reporting.detectChanges();
-
-            expect(setFieldLoading).not.toHaveBeenCalledWith('title', false);
-
-            vi.runAllTimers();
-
-            expect(setFieldLoading).toHaveBeenLastCalledWith('title', false);
-            expect(setFieldLoading).toHaveBeenCalledTimes(2);
-        });
-
-        it('should keep one report open when loading starts again before ready lands', () => {
-            renderInField(true);
-
-            reporting.setHostInput({ loading: false });
-            reporting.detectChanges();
-            reporting.setHostInput({ loading: true });
-            reporting.detectChanges();
-            vi.runAllTimers();
-
-            expect(setFieldLoading).toHaveBeenCalledExactlyOnceWith('title', true);
-        });
-
-        it('should report nothing for a field that never loads', () => {
-            renderInField(false);
-            vi.runAllTimers();
-
-            expect(setFieldLoading).not.toHaveBeenCalled();
-        });
-
-        it('should report nothing outside an editor field', () => {
-            renderInField(true, null);
-
-            expect(setFieldLoading).not.toHaveBeenCalled();
-        });
-
-        it('should close its report when destroyed while loading', () => {
-            renderInField(true);
-
-            reporting.fixture.destroy();
-
-            expect(setFieldLoading).toHaveBeenLastCalledWith('title', false);
-        });
-
-        it('should close its report once when destroyed during the settle window', () => {
-            renderInField(true);
-            reporting.setHostInput({ loading: false });
-            reporting.detectChanges();
-
-            reporting.fixture.destroy();
-            vi.runAllTimers();
-
-            expect(setFieldLoading.mock.calls).toEqual([
-                ['title', true],
-                ['title', false]
-            ]);
+            expect(spectator.query(byTestId('field-loading-status'))).toBeNull();
         });
     });
 });

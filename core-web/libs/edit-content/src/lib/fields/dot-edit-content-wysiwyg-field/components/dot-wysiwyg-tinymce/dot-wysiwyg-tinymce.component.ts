@@ -32,6 +32,7 @@ import {
 } from '../../../../utils/field-interaction.util';
 import { getFieldVariablesParsed, stringToJson } from '../../../../utils/functions.util';
 import { DotFieldLoadingOverlayComponent } from '../../../dot-card-field/components/dot-field-loading-overlay/dot-field-loading-overlay.component';
+import { DotFieldLoadable } from '../../../shared/field-loading.util';
 import {
     DEFAULT_TINYMCE_CONFIG,
     TINYMCE_DEFAULT_HEIGHT
@@ -149,7 +150,7 @@ function countToolbarRows(config: RawEditorOptions): number {
     ],
     changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class DotWysiwygTinymceComponent implements OnDestroy {
+export class DotWysiwygTinymceComponent implements OnDestroy, DotFieldLoadable {
     #dotWysiwygPluginService = inject(DotWysiwygPluginService);
     #dotWysiwygTinymceService = inject(DotWysiwygTinymceService);
     /** The form the field's control lives in, to read the stored value for the preview. */

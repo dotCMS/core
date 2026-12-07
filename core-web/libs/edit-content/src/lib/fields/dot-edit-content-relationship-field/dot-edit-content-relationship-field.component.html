@@ -2,19 +2,18 @@
 @let contentlet = $contentlet();
 @let showLabel = $showLabel();
 @let fieldHasError = $hasError();
-@let isLoading = $isLoading();
 
-<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired" [loading]="isLoading">
+<dot-card-field
+    [hasError]="fieldHasError"
+    [isRequired]="isRequired"
+    [loading]="$isLoading()"
+    [loadingMessage]="'dot.edit.content.field.loading.relationship' | dm">
     @if (showLabel) {
         <label dotCardFieldLabel [variableName]="field.variable" [isRequired]="isRequired">
             {{ field.name }}
         </label>
     }
     <dot-card-field-content>
-        @if (isLoading) {
-            <dot-field-loading-status
-                [message]="'dot.edit.content.field.loading.relationship' | dm" />
-        }
         <dot-relationship-field
             [field]="field"
             [formControlName]="field.variable"
