@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DotPaletteViewMode } from '@dotcms/dotcms-models';
 
 import { dotStorage, setDotStorageContext } from './dot-storage.core';
-import { oneOf, preference } from './dot-storage.entries';
+import { asNumber, asRecordOf, oneOf, preference } from './dot-storage.entries';
 import { defineDotStorage } from './dot-storage.registry';
 import { withStoredState } from './with-stored-state.feature';
 
@@ -21,6 +21,27 @@ const entries = {
 };
 
 const { layout } = entries;
+
+/** An object-valued entry, and one the stores don't keep, saved to make the others re-read. */
+const objectEntries = defineDotStorage({
+    spec: {
+        storedStateObject: {
+            range: preference<Record<string, number>>({ from: 0 }, asRecordOf(asNumber)),
+            unrelated: preference('')
+        }
+    }
+}).spec.storedStateObject;
+
+/** A store with one object-valued stored field. */
+const ObjectStore = signalStore(
+    withState({ range: { from: 0 } as Record<string, number> }),
+    withStoredState({ range: objectEntries.range }),
+    withMethods((store) => ({
+        setRange(value: Record<string, number>): void {
+            patchState(store, { range: value });
+        }
+    }))
+);
 
 /** A store with one stored field (`layout`) and one that is not stored (`other`). */
 const TestStore = signalStore(
@@ -117,5 +138,42 @@ describe('withStoredState', () => {
         spectator.flushEffects();
 
         expect(setItem).not.toHaveBeenCalled();
+    });
+
+    describe('with an object-valued field', () => {
+        let objectSpectator: SpectatorService<InstanceType<typeof ObjectStore>>;
+
+        const createObjectStore = createServiceFactory({
+            service: ObjectStore,
+            providers: [ObjectStore]
+        });
+
+        beforeEach(() => {
+            // A saved value: each read parses it into a new object.
+            dotStorage.set(objectEntries.range, { from: 1 });
+            objectSpectator = createObjectStore();
+            objectSpectator.flushEffects();
+        });
+
+        it('keeps a field change when another entry is saved before effects run', () => {
+            const store = objectSpectator.service;
+
+            store.setRange({ from: 5 });
+            dotStorage.set(objectEntries.unrelated, 'saved elsewhere');
+            objectSpectator.flushEffects();
+
+            expect(store.range()).toEqual({ from: 5 });
+            expect(dotStorage.get(objectEntries.range)).toEqual({ from: 5 });
+        });
+
+        it('does not patch the field when another entry is saved', () => {
+            const store = objectSpectator.service;
+            const before = store.range();
+
+            dotStorage.set(objectEntries.unrelated, 'saved elsewhere');
+            objectSpectator.flushEffects();
+
+            expect(store.range()).toBe(before);
+        });
     });
 });

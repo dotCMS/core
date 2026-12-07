@@ -1206,3 +1206,99 @@ describe('DotPaletteListStore — saved view, sort and favorites (DOT_STORAGE.uv
         );
     });
 });
+
+/**
+ * Login As, end to end through the palette store and the real favorites service (spec User
+ * Story 3, FR-008, SC-002): while an admin acts as someone else, every change is on screen only,
+ * and the admin's saved palette is byte for byte what it was.
+ */
+describe('DotPaletteListStore — Login As leaves the admin saved palette untouched', () => {
+    let spectator: SpectatorService<InstanceType<typeof DotPaletteListStore>>;
+
+    /** The admin's saved palette, as stored before Login As starts. */
+    const ADMIN_KEYS = {
+        'dotcms:u=admin:uve.palette.layout': JSON.stringify({ v: 1, at: 1, d: 'list' }),
+        'dotcms:u=admin:uve.palette.sort': JSON.stringify({
+            v: 1,
+            at: 1,
+            d: { orderby: 'usage', direction: 'DESC' }
+        }),
+        'dotcms:u=admin:uve.palette.favorites': JSON.stringify({
+            v: 1,
+            at: 1,
+            d: [mockContentTypes[0]]
+        })
+    };
+
+    const createService = createServiceFactory({
+        service: DotPaletteListStore,
+        providers: [DotPaletteListStore],
+        mocks: [DotPageContentTypeService, DotESContentService]
+    });
+
+    beforeEach(() => {
+        localStorage.clear();
+
+        for (const [key, value] of Object.entries(ADMIN_KEYS)) {
+            localStorage.setItem(key, value);
+        }
+
+        setDotStorageContext({ userId: 'admin', loginAs: true });
+        spectator = createService();
+        spectator.flushEffects();
+    });
+
+    afterEach(() => {
+        localStorage.clear();
+    });
+
+    /** Every stored key and its exact text. */
+    const storedKeys = (): Record<string, string | null> =>
+        Object.fromEntries(
+            Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+                .filter((key): key is string => key !== null)
+                .map((key) => [key, localStorage.getItem(key)])
+        );
+
+    it('shows the admin saved palette when Login As starts', () => {
+        const store = spectator.service;
+
+        expect(store.layoutMode()).toBe('list');
+        expect(store.sort()).toEqual({ orderby: 'usage', direction: 'DESC' });
+        expect(store.favorites()).toEqual([mockContentTypes[0]]);
+    });
+
+    it('changes favorites, sort and view on screen only, and stores nothing', () => {
+        const store = spectator.service;
+        const favoritesService = spectator.inject(DotFavoriteContentTypeService);
+
+        store.addFavorite(mockContentTypes[1]);
+        store.removeFavorite(mockContentTypes[0].id);
+        favoritesService.add(mockContentTypes[0]);
+        store.setSort({ orderby: 'name', direction: 'ASC' });
+        store.setLayoutMode('grid');
+        spectator.flushEffects();
+
+        expect(store.favorites()).toEqual([mockContentTypes[1], mockContentTypes[0]]);
+        expect(store.sort()).toEqual({ orderby: 'name', direction: 'ASC' });
+        expect(store.layoutMode()).toBe('grid');
+        expect(storedKeys()).toEqual(ADMIN_KEYS);
+    });
+
+    it('shows the admin saved palette again when Login As ends', () => {
+        const store = spectator.service;
+
+        store.addFavorite(mockContentTypes[1]);
+        store.setSort({ orderby: 'name', direction: 'ASC' });
+        store.setLayoutMode('grid');
+        spectator.flushEffects();
+
+        setDotStorageContext({ userId: 'admin', loginAs: false });
+        spectator.flushEffects();
+
+        expect(store.layoutMode()).toBe('list');
+        expect(store.sort()).toEqual({ orderby: 'usage', direction: 'DESC' });
+        expect(store.favorites()).toEqual([mockContentTypes[0]]);
+        expect(storedKeys()).toEqual(ADMIN_KEYS);
+    });
+});
