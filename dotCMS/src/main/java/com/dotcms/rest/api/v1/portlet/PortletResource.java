@@ -234,9 +234,9 @@ public class PortletResource implements Serializable {
 
             return Response.ok(new ResponseEntityView<>(Map.of(JSON_RESPONSE_PORTLET_ATTR, savedPortlet.getPortletId()))).build();
         } catch (final Exception e) {
-            Logger.error(this, String.format("An error occurred when saving new Portlet with ID " +
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("An error occurred when saving new Portlet with ID " +
                     "'%s': %s", portletId, ExceptionUtil.getErrorMessage(e)), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -392,9 +392,9 @@ public class PortletResource implements Serializable {
             return Response.ok(new ResponseEntityView<>(Map.of(JSON_RESPONSE_PORTLET_ATTR, newPortlet.getPortletId()))).build();
 
         } catch (Exception e) {
-            Logger.error(this, String.format("An error occurred when updating Portlet with ID " +
+            response = ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("An error occurred when updating Portlet with ID " +
                     "'%s': %s", formData.portletId, ExceptionUtil.getErrorMessage(e)), e);
-            response = ResponseUtil.mapExceptionResponse(e);
         }
 
         return response;

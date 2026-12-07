@@ -1893,8 +1893,8 @@ public class ContentResource {
             responseBuilder.entity(e.getMessage());
             return responseBuilder.build();
         } catch (Exception e) {
-            Logger.error(this.getClass(), "Error processing Stream", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error processing Stream", e);
         }
 
         return saveContent(contentlet, init);

@@ -24,7 +24,6 @@ import com.dotcms.rest.api.v1.page.ResponseEntityPaginatedArrayListMapView;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ConflictException;
 import com.dotcms.rest.exception.ForbiddenException;
-import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.rest.api.v1.authentication.ResponseUtil;
 import com.dotcms.util.DotPreconditions;
 import com.dotcms.util.JsonUtil;
@@ -268,12 +267,7 @@ public class ContainerResource implements Serializable {
                     extraParams);
 
         } catch (final Exception e) {
-            // A content type the user cannot read, or one that does not exist, is a client error
-            if (!ExceptionUtil.causedBy(e, ExceptionUtil.SECURITY_EXCEPTIONS)
-                    && !ExceptionUtil.causedBy(e, ExceptionUtil.NOT_FOUND_EXCEPTIONS)) {
-                Logger.error(this, e.getMessage(), e);
-            }
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(), e.getMessage(), e);
         }
     }
 

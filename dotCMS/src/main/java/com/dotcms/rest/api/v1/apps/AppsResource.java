@@ -13,7 +13,6 @@ import com.dotcms.security.apps.AppDescriptorLoadError;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
-import com.dotmarketing.util.Logger;
 import io.vavr.Tuple2;
 import java.util.stream.Collectors;
 import com.fasterxml.jackson.jaxrs.json.annotation.JSONP;
