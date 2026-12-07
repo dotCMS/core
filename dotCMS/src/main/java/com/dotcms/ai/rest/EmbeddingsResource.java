@@ -177,7 +177,7 @@ public class EmbeddingsResource {
      * <p>
      * Requires a back-end user with the CMS Administrator role, the same requirement as the other
      * administrative methods on this resource ({@code POST /}, {@code DELETE /db},
-     * {@code GET /indexCount}). The check runs before the body is read, so it applies to both
+     * {@code GET /indexCount}). The check runs before the body is used, so it applies to both
      * forms of the request: a {@code deleteQuery}, and the selector fields that name a store or the
      * content whose rows are removed.
      *
