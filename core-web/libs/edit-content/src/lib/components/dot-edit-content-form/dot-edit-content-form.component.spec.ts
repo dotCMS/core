@@ -60,7 +60,6 @@ import {
 
 import { DotEditContentFormComponent } from './dot-edit-content-form.component';
 
-
 import { DotHostFolderFieldComponent } from '../../fields/dot-edit-content-host-folder-field/components/host-folder-field/host-folder-field.component';
 import { DotRelationshipFieldComponent } from '../../fields/dot-edit-content-relationship-field/components/dot-relationship-field/dot-relationship-field.component';
 import { RelationshipFieldService } from '../../fields/dot-edit-content-relationship-field/store/relationship-field.service';
