@@ -99,7 +99,7 @@ public class SetValueActionlet extends WorkFlowActionlet {
                 ctx.put("nextStepId", processor.getNextStep().getId());
                 ctx.put("nextStepName", processor.getNextStep().getName());
                 ctx.put("workflowTaskTitle", workflowTaskTitle);
-                ctx.put("modDate", com.dotcms.rendering.velocity.util.VelocityUtil.detached(modDate));
+                ctx.put("modDate", UtilMethods.detached(modDate));
                 ctx.put("structureName", processor.getContentlet().getStructure().getName());
 
                 ctx.put("contentlet", contentlet);

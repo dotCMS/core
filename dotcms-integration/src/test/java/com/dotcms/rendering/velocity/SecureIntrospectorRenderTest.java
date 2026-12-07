@@ -12,11 +12,17 @@ import com.dotcms.datagen.ContainerDataGen;
 import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.business.ContentTypeAPI;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.UserDataGen;
+import com.dotmarketing.portlets.workflows.actionlet.MoveContentActionlet;
+import com.dotcms.datagen.WorkflowStepDataGen;
+import com.dotcms.datagen.WorkflowDataGen;
+import com.dotcms.datagen.WorkflowActionDataGen;
+import com.dotcms.datagen.WorkflowActionClassDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.mock.request.MockAttributeRequest;
@@ -1020,30 +1026,78 @@ public class SecureIntrospectorRenderTest {
     }
 
     /**
-     * The parameters of a workflow action class, such as the map {@code $workflow.findParamsForActionClass} returns
-     * (a copy of the map, holding the same parameters), cannot be changed while nothing is editable, because the
-     * actionlets that run later read the same parameter objects. Outside such a scope they can, and reading them
-     * works in both.
+     * A date a template reads from a workflow task or a history entry, by getter or by property, is a copy while
+     * nothing is editable, so {@code setTime} on it leaves the task's and the entry's own dates as they were.
+     */
+    @Test
+    public void dates_read_from_workflow_objects_are_copies_while_nothing_is_editable() throws Exception {
+        final WorkflowTask task = new WorkflowTask();
+        task.setModDate(new Date(1_000_000L));
+        task.setCreationDate(new Date(2_000_000L));
+        task.setDueDate(new Date(3_000_000L));
+        final WorkflowHistory history = new WorkflowHistory();
+        history.setCreationDate(new Date(4_000_000L));
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("task", task);
+        ctx.put("history", history);
+
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            VelocityUtil.eval("$task.modDate.setTime(0)$task.getModDate().setTime(0)$task.creationDate.setTime(0)"
+                    + "$task.dueDate.setTime(0)$history.creationDate.setTime(0)$history.getCreationDate().setTime(0)",
+                    ctx);
+        }
+
+        assertEquals(1_000_000L, task.getModDate().getTime());
+        assertEquals(2_000_000L, task.getCreationDate().getTime());
+        assertEquals(3_000_000L, task.getDueDate().getTime());
+        assertEquals(4_000_000L, history.getCreationDate().getTime());
+    }
+
+    /**
+     * The parameters of a workflow action class that {@code $workflow.findParamsForActionClass} returns cannot be
+     * changed while nothing is editable. Every lookup loads the parameters from the database again, so the change
+     * could only ever reach the template's own copy and the next lookup; the test checks both the parameter the
+     * template holds and a fresh lookup through the workflow API. Outside such a scope the parameter can be changed.
      */
     @Test
     public void workflow_action_class_parameters_cannot_be_changed_while_nothing_is_editable() throws Exception {
-        final WorkflowActionClassParameter parameter = new WorkflowActionClassParameter();
-        parameter.setKey("key");
-        parameter.setValue("original");
-        final Context ctx = VelocityUtil.getBasicContext();
-        ctx.put("params", new LinkedHashMap<>(Map.of("key", parameter)));
-        final String change = "$params.key.setValue('changed')$params.key.setKey('other')";
+        final WorkflowScheme scheme = new WorkflowDataGen().nextPersisted();
+        try {
+            final WorkflowStep step = new WorkflowStepDataGen(scheme.getId()).nextPersisted();
+            final WorkflowAction action = new WorkflowActionDataGen(scheme.getId(), step.getId()).nextPersisted();
+            final WorkflowActionClass actionClass = new WorkflowActionClassDataGen(action.getId())
+                    .actionClass(MoveContentActionlet.class).nextPersisted();
+            final WorkflowActionClassParameter saved = new WorkflowActionClassParameter();
+            saved.setActionClassId(actionClass.getId());
+            saved.setKey(MoveContentActionlet.PATH_KEY);
+            saved.setValue("original");
+            APILocator.getWorkflowAPI().saveWorkflowActionClassParameters(List.of(saved), APILocator.systemUser());
 
-        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
-            VelocityUtil.eval(change, ctx);
-            assertEquals("a parameter is still read", "original|key",
-                    VelocityUtil.eval("$params.key.value|$params.key.key", ctx).trim());
+            final HttpServletRequest request = containerRequest();
+            request.setAttribute(WebKeys.USER, TestUserUtils.getAdminUser());
+            final ViewContext viewContext = Mockito.mock(ViewContext.class);
+            Mockito.when(viewContext.getRequest()).thenReturn(request);
+            final WorkflowTool tool = new WorkflowTool();
+            tool.init(viewContext);
+            final Context ctx = VelocityUtil.getBasicContext();
+            ctx.put("workflow", tool);
+            ctx.put("actionClass", actionClass);
+            final String lookup = "#set($p = $workflow.findParamsForActionClass($actionClass).get('path'))";
+
+            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                assertEquals("the parameter is still read and its change is ignored", "original|path",
+                        VelocityUtil.eval(lookup + "$p.setValue('changed')$p.setKey('other')$p.value|$p.key", ctx)
+                                .trim());
+            }
+            final WorkflowActionClassParameter reread = APILocator.getWorkflowAPI()
+                    .findParamsForActionClass(actionClass).get(MoveContentActionlet.PATH_KEY);
+            assertEquals("a fresh lookup is unchanged", "original", reread.getValue());
+
+            assertEquals("outside any scope the parameter can be changed", "changed",
+                    VelocityUtil.eval(lookup + "$p.setValue('changed')$p.value", ctx).trim());
+        } finally {
+            WorkflowDataGen.remove(scheme);
         }
-        assertEquals("the value is unchanged with nothing editable", "original", parameter.getValue());
-        assertEquals("the key is unchanged with nothing editable", "key", parameter.getKey());
-
-        VelocityUtil.eval(change, ctx);
-        assertEquals("the value changes outside any scope", "changed", parameter.getValue());
     }
 
     /**
@@ -1059,12 +1113,14 @@ public class SecureIntrospectorRenderTest {
             new FieldVariableDataGen().field(created.fieldMap().get("title")).key("hint").value("shown")
                     .nextPersisted();
             // A cached field whose variables nothing has read yet takes whatever it is given first
+            final ContentTypeAPI typeAPI = APILocator.getContentTypeAPI(APILocator.systemUser());
             CacheLocator.getContentTypeCache2().remove(created);
-            final ContentType cached = APILocator.getContentTypeAPI(APILocator.systemUser()).find(created.id());
-            assertSame("the content type cache hands out one instance", cached,
-                    APILocator.getContentTypeAPI(APILocator.systemUser()).find(created.id()));
+            final ContentType cached = typeAPI.find(created.id());
+            assertSame("the content type cache hands out one instance", cached, typeAPI.find(created.id()));
             final Field cachedTitle = cached.fieldMap().get("title");
             final int fieldCount = cached.fields().size();
+            final long typeTime = cached.modDate().getTime();
+            final long fieldTime = cachedTitle.modDate().getTime();
             final int variableCount = FactoryLocator.getFieldFactory().loadVariables(cachedTitle).size();
             assertTrue("the field has a variable to lose", variableCount > 0);
 
@@ -1073,12 +1129,21 @@ public class SecureIntrospectorRenderTest {
             ctx.put("field", cachedTitle);
             try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
                 VelocityUtil.eval("$type.constructWithFields([])$field.constructFieldVariables([])"
-                        + "$type.fields().clear()", ctx);
+                        + "$type.modDate().setTime(0)$field.modDate().setTime(0)"
+                        + "$type.fields().clear()$type.fieldMap().clear()", ctx);
                 assertEquals("types and fields are still read", created.name() + "|title|" + fieldCount,
                         VelocityUtil.eval("$type.name()|$field.variable()|$type.fields().size()", ctx).trim());
             }
-            assertEquals("the type's fields are unchanged", fieldCount, cached.fields().size());
-            assertEquals("the field's variables are unchanged", variableCount, cachedTitle.fieldVariables().size());
+
+            // Read back from the content type cache, not from the object the template had
+            final ContentType reread = typeAPI.find(created.id());
+            assertSame(cached, reread);
+            assertEquals("the fields are unchanged", fieldCount, reread.fields().size());
+            assertEquals("the field map is unchanged", fieldCount, reread.fieldMap().size());
+            assertEquals("the type's date is unchanged", typeTime, reread.modDate().getTime());
+            assertEquals("the field's date is unchanged", fieldTime, reread.fieldMap().get("title").modDate().getTime());
+            assertEquals("the field's variables are unchanged", variableCount,
+                    reread.fieldMap().get("title").fieldVariables().size());
         } finally {
             ContentTypeDataGen.remove(created);
         }

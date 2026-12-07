@@ -35,7 +35,6 @@ import io.vavr.control.Try;
 import java.io.File;
 import java.io.StringWriter;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -269,18 +268,6 @@ public class VelocityUtil {
 	}
 	
   /**
-   * Returns a copy of a date a workflow task or content holds, for a workflow context to expose as {@code $modDate}.
-   * Velocity that runs with nothing editable, such as a field's value, can call {@code setTime} on a date it is
-   * handed, so the context must not hold the task's or the content's own date.
-   *
-   * @param date the date, may be {@code null}
-   * @return a copy of the date, or {@code null}
-   */
-  public static Date detached(final Date date) {
-    return date == null ? null : (Date) date.clone();
-  }
-
-  /**
    * This will return a velocity context for workflow actionlet.
    * It will mock a Request and Response and then use
    */
@@ -338,10 +325,10 @@ public class VelocityUtil {
       context.put("workflowTask", processor.getTask());
       context.put("workflowTaskTitle",
           UtilMethods.isSet(processor.getTask().getTitle()) ? processor.getTask().getTitle() : processor.getContentlet().getTitle());
-      context.put("modDate", detached(processor.getTask().getModDate()));
+      context.put("modDate", UtilMethods.detached(processor.getTask().getModDate()));
     } else {
       context.put("workflowTaskTitle", processor.getContentlet().getTitle());
-      context.put("modDate", detached(processor.getContentlet().getModDate()));
+      context.put("modDate", UtilMethods.detached(processor.getContentlet().getModDate()));
     }
     context.put("contentTypeName", processor.getContentlet().getContentType().name());
     context.put("content", contentlet);

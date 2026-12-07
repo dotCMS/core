@@ -171,7 +171,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         {
             return new ReadOnlyModelMethod(method, i, (target, params) -> params.length > 0 ? params[0] : null);
         }
-        if (isTypeLoader(obj, methodName))
+        if (isTypeChange(obj, methodName))
         {
             return new ReadOnlyModelMethod(method, i, (target, params) -> target);
         }
@@ -221,18 +221,20 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
-     * Tells whether a call hands a content type the fields, or a field the variables, it would otherwise load itself.
-     * The content type cache holds one instance of each content type for every caller, and a field that nothing has
-     * read the variables of yet keeps the first list it is given, so a template that calls
-     * {@code constructWithFields} or {@code constructFieldVariables} could change what every later request reads.
-     * Only the content type and field factories call them, and the reads on these objects are left alone.
+     * Tells whether a call changes a content type or a field. The content type cache holds one instance of each
+     * content type for every caller, so a template that changes one changes what every later request reads. The
+     * methods that hand the instance something to keep are {@code constructWithFields} on a content type (it hands the
+     * type the fields it would otherwise load) and {@code constructFieldVariables} on a field (a field that nothing
+     * has read the variables of yet keeps the first list it is given); only the content type and field factories call
+     * them. {@code setOwner} on a content type is not listed because it always throws, as the type is immutable. The
+     * reads on these objects are left alone, and the dates, lists and maps they return are copies; see
+     * {@link #copiesReads(Class)}.
      *
      * @param obj        the object the call is made on
      * @param methodName the method the call resolves to
-     * @return {@code true} for {@code constructWithFields} on a content type and {@code constructFieldVariables} on a
-     *         field
+     * @return {@code true} for a call that changes a content type or a field
      */
-    private static boolean isTypeLoader(final Object obj, final String methodName)
+    private static boolean isTypeChange(final Object obj, final String methodName)
     {
         return (obj instanceof ContentType && "constructWithFields".equals(methodName))
                 || (obj instanceof Field && "constructFieldVariables".equals(methodName));
@@ -248,7 +250,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
      * between all their instances; and the {@link WorkflowTool}, whose methods can run an action. The content the
      * processor holds is a model type, and so are the categories the dependencies list. The content types a
      * relationship names, and their fields, can only be changed by the two methods
-     * {@link #isTypeLoader(Object, String)} names. Strings, numbers, booleans, enums and locales cannot be changed.
+     * {@link #isTypeChange(Object, String)} names, and their dates and lists are read as copies. Strings, numbers, booleans, enums and locales cannot be changed.
      */
     private static final List<Class<?>> WORKFLOW_TYPES = List.of(WorkflowProcessor.class,
             ContentletDependencies.class, ContentletRelationships.class,
@@ -342,7 +344,8 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
 
     /**
      * Tells whether what a template reads from an object of this class goes through
-     * {@link #readOnlyValue(Object, Object)}: the model types, the {@link #CONTENT_WRAPPERS} and the
+     * {@link #readOnlyValue(Object, Object)}: the model types, the {@link #CONTENT_WRAPPERS}, the content types and
+     * fields the content type cache hands out (their dates, field lists and variable lists), and the
      * {@link #WORKFLOW_TYPES}, whose lists and maps (the processor's context maps, the dependencies' categories and
      * permissions) the actionlets that run after the current one read.
      *
@@ -352,6 +355,7 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     private static boolean copiesReads(final Class<?> clazz)
     {
         return SecureIntrospectorImpl.isModelType(clazz) || isWorkflowType(clazz)
+                || ContentType.class.isAssignableFrom(clazz) || Field.class.isAssignableFrom(clazz)
                 || CONTENT_WRAPPERS.stream().anyMatch(wrapper -> wrapper.isAssignableFrom(clazz));
     }
 
