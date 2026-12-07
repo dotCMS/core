@@ -1,8 +1,21 @@
 package com.dotmarketing.util;
 
 import com.dotcms.business.WrapInTransaction;
+import com.dotcms.contenttype.model.field.JSONField;
+import com.dotcms.contenttype.model.field.LegacyFieldTypes;
+import com.dotcms.content.model.type.AbstractCheckBoxFieldType;
+import com.dotcms.content.model.type.AbstractCustomFieldType;
+import com.dotcms.content.model.type.AbstractStoryBlockFieldType;
+import com.dotcms.content.model.type.AbstractTextAreaType;
+import com.dotcms.content.model.type.AbstractWysiwygType;
+import com.dotcms.content.model.type.hidden.AbstractHiddenFieldType;
+import com.dotcms.content.model.type.radio.AbstractRadioFieldType;
+import com.dotcms.content.model.type.select.AbstractMultiSelectFieldType;
+import com.dotcms.content.model.type.select.AbstractSelectFieldType;
+import com.dotcms.content.model.type.text.AbstractTextFieldType;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.beans.Inode;
+import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DotCacheAdministrator;
 import com.dotmarketing.cache.FieldsCache;
@@ -13,6 +26,14 @@ import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.structure.factories.StructureFactory;
 import com.dotmarketing.portlets.structure.model.Field;
 import com.dotmarketing.portlets.structure.model.Structure;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import com.liferay.util.FileUtil;
 import java.io.File;
 import java.sql.SQLException;
@@ -21,6 +42,9 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
 import com.dotcms.repackage.net.sf.hibernate.HibernateException;
 
 /**
@@ -33,6 +57,54 @@ import com.dotcms.repackage.net.sf.hibernate.HibernateException;
  *
  */
 public class MaintenanceUtil {
+
+	/**
+	 * JSON field types whose string value lived in the contentlet table's text and text_area columns before
+	 * contentlets were stored as JSON. Search and replace changes these and nothing else in
+	 * {@code contentlet_as_json}: binaries, constants, dates, numbers, tags, categories and key/values are left alone,
+	 * and so are image and file fields, whose value is the identifier of another asset.
+	 */
+	private static final List<String> CONTENTLET_JSON_TEXT_TYPES = List.of(
+			AbstractTextFieldType.TYPENAME, AbstractTextAreaType.TYPENAME, AbstractWysiwygType.TYPENAME,
+			AbstractStoryBlockFieldType.TYPENAME, AbstractCustomFieldType.TYPENAME,
+			AbstractHiddenFieldType.TYPENAME, AbstractRadioFieldType.TYPENAME, AbstractSelectFieldType.TYPENAME,
+			AbstractMultiSelectFieldType.TYPENAME, AbstractCheckBoxFieldType.TYPENAME);
+
+	/** Story Block attributes that hold text or a link, the only attributes search and replace changes. */
+	private static final Set<String> STORY_BLOCK_TEXT_ATTRIBUTES = Set.of("href", "src", "alt", "title");
+
+	/** Matches an entry {@code f} of {@code contentlet_as_json -> 'fields'} whose value search and replace may change. */
+	private static final String JSON_TEXT_FIELD_CONDITION = "jsonb_typeof(f.value -> 'value') = 'string' AND f.value ->> 'type' IN ("
+			+ CONTENTLET_JSON_TEXT_TYPES.stream().map(type -> "'" + type + "'").collect(Collectors.joining(",")) + ")";
+
+	/** Contentlet versions read per page by the {@code contentlet_as_json} search and replace. */
+	private static final int CONTENTLET_JSON_PAGE_SIZE = 500;
+
+	/**
+	 * PostgreSQL query for one page of working and live contentlet versions whose {@code contentlet_as_json} holds the
+	 * text in a field search and replace may change. Pages are keyed by inode. Parameters: text to find, last inode read.
+	 */
+	private static final String FIND_CONTENTLETS_WITH_TEXT_IN_JSON_SQL =
+			"SELECT contentlet.inode, contentlet.identifier, contentlet.structure_inode, "
+					+ "(contentlet.contentlet_as_json -> 'fields')::text AS fields FROM contentlet "
+					+ "WHERE jsonb_typeof(contentlet.contentlet_as_json -> 'fields') = 'object' "
+					+ "AND EXISTS (SELECT 1 FROM jsonb_each(contentlet.contentlet_as_json -> 'fields') AS f WHERE "
+					+ JSON_TEXT_FIELD_CONDITION + " AND strpos(f.value ->> 'value', ?) > 0) "
+					+ "AND " + isWorkingOrLiveVersion("contentlet", "contentlet_version_info") + " "
+					+ "AND contentlet.inode > ? ORDER BY contentlet.inode LIMIT " + CONTENTLET_JSON_PAGE_SIZE;
+
+	/**
+	 * Replaces the value of one field in a contentlet version's {@code contentlet_as_json}, only if it still holds the
+	 * value that was read. Parameters: field variable, new value, inode, field variable, value read.
+	 */
+	private static final String UPDATE_CONTENTLET_JSON_FIELD_SQL =
+			"UPDATE contentlet SET contentlet_as_json = jsonb_set(contentlet_as_json, ARRAY['fields', ?::text, 'value'], to_jsonb(?::text)) "
+					+ "WHERE inode = ? AND contentlet_as_json -> 'fields' -> ?::text ->> 'value' = ?";
+
+	/** Story Block and JSON field documents are read and written with numbers kept exactly as stored. */
+	private static final ObjectMapper JSON_DOCUMENT_MAPPER = new ObjectMapper()
+			.enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+			.setNodeFactory(JsonNodeFactory.withExactBigDecimals(true));
 
 	/**
 	 * Use to delete the velocity static store
@@ -431,26 +503,31 @@ public class MaintenanceUtil {
 	}
 
 	/**
-	 * Will replace text in the DB within the following com.dotcms.repackage.jruby.tables.
+	 * Will replace text in the DB within the following tables, in the working and the live version of each
+	 * versionable asset.
 	 * NOTE: This is intended to replace code so we only go after columns/tables that could have HTML or Velocity code in them.
-	 * Contentlet - text and text_area columns
+	 * Contentlet - text and text_area columns, and the text values of the {@code contentlet_as_json} column
 	 * Containers - code,pre_loop and post_loop
 	 * Template - body
 	 * Field - field_values for the widget code
 	 * Link - url
+	 * Contentlets whose JSON was changed are queued for reindexing. Callers still have to flush the caches.
 	 *
 	 * @param textToSearchFor - Cannot be NULL or Empty String
 	 * @param textToReplaceWith - Cannot be NULL
 	 *
 	 * @return boolean if the method found errors.  It will catch DB errors so that the replace will run everywhere it can.
+	 * Invalid arguments change nothing and count as an error.
 	 */
 	public static boolean DBSearchAndReplace(String textToSearchFor, String textToReplaceWith){
 		boolean hasErros = false;
 		if(!UtilMethods.isSet(textToSearchFor)){
 			Logger.debug(MaintenanceUtil.class, "Returning because text to search for is null or empty");
+			return true;
 		}
 		if(textToReplaceWith == null){
 			Logger.debug(MaintenanceUtil.class, "Returning because text to replace is null");
+			return true;
 		}
 		DotConnect dc = new DotConnect();
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE COLUMNS text[1-25] ON THE CONTENTLET TABLE");
@@ -468,7 +545,7 @@ public class MaintenanceUtil {
 			count++;
 		}
 
-		dc.setSQL(SQL.toString() + " WHERE contentlet.inode = (SELECT working_inode FROM contentlet_version_info cvi WHERE (cvi.working_inode = contentlet.inode OR cvi.live_inode =contentlet.inode)) ");
+		dc.setSQL(SQL.toString() + " WHERE " + isWorkingOrLiveVersion("contentlet", "contentlet_version_info"));
 		count = 1;
 		while(count<26){
 			dc.addParam(textToSearchFor);
@@ -497,7 +574,7 @@ public class MaintenanceUtil {
 			count++;
 		}
 
-		dc.setSQL(SQL.toString() + "WHERE contentlet.inode = (SELECT working_inode FROM contentlet_version_info cvi WHERE (cvi.working_inode = contentlet.inode OR cvi.live_inode =contentlet.inode)) ");
+		dc.setSQL(SQL.toString() + " WHERE " + isWorkingOrLiveVersion("contentlet", "contentlet_version_info"));
 		count = 1;
 		while(count<26){
 			dc.addParam(textToSearchFor);
@@ -510,11 +587,17 @@ public class MaintenanceUtil {
 			hasErros = true;
 			Logger.error(MaintenanceUtil.class,"Problem updating contentlet table : " + e.getMessage(),e);
 		}
+
+		if (!replaceInContentletJson(textToSearchFor, textToReplaceWith)) {
+			hasErros = true;
+		}
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE COLUMNS code, pre_loop, and post_loop ON THE " + Inode.Type.CONTAINERS.getTableName() + " TABLE");
 		if(DbConnectionFactory.isMsSql()){
-			dc.setSQL("UPDATE " + Inode.Type.CONTAINERS.getTableName() + " SET code=replace(cast(code as nvarchar(max)),?,?),pre_loop=replace(cast(pre_loop as nvarchar(max)),?,?),post_loop=replace(cast(post_loop as nvarchar(max)),?,?) WHERE " + Inode.Type.CONTAINERS.getTableName() + ".inode = (SELECT working_inode FROM container_version_info cvi WHERE (cvi.working_inode = " + Inode.Type.CONTAINERS.getTableName() + ".inode OR cvi.live_inode =" + Inode.Type.CONTAINERS.getTableName() + ".inode)) ");
+			dc.setSQL("UPDATE " + Inode.Type.CONTAINERS.getTableName() + " SET code=replace(cast(code as nvarchar(max)),?,?),pre_loop=replace(cast(pre_loop as nvarchar(max)),?,?),post_loop=replace(cast(post_loop as nvarchar(max)),?,?) WHERE "
+					+ isWorkingOrLiveVersion(Inode.Type.CONTAINERS.getTableName(), Inode.Type.CONTAINERS.getVersionTableName()));
 		}else{
-			dc.setSQL("UPDATE " + Inode.Type.CONTAINERS.getTableName() + " SET code=replace(code,?,?),pre_loop=replace(pre_loop,?,?),post_loop=replace(post_loop,?,?) WHERE " + Inode.Type.CONTAINERS.getTableName() + ".inode = (SELECT working_inode FROM container_version_info cvi WHERE (cvi.working_inode = " + Inode.Type.CONTAINERS.getTableName() + ".inode OR cvi.live_inode = " + Inode.Type.CONTAINERS.getTableName() + ".inode)) ");
+			dc.setSQL("UPDATE " + Inode.Type.CONTAINERS.getTableName() + " SET code=replace(code,?,?),pre_loop=replace(pre_loop,?,?),post_loop=replace(post_loop,?,?) WHERE "
+					+ isWorkingOrLiveVersion(Inode.Type.CONTAINERS.getTableName(), Inode.Type.CONTAINERS.getVersionTableName()));
 		}
 		dc.addParam(textToSearchFor);
 		dc.addParam(textToReplaceWith);
@@ -530,9 +613,9 @@ public class MaintenanceUtil {
 		}
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE body COLUMN ON THE template TABLE");
 		if(DbConnectionFactory.isMsSql()){
-			dc.setSQL("UPDATE template SET body=replace(cast(body as nvarchar(max)),?,?) WHERE template.inode = (SELECT working_inode FROM template_version_info tvi WHERE (tvi.working_inode = template.inode OR tvi.live_inode = template.inode)) ");
+			dc.setSQL("UPDATE template SET body=replace(cast(body as nvarchar(max)),?,?) WHERE " + isWorkingOrLiveVersion("template", "template_version_info"));
 		}else{
-			dc.setSQL("UPDATE template SET body=replace(body,?,?) WHERE template.inode = (SELECT working_inode FROM template_version_info tvi WHERE (tvi.working_inode = template.inode OR tvi.live_inode = template.inode)) ");
+			dc.setSQL("UPDATE template SET body=replace(body,?,?) WHERE " + isWorkingOrLiveVersion("template", "template_version_info"));
 		}
 		dc.addParam(textToSearchFor);
 		dc.addParam(textToReplaceWith);
@@ -558,9 +641,9 @@ public class MaintenanceUtil {
 		}
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE url COLUMN ON THE links TABLE");
 		if(DbConnectionFactory.isMsSql()){
-			dc.setSQL("UPDATE links SET url=replace(cast(url as nvarchar(max)),?,?) WHERE links.inode = (SELECT working_inode FROM link_version_info lvi WHERE (lvi.working_inode = links.inode OR lvi.live_inode = links.inode)) ");
+			dc.setSQL("UPDATE links SET url=replace(cast(url as nvarchar(max)),?,?) WHERE " + isWorkingOrLiveVersion("links", "link_version_info"));
 		}else{
-			dc.setSQL("UPDATE links SET url=replace(url,?,?) WHERE links.inode = (SELECT working_inode FROM link_version_info lvi WHERE (lvi.working_inode = links.inode OR lvi.live_inode = links.inode)) ");
+			dc.setSQL("UPDATE links SET url=replace(url,?,?) WHERE " + isWorkingOrLiveVersion("links", "link_version_info"));
 		}
 		dc.addParam(textToSearchFor);
 		dc.addParam(textToReplaceWith);
@@ -572,6 +655,313 @@ public class MaintenanceUtil {
 		}
 		Logger.info(MaintenanceUtil.class, "Finished Updating DB");
 		return hasErros;
+	}
+
+	/**
+	 * Builds the SQL condition that keeps an {@code UPDATE} on the working and the live version of each asset,
+	 * so a published version that differs from its newer draft is changed too.
+	 *
+	 * @param table the asset table being updated, referenced by name in the condition
+	 * @param versionInfoTable the version-info table of that asset
+	 * @return a condition on {@code table.inode}
+	 */
+	private static String isWorkingOrLiveVersion(final String table, final String versionInfoTable) {
+		return table + ".inode IN (SELECT working_inode FROM " + versionInfoTable
+				+ " UNION SELECT live_inode FROM " + versionInfoTable + " WHERE live_inode IS NOT NULL)";
+	}
+
+	/**
+	 * Replaces text in the {@code contentlet_as_json} column of the working and live contentlet versions, then queues
+	 * the changed contentlets for reindexing. Only string values of {@link #CONTENTLET_JSON_TEXT_TYPES} change, the
+	 * same fields the text and text_area columns held before contentlets were stored as JSON. System fields of the
+	 * built-in content types (site name and aliases, page URL and template, file name, persona key tag, vanity URL)
+	 * are left alone, because saving them normally renames or re-points other records, and so are unique fields, whose
+	 * value is also kept in the unique-values table.
+	 * Story Block and JSON field values are documents: only their text, never their structure, is changed
+	 * (see {@link #replaceInStoryBlock} and {@link #replaceInJsonValues}).
+	 * The JSON update runs on PostgreSQL only. On another database, contentlets stored as JSON cannot be changed, and
+	 * that is reported as an error rather than as a successful replace.
+	 *
+	 * @param textToSearchFor the text to find, never empty
+	 * @param textToReplaceWith the text to put in its place, never {@code null}
+	 * @return {@code true} if every contentlet stored as JSON could be processed
+	 */
+	private static boolean replaceInContentletJson(final String textToSearchFor, final String textToReplaceWith) {
+		if (!DbConnectionFactory.isPostgres()) {
+			return !hasWorkingOrLiveContentletsStoredAsJson();
+		}
+		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE TEXT VALUES OF contentlet_as_json ON THE CONTENTLET TABLE");
+		final Set<String> changedIdentifiers = new HashSet<>();
+		int skippedValues = 0;
+		boolean succeeded = true;
+		try {
+			final Set<String> protectedFields = findFields("fixed = ? OR unique_ = ?", true, true);
+			// JSON fields store their value with the TextArea type, so only the field definition tells them apart.
+			final Set<String> jsonFields = findFields("field_type = ? OR field_type = ?",
+					JSONField.class.getName(), LegacyFieldTypes.JSON_FIELD.legacyValue());
+			String lastInode = "";
+			List<Map<String, Object>> page;
+			do {
+				page = new DotConnect().setSQL(FIND_CONTENTLETS_WITH_TEXT_IN_JSON_SQL)
+						.addParam(textToSearchFor)
+						.addParam(lastInode)
+						.loadObjectResults();
+				for (final Map<String, Object> row : page) {
+					lastInode = (String) row.get("inode");
+					final JsonNode fields = JSON_DOCUMENT_MAPPER.readTree((String) row.get("fields"));
+					final Iterator<Map.Entry<String, JsonNode>> entries = fields.fields();
+					while (entries.hasNext()) {
+						final Map.Entry<String, JsonNode> entry = entries.next();
+						final JsonNode value = entry.getValue().get("value");
+						if (!CONTENTLET_JSON_TEXT_TYPES.contains(entry.getValue().path("type").asText())
+								|| value == null || !value.isTextual() || !value.asText().contains(textToSearchFor)) {
+							continue;
+						}
+						final String field = row.get("structure_inode") + "." + entry.getKey();
+						if (protectedFields.contains(field)) {
+							skippedValues++;
+							continue;
+						}
+						final String replaced = replaceInFieldValue(jsonFields.contains(field),
+								entry.getValue().path("type").asText(), value.asText(), textToSearchFor, textToReplaceWith);
+						if (!replaced.equals(value.asText())) {
+							new DotConnect().setSQL(UPDATE_CONTENTLET_JSON_FIELD_SQL)
+									.addParam(entry.getKey())
+									.addParam(replaced)
+									.addParam(lastInode)
+									.addParam(entry.getKey())
+									.addParam(value.asText())
+									.loadResult();
+							changedIdentifiers.add((String) row.get("identifier"));
+						}
+					}
+				}
+			} while (page.size() == CONTENTLET_JSON_PAGE_SIZE);
+		} catch (Exception e) {
+			// Any failure still falls through to reindex what was already changed.
+			Logger.error(MaintenanceUtil.class, "Problem updating contentlet_as_json on the contentlet table : " + e.getMessage(), e);
+			succeeded = false;
+		}
+		final int skipped = skippedValues;
+		Logger.info(MaintenanceUtil.class, () -> String.format("Replaced text in %d contentlets stored as JSON; "
+				+ "left %d values of system or unique fields unchanged", changedIdentifiers.size(), skipped));
+		// Contentlets changed before a failure are reindexed too.
+		return queueForReindex(changedIdentifiers) && succeeded;
+	}
+
+	/**
+	 * Replaces text in one field value of {@code contentlet_as_json}, keeping the structure of Story Block and JSON
+	 * field documents. A Story Block value that is not JSON, such as HTML kept from before the field stored JSON, is
+	 * plain text and is replaced as such.
+	 *
+	 * @param jsonField whether the field is a JSON field
+	 * @param type the field type, as stored with the value
+	 * @param value the stored value
+	 * @param textToSearchFor the text to find
+	 * @param textToReplaceWith the text to put in its place
+	 * @return the new value, equal to {@code value} if nothing changed
+	 */
+	private static String replaceInFieldValue(final boolean jsonField, final String type, final String value,
+			final String textToSearchFor, final String textToReplaceWith) {
+		final boolean storyBlock = AbstractStoryBlockFieldType.TYPENAME.equals(type);
+		if (!storyBlock && !jsonField) {
+			return value.replace(textToSearchFor, textToReplaceWith);
+		}
+		final JsonNode document;
+		try {
+			document = JSON_DOCUMENT_MAPPER.readTree(value);
+		} catch (JsonProcessingException e) {
+			return value.replace(textToSearchFor, textToReplaceWith);
+		}
+		if (document == null || !document.isContainerNode()) {
+			return value.replace(textToSearchFor, textToReplaceWith);
+		}
+		final boolean changed = storyBlock
+				? replaceInStoryBlock(document, textToSearchFor, textToReplaceWith)
+				: replaceInJsonValues(document, textToSearchFor, textToReplaceWith);
+		if (!changed) {
+			return value;
+		}
+		try {
+			return JSON_DOCUMENT_MAPPER.writeValueAsString(document);
+		} catch (JsonProcessingException e) {
+			throw new IllegalStateException("A parsed JSON document could not be written back", e);
+		}
+	}
+
+	/**
+	 * Replaces text in a Story Block document: in the {@code text} of text nodes and in the
+	 * {@link #STORY_BLOCK_TEXT_ATTRIBUTES} of nodes and marks (link targets, image sources, alt texts and titles).
+	 * Node and mark types, other attributes, the copy of embedded content in {@code attrs.data} and object keys are
+	 * never changed, so the document keeps its structure and its references. A text node left without text is removed.
+	 *
+	 * @param node a node of the document
+	 * @param textToSearchFor the text to find
+	 * @param textToReplaceWith the text to put in its place
+	 * @return {@code true} if anything changed
+	 */
+	private static boolean replaceInStoryBlock(final JsonNode node, final String textToSearchFor,
+			final String textToReplaceWith) {
+		boolean changed = false;
+		if (node.isArray()) {
+			final ArrayNode children = (ArrayNode) node;
+			for (int i = children.size() - 1; i >= 0; i--) {
+				final JsonNode child = children.get(i);
+				final boolean hadText = !child.path("text").asText().isEmpty();
+				changed |= replaceInStoryBlock(child, textToSearchFor, textToReplaceWith);
+				// The block editor cannot load a document with an empty text node: drop the ones the replace emptied.
+				if (hadText && child.path("text").isTextual() && child.path("text").asText().isEmpty()) {
+					children.remove(i);
+				}
+			}
+		} else if (node.isObject()) {
+			final ObjectNode object = (ObjectNode) node;
+			final Iterator<Map.Entry<String, JsonNode>> properties = object.fields();
+			while (properties.hasNext()) {
+				final Map.Entry<String, JsonNode> property = properties.next();
+				final JsonNode child = property.getValue();
+				if ("text".equals(property.getKey()) && child.isTextual()) {
+					final String replaced = child.asText().replace(textToSearchFor, textToReplaceWith);
+					if (!replaced.equals(child.asText())) {
+						property.setValue(TextNode.valueOf(replaced));
+						changed = true;
+					}
+				} else if ("attrs".equals(property.getKey())) {
+					changed |= child.isObject()
+							&& replaceInStoryBlockAttributes((ObjectNode) child, textToSearchFor, textToReplaceWith);
+				} else if (child.isContainerNode()) {
+					changed |= replaceInStoryBlock(child, textToSearchFor, textToReplaceWith);
+				}
+			}
+		}
+		return changed;
+	}
+
+	/**
+	 * Replaces text in the {@link #STORY_BLOCK_TEXT_ATTRIBUTES} of one Story Block node or mark.
+	 *
+	 * @param attributes the {@code attrs} object of the node or mark
+	 * @param textToSearchFor the text to find
+	 * @param textToReplaceWith the text to put in its place
+	 * @return {@code true} if anything changed
+	 */
+	private static boolean replaceInStoryBlockAttributes(final ObjectNode attributes, final String textToSearchFor,
+			final String textToReplaceWith) {
+		boolean changed = false;
+		for (final String name : STORY_BLOCK_TEXT_ATTRIBUTES) {
+			final JsonNode attribute = attributes.get(name);
+			if (attribute != null && attribute.isTextual()) {
+				final String replaced = attribute.asText().replace(textToSearchFor, textToReplaceWith);
+				if (!replaced.equals(attribute.asText())) {
+					attributes.put(name, replaced);
+					changed = true;
+				}
+			}
+		}
+		return changed;
+	}
+
+	/**
+	 * Replaces text in every string value of a JSON document, at any depth. Object keys are never changed.
+	 *
+	 * @param node a node of the document
+	 * @param textToSearchFor the text to find
+	 * @param textToReplaceWith the text to put in its place
+	 * @return {@code true} if anything changed
+	 */
+	private static boolean replaceInJsonValues(final JsonNode node, final String textToSearchFor,
+			final String textToReplaceWith) {
+		boolean changed = false;
+		if (node.isObject()) {
+			final Iterator<Map.Entry<String, JsonNode>> properties = node.fields();
+			while (properties.hasNext()) {
+				final Map.Entry<String, JsonNode> property = properties.next();
+				if (property.getValue().isTextual()) {
+					final String replaced = property.getValue().asText().replace(textToSearchFor, textToReplaceWith);
+					if (!replaced.equals(property.getValue().asText())) {
+						property.setValue(TextNode.valueOf(replaced));
+						changed = true;
+					}
+				} else {
+					changed |= replaceInJsonValues(property.getValue(), textToSearchFor, textToReplaceWith);
+				}
+			}
+		} else if (node.isArray()) {
+			final ArrayNode array = (ArrayNode) node;
+			for (int i = 0; i < array.size(); i++) {
+				if (array.get(i).isTextual()) {
+					final String replaced = array.get(i).asText().replace(textToSearchFor, textToReplaceWith);
+					if (!replaced.equals(array.get(i).asText())) {
+						array.set(i, TextNode.valueOf(replaced));
+						changed = true;
+					}
+				} else {
+					changed |= replaceInJsonValues(array.get(i), textToSearchFor, textToReplaceWith);
+				}
+			}
+		}
+		return changed;
+	}
+
+	/**
+	 * Lists the fields that meet a condition on the {@code field} table, as {@code contentTypeId.fieldVariable}.
+	 *
+	 * @param condition the SQL condition, with {@code ?} for each parameter
+	 * @param params the parameters of the condition
+	 * @return the matching fields of every content type
+	 * @throws DotDataException if the fields cannot be read
+	 */
+	private static Set<String> findFields(final String condition, final Object... params) throws DotDataException {
+		final DotConnect dotConnect = new DotConnect()
+				.setSQL("SELECT structure_inode, velocity_var_name FROM field WHERE " + condition);
+		for (final Object param : params) {
+			dotConnect.addObject(param);
+		}
+		return dotConnect.loadObjectResults().stream()
+				.map(row -> row.get("structure_inode") + "." + row.get("velocity_var_name"))
+				.collect(Collectors.toSet());
+	}
+
+	/**
+	 * Queues the given contentlets for reindexing, logging a failure instead of throwing it.
+	 *
+	 * @param identifiers the identifiers of the changed contentlets
+	 * @return {@code true} if they were queued or there was nothing to queue
+	 */
+	private static boolean queueForReindex(final Set<String> identifiers) {
+		if (identifiers.isEmpty()) {
+			return true;
+		}
+		try {
+			APILocator.getReindexQueueAPI().addIdentifierReindex(identifiers);
+			return true;
+		} catch (DotDataException e) {
+			Logger.error(MaintenanceUtil.class, "Problem queueing the changed contentlets for reindexing : " + e.getMessage(), e);
+			return false;
+		}
+	}
+
+	/**
+	 * Tells whether any working or live contentlet version is stored in {@code contentlet_as_json}, and logs an error
+	 * when one is, because only the PostgreSQL search and replace can change those values.
+	 *
+	 * @return {@code true} if such a contentlet exists or the check itself failed
+	 */
+	private static boolean hasWorkingOrLiveContentletsStoredAsJson() {
+		try {
+			final int total = new DotConnect()
+					.setSQL("SELECT COUNT(*) AS total FROM contentlet WHERE contentlet.contentlet_as_json IS NOT NULL AND "
+							+ isWorkingOrLiveVersion("contentlet", "contentlet_version_info"))
+					.getInt("total");
+			if (total > 0) {
+				Logger.error(MaintenanceUtil.class, String.format("Search and replace cannot change the %d contentlet "
+						+ "versions stored as JSON on this database; only PostgreSQL is supported", total));
+			}
+			return total > 0;
+		} catch (Exception e) {
+			Logger.error(MaintenanceUtil.class, "Problem checking for contentlets stored as JSON : " + e.getMessage(), e);
+			return true;
+		}
 	}
 
 	/**
