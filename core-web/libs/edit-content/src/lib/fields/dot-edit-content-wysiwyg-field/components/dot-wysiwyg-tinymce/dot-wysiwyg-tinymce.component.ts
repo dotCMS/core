@@ -149,12 +149,29 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
     );
 
     /**
-     * The editor to render, keyed by {@link $editorVersion} in the template so a new version
-     * destroys the previous editor and creates a new one with this `init`.
+     * The editors to render, keyed by `version` in the template so a new version creates a new
+     * editor with its `init`.
+     *
+     * Usually one. During a re-init there are two: the editor that already initialised stays
+     * where it is, showing the stored value under the overlay, while the new one builds hidden
+     * behind it (`pending`). Once the new one initialises the old one goes, in the same change
+     * that drops the overlay, so the box never collapses or empties and the overlay never has a
+     * gap (#38884). An editor that never initialised is not kept: there is nothing in it to show.
      */
-    protected readonly $editors = computed(() => [
-        { version: this.$editorVersion(), init: this.$editorConfig() }
-    ]);
+    protected readonly $editors = computed(() => {
+        const version = this.$editorVersion();
+        const initializedVersion = this.$initializedVersion();
+        const current = { version, init: this.$editorConfig(), pending: false };
+
+        if (initializedVersion === null || initializedVersion === version) {
+            return [current];
+        }
+
+        return [
+            { version: initializedVersion, init: this.$editorConfig(), pending: false },
+            { ...current, pending: true }
+        ];
+    });
 
     /**
      * A computed property that generates the configuration object for the TinyMCE editor.
@@ -224,6 +241,11 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
         event: { editor: DotTinymceEditor },
         version: number = this.$editorVersion()
     ): void {
+        // An editor that is being replaced and initialises late is not the one to keep.
+        if (version !== this.$editorVersion()) {
+            return;
+        }
+
         this.#editor = event.editor;
         this.$initializedVersion.set(version);
         this.#editor.on('focus', () => this.$isFocused.set(true));

@@ -26,10 +26,8 @@
                     data-testId="editor-selector" />
 
                 @if (!$hasNoPermission()) {
-                    <!-- No `disabled` input: `inert` keeps it out of reach while the editor
-                         loads (#38884). -->
                     <dot-language-variable-selector
-                        [attr.inert]="isLoading ? '' : null"
+                        [disabled]="isLoading"
                         data-testid="language-variable-selector"
                         (onSelectLanguageVariable)="onSelectLanguageVariable($event)" />
                 }

@@ -226,6 +226,86 @@ describe('DotWysiwygTinymceComponent', () => {
             expect(container()?.getAttribute('aria-busy')).toBeNull();
         });
 
+        it('should keep exactly one overlay from the first render until the final editor is ready', () => {
+            const overlays = () => spectator.queryAll(byTestId('field-loading-overlay')).length;
+
+            render();
+            expect(overlays()).toBe(1);
+
+            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
+            spectator.detectChanges();
+            expect(overlays()).toBe(1);
+
+            respond(mockSystemWideConfig);
+            expect(overlays()).toBe(1);
+
+            spectator.component.handleEditorInit({ editor: fakeEditor() }, 1);
+            spectator.detectChanges();
+            expect(overlays()).toBe(0);
+        });
+
+        it('should keep the basic editor in place, with the new one building hidden behind it, until the new one is ready', () => {
+            render();
+            const basicEditor = spectator.query(EditorComponent);
+            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
+            respond(mockSystemWideConfig);
+
+            const [shown, pending] = spectator.queryAll('editor');
+            const editors = spectator.queryAll(EditorComponent);
+
+            expect(editors).toHaveLength(2);
+            expect(editors[0]).toBe(basicEditor);
+            expect(shown.getAttribute('data-testid')).toBe('wysiwyg-editor');
+            expect(shown.classList).not.toContain('invisible');
+            expect(pending.getAttribute('data-testid')).toBe('wysiwyg-pending-editor');
+            expect(pending.classList).toContain('invisible');
+            expect(pending.classList).toContain('absolute');
+            expect(pending.hasAttribute('inert')).toBe(true);
+            expect(editors[1].init).toEqual(expect.objectContaining(mockSystemWideConfig));
+
+            spectator.component.handleEditorInit({ editor: fakeEditor() }, 1);
+            spectator.detectChanges();
+
+            const [finalElement] = spectator.queryAll('editor');
+
+            expect(spectator.queryAll(EditorComponent)).toHaveLength(1);
+            expect(spectator.query(EditorComponent)).toBe(editors[1]);
+            expect(finalElement.getAttribute('data-testid')).toBe('wysiwyg-editor');
+            expect(finalElement.classList).not.toContain('invisible');
+        });
+
+        it('should ignore a late init from the editor being replaced', () => {
+            render();
+            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
+            respond(mockSystemWideConfig);
+
+            spectator.component.handleEditorInit({ editor: fakeEditor() }, 0);
+            spectator.detectChanges();
+
+            expect(spectator.component.$isLoading()).toBe(true);
+            expect(spectator.queryAll(EditorComponent)).toHaveLength(2);
+        });
+
+        it('should not keep a basic editor that never initialised', () => {
+            render();
+            respond(mockSystemWideConfig);
+
+            expect(spectator.queryAll(EditorComponent)).toHaveLength(1);
+            expect(spectator.query('editor')?.classList).not.toContain('invisible');
+        });
+
+        it('should mark the container loading, which hides TinyMCE\'s own throbber, until ready', () => {
+            render();
+
+            expect(container()?.classList).toContain('dot-wysiwyg-tinymce__container--loading');
+
+            respond(null);
+            spectator.component.handleEditorInit({ editor: fakeEditor() });
+            spectator.detectChanges();
+
+            expect(container()?.classList).not.toContain('dot-wysiwyg-tinymce__container--loading');
+        });
+
         it('should drop the glass once the basic editor is ready when the request fails', () => {
             render();
             respond(null);

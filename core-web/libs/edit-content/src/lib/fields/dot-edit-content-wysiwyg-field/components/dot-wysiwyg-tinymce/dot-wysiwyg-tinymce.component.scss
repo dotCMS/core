@@ -24,6 +24,13 @@
         border-color: var(--p-inputtext-invalid-border-color);
     }
 
+    // TinyMCE shows its own throbber (a 60% white layer at z-index 1299) when its content CSS
+    // takes over 500 ms to load. Under our loading overlay it would only wash the message out,
+    // so it stays hidden while the field is loading (#38884).
+    .dot-wysiwyg-tinymce__container--loading ::ng-deep .tox-throbber {
+        display: none !important;
+    }
+
     .dot-wysiwyg-tinymce__container ::ng-deep .tox-statusbar__branding {
         display: none;
     }

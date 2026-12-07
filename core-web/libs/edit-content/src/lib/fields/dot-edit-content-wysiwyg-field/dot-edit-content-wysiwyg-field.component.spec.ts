@@ -287,14 +287,16 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
         });
 
         // #38884: the mode switch and the language variables wait for the editor's settings too.
+        /** The `disabled` the field binds on the language variable selector. */
+        const languageVariablesDisabled = () =>
+            spectator.query(DotLanguageVariableSelectorComponent)?.$disabled();
+
         describe('while the editor loads its settings', () => {
             beforeEach(() => render(true, null));
 
-            it('should disable the dropdown and make the language variables inert', () => {
+            it('should disable the dropdown and the language variables', () => {
                 expect(spectator.query(Select)?.disabled()).toBe(true);
-                expect(
-                    spectator.query(byTestId('language-variable-selector'))?.hasAttribute('inert')
-                ).toBe(true);
+                expect(languageVariablesDisabled()).toBe(true);
             });
 
             it('should mark the field busy', () => {
@@ -305,9 +307,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
                 initEditor();
 
                 expect(spectator.query(Select)?.disabled()).toBe(false);
-                expect(
-                    spectator.query(byTestId('language-variable-selector'))?.hasAttribute('inert')
-                ).toBe(false);
+                expect(languageVariablesDisabled()).toBe(false);
                 expect(spectator.query('.field')?.getAttribute('aria-busy')).toBeNull();
             });
         });

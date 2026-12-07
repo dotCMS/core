@@ -3,10 +3,13 @@
 
 <!-- #38884: the editor is created right away with the basic config and the stored value, inert,
      under the loading overlay. When the system-wide config arrives it is re-created with the final
-     config (see `$editorVersion`), and the overlay goes once that editor has initialised. -->
+     config (see `$editorVersion`): the new editor builds hidden behind the old one, which stays
+     until the new one has initialised (see `$editors`). The overlay sits outside the loop, so it
+     stays from the first render until the final editor is ready. -->
 <div
     [class.dot-wysiwyg-tinymce__container--error]="$hasError()"
     [class.dot-wysiwyg-tinymce__container--focused]="$isFocused()"
+    [class.dot-wysiwyg-tinymce__container--loading]="isLoading"
     [class.min-h-50]="$initializedVersion() === null"
     [attr.aria-busy]="isLoading || null"
     class="dot-wysiwyg-tinymce__container relative rounded-(--p-inputtext-border-radius)">
@@ -15,6 +18,8 @@
             [formControlName]="field.variable"
             [init]="editor.init"
             [attr.inert]="isLoading ? '' : null"
+            [class]="editor.pending ? 'invisible absolute inset-x-0 top-0' : null"
+            [attr.data-testid]="editor.pending ? 'wysiwyg-pending-editor' : 'wysiwyg-editor'"
             (onInit)="handleEditorInit($event, editor.version)" />
     }
 
