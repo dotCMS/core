@@ -145,6 +145,13 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
     readonly store = inject(HostFolderFiledStore);
 
     /**
+     * Whether the field is still loading the sites and the folder tree it needs to show its value
+     * (#38884). Today's trigger skeleton stays; the trigger and the copy action are disabled
+     * meanwhile, so the picker can't open on half-loaded data. Ends on success and error alike.
+     */
+    readonly $isLoading = computed(() => this.store.showTriggerLoading());
+
+    /**
      * Whether the path was just copied, used to briefly show a check icon on the copy button.
      */
     readonly $pathCopied = signal(false);
@@ -261,7 +268,7 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * flag in sync (the overlay panel drives visibility; the store drives icon state).
      */
     toggleOverlay(event: Event): void {
-        if (this.$isDisabled()) {
+        if (this.$isDisabled() || this.$isLoading()) {
             return;
         }
 

@@ -1027,11 +1027,18 @@ export const HostFolderFiledStore = signalStore(
                     ),
                     switchMap(({ path, isRequired }) => {
                         const hostnameFromPath = path ? extractHostnameFromPath(path) : null;
+                        // A failed lookup only loses the pinned site; the sites page below
+                        // still decides whether the field can load (#38884: never stuck loading).
                         const pinned$ = hostnameFromPath
-                            ? dotBrowsingService.resolveSiteByHostname(
-                                  hostnameFromPath,
-                                  SITE_PAGE_LIMIT
-                              )
+                            ? dotBrowsingService
+                                  .resolveSiteByHostname(hostnameFromPath, SITE_PAGE_LIMIT)
+                                  .pipe(
+                                      catchError((error: HttpErrorResponse) => {
+                                          dotHttpErrorManagerService.handle(error);
+
+                                          return of(null as TreeNodeItem | null);
+                                      })
+                                  )
                             : of(null as TreeNodeItem | null);
 
                         return pinned$.pipe(
@@ -1089,7 +1096,21 @@ export const HostFolderFiledStore = signalStore(
 
                         if (isRequired) {
                             return dotBrowsingService.getCurrentSiteAsTreeNodeItem().pipe(
+                                // Without the current site there is nothing to preselect: the
+                                // field ends in its error state instead of loading forever.
+                                catchError((error: HttpErrorResponse) => {
+                                    dotHttpErrorManagerService.handle(error);
+
+                                    return of(null as TreeNodeItem | null);
+                                }),
                                 switchMap((currentSite) => {
+                                    if (!currentSite) {
+                                        return of({
+                                            path: null as string | null,
+                                            pinnedFromPath: null as TreeNodeItem | null
+                                        });
+                                    }
+
                                     const updatedSites = store.sites();
 
                                     if (
@@ -1121,6 +1142,11 @@ export const HostFolderFiledStore = signalStore(
                         }
 
                         return dotBrowsingService.resolveSiteByHostname(SYSTEM_HOST_NAME).pipe(
+                            catchError((error: HttpErrorResponse) => {
+                                dotHttpErrorManagerService.handle(error);
+
+                                return of(null as TreeNodeItem | null);
+                            }),
                             map((systemSite) => {
                                 if (systemSite) {
                                     patchState(store, {

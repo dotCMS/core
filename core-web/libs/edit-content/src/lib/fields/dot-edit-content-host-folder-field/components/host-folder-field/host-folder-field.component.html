@@ -3,6 +3,7 @@
 @let displayPath = store.displayPath();
 @let isDisabled = $isDisabled();
 @let isSearching = store.isSearching();
+@let isLoading = $isLoading();
 
 <div class="flex w-full items-center gap-2">
     <!-- The caller may supply its own trigger — a filter chip, say — while this component keeps
@@ -35,7 +36,11 @@
         <!-- The trigger and its copy action are one PrimeNG InputGroup: the trigger is the
              group's input (it carries `p-component`, which is what the group's own rules join
              on) and the copy button is its addon, so the field reads as a single box instead
-             of an input with a loose button next to it. -->
+             of an input with a loose button next to it.
+
+             While the sites and folders load (#38884) the trigger is disabled but keeps the
+             enabled background, with a progress cursor: it must not flash grey and then white,
+             nor look like a disabled form. -->
         <p-inputgroup class="min-w-0 flex-auto">
             <button
                 type="button"
@@ -43,7 +48,10 @@
                 [class.ng-invalid]="hasError"
                 [class.ng-dirty]="hasError"
                 [class.border-(--p-inputtext-invalid-border-color)]="hasError"
-                [disabled]="isDisabled"
+                [disabled]="isDisabled || isLoading"
+                [attr.aria-busy]="isLoading || null"
+                [style.background]="isLoading ? 'var(--p-inputtext-background)' : null"
+                [style.cursor]="isLoading ? 'progress' : null"
                 [attr.id]="$controlId() || null"
                 role="combobox"
                 aria-haspopup="tree"
@@ -91,7 +99,7 @@
                     severity="secondary"
                     type="button"
                     data-testid="host-folder-copy"
-                    [disabled]="!confirmedNode || isDisabled"
+                    [disabled]="!confirmedNode || isDisabled || isLoading"
                     [attr.aria-label]="'dot.file.field.host.folder.copy.tooltip' | dm"
                     [pTooltip]="'dot.file.field.host.folder.copy.tooltip' | dm"
                     tooltipPosition="bottom"
