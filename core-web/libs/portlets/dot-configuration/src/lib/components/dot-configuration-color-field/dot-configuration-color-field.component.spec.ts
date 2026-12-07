@@ -142,7 +142,6 @@ describe('DotConfigurationColorFieldComponent', () => {
             expect(spy).not.toHaveBeenCalled();
         });
     });
-
 });
 
 describe('toPickerHex', () => {
