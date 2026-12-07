@@ -4,6 +4,7 @@ import com.dotcms.DataProviderWeldRunner;
 import com.dotcms.IntegrationTestBase;
 import com.dotcms.browser.BrowserAPIImpl;
 import com.dotcms.browser.BrowserAPIImpl.PaginatedContents;
+import com.dotcms.browser.BrowserQuery;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.datagen.ContentTypeDataGen;
@@ -17,6 +18,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
+import com.dotmarketing.business.Treeable;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.util.Config;
 import com.liferay.portal.model.User;
@@ -52,6 +54,11 @@ import static org.junit.Assert.assertTrue;
  * test's site and is visible to every other test in the suite. The assertions below therefore
  * check that System Host content this test created is present or absent, never that System Host
  * contains <i>only</i> that content — another suite's fixture may legitimately be sitting there.</p>
+ *
+ * <p><b>Why there is a second site.</b> A folder is matched by its path, and every copy of a site
+ * has the same paths. {@link #otherSite} carries a folder with the same name as
+ * {@link #childFolder}, holding its own content, so the folder tests can prove that a listing
+ * stays on the site it was opened on (issue #38280).</p>
  */
 @ApplicationScoped
 @RunWith(DataProviderWeldRunner.class)
@@ -75,6 +82,11 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
     private static Contentlet nestedItem;
     /** Belongs to System Host, so to no site at all. */
     private static Contentlet systemHostItem;
+
+    /** A second site with a folder at the same path as {@link #childFolder}. */
+    private static Host otherSite;
+    /** Sits inside {@link #otherSite}'s copy of the folder, so it shares the folder's path. */
+    private static Contentlet otherSiteNestedItem;
 
     @BeforeClass
     public static void prepare() throws Exception {
@@ -116,6 +128,17 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
                 .host(systemHost)
                 .setProperty("title", "scope-shared-" + uniqueId)
                 .nextPersisted();
+
+        // Same folder name, so the same path, on another site: what copying a site produces.
+        otherSite = new SiteDataGen().name("drive-scope-other-" + uniqueId + ".local")
+                .nextPersisted();
+        final Folder otherSiteFolder = new FolderDataGen().name(childFolder.getName())
+                .site(otherSite).nextPersisted();
+        otherSiteNestedItem = new ContentletDataGen(type.id())
+                .host(otherSite)
+                .folder(otherSiteFolder)
+                .setProperty("title", "scope-nested-other-" + uniqueId)
+                .nextPersisted();
     }
 
     @AfterClass
@@ -126,9 +149,11 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
         if (null != systemHostItem) {
             APILocator.getContentletAPI().destroy(systemHostItem, systemUser, false);
         }
-        if (null != testSite) {
-            APILocator.getHostAPI().archive(testSite, systemUser, false);
-            APILocator.getHostAPI().delete(testSite, systemUser, false);
+        for (final Host site : new Host[]{testSite, otherSite}) {
+            if (null != site) {
+                APILocator.getHostAPI().archive(site, systemUser, false);
+                APILocator.getHostAPI().delete(site, systemUser, false);
+            }
         }
     }
 
@@ -401,6 +426,109 @@ public class ContentDriveBrowseScopeTest extends IntegrationTestBase {
         assertThrows("A scope is only meaningful at the site root",
                 BadRequestException.class,
                 () -> requestAt(childFolderPath).browseScope(BrowseScope.ROOT).build());
+    }
+
+    // ------------------------------------------------------------- #38280: a folder stays on its site
+
+    /**
+     * A folder lists its own site's content and nothing from the folder with the same path on
+     * another site (#38280, FR-001).
+     */
+    @Test
+    public void testFolderListsOnlyItsOwnSitesContent()
+            throws DotDataException, DotSecurityException {
+        final Set<String> inodes = driveInodes(requestAt(childFolderPath).build());
+
+        assertTrue("The folder's own content must be listed",
+                inodes.contains(workingInode(nestedItem)));
+        assertFalse("Content from the same folder path on another site must not be listed",
+                inodes.contains(workingInode(otherSiteNestedItem)));
+    }
+
+    /**
+     * Searching inside a folder returns only its own site's matches (#38280, FR-001).
+     *
+     * <p>Both fixtures match the term, so the only thing that can keep the other site's item out is
+     * the site the folder belongs to. The own-site item being present proves the index had the
+     * fixtures, so the absence is not an indexing accident.</p>
+     */
+    @Test
+    public void testFolderSearchReturnsOnlyItsOwnSitesMatches()
+            throws DotDataException, DotSecurityException {
+        final Set<String> inodes = driveInodes(requestAt(childFolderPath)
+                .filters(QueryFilters.builder().text("scope").build())
+                .build());
+
+        assertTrue("The folder's own match must be returned",
+                inodes.contains(workingInode(nestedItem)));
+        assertFalse("A match from the same folder path on another site must not be returned",
+                inodes.contains(workingInode(otherSiteNestedItem)));
+    }
+
+    /**
+     * The other site's content does not take part in the folder's pagination (#38280, FR-002).
+     *
+     * <p>The folder holds one item on this site, so a one-item page has to say there is nothing
+     * more. If the other site's item were still a candidate, the page would report more content
+     * and the next page would show it.</p>
+     */
+    @Test
+    public void testFolderPaginationCountsOnlyItsOwnSitesContent()
+            throws DotDataException, DotSecurityException {
+        final PaginatedContents page = contentDriveHelper.driveSearch(requestAt(childFolderPath)
+                .showFolders(false)
+                .maxResults(1)
+                .build(), systemUser);
+
+        assertEquals("The page must hold the folder's single item", 1, page.contentCount);
+        assertFalse("Nothing from another site may be left to page through",
+                page.hasMoreContent);
+    }
+
+    /**
+     * A folder listing never carries System Host content, even with the toggle on (#38280,
+     * FR-004). The toggle still adds it at the site root, which
+     * {@link #testAllSiteContentHonoursTheSystemHostToggle()} covers.
+     *
+     * <p>This holds before and after the fix, because System Host content sits at {@code /} and
+     * cannot share a real folder's path. It is here so that the decision stays true if that ever
+     * changes.</p>
+     */
+    @Test
+    public void testFolderListingExcludesSystemHostContentEvenWithTheToggleOn()
+            throws DotDataException, DotSecurityException {
+        final Set<String> inodes = driveInodes(requestAt(childFolderPath)
+                .includeSystemHost(true)
+                .build());
+
+        assertFalse("System Host content must not appear inside a folder",
+                inodes.contains(workingInode(systemHostItem)));
+    }
+
+    /**
+     * The legacy browser query, which never dropped the site clause, keeps listing only the
+     * folder's own site (#38280, FR-005). It shares the query builder the fix relies on, so this
+     * guards the other caller of that builder.
+     */
+    @Test
+    public void testLegacyBrowserFolderListingStaysOnTheFoldersSite()
+            throws DotDataException, DotSecurityException {
+        final Set<String> inodes = APILocator.getBrowserAPI().getFolderContentList(
+                        BrowserQuery.builder()
+                                .withUser(systemUser)
+                                .withHostOrFolderId(childFolder.getInode())
+                                .showContent(true)
+                                .showFolders(false)
+                                .showWorking(true)
+                                .build())
+                .stream()
+                .map(Treeable::getInode)
+                .collect(Collectors.toSet());
+
+        assertTrue("The folder's own content must be listed",
+                inodes.contains(workingInode(nestedItem)));
+        assertFalse("Content from the same folder path on another site must not be listed",
+                inodes.contains(workingInode(otherSiteNestedItem)));
     }
 
     // ------------------------------------------------------------- FR-012 / SC-004: both paths

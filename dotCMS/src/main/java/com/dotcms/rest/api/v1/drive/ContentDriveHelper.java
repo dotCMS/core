@@ -230,10 +230,10 @@ public class ContentDriveHelper {
                  /// "what sits at its root"; the system folder's path is already "/".
                 .skipFolder(skipsFolderConstraint(requestForm.browseScope(), atSiteRoot));
         } else {
-            builder.withHostOrFolderId(folder.getInode())
-                // When a specific folder is selected, enable ignoreSiteForFolders to allow
-                // folder selection without being limited by site filtering
-                .ignoreSiteForFolders(true);
+            // The site clause stays on: the query takes the site from the folder itself, and a
+            // folder is matched by its path, which every copy of a site shares. Dropping the
+            // clause listed the same folder's content from every such site (issue #38280).
+            builder.withHostOrFolderId(folder.getInode());
         }
         //This ensures that despite the site passed systemHost will be included too
         builder.systemHostMode(

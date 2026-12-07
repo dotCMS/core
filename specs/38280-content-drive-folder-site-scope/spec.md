@@ -174,14 +174,14 @@ already applies the site clause inside folders and is not affected by this defec
   A contains no System Host content, while the site root listing on site A with the same toggle
   does contain it (FR-004).
 - **Verification method**:
-  - New integration test class under `dotcms-integration/src/test/java/com/dotcms/rest/api/v1/drive/`
-    that creates two dedicated sites with the same folder path and content in both, calls
-    `ContentDriveHelper` for a folder with and without a text filter and with a small page size,
-    and asserts on inodes and total counts (AC-001 to AC-004, AC-006). It cleans up its sites
-    afterwards and is registered in the `MainSuite*` that `just suite-timings` names as fastest,
-    via `just add-it-test`.
-  - A `BrowserAPI` assertion for the legacy-style query (no `ignoreSiteForFolders`) on the same
-    data for AC-005, added to the existing browser test class that covers folder listings.
+  - New methods on the existing `ContentDriveBrowseScopeTest`, whose fixture already has a
+    dedicated site, a folder, folder content and a System Host item. The fixture gains a second
+    site with a folder at the same path and content in it, removed afterwards. The methods call
+    `ContentDriveHelper` for the folder without and with a text filter and with a one-item page,
+    and assert on inodes and on whether more content is reported (AC-001 to AC-003, AC-006).
+    The class's existing site root and "all site content" tests cover AC-004. A further method
+    runs the legacy-style `BrowserAPI` query (no `ignoreSiteForFolders`) on the same data
+    (AC-005). The class is already registered in a `MainSuite*`, so no new registration.
   - Manual check of the reproduction in Content Drive on a copied site.
 
 ## Assumptions
