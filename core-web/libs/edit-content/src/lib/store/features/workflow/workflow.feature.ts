@@ -37,7 +37,11 @@ import {
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store';
 
-/** Status of a request that never got an answer: blocked, offline, aborted or timed out. */
+/**
+ * Status of a request that never got an answer: blocked, offline, aborted or timed out. It says
+ * nothing about whether the server applied the action: the connection may have dropped after the
+ * server committed it.
+ */
 const NO_RESPONSE_STATUS = 0;
 
 /** The services that tell the author how a workflow action went. */
@@ -49,9 +53,11 @@ interface WorkflowMessageServices {
 
 /**
  * Tells the author a workflow action failed. Drops the "processing" spinner toast and hands the
- * error to {@link DotHttpErrorManagerService}, which shows the server's answer. A request that
- * never reached the server has no answer and the manager shows nothing for it, so this says the
- * changes were not applied (#38858 QA-4.2).
+ * error to {@link DotHttpErrorManagerService}, which shows the server's answer. A request with no
+ * answer gets nothing from the manager, so this says the outcome is unknown and asks the author
+ * to reload or check the content before trying again (#38858 QA-4.2). It can't say the changes
+ * were not applied: the server may have applied the action before the connection dropped, and a
+ * retry would then apply it twice (a second copy, for example).
  *
  * @param error The failed request.
  * @param services The services that show the messages.
@@ -76,9 +82,9 @@ function showFailedAction(
 
 /**
  * Tells the author the workflow action was applied but the editor couldn't load the result (the
- * refetch after it failed), so they should reload to see it. Not a failure of the action: saying
- * the changes weren't applied would invite a retry of an action the server already applied. The
- * error isn't handed to {@link DotHttpErrorManagerService}, whose dialog would read as one.
+ * refetch after it failed), so they should reload to see it. Not a failure of the action: the
+ * action call answered, so the server applied it, and reporting a failure would invite a retry.
+ * The error isn't handed to {@link DotHttpErrorManagerService}, whose dialog would read as one.
  *
  * @param services The services that show the message.
  */

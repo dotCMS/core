@@ -302,10 +302,10 @@ describe('WorkflowFeature', () => {
                 expect(store.error()).toBe('Error firing workflow action');
             });
 
-            // #38858 QA-4.2: a save that never reaches the server (blocked, offline, aborted,
-            // timed out) comes back with status 0, which DotHttpErrorManagerService shows nothing
-            // for. The author must be told the changes were not applied.
-            describe('when the save never reaches the server', () => {
+            // #38858 QA-4.2: a save that gets no answer (blocked, offline, aborted, timed out)
+            // comes back with status 0, which DotHttpErrorManagerService shows nothing for. The
+            // server may still have applied it, so the author is told the outcome is unknown.
+            describe('when the save gets no answer from the server', () => {
                 const unreachableToast = {
                     severity: 'error',
                     sticky: true,
@@ -331,7 +331,7 @@ describe('WorkflowFeature', () => {
                     expect(store.error()).toBe('Error firing workflow action');
                 });
 
-                it('should show an error when a delete never reaches the server', () => {
+                it('should show an error when a delete gets no answer from the server', () => {
                     store.updateContent({ ...MOCK_CONTENTLET_1_TAB, inode: '123' });
                     store.setCurrentContentActions({
                         'scheme-1': [
@@ -370,10 +370,10 @@ describe('WorkflowFeature', () => {
             });
 
             // #38858 review: the action itself succeeded and only the reload after it failed.
-            // Saying the changes were not applied would invite a retry of an action the server
-            // has already applied.
+            // Reporting a failed or unconfirmed action would invite a retry of an action the
+            // server has already applied.
             describe('when the action is applied but the editor cannot reload it', () => {
-                const notAppliedToast = {
+                const unconfirmedToast = {
                     summary: 'edit.content.error.workflow.unreachable.title'
                 };
                 const refreshFailedToast = {
@@ -410,7 +410,7 @@ describe('WorkflowFeature', () => {
                             expect.objectContaining(refreshFailedToast)
                         );
                         expect(messageService.add).not.toHaveBeenCalledWith(
-                            expect.objectContaining(notAppliedToast)
+                            expect.objectContaining(unconfirmedToast)
                         );
                         // A server error dialog would read as a failed action.
                         expect(
@@ -422,7 +422,7 @@ describe('WorkflowFeature', () => {
                     }
                 );
 
-                it('should still say the changes were not applied when the action itself fails', () => {
+                it('should still say the outcome is unconfirmed when the action itself gets no answer', () => {
                     const response$ = new Subject<DotCMSContentlet>();
                     workflowActionsFireService.fireTo.mockReturnValue(response$);
                     store.fireWorkflowAction(mockOptions);
@@ -430,14 +430,14 @@ describe('WorkflowFeature', () => {
                     response$.error(new HttpErrorResponse({ status: 0 }));
 
                     expect(messageService.add).toHaveBeenLastCalledWith(
-                        expect.objectContaining(notAppliedToast)
+                        expect.objectContaining(unconfirmedToast)
                     );
                     expect(messageService.add).not.toHaveBeenCalledWith(
                         expect.objectContaining({ summary: refreshFailedToast.summary })
                     );
                 });
 
-                it('should report a later action failure as not applied after an earlier one was applied', () => {
+                it('should report a later unanswered action as unconfirmed after an earlier one was applied', () => {
                     const saved = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
                     workflowActionsFireService.fireTo.mockReturnValue(of(saved));
                     store.fireWorkflowAction(mockOptions);
@@ -449,7 +449,7 @@ describe('WorkflowFeature', () => {
                     response$.error(new HttpErrorResponse({ status: 0 }));
 
                     expect(messageService.add).toHaveBeenLastCalledWith(
-                        expect.objectContaining(notAppliedToast)
+                        expect.objectContaining(unconfirmedToast)
                     );
                 });
             });
