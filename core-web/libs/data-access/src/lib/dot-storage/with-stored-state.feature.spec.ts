@@ -37,7 +37,8 @@ const TestStore = signalStore(
 );
 
 /**
- * Keeping SignalStore fields in storage (spec User Story 1, FR-013).
+ * Keeping SignalStore fields in storage (spec User Story 1, FR-013). The state-type check is
+ * tested in `dot-storage.test-d.ts`.
  */
 describe('withStoredState', () => {
     let spectator: SpectatorService<InstanceType<typeof TestStore>>;
@@ -116,12 +117,5 @@ describe('withStoredState', () => {
         spectator.flushEffects();
 
         expect(setItem).not.toHaveBeenCalled();
-    });
-
-    it('refuses a field whose type differs from the entry (checked by tsc)', () => {
-        // @ts-expect-error `layout` is a number in the state, but the entry holds a view mode
-        const mismatched = () => signalStore(withState({ layout: 0 }), withStoredState(entries));
-
-        expect(mismatched).toBeTypeOf('function');
     });
 });

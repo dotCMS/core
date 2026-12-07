@@ -1,13 +1,4 @@
-import {
-    afterEach,
-    beforeEach,
-    describe,
-    expect,
-    expectTypeOf,
-    it,
-    MockInstance,
-    vi
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 
 import { DotPaletteViewMode } from '@dotcms/dotcms-models';
 
@@ -19,7 +10,6 @@ import {
     asString,
     cache,
     contract,
-    DotStorageEntry,
     handoff,
     history,
     oneOf,
@@ -27,11 +17,8 @@ import {
 } from './dot-storage.entries';
 
 /**
- * Entry builders and checks (spec User Story 4, FR-002, FR-003).
- *
- * The type tests at the bottom are checked by the compiler, not by Vitest: run
- * `pnpm exec tsc --noEmit -p libs/data-access/tsconfig.spec.json` and look for errors in this
- * file. A `@ts-expect-error` that is no longer needed is itself an error.
+ * Entry builders and checks (spec User Story 4, FR-002, FR-003). Their types are tested in
+ * `dot-storage.test-d.ts`.
  */
 describe('dot-storage entries', () => {
     describe('checks', () => {
@@ -242,54 +229,6 @@ describe('dot-storage entries', () => {
 
                 expect(consoleError).toHaveBeenCalledTimes(1);
             });
-        });
-    });
-
-    describe('types (checked by tsc)', () => {
-        it('widens a plain literal default to its base type', () => {
-            expectTypeOf(preference(false)).toEqualTypeOf<DotStorageEntry<boolean>>();
-            expectTypeOf(preference(0)).toEqualTypeOf<DotStorageEntry<number>>();
-            expectTypeOf(preference('grid')).toEqualTypeOf<DotStorageEntry<string>>();
-        });
-
-        it('keeps a literal union when the type is given with a check', () => {
-            expectTypeOf(
-                preference<DotPaletteViewMode>('grid', oneOf('grid', 'list'))
-            ).toEqualTypeOf<DotStorageEntry<DotPaletteViewMode>>();
-        });
-
-        it('types oneOf as the union of its values', () => {
-            expectTypeOf(oneOf('grid', 'list')).returns.toEqualTypeOf<
-                'grid' | 'list' | undefined
-            >();
-        });
-
-        it('refuses a history default that is not an array', () => {
-            // @ts-expect-error a history default must be an array
-            const declareWithText = () => history('recent', asString);
-            const declareWithArray = () => history<string[]>([], asArrayOf(asString));
-
-            expect(declareWithText).toBeTypeOf('function');
-            expect(declareWithArray).toBeTypeOf('function');
-        });
-
-        it('types handoff and contract values as nullable', () => {
-            expectTypeOf(handoff(asString)).toEqualTypeOf<DotStorageEntry<string | null>>();
-            expectTypeOf(contract('spec-entries-type', { area: 'local' })).toEqualTypeOf<
-                DotStorageEntry<string | null>
-            >();
-        });
-
-        it('refuses a default that is not a plain value unless a check is given', () => {
-            // @ts-expect-error an object default needs a check
-            const declareWithoutCheck = () => preference({ a: 1 });
-            const declareWithCheck = () =>
-                preference({ a: 1 }, (raw) =>
-                    typeof raw === 'object' && raw !== null ? { a: 1 } : undefined
-                );
-
-            expect(declareWithoutCheck).toBeTypeOf('function');
-            expect(declareWithCheck).toBeTypeOf('function');
         });
     });
 });
