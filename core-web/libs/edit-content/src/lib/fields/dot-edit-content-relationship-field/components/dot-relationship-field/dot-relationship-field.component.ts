@@ -41,10 +41,13 @@ import {
 import { RelationshipFieldStore } from './../../store/relationship-field.store';
 import { AddRelationshipsComponent } from './../add-relationships/add-relationships.component';
 
+
 import { LanguagePipe } from '../../../../pipes/language.pipe';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
+import { DEFAULT_RELATIONSHIP_COLUMNS } from '../../dot-edit-content-relationship-field.constants';
+import { TableColumn } from '../../models/relationship.models';
 
 /**
  * Revision of the contentlet data a relationship field initialises from: the version
@@ -266,7 +269,18 @@ export class DotRelationshipFieldComponent
      *
      * @memberof DotEditContentRelationshipFieldComponent
      */
-    $totalColumns = computed(() => this.store.columns().length + this.store.staticColumns());
+    $totalColumns = computed(() => this.$columns().length + this.store.staticColumns());
+
+    /**
+     * The table's data columns. The store has none until its load answers (`initialize` resets
+     * them), so while the stored items load the default Title / Language / Status columns stand
+     * in: the header keeps its usual shape and the skeleton rows get cells (#38884).
+     */
+    protected readonly $columns = computed((): TableColumn[] => {
+        const columns = this.store.columns();
+
+        return columns.length || !this.$isLoading() ? columns : DEFAULT_RELATIONSHIP_COLUMNS;
+    });
 
     /**
      * Whether related content can be navigated to by clicking its title. Enabled
