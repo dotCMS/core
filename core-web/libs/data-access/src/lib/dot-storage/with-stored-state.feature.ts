@@ -3,15 +3,10 @@ import { patchState, signalStoreFeature, type, withHooks } from '@ngrx/signals';
 import { effect, Signal, untracked } from '@angular/core';
 
 import { DotStorageEntry, StoredValue } from './dot-storage.entries';
-import { injectStored } from './inject-stored';
+import { injectStored, sameJson } from './inject-stored';
 
 /** Stored entries by the name of the state field each one keeps. */
 type StoredStateEntries = Record<string, DotStorageEntry<unknown>>;
-
-/** Whether two JSON values are the same. Stored values are JSON by construction. */
-function sameJson(a: unknown, b: unknown): boolean {
-    return JSON.stringify(a) === JSON.stringify(b);
-}
 
 /**
  * SignalStore feature that keeps top-level state fields in dot-storage.
