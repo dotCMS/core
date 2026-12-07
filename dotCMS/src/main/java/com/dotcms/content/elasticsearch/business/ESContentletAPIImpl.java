@@ -7113,9 +7113,11 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * version in the language being saved (the default language when none is set, as checkin
      * saves it there) and the requested variant, else in that language and the DEFAULT variant.
      * When the language has no version in either, the save adds one, and it is allowed when the
-     * user has WRITE on any version of the favorite in the requested variant, else in the DEFAULT
-     * variant, else in any variant, since a favorite may exist only in a variant other than
-     * DEFAULT. When the identifier exists but no version of it can be loaded, or the stored
+     * user has WRITE on a version of the favorite in the requested variant; when that variant has
+     * no version, on a version in the DEFAULT variant; and when neither has one, on a version in
+     * any variant, since a favorite may exist only in a variant other than DEFAULT. The first of
+     * those that has versions decides, so versions in the requested variant that the user may not
+     * edit are not made editable by a version in another variant. When the identifier exists but no version of it can be loaded, or the stored
      * version is not a favorite page, the save is refused. When nothing with that identifier is
      * stored yet, the save creates the favorite, so WRITE on its content type applies. A save
      * without a new version overwrites the version with the given inode, so it is judged on that
@@ -7178,9 +7180,10 @@ public class ESContentletAPIImpl implements ContentletAPI {
         }
 
         // no version in this language to start from: the save adds one, which a user may do when
-        // they may edit a version of the favorite in the requested variant, else in the DEFAULT
-        // variant, else in any variant, since a favorite may exist only in a variant other than
-        // DEFAULT. Every version is checked, since the versions may have different owners
+        // they may edit a version of the favorite in the requested variant; only when that variant
+        // has none is the DEFAULT variant looked at, and only when neither has one, any variant,
+        // since a favorite may exist only in a variant other than DEFAULT. Every version of the
+        // first of those that has any is checked, since the versions may have different owners
         List<ContentletVersionInfo> versions = APILocator.getVersionableAPI()
                 .findContentletVersionInfos(contentlet.getIdentifier(), contentlet.getVariantId());
         if (versions.isEmpty()) {
@@ -11698,12 +11701,19 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e))
                 .getOrElse(List.of(favorite.getInode()));
         final ContentletCache contentletCache = CacheLocator.getContentletCache();
-        versions.forEach(contentletCache::remove);
-        // the reset inside the transaction dropped the favorite's resolved grants, but a lookup on
-        // another connection before the commit could still read the old reference and cache them
-        // again, so they go before the read decisions made from them
-        permissionAPI.removePermissionableFromCache(favorite.getPermissionId());
-        CacheLocator.getPermissionCache().flushShortTermCache();
+        try {
+
+            versions.forEach(contentletCache::remove);
+            // the reset inside the transaction dropped the favorite's resolved grants, but a lookup
+            // on another connection before the commit could still read the old reference and cache
+            // them again, so they go before the read decisions made from them
+            permissionAPI.removePermissionableFromCache(favorite.getPermissionId());
+            CacheLocator.getPermissionCache().flushShortTermCache();
+        } catch (final Exception e) {
+
+            Logger.warnAndDebug(ESContentletAPIImpl.class, "Could not drop the cached versions and permissions of"
+                    + " favorite page " + favorite.getIdentifier() + ": " + e.getMessage(), e);
+        }
         try {
 
             PermissionBitFactoryImpl.submitAfterQueuedReferenceWrites(() -> {
