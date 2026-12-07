@@ -2,6 +2,7 @@ import { isDevMode, signal } from '@angular/core';
 
 import {
     DotStorageEntry,
+    DotStorageKind,
     isPlainObject,
     reportDeclarationError,
     StorageArea
@@ -347,6 +348,28 @@ function trySetItem(storage: Storage, key: string, text: string): SetOutcome {
     }
 }
 
+/** A key that may be removed to make room: its write time, and its removal rank. */
+interface EvictionCandidate {
+    key: string;
+    /** When it was last written; older goes first within a rank. */
+    at: number;
+    /** Lower goes first. */
+    rank: number;
+}
+
+/** The rank of a `dotcms:` key whose stored value can't be read: removed before any other. */
+const UNREADABLE_RANK = 0;
+
+/**
+ * The removal rank of each kind that may be removed to make room (research R7). Preference
+ * and contract keys have none, so they are never removed.
+ */
+const EVICTION_RANK: Partial<Record<DotStorageKind, number>> = {
+    cache: 1,
+    history: 2,
+    handoff: 3
+};
+
 /**
  * The keys that may be removed to make room in one storage, in removal order (research R7):
  * first `dotcms:` keys whose stored value can't be read, then cache keys, then history keys,
@@ -354,10 +377,7 @@ function trySetItem(storage: Storage, key: string, text: string): SetOutcome {
  * neither is the key being written.
  */
 function evictionCandidates(storage: Storage, area: StorageArea, writingKey: string): string[] {
-    const unreadable: string[] = [];
-    const caches: { key: string; at: number }[] = [];
-    const histories: { key: string; at: number }[] = [];
-    const handoffs: { key: string; at: number }[] = [];
+    const candidates: EvictionCandidate[] = [];
 
     for (let index = 0; index < storage.length; index++) {
         const key = storage.key(index);
@@ -375,34 +395,21 @@ function evictionCandidates(storage: Storage, area: StorageArea, writingKey: str
         }
 
         if (!isEnvelope(parsed)) {
-            unreadable.push(key);
+            // No write time to read; the sort is stable, so these keep storage order.
+            candidates.push({ key, at: 0, rank: UNREADABLE_RANK });
             continue;
         }
 
         const path = parseKey(key)?.path;
         const entry = path === undefined ? undefined : registeredEntries.get(path);
+        const rank = entry?.area === area ? EVICTION_RANK[entry.kind] : undefined;
 
-        if (entry?.area !== area) {
-            continue;
-        }
-
-        if (entry.kind === 'cache') {
-            caches.push({ key, at: parsed.at });
-        } else if (entry.kind === 'history') {
-            histories.push({ key, at: parsed.at });
-        } else if (entry.kind === 'handoff') {
-            handoffs.push({ key, at: parsed.at });
+        if (rank !== undefined) {
+            candidates.push({ key, at: parsed.at, rank });
         }
     }
 
-    const oldestFirst = (a: { at: number }, b: { at: number }) => a.at - b.at;
-
-    return [
-        ...unreadable,
-        ...caches.sort(oldestFirst).map(({ key }) => key),
-        ...histories.sort(oldestFirst).map(({ key }) => key),
-        ...handoffs.sort(oldestFirst).map(({ key }) => key)
-    ];
+    return candidates.sort((a, b) => a.rank - b.rank || a.at - b.at).map(({ key }) => key);
 }
 
 /**
