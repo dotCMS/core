@@ -10,14 +10,12 @@ import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.SiteDataGen;
-import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
-import com.dotmarketing.portlets.templates.model.Template;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.AfterClass;
@@ -42,7 +40,6 @@ import static org.junit.Assert.assertTrue;
 public class MaintenanceUtilTest extends IntegrationTestBase {
 
     private static final List<Contentlet> createdContentlets = new ArrayList<>();
-    private static final List<Template> createdTemplates = new ArrayList<>();
     private static final List<ContentType> createdContentTypes = new ArrayList<>();
     private static final List<Host> createdSites = new ArrayList<>();
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -55,7 +52,6 @@ public class MaintenanceUtilTest extends IntegrationTestBase {
     @AfterClass
     public static void cleanup() {
         createdContentlets.forEach(contentlet -> ContentletDataGen.destroy(contentlet, true));
-        createdTemplates.forEach(TemplateDataGen::remove);
         createdContentTypes.forEach(ContentTypeDataGen::remove);
         createdSites.forEach(SiteDataGen::remove);
     }
@@ -86,10 +82,11 @@ public class MaintenanceUtilTest extends IntegrationTestBase {
      * Method to test: DBSearchAndReplace
      * Given Scenario: A contentlet stored as JSON is published with a marker in a text field, then
      * a newer unpublished version is saved, so the live and the working versions are different rows.
-     * ExpectedResult: the replace reports no errors and both versions hold the replacement text.
+     * ExpectedResult: the replace reports no errors and changes the working version; the published
+     * version keeps its text until the draft is published, as the text and text_area columns update does.
      */
     @Test
-    public void test_DBSearchAndReplace_updatesLiveAndWorkingVersionsOfContentStoredAsJson()
+    public void test_DBSearchAndReplace_replacesWorkingVersionOfContentStoredAsJson()
             throws Exception {
         final String marker = "qasr" + UUID.randomUUID().toString().replace("-", "");
         final String replacement = marker + "-replaced";
@@ -114,44 +111,12 @@ public class MaintenanceUtilTest extends IntegrationTestBase {
         final boolean hasErrors = MaintenanceUtil.DBSearchAndReplace(marker, replacement);
 
         assertFalse(hasErrors);
-        assertEquals("<p>" + replacement + " live</p>",
+        assertEquals("<p>" + marker + " live</p>",
                 APILocator.getContentletAPI().findInDb(published.getInode()).orElseThrow()
                         .getStringProperty("body"));
         assertEquals("<p>" + replacement + " draft</p>",
                 APILocator.getContentletAPI().findInDb(working.getInode()).orElseThrow()
                         .getStringProperty("body"));
-    }
-
-    /**
-     * Method to test: DBSearchAndReplace
-     * Given Scenario: A template is published with a marker in its body, then a newer unpublished
-     * version is saved, so the live and the working versions are different rows.
-     * ExpectedResult: the replace reports no errors and both versions hold the replacement text.
-     */
-    @Test
-    public void test_DBSearchAndReplace_updatesLiveAndWorkingVersionsOfTemplate() throws Exception {
-        final String marker = "qasr" + UUID.randomUUID().toString().replace("-", "");
-        final String replacement = marker + "-replaced";
-        final Host site = APILocator.getHostAPI().findDefaultHost(APILocator.systemUser(), false);
-        final Template published = new TemplateDataGen().site(site)
-                .body("<div>" + marker + " live</div>").nextPersisted();
-        createdTemplates.add(published);
-        TemplateDataGen.publish(published);
-
-        final Template draft = new Template();
-        draft.setIdentifier(published.getIdentifier());
-        draft.setTitle(published.getTitle());
-        draft.setBody("<div>" + marker + " draft</div>");
-        final Template working = APILocator.getTemplateAPI()
-                .saveTemplate(draft, site, APILocator.systemUser(), false);
-        assertNotEquals("the draft must be a separate row from the live version",
-                published.getInode(), working.getInode());
-
-        final boolean hasErrors = MaintenanceUtil.DBSearchAndReplace(marker, replacement);
-
-        assertFalse(hasErrors);
-        assertEquals("<div>" + replacement + " live</div>", templateBody(published.getInode()));
-        assertEquals("<div>" + replacement + " draft</div>", templateBody(working.getInode()));
     }
 
     /**
@@ -290,16 +255,5 @@ public class MaintenanceUtilTest extends IntegrationTestBase {
         return new DotConnect()
                 .setSQL("SELECT contentlet_as_json -> 'fields' -> ? ->> 'value' AS val FROM contentlet WHERE inode = ?")
                 .addParam(field).addParam(inode).getString("val");
-    }
-
-    /**
-     * Reads a template version's body straight from the database, bypassing every cache.
-     *
-     * @param inode the inode of the template version
-     * @return the stored body
-     */
-    private static String templateBody(final String inode) {
-        return new DotConnect().setSQL("SELECT body FROM template WHERE inode = ?")
-                .addParam(inode).getString("body");
     }
 }

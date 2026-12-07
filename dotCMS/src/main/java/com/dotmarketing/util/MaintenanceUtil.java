@@ -77,11 +77,19 @@ public class MaintenanceUtil {
 	private static final String JSON_TEXT_FIELD_CONDITION = "jsonb_typeof(f.value -> 'value') = 'string' AND f.value ->> 'type' IN ("
 			+ CONTENTLET_JSON_TEXT_TYPES.stream().map(type -> "'" + type + "'").collect(Collectors.joining(",")) + ")";
 
+	/**
+	 * Keeps a contentlet {@code UPDATE} on working versions, the same rows the text and text_area columns update
+	 * changes. A live version is changed only when it is also the working version; a published version with a newer
+	 * draft keeps its text until the draft is published.
+	 */
+	private static final String WORKING_CONTENTLET_CONDITION = "contentlet.inode = (SELECT working_inode FROM contentlet_version_info cvi "
+			+ "WHERE (cvi.working_inode = contentlet.inode OR cvi.live_inode = contentlet.inode))";
+
 	/** Contentlet versions read per page by the {@code contentlet_as_json} search and replace. */
 	private static final int CONTENTLET_JSON_PAGE_SIZE = 500;
 
 	/**
-	 * PostgreSQL query for one page of working and live contentlet versions whose {@code contentlet_as_json} holds the
+	 * PostgreSQL query for one page of working contentlet versions whose {@code contentlet_as_json} holds the
 	 * text in a field search and replace may change. Pages are keyed by inode. Parameters: text to find, last inode read.
 	 */
 	private static final String FIND_CONTENTLETS_WITH_TEXT_IN_JSON_SQL =
@@ -90,7 +98,7 @@ public class MaintenanceUtil {
 					+ "WHERE jsonb_typeof(contentlet.contentlet_as_json -> 'fields') = 'object' "
 					+ "AND EXISTS (SELECT 1 FROM jsonb_each(contentlet.contentlet_as_json -> 'fields') AS f WHERE "
 					+ JSON_TEXT_FIELD_CONDITION + " AND strpos(f.value ->> 'value', ?) > 0) "
-					+ "AND " + isWorkingOrLiveVersion("contentlet", "contentlet_version_info") + " "
+					+ "AND " + WORKING_CONTENTLET_CONDITION + " "
 					+ "AND contentlet.inode > ? ORDER BY contentlet.inode LIMIT " + CONTENTLET_JSON_PAGE_SIZE;
 
 	/**
@@ -503,8 +511,8 @@ public class MaintenanceUtil {
 	}
 
 	/**
-	 * Will replace text in the DB within the following tables, in the working and the live version of each
-	 * versionable asset.
+	 * Will replace text in the DB within the following tables, in the working version of each versionable asset. A live
+	 * version is changed when it is also the working version; a published version with a newer draft is left as is.
 	 * NOTE: This is intended to replace code so we only go after columns/tables that could have HTML or Velocity code in them.
 	 * Contentlet - text and text_area columns, and the text values of the {@code contentlet_as_json} column
 	 * Containers - code,pre_loop and post_loop
@@ -545,7 +553,7 @@ public class MaintenanceUtil {
 			count++;
 		}
 
-		dc.setSQL(SQL.toString() + " WHERE " + isWorkingOrLiveVersion("contentlet", "contentlet_version_info"));
+		dc.setSQL(SQL.toString() + " WHERE contentlet.inode = (SELECT working_inode FROM contentlet_version_info cvi WHERE (cvi.working_inode = contentlet.inode OR cvi.live_inode =contentlet.inode)) ");
 		count = 1;
 		while(count<26){
 			dc.addParam(textToSearchFor);
@@ -574,7 +582,7 @@ public class MaintenanceUtil {
 			count++;
 		}
 
-		dc.setSQL(SQL.toString() + " WHERE " + isWorkingOrLiveVersion("contentlet", "contentlet_version_info"));
+		dc.setSQL(SQL.toString() + "WHERE contentlet.inode = (SELECT working_inode FROM contentlet_version_info cvi WHERE (cvi.working_inode = contentlet.inode OR cvi.live_inode =contentlet.inode)) ");
 		count = 1;
 		while(count<26){
 			dc.addParam(textToSearchFor);
@@ -593,11 +601,9 @@ public class MaintenanceUtil {
 		}
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE COLUMNS code, pre_loop, and post_loop ON THE " + Inode.Type.CONTAINERS.getTableName() + " TABLE");
 		if(DbConnectionFactory.isMsSql()){
-			dc.setSQL("UPDATE " + Inode.Type.CONTAINERS.getTableName() + " SET code=replace(cast(code as nvarchar(max)),?,?),pre_loop=replace(cast(pre_loop as nvarchar(max)),?,?),post_loop=replace(cast(post_loop as nvarchar(max)),?,?) WHERE "
-					+ isWorkingOrLiveVersion(Inode.Type.CONTAINERS.getTableName(), Inode.Type.CONTAINERS.getVersionTableName()));
+			dc.setSQL("UPDATE " + Inode.Type.CONTAINERS.getTableName() + " SET code=replace(cast(code as nvarchar(max)),?,?),pre_loop=replace(cast(pre_loop as nvarchar(max)),?,?),post_loop=replace(cast(post_loop as nvarchar(max)),?,?) WHERE " + Inode.Type.CONTAINERS.getTableName() + ".inode = (SELECT working_inode FROM container_version_info cvi WHERE (cvi.working_inode = " + Inode.Type.CONTAINERS.getTableName() + ".inode OR cvi.live_inode =" + Inode.Type.CONTAINERS.getTableName() + ".inode)) ");
 		}else{
-			dc.setSQL("UPDATE " + Inode.Type.CONTAINERS.getTableName() + " SET code=replace(code,?,?),pre_loop=replace(pre_loop,?,?),post_loop=replace(post_loop,?,?) WHERE "
-					+ isWorkingOrLiveVersion(Inode.Type.CONTAINERS.getTableName(), Inode.Type.CONTAINERS.getVersionTableName()));
+			dc.setSQL("UPDATE " + Inode.Type.CONTAINERS.getTableName() + " SET code=replace(code,?,?),pre_loop=replace(pre_loop,?,?),post_loop=replace(post_loop,?,?) WHERE " + Inode.Type.CONTAINERS.getTableName() + ".inode = (SELECT working_inode FROM container_version_info cvi WHERE (cvi.working_inode = " + Inode.Type.CONTAINERS.getTableName() + ".inode OR cvi.live_inode = " + Inode.Type.CONTAINERS.getTableName() + ".inode)) ");
 		}
 		dc.addParam(textToSearchFor);
 		dc.addParam(textToReplaceWith);
@@ -613,9 +619,9 @@ public class MaintenanceUtil {
 		}
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE body COLUMN ON THE template TABLE");
 		if(DbConnectionFactory.isMsSql()){
-			dc.setSQL("UPDATE template SET body=replace(cast(body as nvarchar(max)),?,?) WHERE " + isWorkingOrLiveVersion("template", "template_version_info"));
+			dc.setSQL("UPDATE template SET body=replace(cast(body as nvarchar(max)),?,?) WHERE template.inode = (SELECT working_inode FROM template_version_info tvi WHERE (tvi.working_inode = template.inode OR tvi.live_inode = template.inode)) ");
 		}else{
-			dc.setSQL("UPDATE template SET body=replace(body,?,?) WHERE " + isWorkingOrLiveVersion("template", "template_version_info"));
+			dc.setSQL("UPDATE template SET body=replace(body,?,?) WHERE template.inode = (SELECT working_inode FROM template_version_info tvi WHERE (tvi.working_inode = template.inode OR tvi.live_inode = template.inode)) ");
 		}
 		dc.addParam(textToSearchFor);
 		dc.addParam(textToReplaceWith);
@@ -641,9 +647,9 @@ public class MaintenanceUtil {
 		}
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE url COLUMN ON THE links TABLE");
 		if(DbConnectionFactory.isMsSql()){
-			dc.setSQL("UPDATE links SET url=replace(cast(url as nvarchar(max)),?,?) WHERE " + isWorkingOrLiveVersion("links", "link_version_info"));
+			dc.setSQL("UPDATE links SET url=replace(cast(url as nvarchar(max)),?,?) WHERE links.inode = (SELECT working_inode FROM link_version_info lvi WHERE (lvi.working_inode = links.inode OR lvi.live_inode = links.inode)) ");
 		}else{
-			dc.setSQL("UPDATE links SET url=replace(url,?,?) WHERE " + isWorkingOrLiveVersion("links", "link_version_info"));
+			dc.setSQL("UPDATE links SET url=replace(url,?,?) WHERE links.inode = (SELECT working_inode FROM link_version_info lvi WHERE (lvi.working_inode = links.inode OR lvi.live_inode = links.inode)) ");
 		}
 		dc.addParam(textToSearchFor);
 		dc.addParam(textToReplaceWith);
@@ -658,20 +664,7 @@ public class MaintenanceUtil {
 	}
 
 	/**
-	 * Builds the SQL condition that keeps an {@code UPDATE} on the working and the live version of each asset,
-	 * so a published version that differs from its newer draft is changed too.
-	 *
-	 * @param table the asset table being updated, referenced by name in the condition
-	 * @param versionInfoTable the version-info table of that asset
-	 * @return a condition on {@code table.inode}
-	 */
-	private static String isWorkingOrLiveVersion(final String table, final String versionInfoTable) {
-		return table + ".inode IN (SELECT working_inode FROM " + versionInfoTable
-				+ " UNION SELECT live_inode FROM " + versionInfoTable + " WHERE live_inode IS NOT NULL)";
-	}
-
-	/**
-	 * Replaces text in the {@code contentlet_as_json} column of the working and live contentlet versions, then queues
+	 * Replaces text in the {@code contentlet_as_json} column of the working contentlet versions, then queues
 	 * the changed contentlets for reindexing. Only string values of {@link #CONTENTLET_JSON_TEXT_TYPES} change, the
 	 * same fields the text and text_area columns held before contentlets were stored as JSON. System fields of the
 	 * built-in content types (site name and aliases, page URL and template, file name, persona key tag, vanity URL)
@@ -688,7 +681,7 @@ public class MaintenanceUtil {
 	 */
 	private static boolean replaceInContentletJson(final String textToSearchFor, final String textToReplaceWith) {
 		if (!DbConnectionFactory.isPostgres()) {
-			return !hasWorkingOrLiveContentletsStoredAsJson();
+			return !hasWorkingContentletsStoredAsJson();
 		}
 		Logger.info(MaintenanceUtil.class, "ABOUT TO UPDATE TEXT VALUES OF contentlet_as_json ON THE CONTENTLET TABLE");
 		final Set<String> changedIdentifiers = new HashSet<>();
@@ -942,16 +935,16 @@ public class MaintenanceUtil {
 	}
 
 	/**
-	 * Tells whether any working or live contentlet version is stored in {@code contentlet_as_json}, and logs an error
+	 * Tells whether any working contentlet version is stored in {@code contentlet_as_json}, and logs an error
 	 * when one is, because only the PostgreSQL search and replace can change those values.
 	 *
 	 * @return {@code true} if such a contentlet exists or the check itself failed
 	 */
-	private static boolean hasWorkingOrLiveContentletsStoredAsJson() {
+	private static boolean hasWorkingContentletsStoredAsJson() {
 		try {
 			final int total = new DotConnect()
 					.setSQL("SELECT COUNT(*) AS total FROM contentlet WHERE contentlet.contentlet_as_json IS NOT NULL AND "
-							+ isWorkingOrLiveVersion("contentlet", "contentlet_version_info"))
+							+ WORKING_CONTENTLET_CONDITION)
 					.getInt("total");
 			if (total > 0) {
 				Logger.error(MaintenanceUtil.class, String.format("Search and replace cannot change the %d contentlet "
