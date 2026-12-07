@@ -53,7 +53,7 @@
 
             @if (store.selectedNode(); as node) {
                 <dot-network-node-detail
-                    class="max-w-[980px] min-w-0 flex-1"
+                    class="min-w-0 flex-1"
                     [node]="node"
                     [isCurrent]="node.serverId === store.currentServerId()"
                     [refreshing]="store.isRefreshing()"
