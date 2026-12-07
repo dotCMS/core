@@ -369,12 +369,13 @@ public class ResponseUtil implements Serializable {
      * Tells whether the exception is one of the expected outcomes of a request. It checks the same
      * exception sets as {@link #mapExceptionResponse(Throwable)}, in the same order, so the answer
      * agrees with the status the caller gets. The bad-request and malformed-multipart sets are not
-     * expected outcomes here: they also catch exceptions that mean a bug.
+     * expected outcomes here: they also catch exceptions that mean a bug. A resource that builds its
+     * own error response uses it to choose between DEBUG and a WARN line with the stack trace.
      *
-     * @param e the exception that was mapped
+     * @param e the exception that was caught
      * @return {@code true} when the exception is an expected outcome
      */
-    private static boolean isExpectedOutcome(final Throwable e) {
+    public static boolean isExpectedOutcome(final Throwable e) {
         if (causedBy(e, SecurityException.class) || causedBy(e, DUPLICATE_EXCEPTIONS)
                 || causedBy(e, SECURITY_EXCEPTIONS)) {
             return true;
