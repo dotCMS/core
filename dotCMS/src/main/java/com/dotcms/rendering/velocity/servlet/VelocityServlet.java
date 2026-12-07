@@ -188,8 +188,10 @@ public class VelocityServlet extends HttpServlet {
             response.getOutputStream().write(pageHtml.getBytes());
         } catch (ResourceNotFoundException rnfe) {
             if (rnfe.getCause() instanceof DotDataException) {
-                // VariantWebAPIImpl wraps a failed lookup as not found; keep its stack
-                Logger.warn(this, "Page lookup failed for URI '" + uri + "': " + rnfe.getMessage(), rnfe);
+                // VariantWebAPIImpl wraps a failed lookup as not found. The Class and Object forms of
+                // warn and error append the thread name (client IP, referrer, query string) for Velocity
+                // classes; warnAndDebug does not, and is what this catch wrote before
+                Logger.warnAndDebug(VelocityServlet.class, "Page lookup failed for URI '" + uri + "': " + rnfe.getMessage(), rnfe);
             } else {
                 Logger.debug(this, rnfe, () -> "Page not found for URI '" + uri + "': " + rnfe.getMessage());
             }
