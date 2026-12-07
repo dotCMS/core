@@ -339,7 +339,7 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
      * Renders the field with the new editor (`dot-block-editor`) or the old one
      * (`dot-old-block-editor`), as `FEATURE_FLAG_NEW_BLOCK_EDITOR` decides.
      */
-    const renderWith = (newEditor: boolean) => {
+    const renderWith = (newEditor: boolean | Subject<boolean>, controlDisabled = false) => {
         host = { openContent: vi.fn() };
         spectator = createHost(
             `<form [formGroup]="formGroup">
@@ -348,14 +348,21 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
             {
                 hostProps: {
                     formGroup: new FormGroup({
-                        [BLOCK_EDITOR_FIELD_MOCK.variable]: new FormControl('')
+                        [BLOCK_EDITOR_FIELD_MOCK.variable]: new FormControl({
+                            value: '',
+                            disabled: controlDisabled
+                        })
                     }),
                     field: BLOCK_EDITOR_FIELD_MOCK,
                     contentlet: createFakeContentlet({ [BLOCK_EDITOR_FIELD_MOCK.variable]: '' })
                 },
                 providers: [
                     mockProvider(DotPropertiesService, {
-                        getFeatureFlag: vi.fn().mockReturnValue(of(newEditor))
+                        getFeatureFlag: vi
+                            .fn()
+                            .mockReturnValue(
+                                typeof newEditor === 'boolean' ? of(newEditor) : newEditor
+                            )
                     })
                 ]
             }
@@ -397,138 +404,68 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
             });
         }
     );
-});
 
-// #38884: the flag decides which editor exists, so until it answers the stored content shows in
-// the new editor, inert, under the loading overlay.
-describe('DotEditContentBlockEditorComponent — loading state', () => {
-    let spectator: SpectatorHost<DotEditContentBlockEditorComponent, MockFormComponent>;
-    let flag$: Subject<boolean>;
+    describe('loading state', () => {
+        let flag$: Subject<boolean>;
 
-    const createHost = createHostFactory({
-        component: DotEditContentBlockEditorComponent,
-        host: MockFormComponent,
-        imports: [ReactiveFormsModule],
-        overrideComponents: [
-            [
-                DotEditContentBlockEditorComponent,
-                {
-                    remove: { imports: [DotCMSEditorComponent, BlockEditorModule] },
-                    add: {
-                        imports: [
-                            MockComponent(DotCMSEditorComponent),
-                            MockModule(BlockEditorModule)
-                        ]
-                    }
-                }
-            ]
-        ],
-        providers: [
-            {
-                provide: DotEditContentStore,
-                useValue: {
-                    setFieldLoading: vi.fn(),
-                    hasAttemptedSubmit: signal(false),
-                    currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
-                }
-            },
-            { provide: EDIT_CONTENT_HOST, useValue: { openContent: vi.fn() } },
-            provideHttpClient(),
-            provideHttpClientTesting()
-        ],
-        detectChanges: false
-    });
+        const render = (controlDisabled = false) => {
+            flag$ = new Subject<boolean>();
+            renderWith(flag$, controlDisabled);
+        };
 
-    const render = (controlDisabled = false) => {
-        flag$ = new Subject<boolean>();
-        spectator = createHost(
-            `<form [formGroup]="formGroup">
-                <dot-edit-content-block-editor [field]="field" [contentlet]="contentlet" />
-            </form>`,
-            {
-                hostProps: {
-                    formGroup: new FormGroup({
-                        [BLOCK_EDITOR_FIELD_MOCK.variable]: new FormControl({
-                            value: '<p>Stored</p>',
-                            disabled: controlDisabled
-                        })
-                    }),
-                    field: BLOCK_EDITOR_FIELD_MOCK,
-                    contentlet: createFakeContentlet({
-                        [BLOCK_EDITOR_FIELD_MOCK.variable]: '<p>Stored</p>'
-                    })
-                },
-                providers: [
-                    mockProvider(DotPropertiesService, {
-                        getFeatureFlag: vi.fn(() => flag$)
-                    })
-                ]
-            }
-        );
-        spectator.detectChanges();
-    };
+        const answer = (value: boolean) => {
+            flag$.next(value);
+            spectator.detectChanges();
+        };
 
-    const answer = (value: boolean) => {
-        flag$.next(value);
-        spectator.detectChanges();
-    };
+        /** The Block Editor's loading state: its editor, inert under the glass overlay. */
+        const GLASS = { overlay: true, inert: 'block-editor-content' } as const;
 
-    const overlay = () => spectator.query(byTestId('field-loading-overlay'));
-    /** The Block Editor's loading state: its editor, inert under the glass overlay. */
-    const GLASS = { overlay: true, inert: 'block-editor-content' } as const;
+        it('should render the new editor, inert, undimmed and busy while the flag is pending', () => {
+            render();
 
-    describe('while the flag is pending', () => {
-        beforeEach(() => render());
-
-        it('should render the new editor, not the legacy one', () => {
             expect(spectator.query('dot-block-editor')).toBeTruthy();
             expect(spectator.query('dot-old-block-editor')).toBeNull();
-        });
-
-        it('should make the editor inert under the overlay and mark the field busy', () => {
             expectFieldLoading(spectator, { ...GLASS, busy: true });
-        });
-
-        it('should not dim the editor: the glass is the only treatment', () => {
             expect(spectator.query('.opacity-60')).toBeNull();
         });
-    });
 
-    it('should keep the same editor and drop the overlay when the flag answers true', () => {
-        render();
-        const editor = spectator.query('dot-block-editor');
+        it('should keep the same editor and drop the overlay when the flag answers true', () => {
+            render();
+            const editor = spectator.query('dot-block-editor');
 
-        answer(true);
+            answer(true);
 
-        expect(spectator.query('dot-block-editor')).toBe(editor);
-        expectFieldLoading(spectator, { ...GLASS, busy: false });
-    });
+            expect(spectator.query('dot-block-editor')).toBe(editor);
+            expectFieldLoading(spectator, { ...GLASS, busy: false });
+        });
 
-    it('should swap in the legacy editor when the flag answers false', () => {
-        render();
+        it('should swap in the legacy editor when the flag answers false', () => {
+            render();
 
-        answer(false);
+            answer(false);
 
-        expect(spectator.query('dot-block-editor')).toBeNull();
-        expect(spectator.query('dot-old-block-editor')).toBeTruthy();
-        expect(overlay()).toBeNull();
-    });
+            expect(spectator.query('dot-block-editor')).toBeNull();
+            expect(spectator.query('dot-old-block-editor')).toBeTruthy();
+            expect(spectator.query(byTestId('field-loading-overlay'))).toBeNull();
+        });
 
-    it('should leave the loading state, with the new editor, when the flag request fails', () => {
-        render();
+        it('should leave the loading state, with the new editor, when the flag request fails', () => {
+            render();
 
-        flag$.error(new Error('boom'));
-        spectator.detectChanges();
+            flag$.error(new Error('boom'));
+            spectator.detectChanges();
 
-        expect(spectator.query('dot-block-editor')).toBeTruthy();
-        expectFieldLoading(spectator, { ...GLASS, busy: false });
-    });
+            expect(spectator.query('dot-block-editor')).toBeTruthy();
+            expectFieldLoading(spectator, { ...GLASS, busy: false });
+        });
 
-    it('should look like today when ready and the form is disabled', () => {
-        render(true);
-        answer(true);
+        it('should look like today when ready and the form is disabled', () => {
+            render(true);
+            answer(true);
 
-        expectFieldLoading(spectator, { ...GLASS, busy: false });
-        expect(spectator.query('dot-block-editor')).toBeTruthy();
+            expectFieldLoading(spectator, { ...GLASS, busy: false });
+            expect(spectator.query('dot-block-editor')).toBeTruthy();
+        });
     });
 });
