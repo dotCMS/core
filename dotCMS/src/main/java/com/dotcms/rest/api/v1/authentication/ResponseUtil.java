@@ -369,13 +369,19 @@ public class ResponseUtil implements Serializable {
      * Tells whether the exception is one of the expected outcomes of a request. It checks the same
      * exception sets as {@link #mapExceptionResponse(Throwable)}, in the same order, so the answer
      * agrees with the status the caller gets. The bad-request and malformed-multipart sets are not
-     * expected outcomes here: they also catch exceptions that mean a bug. A resource that builds its
-     * own error response uses it to choose between DEBUG and a WARN line with the stack trace.
+     * expected outcomes here: they also catch exceptions that mean a bug. A server failure
+     * ({@link #SERVER_FAILURE_EXCEPTIONS} anywhere in the cause chain) is never an expected outcome,
+     * and a {@link WebApplicationException} that matches no set counts only when its own response is
+     * a 4xx. A resource that builds its own error response uses it to choose between DEBUG and a WARN
+     * line with the stack trace.
      *
      * @param e the exception that was caught
      * @return {@code true} when the exception is an expected outcome
      */
     public static boolean isExpectedOutcome(final Throwable e) {
+        if (causedBy(e, SERVER_FAILURE_EXCEPTIONS)) {
+            return false;
+        }
         if (causedBy(e, SecurityException.class) || causedBy(e, DUPLICATE_EXCEPTIONS)
                 || causedBy(e, SECURITY_EXCEPTIONS)) {
             return true;
@@ -387,7 +393,9 @@ public class ResponseUtil implements Serializable {
                 || getRootCause(e) instanceof DotContentletValidationException) {
             return true;
         }
-        return e instanceof WebApplicationException;
+        return e instanceof WebApplicationException
+                && ((WebApplicationException) e).getResponse().getStatusInfo().getFamily()
+                        == Response.Status.Family.CLIENT_ERROR;
     }
 
     /**

@@ -1,13 +1,16 @@
 package com.dotcms.rest.api.v1.authentication;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dotcms.rest.exception.BadRequestException;
+import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.InternalServerException;
+import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.rest.exception.ServiceUnavailableException;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.exception.DoesNotExistException;
@@ -19,6 +22,7 @@ import com.dotmarketing.exception.DotSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Response;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -318,6 +322,36 @@ class ResponseUtilLoggingTest {
             assertEquals(expected.getEntity(), actual.getEntity());
             assertEquals(expected.getStringHeaders(), actual.getStringHeaders());
         }
+    }
+
+    /**
+     * Given a JAX-RS exception that means a server failure, whatever status it answers,
+     * When a caller asks whether it is an expected outcome,
+     * Then the answer is no, so the caller logs it with the stack trace.
+     */
+    @Test
+    void isExpectedOutcome_whenServerFailure_isFalse() {
+        assertFalse(ResponseUtil.isExpectedOutcome(new InternalServerException(
+                new java.io.IOException("rule data unreadable"), "Could not create the rule")),
+                "InternalServerException");
+        assertFalse(ResponseUtil.isExpectedOutcome(new ServiceUnavailableException(
+                new java.io.IOException("backend refused"), "Could not reach the service")),
+                "ServiceUnavailableException with a cause");
+        assertFalse(ResponseUtil.isExpectedOutcome(new WebApplicationException(
+                "storage failed", Response.Status.INTERNAL_SERVER_ERROR)),
+                "WebApplicationException with 500");
+    }
+
+    /**
+     * Given a JAX-RS exception that answers a 4xx of its own,
+     * When a caller asks whether it is an expected outcome,
+     * Then the answer is yes.
+     */
+    @Test
+    void isExpectedOutcome_whenJaxRsClientError_isTrue() {
+        assertTrue(ResponseUtil.isExpectedOutcome(new NotFoundException("no rule with id abc")));
+        assertTrue(ResponseUtil.isExpectedOutcome(
+                new ForbiddenException("user may not run this action")));
     }
 
     private static void assertDebugOnly(final Captured captured, final Throwable exception) {

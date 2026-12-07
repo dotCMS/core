@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.rest.WebResource;
+import com.dotcms.rest.exception.InternalServerException;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotmarketing.business.LayoutAPI;
 import com.dotmarketing.business.UserAPI;
@@ -61,8 +62,22 @@ class MenuResourceLoggingTest {
      */
     @Test
     void getMenus_whenBuildingTheMenuFails_logsWarnWithStackTrace() {
-        final RuntimeException exception = new DotRuntimeException("layouts could not be loaded");
+        assertWarnWithStackTrace(new DotRuntimeException("layouts could not be loaded"));
+    }
 
+    /**
+     * Given a server failure carried by a JAX-RS exception, which is not an expected outcome
+     * although it is a {@link javax.ws.rs.WebApplicationException},
+     * When the menu is requested,
+     * Then the response is 403 and the log has one WARN line with the stack trace.
+     */
+    @Test
+    void getMenus_whenInternalServerException_logsWarnWithStackTrace() {
+        assertWarnWithStackTrace(new InternalServerException(
+                new java.io.IOException("layout data unreadable"), "Could not load the layouts"));
+    }
+
+    private static void assertWarnWithStackTrace(final RuntimeException exception) {
         final Captured captured = capture(exception);
 
         assertEquals(Response.Status.FORBIDDEN.getStatusCode(),
