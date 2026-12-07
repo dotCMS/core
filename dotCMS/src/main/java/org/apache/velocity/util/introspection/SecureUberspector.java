@@ -43,6 +43,8 @@ import org.apache.velocity.runtime.RuntimeConstants;
 import org.apache.velocity.runtime.RuntimeServices;
 import org.apache.velocity.util.RuntimeServicesAware;
 
+import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.WorkflowTool;
@@ -56,6 +58,7 @@ import com.dotmarketing.portlets.structure.model.Relationship;
 import com.dotmarketing.portlets.workflows.actionlet.WorkFlowActionlet;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowHistory;
 import com.dotmarketing.portlets.workflows.model.WorkflowProcessor;
 import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
@@ -168,6 +171,10 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
         {
             return new ReadOnlyModelMethod(method, i, (target, params) -> params.length > 0 ? params[0] : null);
         }
+        if (isTypeLoader(obj, methodName))
+        {
+            return new ReadOnlyModelMethod(method, i, (target, params) -> target);
+        }
         if (isWorkflowStateChange(obj, methodName))
         {
             return new ReadOnlyModelMethod(method, i, (target, params) -> target);
@@ -214,20 +221,40 @@ public class SecureUberspector extends UberspectImpl implements RuntimeServicesA
     }
 
     /**
+     * Tells whether a call hands a content type the fields, or a field the variables, it would otherwise load itself.
+     * The content type cache holds one instance of each content type for every caller, and a field that nothing has
+     * read the variables of yet keeps the first list it is given, so a template that calls
+     * {@code constructWithFields} or {@code constructFieldVariables} could change what every later request reads.
+     * Only the content type and field factories call them, and the reads on these objects are left alone.
+     *
+     * @param obj        the object the call is made on
+     * @param methodName the method the call resolves to
+     * @return {@code true} for {@code constructWithFields} on a content type and {@code constructFieldVariables} on a
+     *         field
+     */
+    private static boolean isTypeLoader(final Object obj, final String methodName)
+    {
+        return (obj instanceof ContentType && "constructWithFields".equals(methodName))
+                || (obj instanceof Field && "constructFieldVariables".equals(methodName));
+    }
+
+    /**
      * The {@link WorkflowProcessor} and the classes of the objects it hands to templates that can be changed: the
      * dependencies the action was fired with (with their relationships, the relationship definitions those name, and
-     * the permissions), which the actionlets that save the content use; the user, roles, action, action classes,
-     * steps, scheme, task and history entries, which the later actionlets act on and which the caches share with other
-     * requests; the actionlets the action classes hand out, which can run and whose parameter lists several
-     * actionlet classes share between all their instances; and the {@link WorkflowTool}, whose methods can run an
-     * action. The content the processor holds is a model type, and so
-     * are the categories the dependencies list and the content types a relationship names. Strings, numbers,
-     * booleans, enums and locales cannot be changed.
+     * the permissions), which the actionlets that save the content use; the user, roles, action, action classes and
+     * their parameters (the maps read from the action classes hold the same parameter objects), steps, scheme, task
+     * and history entries, which the later actionlets act on and which the caches share with other requests; the
+     * actionlets the action classes hand out, which can run and whose parameter lists several actionlet classes share
+     * between all their instances; and the {@link WorkflowTool}, whose methods can run an action. The content the
+     * processor holds is a model type, and so are the categories the dependencies list. The content types a
+     * relationship names, and their fields, can only be changed by the two methods
+     * {@link #isTypeLoader(Object, String)} names. Strings, numbers, booleans, enums and locales cannot be changed.
      */
     private static final List<Class<?>> WORKFLOW_TYPES = List.of(WorkflowProcessor.class,
             ContentletDependencies.class, ContentletRelationships.class,
             ContentletRelationships.ContentletRelationshipRecords.class, Relationship.class, Permission.class,
-            User.class, Role.class, WorkflowAction.class, WorkflowActionClass.class, WorkFlowActionlet.class,
+            User.class, Role.class, WorkflowAction.class, WorkflowActionClass.class, WorkflowActionClassParameter.class,
+            WorkFlowActionlet.class,
             WorkflowStep.class, WorkflowScheme.class, WorkflowTask.class, WorkflowHistory.class, WorkflowTool.class);
 
     /**

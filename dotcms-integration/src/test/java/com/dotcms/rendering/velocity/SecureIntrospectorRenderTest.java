@@ -41,6 +41,8 @@ import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
+import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.portlets.workflows.actionlet.BatchAction;
 import com.dotmarketing.portlets.workflows.actionlet.SaveContentActionlet;
@@ -1014,6 +1016,71 @@ public class SecureIntrospectorRenderTest {
             assertEquals("the action ran outside any scope", 1, savedOfType(type));
         } finally {
             ContentTypeDataGen.remove(type);
+        }
+    }
+
+    /**
+     * The parameters of a workflow action class, such as the map {@code $workflow.findParamsForActionClass} returns
+     * (a copy of the map, holding the same parameters), cannot be changed while nothing is editable, because the
+     * actionlets that run later read the same parameter objects. Outside such a scope they can, and reading them
+     * works in both.
+     */
+    @Test
+    public void workflow_action_class_parameters_cannot_be_changed_while_nothing_is_editable() throws Exception {
+        final WorkflowActionClassParameter parameter = new WorkflowActionClassParameter();
+        parameter.setKey("key");
+        parameter.setValue("original");
+        final Context ctx = VelocityUtil.getBasicContext();
+        ctx.put("params", new LinkedHashMap<>(Map.of("key", parameter)));
+        final String change = "$params.key.setValue('changed')$params.key.setKey('other')";
+
+        try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+            VelocityUtil.eval(change, ctx);
+            assertEquals("a parameter is still read", "original|key",
+                    VelocityUtil.eval("$params.key.value|$params.key.key", ctx).trim());
+        }
+        assertEquals("the value is unchanged with nothing editable", "original", parameter.getValue());
+        assertEquals("the key is unchanged with nothing editable", "key", parameter.getKey());
+
+        VelocityUtil.eval(change, ctx);
+        assertEquals("the value changes outside any scope", "changed", parameter.getValue());
+    }
+
+    /**
+     * The content type a content object hands out is the instance the content type cache holds for every caller, and
+     * so are its fields. Template code cannot replace the fields a content type or the variables a field loaded,
+     * or change the lists read from them, while nothing is editable; reading them works.
+     */
+    @Test
+    public void cached_content_type_cannot_be_changed_from_read_only_velocity() throws Exception {
+        final Field title = new FieldDataGen().name("title").velocityVarName("title").next();
+        final ContentType created = new ContentTypeDataGen().field(title).nextPersisted();
+        try {
+            new FieldVariableDataGen().field(created.fieldMap().get("title")).key("hint").value("shown")
+                    .nextPersisted();
+            // A cached field whose variables nothing has read yet takes whatever it is given first
+            CacheLocator.getContentTypeCache2().remove(created);
+            final ContentType cached = APILocator.getContentTypeAPI(APILocator.systemUser()).find(created.id());
+            assertSame("the content type cache hands out one instance", cached,
+                    APILocator.getContentTypeAPI(APILocator.systemUser()).find(created.id()));
+            final Field cachedTitle = cached.fieldMap().get("title");
+            final int fieldCount = cached.fields().size();
+            final int variableCount = FactoryLocator.getFieldFactory().loadVariables(cachedTitle).size();
+            assertTrue("the field has a variable to lose", variableCount > 0);
+
+            final Context ctx = VelocityUtil.getBasicContext();
+            ctx.put("type", cached);
+            ctx.put("field", cachedTitle);
+            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                VelocityUtil.eval("$type.constructWithFields([])$field.constructFieldVariables([])"
+                        + "$type.fields().clear()", ctx);
+                assertEquals("types and fields are still read", created.name() + "|title|" + fieldCount,
+                        VelocityUtil.eval("$type.name()|$field.variable()|$type.fields().size()", ctx).trim());
+            }
+            assertEquals("the type's fields are unchanged", fieldCount, cached.fields().size());
+            assertEquals("the field's variables are unchanged", variableCount, cachedTitle.fieldVariables().size());
+        } finally {
+            ContentTypeDataGen.remove(created);
         }
     }
 

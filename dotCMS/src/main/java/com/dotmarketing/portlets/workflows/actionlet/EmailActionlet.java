@@ -124,11 +124,11 @@ public class EmailActionlet extends WorkFlowActionlet {
             ctx.put("nextStepName", processor.getNextStep().getName());
             if(UtilMethods.isSet(processor.getTask())) {
                 ctx.put("workflowTaskTitle", UtilMethods.isSet(processor.getTask().getTitle()) ? processor.getTask().getTitle() : processor.getContentlet().getTitle());
-                ctx.put("modDate", processor.getTask().getModDate());
+                ctx.put("modDate", VelocityUtil.detached(processor.getTask().getModDate()));
             }
             else {
                 ctx.put("workflowTaskTitle",  processor.getContentlet().getTitle());
-                ctx.put("modDate",  processor.getContentlet().getModDate());
+                ctx.put("modDate", VelocityUtil.detached(processor.getContentlet().getModDate()));
             }
             ctx.put("contentType", processor.getContentlet().getContentType());
 
