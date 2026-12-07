@@ -1603,7 +1603,8 @@ public class ContentResource {
                     }
                 } catch (JSONException e) {
 
-                    Logger.error(this.getClass(), "Error processing JSON for Stream", e);
+                    // the JSON part of the request does not parse, and the caller is answered with 400
+                    Logger.debug(this.getClass(), "Error processing JSON for Stream", e);
 
                     Response.ResponseBuilder responseBuilder = Response.status(HttpStatus.SC_BAD_REQUEST);
                     responseBuilder.entity(e.getMessage());
@@ -1887,7 +1888,8 @@ public class ContentResource {
             }
         } catch (JSONException e) {
 
-            Logger.error(this.getClass(), "Error processing JSON for Stream", e);
+            // the JSON body of the request does not parse, and the caller is answered with 400
+            Logger.debug(this.getClass(), "Error processing JSON for Stream", e);
 
             Response.ResponseBuilder responseBuilder = Response.status(HttpStatus.SC_BAD_REQUEST);
             responseBuilder.entity(e.getMessage());

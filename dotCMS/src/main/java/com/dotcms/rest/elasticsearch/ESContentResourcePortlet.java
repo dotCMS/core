@@ -114,7 +114,8 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 		try {
 			esQuery = new JSONObject(esQueryStr);
 		} catch (Exception e1) {
-			Logger.warn(this.getClass(), "Unable to create JSONObject", e1);
+			// the query in the request does not parse, and the caller is answered with 400
+			Logger.debug(this.getClass(), "Unable to create JSONObject", e1);
 			return ExceptionMapperUtil.createResponse(e1, Response.Status.BAD_REQUEST);
 		}
 
