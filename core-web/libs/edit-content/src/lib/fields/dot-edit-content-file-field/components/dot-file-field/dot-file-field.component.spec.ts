@@ -1,5 +1,10 @@
-import { createComponentFactory, mockProvider, Spectator } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import {
+    byTestId,
+    createComponentFactory,
+    mockProvider,
+    Spectator
+} from '@openng/spectator/vitest';
+import { of, Subject } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -15,7 +20,7 @@ import {
     DotSiteService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
-import { DotGeneratedAIImage, DotSite, PromptType } from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotGeneratedAIImage, DotSite, PromptType } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import {
     ASSET_PICKER_LAUNCHER,
@@ -556,6 +561,104 @@ describe('DotFileFieldComponent', () => {
             spectator.detectChanges();
             const container = spectator.query('[data-testid="file-field-container"]');
             expect(container).toHaveClass('dot-file-field__container--vertical');
+        });
+    });
+    // #38884: while the stored asset loads, the empty state shows, inert, under a glass overlay.
+    describe('Loading state (#38884)', () => {
+        let asset$: Subject<DotCMSContentlet>;
+
+        const container = () => spectator.query(byTestId('file-field-container'));
+        const overlay = () => spectator.query(byTestId('field-loading-overlay'));
+        const dropZone = () => spectator.query('.dot-file-field__drop-zone');
+        const actions = () => spectator.query('.dot-file-field__actions');
+
+        const startLoading = (field = IMAGE_FIELD_MOCK) => {
+            spectator.setInput('field' as never, field);
+            spectator.detectChanges();
+            asset$ = new Subject<DotCMSContentlet>();
+            vi.spyOn(
+                spectator.inject(DotFileFieldUploadService, true),
+                'getContentById'
+            ).mockReturnValue(asset$);
+            spectator.component.writeValue('asset-identifier');
+            spectator.flushEffects();
+            spectator.detectChanges();
+        };
+
+        describe('while the stored asset loads', () => {
+            beforeEach(() => startLoading());
+
+            it('should show the empty state under the overlay, not a preview or a spinner', () => {
+                expect(overlay()).toBeTruthy();
+                expect(dropZone()).toBeTruthy();
+                expect(spectator.query(byTestId('loading'))).toBeNull();
+                expect(spectator.query(byTestId('preview'))).toBeNull();
+            });
+
+            it('should make the drop zone and the actions inert', () => {
+                expect(dropZone()?.hasAttribute('inert')).toBe(true);
+                expect(actions()?.hasAttribute('inert')).toBe(true);
+            });
+
+            it('should mark the field busy without the disabled look', () => {
+                expect(container()?.getAttribute('aria-busy')).toBe('true');
+                expect(container()).toHaveClass('dot-file-field__container--loading');
+                expect(container()).not.toHaveClass('dot-file-field__container--disabled');
+                expect(container()).not.toHaveClass('dot-file-field__container--uploading');
+                expect(spectator.component.$isLoading()).toBe(true);
+            });
+
+            it('should say it is checking for an image, without promising one', () => {
+                expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
+                    'dot.edit.content.field.loading.image'
+                );
+            });
+
+            it('should show the preview once the asset arrives', () => {
+                asset$.next(createFakeContentlet({ identifier: 'asset-identifier' }));
+                spectator.detectChanges();
+
+                expect(overlay()).toBeNull();
+                expect(container()?.getAttribute('aria-busy')).toBeNull();
+                expect(spectator.query(byTestId('preview'))).toBeTruthy();
+            });
+
+            it('should leave the loading state, empty and usable, when the request fails', () => {
+                asset$.error(new Error('boom'));
+                spectator.detectChanges();
+
+                expect(overlay()).toBeNull();
+                expect(dropZone()?.hasAttribute('inert')).toBe(false);
+                expect(container()?.getAttribute('aria-busy')).toBeNull();
+                expect(spectator.component.$isLoading()).toBe(false);
+            });
+        });
+
+        it('should say it is checking for a file on a File field', () => {
+            startLoading(FILE_FIELD_MOCK);
+
+            expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
+                'dot.edit.content.field.loading.file'
+            );
+        });
+
+        it('should not load for content without a stored file', () => {
+            spectator.detectChanges();
+
+            expect(overlay()).toBeNull();
+            expect(container()?.getAttribute('aria-busy')).toBeNull();
+            expect(dropZone()?.hasAttribute('inert')).toBe(false);
+        });
+
+        it('should look like today when ready and the form is disabled', () => {
+            spectator.detectChanges();
+            spectator.component.setDisabledState(true);
+            spectator.detectChanges();
+
+            expect(overlay()).toBeNull();
+            expect(container()).toHaveClass('dot-file-field__container--disabled');
+            expect(container()).not.toHaveClass('dot-file-field__container--loading');
+            expect(dropZone()?.hasAttribute('inert')).toBe(false);
         });
     });
 });

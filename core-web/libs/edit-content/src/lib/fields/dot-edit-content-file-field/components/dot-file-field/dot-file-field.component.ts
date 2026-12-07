@@ -72,6 +72,7 @@ import { DotFormFileEditorComponent } from './../dot-form-file-editor/dot-form-f
 import { DotFormImportUrlComponent } from './../dot-form-import-url/dot-form-import-url.component';
 
 import { INPUT_TYPES, UploadedFile } from '../../../../models/dot-edit-content-file.model';
+import { DotFieldLoadingOverlayComponent } from '../../../dot-card-field/components/dot-field-loading-overlay/dot-field-loading-overlay.component';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
 import { IMAGE_EDITOR_LAUNCHER } from '../../../shared/image-editor-launcher';
 
@@ -87,6 +88,7 @@ const SVG_MIME_TYPE = 'image/svg+xml';
         DotSpinnerComponent,
         DotFileFieldUiMessageComponent,
         DotFileFieldPreviewComponent,
+        DotFieldLoadingOverlayComponent,
         TooltipModule
     ],
     providers: [
@@ -320,6 +322,22 @@ export class DotFileFieldComponent
     $isAIPluginInstalled = toSignal(this.#dotAiService.checkPluginInstallation(), {
         initialValue: false
     });
+
+    /**
+     * Whether the stored asset is still loading (#38884). The empty state shows, inert, under a
+     * loading overlay. False for content with no stored file, which has nothing to load.
+     */
+    readonly $isLoading = computed(() => this.store.isLoading());
+
+    /**
+     * The overlay's message while the stored asset loads. Neutral on purpose: the field may turn
+     * out to be empty, so it doesn't promise an image or a file.
+     */
+    protected readonly $loadingMessageKey = computed(() =>
+        this.$field()?.fieldType === INPUT_TYPES.Image
+            ? 'dot.edit.content.field.loading.image'
+            : 'dot.edit.content.field.loading.file'
+    );
 
     /**
      * Computed property that returns the tooltip text for the AI button.

@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    inject,
+    input,
+    output,
+    viewChild
+} from '@angular/core';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
 import { DialogService } from 'primeng/dynamicdialog';
@@ -94,4 +102,13 @@ export class DotEditContentFileFieldComponent extends BaseWrapperField<
 
         this.valueUpdated.emit(event);
     }
+
+    /** The file widget, which owns the request for the stored asset. */
+    protected readonly $fileField = viewChild(DotFileFieldComponent);
+
+    /**
+     * Whether the stored asset is still loading (#38884). False for content with no stored file,
+     * which has nothing to load.
+     */
+    protected readonly $isLoading = computed(() => this.$fileField()?.$isLoading() ?? false);
 }

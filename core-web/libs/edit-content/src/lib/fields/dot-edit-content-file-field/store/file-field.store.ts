@@ -112,7 +112,8 @@ export const FileFieldStore = signalStore(
             const currentStatus = fileStatus();
 
             return currentStatus === 'uploading';
-        })
+        }),
+        isLoading: computed(() => fileStatus() === 'loading')
     })),
     withMethods((store) => {
         const uploadService = inject(DotFileFieldUploadService);
@@ -465,7 +466,9 @@ export const FileFieldStore = signalStore(
             getAssetData: rxMethod<string>(
                 pipe(
                     tap(() => {
-                        patchState(store, { fileStatus: 'uploading' });
+                        // `loading`, not `uploading`: this is the stored asset, not one the
+                        // author picked (#38884). Success and error both leave this status.
+                        patchState(store, { fileStatus: 'loading' });
                     }),
                     switchMap((id) => {
                         return uploadService.getContentById(id).pipe(

@@ -1,13 +1,21 @@
+@let isLoading = store.isLoading();
+
 <div
     data-testId="file-field-container"
     class="dot-file-field__container"
     [class.dot-file-field__container--vertical]="$vertical()"
     [class.dot-file-field__container--disabled]="$isDisabled()"
     [class.dot-file-field__container--uploading]="store.isUploading()"
+    [class.dot-file-field__container--loading]="isLoading"
+    [attr.aria-busy]="isLoading || null"
     [class.border-color-error]="$hasError()">
-    @switch (store.fileStatus()) {
+    <!-- #38884: while the stored asset loads there may or may not be a file, so no preview shape
+         is drawn. The normal empty state shows, inert, under the loading overlay: if the field is
+         empty the overlay goes and nothing moves; if not, the preview fills the same box. -->
+    @switch (isLoading ? 'init' : store.fileStatus()) {
         @case ('init') {
             <div
+                [attr.inert]="isLoading ? '' : null"
                 class="dot-file-field__drop-zone"
                 [class.dot-file-field__drop-zone--active]="store.dropZoneActive()"
                 [class.dot-file-field__drop-zone--disabled]="$isDisabled()">
@@ -48,7 +56,7 @@
                 store.allowCreateFile() ||
                 store.allowGenerateImg()
             ) {
-                <div class="dot-file-field__actions">
+                <div class="dot-file-field__actions" [attr.inert]="isLoading ? '' : null">
                     @if (store.allowURLImport()) {
                         <p-button
                             (click)="showImportUrlDialog()"
@@ -126,5 +134,8 @@
                     data-testId="preview" />
             }
         }
+    }
+    @if (isLoading) {
+        <dot-field-loading-overlay [message]="$loadingMessageKey() | dm" />
     }
 </div>
