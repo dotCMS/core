@@ -540,6 +540,35 @@ describe('DotCustomEventHandlerService', () => {
                     portletId: PORTLET_ID
                 });
                 expect(request).not.toHaveProperty('url');
+                expect(openOptions().editor).toBeUndefined();
+                expect(openOptions().createUrl).toBeUndefined();
+            });
+
+            // "Copy an existing site": the copy options ride on the JSP's create URL, and only the
+            // legacy editor's form sends them to the server, which copies the site after the save.
+            it('should open a copy of a site on the JSP url, in the legacy editor', async () => {
+                const copyOptions = encodeURIComponent(
+                    'copy_from_host_id:abc-123;copy_all:on;copy_folders:on'
+                );
+                await send('create-host', {
+                    url: `/c/portal/layout?p_l_id=1&p_p_id=sites&cmd=new&_copyOptions=${copyOptions}&referer=%2Fc%2Fportal%2Flayout`
+                });
+
+                expect(openedRequest()).toEqual({
+                    mode: 'new',
+                    contentType: 'Host',
+                    portletId: PORTLET_ID
+                });
+                expect(openOptions().editor).toBe('legacy');
+
+                const createUrl = new URL(openOptions().createUrl ?? '', window.location.origin);
+                expect(createUrl.pathname).toBe('/c/portal/layout');
+                expect(createUrl.searchParams.get('_copyOptions')).toBe(
+                    'copy_from_host_id:abc-123;copy_all:on;copy_folders:on'
+                );
+                expect(createUrl.searchParams.get('cmd')).toBe('new');
+                // The panel reports the save; a referer would load the Sites list inside it.
+                expect(createUrl.searchParams.has('referer')).toBe(false);
             });
         });
 

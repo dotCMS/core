@@ -136,8 +136,8 @@ public class WorkflowActionletUtil {
             }
         } catch (Exception e) {
             Logger.debug(WorkflowActionletUtil.class,
-                    "Value of parameter '" + parameter.getId()
-                            + "' could not be returned.", e);
+                    e, () -> "Value of parameter '" + parameter.getId()
+                            + "' could not be returned.");
         }
         return paramValue;
     }

@@ -199,7 +199,7 @@ public class WorkflowEmailUtil {
 
         if (null != workflowUser && !userAPI.getAnonymousUser().equals(workflowUser) && !userAPI
                 .getSystemUser().equals(workflowUser)) {
-            Logger.debug(WorkflowEmailUtil.class, String.format(
+            Logger.debug(WorkflowEmailUtil.class, () -> String.format(
                     "User [%s] trigger email actionlet. Trying to use company email as the from address.",
                     workflowUser.getEmailAddress()));
         }

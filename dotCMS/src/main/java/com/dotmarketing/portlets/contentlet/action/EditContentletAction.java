@@ -291,7 +291,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 			referer = URLDecoder.decode(referer, "UTF-8");
 		}
 
-		Logger.debug(this, "EditContentletAction cmd=" + cmd);
+		Logger.debug(this, () -> "EditContentletAction cmd=" + cmd);
 		
 		User user = _getUser(req);
 
@@ -388,8 +388,8 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 					setForward(req, "portlet.ext.contentlet.edit_contentlet");
 					return;
 				}
-				Logger.debug(this, "HTMLPage inode=" + req.getParameter("htmlpage_inode"));
-				Logger.debug(this, "Container inode=" + req.getParameter("contentcontainer_inode"));
+				Logger.debug(this, () -> "HTMLPage inode=" + req.getParameter("htmlpage_inode"));
+				Logger.debug(this, () -> "Container inode=" + req.getParameter("contentcontainer_inode"));
 				if (req.getParameter("htmlpage_inode") != null
 						&& req.getParameter("contentcontainer_inode") != null) {
 					try {
@@ -403,7 +403,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 				((ContentletForm)form).setMap(((Contentlet)req.getAttribute(WebKeys.CONTENTLET_FORM_EDIT)).getMap());
 				try {
 					String language = req.getParameter("languageId");
-					Logger.debug(this, "AFTER PUBLISH LANGUAGE=" + language);
+					Logger.debug(this, () -> "AFTER PUBLISH LANGUAGE=" + language);
 					if (UtilMethods.isSet(language) && referer.indexOf("language") > -1) {
 						Logger.debug(this, "Replacing referer language=" + referer);
 						referer = referer.replaceAll("language=([0-9])*", com.dotmarketing.util.WebKeys.HTMLPAGE_LANGUAGE+"=" + language);
@@ -956,14 +956,15 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 		Contentlet contentlet = (Contentlet) req.getAttribute(WebKeys.CONTENTLET_FORM_EDIT);
 		Contentlet currentContentlet = (Contentlet) req.getAttribute(WebKeys.CONTENTLET_EDIT);
 
-		Logger.debug(this, "currentContentlet inode=" + currentContentlet.getInode());
-		Logger.debug(this, "contentlet inode=" + contentlet.getInode());
+		Logger.debug(this, () -> "currentContentlet inode=" + currentContentlet.getInode());
+		Logger.debug(this, () -> "contentlet inode=" + contentlet.getInode());
 
 		// it's a new contentlet. we should add to parents
 		// if it's a version the parents get copied on save asset method
 		if (currentContentlet.getInode().equalsIgnoreCase(contentlet.getInode())) {
 			String contentcontainer_inode = req.getParameter("contentcontainer_inode");
 			Container containerParent = (Container) InodeFactory.getInode(contentcontainer_inode, Container.class);
+			// Built eagerly on purpose: a null parent container must fail here, before the success message is set.
 			Logger.debug(this, "Added Contentlet to parent=" + containerParent.getInode());
 			SessionMessages.add(httpReq, "message", "message.contentlet.add.parents");
 		}
@@ -1768,7 +1769,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 			}
 		}
 
-		Logger.debug(this, "currentContentlet Inode=" + currentContentlet.getInode());
+		Logger.debug(this, () -> "currentContentlet Inode=" + currentContentlet.getInode());
 		try {
 			conAPI.unlock(currentContentlet, user, false);
 			conAPI.copyContentlet(currentContentlet, user, false);
@@ -2095,7 +2096,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 					try{
 						cons.add(conAPI.find(inode, user, false));
 					}catch(Exception e){
-						Logger.debug(this,"Couldn't look up contentlet.  Assuming inode" + inode + "is not content");
+						Logger.debug(this,() -> "Couldn't look up contentlet.  Assuming inode" + inode + "is not content");
 					}
 				}
 				records.setRecords(cons);
@@ -2993,7 +2994,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 			List<Map<String, String>> contentlets = contentletAjax.searchContentletsByUser(structureInode, listFieldsValues, listCategoriesValues, Boolean.parseBoolean(showDeleted), Boolean.parseBoolean(filterSystemHost), Boolean.parseBoolean(filterUnpublish), Boolean.parseBoolean(filterLocked), 0, currentSortBy, ContentletCsvWriter.MAX_EXPORT_ROWS, user, null, modDateFrom, modDateTo);
 			return contentlets;
 		} catch (Exception e) {
-			Logger.debug(this, "Error: searchContentlets (EditContentletAction ): "+e);
+			Logger.debug(this, () -> "Error: searchContentlets (EditContentletAction ): "+e);
 			return null;
 		}
 	}

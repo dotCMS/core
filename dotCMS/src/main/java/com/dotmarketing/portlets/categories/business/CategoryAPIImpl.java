@@ -1158,7 +1158,7 @@ public class CategoryAPIImpl implements CategoryAPI {
 	@CloseDBIfOpened
 	@Override
 	public List<HierarchyShortCategory> findHierarchy(final Collection<String> keys) throws DotDataException {
-		Logger.debug(this, "Getting parentList for the follow Categories: " + keys);
+		Logger.debug(this, () -> "Getting parentList for the follow Categories: " + keys);
 		return categoryFactory.findHierarchy(keys);
 	}
 }

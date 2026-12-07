@@ -111,7 +111,7 @@ public class ResourceManagerImpl
 
         this.rsvc = rsvc;
         
-        Logger.debug(this,"Default ResourceManager initializing. (" + this.getClass() + ")");
+        Logger.debug(this,() -> "Default ResourceManager initializing. (" + this.getClass() + ")");
 
         assembleResourceLoaderInitializers();
 
@@ -243,7 +243,7 @@ public class ResourceManagerImpl
              */
             if (loaderConfiguration == null)
             {
-                Logger.debug(this,"ResourceManager : No configuration information found "+
+                Logger.debug(this,() -> "ResourceManager : No configuration information found "+
                           "for resource loader named '" + loaderName +
                           "' (id is "+loaderID+"). Skipping it...");
                 continue;
@@ -464,7 +464,7 @@ public class ResourceManagerImpl
 
                     if (logWhenFound && Logger.isDebugEnabled(this.getClass()))
                     {
-                        Logger.debug(this,"ResourceManager : found " + resourceName +
+                        Logger.debug(this,() -> "ResourceManager : found " + resourceName +
                                   " with loader " +
                                   resourceLoader.getClassName());
                     }

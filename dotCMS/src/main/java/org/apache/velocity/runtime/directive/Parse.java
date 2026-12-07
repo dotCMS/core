@@ -148,7 +148,7 @@ public class Parse extends InputBase
         RuntimeServices rsvc=VelocityUtil.getEngine().getRuntimeServices();
         if (value == null && Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"#parse(): null argument at " +
+            Logger.debug(this,() -> "#parse(): null argument at " +
                     VelocityException.formatFileString(this));
         }
 

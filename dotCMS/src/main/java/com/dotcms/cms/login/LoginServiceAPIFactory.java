@@ -554,7 +554,7 @@ public class LoginServiceAPIFactory implements Serializable {
                                 PermissionAPI.PERMISSION_READ, user, DONT_RESPECT_FRONT_END_ROLES);
                 return hasPermission ? Optional.of(defaultSite) : Optional.empty();
             } catch (final DotSecurityException e) {
-                Logger.debug(this, String.format("User '%s' does not have permission to retrieve the Default Site: %s",
+                Logger.debug(this, () -> String.format("User '%s' does not have permission to retrieve the Default Site: %s",
                         user, ExceptionUtil.getErrorMessage(e)));
                 return Optional.empty();
             }
@@ -578,7 +578,7 @@ public class LoginServiceAPIFactory implements Serializable {
                     return APILocator.getPermissionAPI()
                             .doesUserHavePermission(site, PermissionAPI.PERMISSION_READ, user, DONT_RESPECT_FRONT_END_ROLES);
                 } catch (final DotDataException e) {
-                    Logger.debug(this, String.format("Failed to check READ permission of User " +
+                    Logger.debug(this, () -> String.format("Failed to check READ permission of User " +
                             "'%s' for Site '%s': %s", user, site, ExceptionUtil.getErrorMessage(e)));
                     return false;
                 }

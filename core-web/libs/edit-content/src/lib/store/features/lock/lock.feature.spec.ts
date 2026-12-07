@@ -104,6 +104,20 @@ describe('LockFeature', () => {
             expect(store.isContentLocked()).toBe(false);
         });
 
+        // #38858 typing: a boolean, never `undefined`, even with no contentlet or no lock flag.
+        it('should answer false, not undefined, when there is no lock to read', () => {
+            // A contentlet with an inode makes the lock effect ask `_canlock`.
+            dotContentletService.canLock.mockReturnValue(
+                of({ canLock: true, locked: false } as DotContentletCanLock)
+            );
+
+            store.updateContent(null);
+            expect(store.isContentLocked()).toBe(false);
+
+            store.updateContent({ inode: '123' } as DotCMSContentlet);
+            expect(store.isContentLocked()).toBe(false);
+        });
+
         it('should return no lock notice when locked by current user', () => {
             // Set current user
             store.updateCurrentUser({ userId: '123' });
@@ -469,7 +483,6 @@ describe('LockFeature', () => {
 
                 expect(dotContentletService.lockContent).toHaveBeenCalledWith('123');
                 expect(store.contentlet()).toEqual(lockedContentlet);
-                expect(store.lockError()).toBeNull();
                 expect(store.lockStatus()).toBe(ComponentStatus.LOADED);
                 expect(store.isLocking()).toBe(false);
             }));
@@ -557,7 +570,6 @@ describe('LockFeature', () => {
                 expect(dotHttpErrorManagerService.handle).toHaveBeenCalled();
                 expect(store.lockStatus()).toBe(ComponentStatus.ERROR);
                 expect(store.isLocking()).toBe(false);
-                //expect(store.lockError()).toBe(mockError.error.message);
             }));
         });
 
@@ -587,7 +599,6 @@ describe('LockFeature', () => {
 
                 expect(dotContentletService.unlockContent).toHaveBeenCalledWith('123');
                 expect(store.contentlet()).toEqual(unlockedContentlet);
-                expect(store.lockError()).toBeNull();
                 expect(store.lockStatus()).toBe(ComponentStatus.LOADED);
                 expect(store.isLocking()).toBe(false);
             }));
@@ -655,7 +666,6 @@ describe('LockFeature', () => {
                 expect(dotHttpErrorManagerService.handle).toHaveBeenCalled();
                 expect(store.lockStatus()).toBe(ComponentStatus.ERROR);
                 expect(store.isLocking()).toBe(false);
-                //expect(store.lockError()).toBe(mockError.message);
             }));
         });
 
@@ -673,7 +683,6 @@ describe('LockFeature', () => {
 
                 expect(dotContentletService.canLock).toHaveBeenCalledWith('123');
                 expect(store.canLock()).toBe(true);
-                expect(store.lockSwitchLabel()).toBe('edit.content.unlocked');
             }));
 
             it('should update canLock state when content is already locked', fakeAsync(() => {
@@ -688,7 +697,6 @@ describe('LockFeature', () => {
                 tick();
 
                 expect(store.canLock()).toBe(true);
-                expect(store.lockSwitchLabel()).toBe('edit.content.locked');
             }));
 
             it('should handle error when checking if content can be locked', fakeAsync(() => {
@@ -729,7 +737,6 @@ describe('LockFeature', () => {
 
                 expect(dotContentletService.canLock).not.toHaveBeenCalled();
                 expect(store.canLock()).toBe(false);
-                expect(store.lockSwitchLabel()).toBe('edit.content.unlocked');
             }));
         });
     });

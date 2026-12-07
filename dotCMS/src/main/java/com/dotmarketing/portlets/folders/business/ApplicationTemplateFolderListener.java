@@ -43,8 +43,8 @@ public class ApplicationTemplateFolderListener implements FolderListener{
                     }
 
                 } catch (DotSecurityException | DotDataException e) {
-                    Logger.debug(this, "The child: " + fileAssetName + " on the folder: " +
-                            templateFolder + ", has been removed, BUT the template could not be invalidated", e);
+                    Logger.debug(this, e, () -> "The child: " + fileAssetName + " on the folder: " +
+                            templateFolder + ", has been removed, BUT the template could not be invalidated");
                 }
             }
         }

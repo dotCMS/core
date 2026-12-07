@@ -1,7 +1,29 @@
 import { expect, type FrameLocator, Locator, Page } from '@playwright/test';
 
+// Type-only, so Playwright's transpiler erases it and nothing from the library loads at run time.
+import type { DotPaletteSortOption, DotPaletteViewMode } from '@dotcms/dotcms-models';
+
 /** No persona — the default the editor itself applies when the address does not name one. */
 const NO_PERSONA_ID = 'modes.persona.no.persona';
+
+/** A palette sort written as `orderby:direction`, the two fields of a `DotPaletteSortOption`. */
+type PaletteSortKey = `${DotPaletteSortOption['orderby']}:${DotPaletteSortOption['direction']}`;
+
+/**
+ * The text the palette's sort and view menu shows for each item (Language.properties), keyed by
+ * the view or the sort the item sets. The menu has no "usage:ASC" item.
+ */
+const PALETTE_MENU_LABELS = {
+    view: { grid: 'Grid', list: 'List' } satisfies Record<DotPaletteViewMode, string>,
+    sort: {
+        'usage:DESC': 'Most Popular',
+        'name:ASC': 'A to Z',
+        'name:DESC': 'Z to A'
+    } satisfies Partial<Record<PaletteSortKey, string>>
+} as const;
+
+/** A sort the palette's menu offers, as `orderby:direction`. */
+export type PaletteMenuSort = keyof typeof PALETTE_MENU_LABELS.sort;
 
 /**
  * How long one attempt of a pointer-driven gesture waits before it is worth starting over, and how
@@ -209,6 +231,75 @@ export class UveEditorPage {
             .getByRole('row', { name: formName })
             .getByTestId('form-select-button')
             .click();
+    }
+
+    /**
+     * How the palette is laid out now, read from its list's `data-view`.
+     *
+     * @returns `grid`, `list`, or `null` while the list is not on screen
+     */
+    async paletteView(): Promise<string | null> {
+        const list = this.page.getByTestId('palette').locator('[data-view]');
+
+        return (await list.count()) === 1 ? list.getAttribute('data-view') : null;
+    }
+
+    /**
+     * Lays the palette out as a grid or a list, through the palette's sort and view menu.
+     *
+     * @param view - The layout to pick: `grid` or `list`
+     */
+    async setPaletteView(view: DotPaletteViewMode) {
+        await this.pickPaletteMenuItem(PALETTE_MENU_LABELS.view[view]);
+    }
+
+    /**
+     * Sorts the palette's content types, through the palette's sort and view menu.
+     *
+     * @param sort - The sort to pick, as `orderby:direction`; `name:DESC` is "Z to A"
+     */
+    async setPaletteSort(sort: PaletteMenuSort) {
+        await this.pickPaletteMenuItem(PALETTE_MENU_LABELS.sort[sort]);
+    }
+
+    /**
+     * Opens the palette's sort and view menu and picks an item.
+     *
+     * @param label - The item's text, as the menu shows it
+     */
+    private async pickPaletteMenuItem(label: string) {
+        await this.page.getByTestId('palette').getByTestId('sort-menu-button').click();
+        // PrimeNG's menu items take the raw i18n key as their accessible name, so match the text.
+        await this.page.getByRole('menu').getByText(label, { exact: true }).click();
+    }
+
+    /**
+     * The names of the content types the palette shows now, in order.
+     *
+     * @returns The names on the current page of the palette
+     */
+    async paletteContentTypeNames(): Promise<string[]> {
+        const names = await this.page
+            .getByTestId('palette')
+            .getByTestId('content-type-name')
+            .allInnerTexts();
+
+        return names.map((name) => name.trim());
+    }
+
+    /**
+     * Opens a content type's context menu in the palette (right click), where it is added to or
+     * removed from favorites.
+     *
+     * @param contentTypeName - The name the palette shows for the content type
+     */
+    async openPaletteContentTypeMenu(contentTypeName: string) {
+        await this.page
+            .getByTestId('palette')
+            .getByTestId('content-type-name')
+            .filter({ hasText: contentTypeName })
+            .first()
+            .click({ button: 'right' });
     }
 }
 

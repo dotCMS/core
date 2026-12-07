@@ -66,7 +66,6 @@ public class PortletResourceIntegrationTest {
     // the beta id leaves PortletID with the promotion, so it is spelled out here
     private static final String TOOLS_BETA = "tools-beta";
     private static final String ROLES = PortletID.ROLES.toString();
-    private static final String ROLES_LEGACY = PortletID.ROLES_LEGACY.toString();
 
     private static PortletResource resource;
     private static PortletAPI portletAPI;
@@ -400,19 +399,6 @@ public class PortletResourceIntegrationTest {
     @SuppressWarnings("unchecked")
     public void customWrites_toolsUser_createUpdateDelete_200() throws Exception {
         assertCreateUpdateDelete(backendUserWithLayout(TOOLS));
-    }
-
-    /**
-     * Given Scenario: a non-admin back-end user whose only grant is a section containing
-     * {@code roles-legacy}, the old Roles &amp; Tools screen whose Tools tab creates and deletes
-     * custom content tools, performs the same three operations.
-     * Expected Result: every step succeeds, exactly as for {@code roles}, so a role that kept the
-     * old screen can still use its Tools tab.
-     */
-    @Test
-    @SuppressWarnings("unchecked")
-    public void customWrites_rolesLegacyUser_createUpdateDelete_200() throws Exception {
-        assertCreateUpdateDelete(backendUserWithLayout(ROLES_LEGACY));
     }
 
     /**

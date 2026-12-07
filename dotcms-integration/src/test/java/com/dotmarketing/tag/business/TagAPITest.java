@@ -1781,18 +1781,6 @@ public class TagAPITest extends IntegrationTestBase {
 
 	/**
 	 * Method to test: {@link TagAPI#canEditUserTags(User, String)}
-	 * Given: a user with only the legacy Users portlet and another user's id
-	 * Expected: true
-	 */
-	@Test
-	public void test_canEditUserTags_usersLegacyPortlet_shouldReturnTrue() throws Exception {
-		final User user = fixtures.backEndUser(PortletID.USERS_LEGACY.toString());
-		final User other = fixtures.backEndUser();
-		assertTrue(APILocator.getTagAPI().canEditUserTags(user, other.getUserId()));
-	}
-
-	/**
-	 * Method to test: {@link TagAPI#canEditUserTags(User, String)}
 	 * Given: a back-end user without a Users portlet and another user's id
 	 * Expected: false
 	 */

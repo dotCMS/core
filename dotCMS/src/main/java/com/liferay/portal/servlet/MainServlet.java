@@ -103,7 +103,7 @@ public class MainServlet extends ActionServlet {
       try {
         APILocator.getPluginAPI().setPluginJarDir(new File(config.getServletContext().getRealPath("/WEB-INF/lib")));
       } catch (IOException e1) {
-        Logger.debug(InitServlet.class, "IOException: " + e1.getMessage(), e1);
+        Logger.debug(InitServlet.class, e1, () -> "IOException: " + e1.getMessage());
       }
       
       // Make sure the primary search store for the current migration phase is up before running
