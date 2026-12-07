@@ -79,6 +79,7 @@ import {
     MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB,
     MOCK_WORKFLOW_STATUS
 } from '../../utils/edit-content.mock';
+import { forwardFieldInteractions } from '../../utils/field-interaction.util';
 import { generatePageEditUrl, generatePreviewUrl } from '../../utils/functions.util';
 import {
     CHECKBOX_FIELD_MOCK,
@@ -2693,6 +2694,32 @@ describe('DotFormComponent', () => {
                 expect(store.form().values['text1']).toBe('loaded by the script');
                 expect(store.isFormDirty()).toBe(false);
             }));
+        });
+
+        describe('the WYSIWYG field’s TinyMCE iframe (#38858 review)', () => {
+            /**
+             * TinyMCE's editing area is its own document, as the WYSIWYG field forwards it: the
+             * change reaches the form control from TinyMCE's listener on that document's body.
+             */
+            const tinymceIn = (variable: string) => {
+                const editorDoc = document.implementation.createHTMLDocument('tinymce');
+                editorDoc.body.addEventListener('input', () =>
+                    cvaOnChange(variable, 'typed in TinyMCE')
+                );
+                const stopForwarding = forwardFieldInteractions(editorDoc, fieldHost(variable));
+
+                return { editorDoc, stopForwarding };
+            };
+
+            it('should mark the form dirty when the author types in the editor', () => {
+                const { editorDoc, stopForwarding } = tinymceIn('text1');
+
+                editorDoc.body.dispatchEvent(new Event('input', { bubbles: true }));
+                stopForwarding();
+
+                expect(store.form().values['text1']).toBe('typed in TinyMCE');
+                expect(store.isFormDirty()).toBe(true);
+            });
         });
 
         it('should count a bridge set to another field inside the same user event as an edit', () => {

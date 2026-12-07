@@ -26,11 +26,7 @@ import { WINDOW } from '@dotcms/utils';
 
 import { CustomFieldConfig } from '../../../../models/dot-edit-content-custom-field.interface';
 import { DEFAULT_CUSTOM_FIELD_CONFIG } from '../../../../models/dot-edit-content-field.constant';
-import {
-    FIELD_INTERACTION_EVENT,
-    FIELD_USER_EVENTS,
-    FieldInteractionDetail
-} from '../../../../models/dot-edit-content-form.interface';
+import { forwardFieldInteractions } from '../../../../utils/field-interaction.util';
 import { createCustomFieldConfig } from '../../../../utils/functions.util';
 import { INPUT_TEXT_OPTIONS } from '../../../dot-edit-content-text-field/utils';
 
@@ -192,28 +188,8 @@ export class IframeFieldComponent implements OnDestroy {
     /** The field's own element, where interactions inside the iframe are forwarded. */
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-    /** The iframe document the interaction listeners are on, to remove them on reload or destroy. */
-    #listenedDocument: Document | null = null;
-
-    /**
-     * Re-dispatches an event from inside the iframe on the field's element as
-     * {@link FIELD_INTERACTION_EVENT}. The edit-content form only sees events in its own document,
-     * so without this a real edit inside an iframe custom field never counts as one.
-     */
-    readonly #forwardInteraction = (event: Event): void => {
-        // Read `key` directly: an event from the iframe is from another realm, so
-        // `instanceof KeyboardEvent` would be false for it.
-        const key = (event as Partial<KeyboardEvent>).key;
-        const detail: FieldInteractionDetail =
-            key !== undefined ? { type: event.type, key } : { type: event.type };
-
-        this.#host.nativeElement.dispatchEvent(
-            new CustomEvent<FieldInteractionDetail>(FIELD_INTERACTION_EVENT, {
-                bubbles: true,
-                detail
-            })
-        );
-    };
+    /** Removes the interaction listeners from the iframe document; `null` while none. */
+    #stopForwardingInteractions: (() => void) | null = null;
 
     /**
      * Whether the modal dialog is visible
@@ -314,11 +290,12 @@ export class IframeFieldComponent implements OnDestroy {
     }
 
     /**
-     * Listens, in the capture phase, for the events a person makes inside the iframe's document
-     * and forwards them (see {@link #forwardInteraction}). Called on every load: the listeners on
-     * the previous document are removed first, so each event is forwarded once. The iframe is same
-     * origin (the bridge already reaches its window); if its document can't be read, nothing is
-     * listened to.
+     * Forwards the events a person makes inside the iframe's document to the field's element (see
+     * {@link forwardFieldInteractions}): the edit-content form only sees events in its own
+     * document, so without this a real edit inside an iframe custom field never counts as one.
+     * Called on every load: the listeners on the previous document are removed first, so each
+     * event is forwarded once. The iframe is same origin (the bridge already reaches its window);
+     * if its document can't be read, nothing is listened to.
      *
      * @param iframeEl The custom field's iframe
      */
@@ -336,23 +313,13 @@ export class IframeFieldComponent implements OnDestroy {
             return;
         }
 
-        FIELD_USER_EVENTS.forEach((type) =>
-            doc.addEventListener(type, this.#forwardInteraction, { capture: true })
-        );
-        this.#listenedDocument = doc;
+        this.#stopForwardingInteractions = forwardFieldInteractions(doc, this.#host.nativeElement);
     }
 
     /** Removes the interaction listeners from the iframe document, if any. */
     #stopListeningForInteractions(): void {
-        const doc = this.#listenedDocument;
-        if (!doc) {
-            return;
-        }
-
-        FIELD_USER_EVENTS.forEach((type) =>
-            doc.removeEventListener(type, this.#forwardInteraction, { capture: true })
-        );
-        this.#listenedDocument = null;
+        this.#stopForwardingInteractions?.();
+        this.#stopForwardingInteractions = null;
     }
 
     /**

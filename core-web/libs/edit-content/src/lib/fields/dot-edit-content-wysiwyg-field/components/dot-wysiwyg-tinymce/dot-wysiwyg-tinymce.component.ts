@@ -5,6 +5,7 @@ import {
     ChangeDetectionStrategy,
     Component,
     computed,
+    ElementRef,
     inject,
     input,
     OnDestroy,
@@ -23,9 +24,13 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotWysiwygTinymceService } from './service/dot-wysiwyg-tinymce.service';
 
+import { forwardFieldInteractions } from '../../../../utils/field-interaction.util';
 import { getFieldVariablesParsed, stringToJson } from '../../../../utils/functions.util';
 import { DEFAULT_TINYMCE_CONFIG } from '../../dot-edit-content-wysiwyg-field.constant';
 import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-plugin.service';
+
+/** The part of TinyMCE's editor this component uses. */
+export type DotTinymceEditor = Pick<Editor, 'on' | 'getDoc' | 'execCommand' | 'remove'>;
 
 @Component({
     selector: 'dot-wysiwyg-tinymce',
@@ -49,6 +54,10 @@ import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-pl
 export class DotWysiwygTinymceComponent implements OnDestroy {
     #dotWysiwygPluginService = inject(DotWysiwygPluginService);
     #dotWysiwygTinymceService = inject(DotWysiwygTinymceService);
+    /** The field's own element, where interactions inside the editor iframe are forwarded. */
+    readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+    /** Removes the interaction listeners from the editor's document; `null` while none. */
+    #stopForwardingInteractions: (() => void) | null = null;
 
     /**
      * Represents a required DotCMS content type field.
@@ -153,28 +162,42 @@ export class DotWysiwygTinymceComponent implements OnDestroy {
     }
 
     /**
-     * The #editor variable represents an instance of the Editor class, which provides functionality for text editing.
+     * The TinyMCE editor, once initialised; `null` before that and after it is removed.
      */
-    #editor: Editor = null;
+    #editor: DotTinymceEditor | null = null;
 
     /**
      * Handles the initialization of the editor instance.
+     *
+     * The editing area is TinyMCE's own iframe, whose events never reach the edit-content form,
+     * so they are forwarded from this field's element (see {@link forwardFieldInteractions});
+     * otherwise typing in the editor would not count as an edit and could be discarded silently.
+     *
+     * @param event TinyMCE's init event, carrying the editor
      */
-    handleEditorInit(event: { editor: Editor }): void {
+    handleEditorInit(event: { editor: DotTinymceEditor }): void {
         this.#editor = event.editor;
         this.$isEditorReady.set(true);
         this.#editor.on('focus', () => this.$isFocused.set(true));
         this.#editor.on('blur', () => this.$isFocused.set(false));
+
+        this.#stopForwardingInteractions?.();
+        this.#stopForwardingInteractions = forwardFieldInteractions(
+            this.#editor.getDoc(),
+            this.#host.nativeElement
+        );
     }
 
+    /**
+     * Stops forwarding the editor's interactions and removes the editor.
+     */
     ngOnDestroy(): void {
-        if (this.#editor) {
-            this.removeEditor();
-        }
-    }
+        this.#stopForwardingInteractions?.();
+        this.#stopForwardingInteractions = null;
 
-    private removeEditor(): void {
-        this.#editor.remove();
-        this.#editor = null;
+        if (this.#editor) {
+            this.#editor.remove();
+            this.#editor = null;
+        }
     }
 }
