@@ -13,7 +13,9 @@ import com.dotcms.concurrent.DotSubmitter;
 import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.rest.ErrorResponseHelper;
 import com.dotcms.rest.ResponseEntityView;
+import com.dotcms.rest.exception.InternalServerException;
 import com.dotcms.rest.exception.SecurityException;
+import com.dotcms.rest.exception.ServiceUnavailableException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.portlets.contentlet.business.DotContentletStateException;
@@ -58,6 +60,14 @@ public class ResponseUtil implements Serializable {
             IllegalStateException.class,
             DotStateException.class,
             DotContentletStateException.class);
+
+    /**
+     * Exceptions that mean a server failure but answer 400 (see their constructors), so they keep
+     * their stack trace like a server error.
+     */
+    private static final Set<Class<? extends Throwable>> SERVER_FAILURE_EXCEPTIONS = Set.of(
+            InternalServerException.class,
+            ServiceUnavailableException.class);
 
     public static ResponseUtil INSTANCE =
             new ResponseUtil();
@@ -245,9 +255,10 @@ public class ResponseUtil implements Serializable {
 
     /**
      * Logs an exception that was answered with a client error (4xx), and tells the caller whether it
-     * did. A server error, or a 400 whose cause is an unexpected state
-     * ({@link #UNEXPECTED_STATE_EXCEPTIONS}), is not logged here: it is a real failure and the caller
-     * logs it with its stack trace at the level it always used.
+     * did. A server error, a 400 whose cause is an unexpected state
+     * ({@link #UNEXPECTED_STATE_EXCEPTIONS}), and a server failure that answers 400
+     * ({@link #SERVER_FAILURE_EXCEPTIONS}) are not logged here: they are real failures and the
+     * caller logs them with their stack trace at the level it always used.
      * <ul>
      *     <li>An expected client error (not authenticated, no permission, duplicate, not found,
      *     content that does not validate, or a JAX-RS exception that carries its own 4xx status) is
@@ -266,7 +277,8 @@ public class ResponseUtil implements Serializable {
      */
     public static boolean logClientError(final Class<?> logClass, final String message,
             final Throwable e, final Response response) {
-        if (response.getStatusInfo().getFamily() != Response.Status.Family.CLIENT_ERROR) {
+        if (response.getStatusInfo().getFamily() != Response.Status.Family.CLIENT_ERROR
+                || causedBy(e, SERVER_FAILURE_EXCEPTIONS)) {
             return false;
         }
         if (isExpectedClientError(e)) {

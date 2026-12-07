@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dotcms.rest.exception.InternalServerException;
+import com.dotcms.rest.exception.ServiceUnavailableException;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
@@ -164,6 +166,39 @@ class ResponseUtilLoggingTest {
     void mapExceptionResponse_whenWrappedUnexpectedState_keepsErrorWithStackTrace() {
         final Throwable exception = new DotRuntimeException("save failed",
                 new DotStateException("unexpected state"));
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        assertErrorWithStackTrace(captured, exception);
+    }
+
+    /**
+     * Given an {@link InternalServerException}, which means a server failure although it answers
+     * 400,
+     * When a resource maps it,
+     * Then the log keeps the ERROR line with the caller's message and the stack trace.
+     */
+    @Test
+    void mapExceptionResponse_whenInternalServerException_keepsErrorWithStackTrace() {
+        final Throwable exception = new InternalServerException(
+                new IllegalArgumentException("bad rule data"), "Could not create the rule");
+
+        final Captured captured = capture(exception);
+
+        assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), captured.response.getStatus());
+        assertErrorWithStackTrace(captured, exception);
+    }
+
+    /**
+     * Given a {@link ServiceUnavailableException} built with a cause, which answers 400,
+     * When a resource maps it,
+     * Then the log keeps the ERROR line with the caller's message and the stack trace.
+     */
+    @Test
+    void mapExceptionResponse_whenServiceUnavailableWithCause_keepsErrorWithStackTrace() {
+        final Throwable exception = new ServiceUnavailableException(
+                new IllegalArgumentException("backend refused"), "Could not reach the service");
 
         final Captured captured = capture(exception);
 
