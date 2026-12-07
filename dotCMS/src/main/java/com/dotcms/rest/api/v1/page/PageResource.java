@@ -802,9 +802,7 @@ public class PageResource {
 
             return Response.ok(new ResponseEntityView<>(renderedPage)).build();
         } catch (final DoesNotExistException e) {
-            final String errorMsg = String.format("DoesNotExistException on PageResource.saveLayout. Parameters: [ %s ], [ %s ], [ %s ]: ",
-                    request, pageId, form);
-            Logger.error(this, errorMsg, e);
+            Logger.warnAndDebug(this.getClass(), "Page with Identifier '" + pageId + "' was not found when saving its layout", e);
             return ExceptionMapperUtil.createResponse("", "Unable to find page with Identifier: " + pageId, Response.Status.NOT_FOUND);
         } catch (final BadRequestException | DotDataException e) {
             final String errorMsg = String.format("%s on PageResource.saveLayout. Parameters: [ %s ], [ %s ], [ %s ]: ",
@@ -869,12 +867,11 @@ public class PageResource {
         } catch (DotSecurityException e) {
             final String errorMsg = String.format("DotSecurityException on PageResource.saveLayout, parameters:  %s, %s: ",
                     request, form);
-            Logger.error(this, errorMsg, e);
+            Logger.warnAndDebug(this.getClass(), errorMsg, e);
             throw new ForbiddenException(e);
         } catch (BadRequestException e) {
-            final String errorMsg = String.format("%s on PageResource.saveLayout, parameters:  %s, %s: ",
-                    e.getClass().getCanonicalName(), request, form);
-            Logger.error(this, errorMsg, e);
+            Logger.debug(this, e, () -> String.format("%s on PageResource.saveLayout, parameters:  %s, %s: ",
+                    e.getClass().getCanonicalName(), request, form));
             res = ExceptionMapperUtil.createResponse(e, Response.Status.BAD_REQUEST);
         }
 

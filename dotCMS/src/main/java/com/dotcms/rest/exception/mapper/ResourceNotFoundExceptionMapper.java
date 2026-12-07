@@ -16,7 +16,7 @@ public class ResourceNotFoundExceptionMapper implements ExceptionMapper<Resource
     @Override
     public Response toResponse(final ResourceNotFoundException exception) {
         
-        Logger.warn(this.getClass(), exception.getMessage(), exception);
+        Logger.debug(this.getClass(), exception.getMessage(), exception);
 
         return
                 ExceptionMapperUtil.createResponse(ExceptionMapperUtil.getJsonErrorAsString(exception.getMessage()), exception.getMessage(), Response.Status.NOT_FOUND);
