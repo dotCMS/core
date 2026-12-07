@@ -13,6 +13,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.web.UserWebAPI;
 import com.dotmarketing.business.web.UserWebAPIImpl;
 import com.dotmarketing.business.web.WebAPILocator;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.filters.CMSUrlUtil;
 import com.dotmarketing.filters.Constants;
@@ -186,7 +187,12 @@ public class VelocityServlet extends HttpServlet {
             }
             response.getOutputStream().write(pageHtml.getBytes());
         } catch (ResourceNotFoundException rnfe) {
-            Logger.debug(this, rnfe, () -> "Page not found for URI '" + uri + "': " + rnfe.getMessage());
+            if (rnfe.getCause() instanceof DotDataException) {
+                // VariantWebAPIImpl wraps a failed lookup as not found; keep its stack
+                Logger.warn(this, "Page lookup failed for URI '" + uri + "': " + rnfe.getMessage(), rnfe);
+            } else {
+                Logger.debug(this, rnfe, () -> "Page not found for URI '" + uri + "': " + rnfe.getMessage());
+            }
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
         } catch (DotSecurityException dse) {
             Logger.debug(this, dse, () -> "Access denied to URI '" + uri + "': " + dse.getMessage());

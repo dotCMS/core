@@ -802,7 +802,12 @@ public class PageResource {
 
             return Response.ok(new ResponseEntityView<>(renderedPage)).build();
         } catch (final DoesNotExistException e) {
-            Logger.warnAndDebug(this.getClass(), "Page with Identifier '" + pageId + "' was not found when saving its layout", e);
+            if (e.getCause() != null) {
+                // getPage wraps a failed lookup or variant checkout/checkin as not found; keep its stack
+                Logger.warn(this.getClass(), "Page with Identifier '" + pageId + "' could not be loaded when saving its layout", e);
+            } else {
+                Logger.warnAndDebug(this.getClass(), "Page with Identifier '" + pageId + "' was not found when saving its layout", e);
+            }
             return ExceptionMapperUtil.createResponse("", "Unable to find page with Identifier: " + pageId, Response.Status.NOT_FOUND);
         } catch (final BadRequestException | DotDataException e) {
             final String errorMsg = String.format("%s on PageResource.saveLayout. Parameters: [ %s ], [ %s ], [ %s ]: ",
