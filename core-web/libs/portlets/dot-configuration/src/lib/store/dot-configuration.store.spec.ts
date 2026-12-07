@@ -14,7 +14,12 @@ import {
     DotNavLogoService,
     DotUiColorsService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCompanyAuthType, DotMessageSeverity } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCompanyAuthType,
+    DotCurrentUser,
+    DotMessageSeverity
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -33,6 +38,7 @@ describe('DotConfigurationStore', () => {
     let httpErrorManager: Mocked<DotHttpErrorManagerService>;
 
     const configuration = createFakeCompanyConfiguration();
+    const loggedUser = signal<DotCurrentUser | null>(null);
 
     const createService = createServiceFactory({
         service: DotConfigurationStore,
@@ -58,6 +64,7 @@ describe('DotConfigurationStore', () => {
                 })
             },
             mockProvider(GlobalStore, {
+                loggedUser: loggedUser,
                 systemTimezones: signal([{ id: 'UTC', label: 'UTC', offset: 0 }]),
                 systemTimezone: signal({ id: 'UTC', label: 'UTC', offset: 0 }),
                 loadSystemConfig: vi.fn()
@@ -66,6 +73,7 @@ describe('DotConfigurationStore', () => {
     });
 
     beforeEach(() => {
+        loggedUser.set(null);
         spectator = createService();
         store = spectator.service;
         service = spectator.inject(
@@ -106,6 +114,55 @@ describe('DotConfigurationStore', () => {
 
             expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
             expect(store.status()).toBe(ComponentStatus.ERROR);
+            expect(store.accessDenied()).toBe(false);
+        });
+
+        it.each([401, 403])(
+            'shows the page as off limits, without ending the session, when the server answers %i',
+            (status) => {
+                service.getConfiguration.mockReturnValueOnce(
+                    throwError(() => new HttpErrorResponse({ status }))
+                );
+
+                store.load();
+
+                expect(httpErrorManager.handle).not.toHaveBeenCalled();
+                expect(store.status()).toBe(ComponentStatus.ERROR);
+                expect(store.accessDenied()).toBe(true);
+            }
+        );
+
+        it('shows the page as off limits without asking the server when the user is not an admin', () => {
+            loggedUser.set({ admin: false } as DotCurrentUser);
+            service.getConfiguration.mockClear();
+
+            store.load();
+
+            expect(service.getConfiguration).not.toHaveBeenCalled();
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+            expect(store.accessDenied()).toBe(true);
+        });
+
+        it('loads the configuration when the user is an admin', () => {
+            loggedUser.set({ admin: true } as DotCurrentUser);
+            service.getConfiguration.mockClear();
+
+            store.load();
+
+            expect(service.getConfiguration).toHaveBeenCalled();
+            expect(store.accessDenied()).toBe(false);
+        });
+
+        it('clears the access denial when a later load succeeds', () => {
+            service.getConfiguration.mockReturnValueOnce(
+                throwError(() => new HttpErrorResponse({ status: 403 }))
+            );
+            store.load();
+
+            store.load();
+
+            expect(store.accessDenied()).toBe(false);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
         });
     });
 
