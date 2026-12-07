@@ -9,20 +9,26 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import { DOT_KEEP_SESSION_ON_UNAUTHORIZED } from '@dotcms/data-access';
-import { LoginService } from '@dotcms/dotcms-js';
+import { LoginService, LOGOUT_URL } from '@dotcms/dotcms-js';
+import { WINDOW } from '@dotcms/utils';
 
 import { serverErrorInterceptor } from './server-error.interceptor';
 
 describe('serverErrorInterceptor', () => {
     let http: HttpClient;
     let httpMock: HttpTestingController;
+    let location: { href: string };
 
     beforeEach(() => {
+        // jsdom cannot navigate, so the redirect is read from a stand-in window.
+        location = { href: '' };
+
         TestBed.configureTestingModule({
             providers: [
                 provideHttpClient(withInterceptors([serverErrorInterceptor])),
                 provideHttpClientTesting(),
-                { provide: LoginService, useValue: { auth: { user: { userId: 'dotcms.org.1' } } } }
+                { provide: LoginService, useValue: { auth: { user: { userId: 'dotcms.org.1' } } } },
+                { provide: WINDOW, useValue: { location } }
             ]
         });
         http = TestBed.inject(HttpClient);
@@ -42,6 +48,7 @@ describe('serverErrorInterceptor', () => {
             .expectOne('/api/v1/anything')
             .flush(null, { status: 401, statusText: 'Unauthorized' });
 
+        expect(location.href).toContain(LOGOUT_URL);
         expect(error).not.toHaveBeenCalled();
         expect(complete).toHaveBeenCalled();
     });
@@ -57,6 +64,7 @@ describe('serverErrorInterceptor', () => {
             .flush(null, { status: 401, statusText: 'Unauthorized' });
 
         expect(received?.status).toBe(401);
+        expect(location.href).toBe('');
     });
 
     it('passes any other error through', () => {

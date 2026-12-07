@@ -153,6 +153,18 @@ describe('DotConfigurationStore', () => {
             expect(store.accessDenied()).toBe(false);
         });
 
+        it('treats a 401 for a known admin as an expired session, not as a denial', () => {
+            loggedUser.set({ admin: true } as DotCurrentUser);
+            const error = new HttpErrorResponse({ status: 401 });
+            service.getConfiguration.mockReturnValueOnce(throwError(() => error));
+
+            store.load();
+
+            expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+            expect(store.accessDenied()).toBe(false);
+        });
+
         it('clears the access denial when a later load succeeds', () => {
             service.getConfiguration.mockReturnValueOnce(
                 throwError(() => new HttpErrorResponse({ status: 403 }))

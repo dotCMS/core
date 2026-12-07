@@ -268,10 +268,14 @@ export const DotConfigurationStore = signalStore(
                         catchError((error: HttpErrorResponse) => {
                             // The configuration endpoints answer 401 to a signed-in user without
                             // the CMS Administrator role or the Configuration portlet; the request
-                            // asks the admin UI not to sign them out, so it arrives here.
+                            // asks the admin UI not to sign them out, so it arrives here. A known
+                            // admin cannot lack access, so their 401 is an expired session and
+                            // goes to the global handler, which sends them to the login page.
+                            const knownAdmin = globalStore.loggedUser()?.admin === true;
                             const accessDenied =
-                                error.status === HttpStatusCode.Unauthorized ||
-                                error.status === HttpStatusCode.Forbidden;
+                                !knownAdmin &&
+                                (error.status === HttpStatusCode.Unauthorized ||
+                                    error.status === HttpStatusCode.Forbidden);
 
                             if (!accessDenied) {
                                 httpErrorManager.handle(error);
