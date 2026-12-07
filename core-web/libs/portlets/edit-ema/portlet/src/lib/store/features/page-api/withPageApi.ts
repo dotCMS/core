@@ -26,7 +26,13 @@ import {
     PageContainer,
     SaveStylePropertiesPayload
 } from '../../../shared/models';
-import { compareUrlPaths, getIframeAccessMode, isForwardOrPage } from '../../../utils';
+import {
+    compareUrlPaths,
+    getIframeAccessMode,
+    isForwardOrPage,
+    LEGACY_LANGUAGE_PARAM,
+    normalizeLegacyLanguageParam
+} from '../../../utils';
 import { PageType, UVEState } from '../../models';
 import { PageAssetSource, PageSnapshot } from '../page/withPage';
 
@@ -179,6 +185,50 @@ export function withPageApi(deps: WithPageApiDeps) {
                  */
                 pageLoad: rxMethod<Partial<DotPageAssetParams>>(
                     pipe(
+                        // Every `pageLoad` passes through here, so the legacy language parameter
+                        // never reaches the stored params, the editor URL or later merges through
+                        // it (#38902). Only a load that carries it reads the system languages, to
+                        // keep an id that is not a language from becoming a `language_id` the
+                        // server rejects.
+                        switchMap((requested) => {
+                            if (!(LEGACY_LANGUAGE_PARAM in requested)) {
+                                return of(requested);
+                            }
+
+                            // The editor reads the params as soon as it opens, so a first load
+                            // holds them, without the legacy key, while the languages are read.
+                            // They take the id it asks for, which is the usual outcome, so the
+                            // editor URL changes once and not twice. When the id turns out not to
+                            // be a language, the guess is cleared below, so it never reaches the
+                            // Page API.
+                            const isFirstLoad = !store.pageParams();
+
+                            if (isFirstLoad) {
+                                const askedId = Number(requested[LEGACY_LANGUAGE_PARAM]);
+
+                                patchState(store, {
+                                    pageParams: normalizeLegacyLanguageParam(
+                                        requested,
+                                        Number.isInteger(askedId) ? [askedId] : []
+                                    ) as DotPageAssetParams
+                                });
+                            }
+
+                            return dotLanguagesService.get().pipe(
+                                map((languages) => languages.map(({ id }) => id)),
+                                catchError(() => of<number[]>([])),
+                                map((languageIds) => {
+                                    const params = normalizeLegacyLanguageParam(
+                                        requested,
+                                        languageIds
+                                    );
+
+                                    return isFirstLoad && !('language_id' in params)
+                                        ? { ...params, language_id: undefined }
+                                        : params;
+                                })
+                            );
+                        }),
                         map((params) => {
                             const current = store.pageParams();
 

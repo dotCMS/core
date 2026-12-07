@@ -88,6 +88,11 @@ describe('withPageApi', () => {
         })
     );
 
+    /** The system languages: 1 and 2. */
+    const getLanguagesSpy = vi.fn((_contentInode?: string) =>
+        of([{ id: 1 }, { id: 2 }] as DotLanguage[])
+    );
+
     const createService = createServiceFactory({
         service: buildTestStore(),
         providers: [
@@ -100,6 +105,7 @@ describe('withPageApi', () => {
                 getById: vi.fn().mockReturnValue(of(null))
             }),
             mockProvider(DotLanguagesService, {
+                get: getLanguagesSpy,
                 getLanguagesUsedPage: vi.fn().mockReturnValue(of([]))
             }),
             mockProvider(DotPageLayoutService, {
@@ -196,6 +202,180 @@ describe('withPageApi', () => {
             const asked = askedFor();
             expect(asked['language_id']).toBe('1');
             expect(asked['mode']).toBe(UVE_MODE.EDIT);
+        });
+    });
+
+    /**
+     * Sites built before `language_id` switch language with `?com.dotmarketing.htmlpage.language=`
+     * links. The server reads that parameter before `language_id`, so while it sits in the editor's
+     * params every load renders its language, whatever language the editor asks for (#38902).
+     */
+    describe('pageLoad – the legacy language parameter', () => {
+        const LEGACY_LANGUAGE = 'com.dotmarketing.htmlpage.language';
+
+        const askedFor = () => getSpy.mock.calls.at(-1)?.[0] as DotPageApiParams;
+
+        const fromNothing = () =>
+            patchState(store as unknown as WritableStateSource<UVEState>, { pageParams: null });
+
+        it('should switch to the language of a site link that carries it', () => {
+            store.pageLoad({ url: 'another-page', [LEGACY_LANGUAGE]: '2' });
+            spectator.flushEffects();
+
+            const asked = askedFor();
+            expect(asked['language_id']).toBe('2');
+            expect(asked[LEGACY_LANGUAGE]).toBeUndefined();
+        });
+
+        it('should take precedence over language_id on a first load from the editor URL', () => {
+            fromNothing();
+
+            store.pageLoad({ ...pageParamsBase, language_id: '1', [LEGACY_LANGUAGE]: '2' });
+            spectator.flushEffects();
+
+            const asked = askedFor();
+            expect(asked['language_id']).toBe('2');
+            expect(asked[LEGACY_LANGUAGE]).toBeUndefined();
+            expect(store.pageParams()?.[LEGACY_LANGUAGE]).toBeUndefined();
+        });
+
+        it('should not bring it back when the page is reloaded in another language', () => {
+            fromNothing();
+            store.pageLoad({ ...pageParamsBase, language_id: '1', [LEGACY_LANGUAGE]: '2' });
+            spectator.flushEffects();
+
+            // What declining "Create New Language Version?" does.
+            store.pageLoad({ language_id: '1' });
+            spectator.flushEffects();
+
+            const asked = askedFor();
+            expect(asked['language_id']).toBe('1');
+            expect(asked[LEGACY_LANGUAGE]).toBeUndefined();
+        });
+
+        it('should drop an empty one and keep the current language', () => {
+            store.pageLoad({ [LEGACY_LANGUAGE]: '' });
+            spectator.flushEffects();
+
+            const asked = askedFor();
+            expect(asked['language_id']).toBe('1');
+            expect(LEGACY_LANGUAGE in asked).toBe(false);
+        });
+
+        it.each(['abc', '0', '-1', '2.5'])(
+            'should drop an invalid one (%s) and keep the current language',
+            (value) => {
+                store.pageLoad({ [LEGACY_LANGUAGE]: value });
+                spectator.flushEffects();
+
+                const asked = askedFor();
+                expect(asked['language_id']).toBe('1');
+                expect(LEGACY_LANGUAGE in asked).toBe(false);
+            }
+        );
+
+        /**
+         * The server ignores a legacy id that is not a language and renders the current one, but
+         * answers an unknown `language_id` with an error, so such an id must not become one.
+         */
+        it('should drop one that is not a language and keep the current language', () => {
+            store.pageLoad({ [LEGACY_LANGUAGE]: '99' });
+            spectator.flushEffects();
+
+            const asked = askedFor();
+            expect(asked['language_id']).toBe('1');
+            expect(LEGACY_LANGUAGE in asked).toBe(false);
+        });
+
+        it('should drop it and still load the page when the languages cannot be read', () => {
+            getLanguagesSpy.mockReturnValueOnce(throwError(() => new Error('languages down')));
+
+            store.pageLoad({ [LEGACY_LANGUAGE]: '2' });
+            spectator.flushEffects();
+
+            const asked = askedFor();
+            expect(asked['language_id']).toBe('1');
+            expect(LEGACY_LANGUAGE in asked).toBe(false);
+        });
+
+        /**
+         * The editor's toolbar reads the page params as soon as the editor opens. Reading the
+         * languages must not leave a first load without them.
+         */
+        it('should hold the params, with the language it asks for, while the languages are read on a first load', () => {
+            const languages$ = new Subject<DotLanguage[]>();
+            getLanguagesSpy.mockReturnValueOnce(languages$);
+            fromNothing();
+
+            store.pageLoad({ ...pageParamsBase, language_id: '1', [LEGACY_LANGUAGE]: '2' });
+            spectator.flushEffects();
+
+            // The language the load will most likely end on, so the editor URL does not change
+            // twice when the languages answer.
+            expect(store.pageParams()).toEqual(expect.objectContaining({ language_id: '2' }));
+            expect(store.pageParams()?.[LEGACY_LANGUAGE]).toBeUndefined();
+
+            languages$.next([{ id: 1 }, { id: 2 }] as DotLanguage[]);
+            spectator.flushEffects();
+
+            expect(askedFor()['language_id']).toBe('2');
+        });
+
+        /**
+         * A first load holds the id it asks for while the languages are read. When that id turns
+         * out not to be a language, the guess must go too, or the Page API is asked for it.
+         */
+        it('should not keep the id it asked for on a first load when it is not a language', () => {
+            fromNothing();
+
+            store.pageLoad({ url: 'test-url', mode: UVE_MODE.EDIT, [LEGACY_LANGUAGE]: '99' });
+            spectator.flushEffects();
+
+            const asked = askedFor();
+            expect(asked['language_id']).toBeUndefined();
+            expect(LEGACY_LANGUAGE in asked).toBe(false);
+            expect(store.pageParams()?.language_id).toBeUndefined();
+        });
+
+        it('should not keep the id it asked for on a first load when the languages cannot be read', () => {
+            getLanguagesSpy.mockReturnValueOnce(throwError(() => new Error('languages down')));
+            fromNothing();
+
+            store.pageLoad({ url: 'test-url', mode: UVE_MODE.EDIT, [LEGACY_LANGUAGE]: '2' });
+            spectator.flushEffects();
+
+            expect(askedFor()['language_id']).toBeUndefined();
+        });
+
+        it('should let a later load win while the languages are still being read', () => {
+            const languages$ = new Subject<DotLanguage[]>();
+            getLanguagesSpy.mockReturnValueOnce(languages$);
+
+            store.pageLoad({ [LEGACY_LANGUAGE]: '2' });
+            store.pageLoad({ url: 'another-page' });
+            spectator.flushEffects();
+            languages$.next([{ id: 1 }, { id: 2 }] as DotLanguage[]);
+            spectator.flushEffects();
+
+            expect(getSpy).toHaveBeenCalledTimes(1);
+            expect(askedFor()['url']).toBe('another-page');
+            expect(askedFor()['language_id']).toBe('1');
+        });
+
+        it('should take precedence over language_id on a page already loaded', () => {
+            store.pageLoad({ url: 'another-page', language_id: '1', [LEGACY_LANGUAGE]: '2' });
+            spectator.flushEffects();
+
+            const asked = askedFor();
+            expect(asked['language_id']).toBe('2');
+            expect(asked[LEGACY_LANGUAGE]).toBeUndefined();
+        });
+
+        it('should not read the languages when a load does not carry it', () => {
+            store.pageLoad({ language_id: '2' });
+            spectator.flushEffects();
+
+            expect(getLanguagesSpy).not.toHaveBeenCalled();
         });
     });
 
