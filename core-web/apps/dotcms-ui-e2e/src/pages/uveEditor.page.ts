@@ -234,6 +234,45 @@ export class UveEditorPage {
         // PrimeNG's menu items take the raw i18n key as their accessible name, so match the text.
         await this.page.getByRole('menu').getByText(name, { exact: true }).click();
     }
+
+    /**
+     * Sorts the palette's content types, through the palette's sort and view menu.
+     *
+     * @param option - The sort to pick, as the menu shows it
+     */
+    async setPaletteSort(option: 'Most Popular' | 'A to Z' | 'Z to A') {
+        await this.page.getByTestId('palette').getByTestId('sort-menu-button').click();
+        await this.page.getByRole('menu').getByText(option, { exact: true }).click();
+    }
+
+    /**
+     * The names of the content types the palette shows now, in order.
+     *
+     * @returns The names on the current page of the palette
+     */
+    async paletteContentTypeNames(): Promise<string[]> {
+        const names = await this.page
+            .getByTestId('palette')
+            .getByTestId('content-type-name')
+            .allInnerTexts();
+
+        return names.map((name) => name.trim());
+    }
+
+    /**
+     * Opens a content type's context menu in the palette (right click), where it is added to or
+     * removed from favorites.
+     *
+     * @param contentTypeName - The name the palette shows for the content type
+     */
+    async openPaletteContentTypeMenu(contentTypeName: string) {
+        await this.page
+            .getByTestId('palette')
+            .getByTestId('content-type-name')
+            .filter({ hasText: contentTypeName })
+            .first()
+            .click({ button: 'right' });
+    }
 }
 
 /**
