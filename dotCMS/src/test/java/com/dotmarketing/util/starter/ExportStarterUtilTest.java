@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -15,24 +19,44 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.business.UserAPI;
+import com.dotmarketing.exception.DotRuntimeException;
+import com.dotmarketing.util.ConfigUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.stream.Stream;
 import javax.crypto.spec.SecretKeySpec;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.MockedStatic;
 
 /**
- * Covers how {@link ExportStarterUtil} writes the company into the starter files.
+ * Covers how {@link ExportStarterUtil} writes the company into the starter files, and how it stops a download
+ * whose output has closed.
  */
 class ExportStarterUtilTest {
 
@@ -129,6 +153,132 @@ class ExportStarterUtilTest {
 
         assertNull(DotObjectMapperProvider.getInstance().getDefaultObjectMapper().findMixInClassFor(Company.class));
         assertNull(ContentletJsonHelper.INSTANCE.get().objectMapper().findMixInClassFor(Company.class));
+    }
+
+    /**
+     * Method to test: {@link ExportStarterUtil#streamCompressedAssets(OutputStream, boolean, long)}.
+     * Given scenario: three asset files, and a download whose client has gone away, so every write to the output
+     * fails.
+     * Expected result: the export stops at the first failed write and throws, and
+     * the failure is logged as one ERROR rather than once for every remaining file.
+     */
+    @Test
+    void streamCompressedAssets_outputClosed_stopsAndLogsOnce(@TempDir final Path assetRoot) throws Exception {
+        final Path folder = Files.createDirectories(assetRoot.resolve("0").resolve("0"));
+        for (final String name : List.of("one.txt", "two.txt", "three.txt")) {
+            Files.writeString(folder.resolve(name), "content of " + name);
+        }
+        final OutputStream closedOutput = new OutputStream() {
+            @Override
+            public void write(final int b) throws IOException {
+                throw new IOException("Broken pipe");
+            }
+
+            @Override
+            public void write(final byte[] b, final int off, final int len) throws IOException {
+                write(0);
+            }
+        };
+
+        final List<LogEvent> events;
+        try (MockedStatic<ConfigUtils> configUtils = mockStatic(ConfigUtils.class, CALLS_REAL_METHODS)) {
+            configUtils.when(ConfigUtils::getAssetPath).thenReturn(assetRoot.toString());
+            events = captureLog(() -> assertThrows(DotRuntimeException.class,
+                    () -> new ExportStarterUtil().streamCompressedAssets(closedOutput, true, -1)));
+        }
+
+        final List<LogEvent> errors = events.stream()
+                .filter(event -> event.getLevel().isMoreSpecificThan(Level.ERROR))
+                .collect(Collectors.toList());
+        assertEquals(1, errors.size(), () -> "errors: " + errors.stream()
+                .map(event -> event.getMessage().getFormattedMessage()).collect(Collectors.toList()));
+        final long filesAttempted = events.stream()
+                .filter(event -> event.getMessage().getFormattedMessage().startsWith("-> File path:"))
+                .count();
+        assertEquals(1, filesAttempted, "the export stops after the first failed write");
+    }
+
+    /**
+     * Method to test: {@link ExportStarterUtil#streamCompressedAssets(OutputStream, boolean, long)}.
+     * Given scenario: three asset files, one of which cannot be opened for reading.
+     * Expected result: the export finishes with the two readable files, and the unreadable one is logged once, as an
+     * ERROR that names it and carries the stack trace.
+     */
+    @Test
+    void streamCompressedAssets_unreadableFile_isLoggedOnceAndSkipped(@TempDir final Path assetRoot)
+            throws Exception {
+        final Path folder = Files.createDirectories(assetRoot.resolve("0").resolve("0"));
+        for (final String name : List.of("one.txt", "two.txt", "three.txt")) {
+            Files.writeString(folder.resolve(name), "content of " + name);
+        }
+        final Path unreadable = folder.resolve("two.txt");
+        unreadable.toFile().setReadable(false);
+        assumeFalse(Files.isReadable(unreadable), "the file system lets this process read any file");
+
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        final List<LogEvent> events;
+        try (MockedStatic<ConfigUtils> configUtils = mockStatic(ConfigUtils.class, CALLS_REAL_METHODS)) {
+            configUtils.when(ConfigUtils::getAssetPath).thenReturn(assetRoot.toString());
+            events = captureLog(() -> new ExportStarterUtil().streamCompressedAssets(output, true, -1));
+        } finally {
+            unreadable.toFile().setReadable(true);
+        }
+
+        final List<LogEvent> errors = events.stream()
+                .filter(event -> event.getLevel().isMoreSpecificThan(Level.ERROR))
+                .collect(Collectors.toList());
+        assertEquals(1, errors.size(), () -> "errors: " + errors.stream()
+                .map(event -> event.getMessage().getFormattedMessage()).collect(Collectors.toList()));
+        assertTrue(errors.get(0).getMessage().getFormattedMessage().contains("two.txt"));
+        assertNotNull(errors.get(0).getThrown(), "the ERROR carries the stack trace");
+        assertEquals(List.of("assets/0/0/one.txt", "assets/0/0/three.txt"), zipEntryNames(output.toByteArray()));
+    }
+
+    /**
+     * Lists the entry names of a ZIP file, sorted.
+     *
+     * @param zip the ZIP file's bytes
+     * @return the sorted entry names
+     */
+    private static List<String> zipEntryNames(final byte[] zip) throws IOException {
+        final List<String> names = new ArrayList<>();
+        try (ZipInputStream input = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (ZipEntry entry = input.getNextEntry(); entry != null; entry = input.getNextEntry()) {
+                names.add(entry.getName());
+            }
+        }
+        names.sort(null);
+        return names;
+    }
+
+    /**
+     * Runs the call and returns what it logged through the {@link ExportStarterUtil} logger.
+     *
+     * @param call the code to run
+     * @return the log events, at every level
+     */
+    private static List<LogEvent> captureLog(final Runnable call) {
+        final Logger logger = (Logger) LogManager.getLogger(ExportStarterUtil.class);
+        final Level previousLevel = logger.getLevel();
+        final List<LogEvent> events = new ArrayList<>();
+        final AbstractAppender appender = new AbstractAppender("ExportStarterUtilTest-appender", null, null, true,
+                Property.EMPTY_ARRAY) {
+            @Override
+            public synchronized void append(final LogEvent event) {
+                events.add(event.toImmutable());
+            }
+        };
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.DEBUG);
+        try {
+            call.run();
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(previousLevel);
+            appender.stop();
+        }
+        return events;
     }
 
     /**

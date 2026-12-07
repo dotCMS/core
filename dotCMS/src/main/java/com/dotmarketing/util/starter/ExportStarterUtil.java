@@ -69,6 +69,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serializable;
+import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -257,7 +258,7 @@ public class ExportStarterUtil {
             Logger.error(this, e.getMessage(), e);
             Thread.currentThread().interrupt();
         } catch (final Exception e) {
-            Logger.error(this, e.getMessage(), e);
+            // Logged once, by streamCompressedData
             throw new DotRuntimeException(e);
         }
     }
@@ -294,24 +295,33 @@ public class ExportStarterUtil {
     }
 
     /**
-     * Adds the specified list of file entries to the resulting Starter ZIP file.
+     * Adds the specified list of file entries to the resulting Starter ZIP file. Nothing is logged here: the caller
+     * that handles the exception logs it.
      *
      * @param fileEntries The list of {@link FileEntry} objects containing the information of the files being added
      *                    to the ZIP.
      * @param zip         The {@link ZipOutputStream} that will take the entry.
+     *
+     * @throws DotRuntimeException  A file could not be opened for reading.
+     * @throws UncheckedIOException A file could not be written into the ZIP, for instance because the client of the
+     *                              download has gone away. No later write can succeed, so the export must stop.
      */
     private void addFilesToZip(final List<FileEntry> fileEntries, final ZipOutputStream zip) {
-        fileEntries.stream().forEach(entry -> {
-
+        for (final FileEntry entry : fileEntries) {
+            final InputStream input;
             try {
-                ZipUtil.addZipEntry(zip, entry.fileName(), entry.getInputStream(), true);
+                input = entry.getInputStream();
             } catch (final IOException e) {
-                Logger.error(this, String.format("An error occurred when streaming file '%s' into starter file: " +
-                                                         "%s", entry.fileName(), e.getMessage()), e);
-                throw new DotRuntimeException(e);
+                throw new DotRuntimeException(String.format("Could not read file '%s' for the starter file: %s",
+                        entry.fileName(), e.getMessage()), e);
             }
-
-        });
+            try (input) {
+                ZipUtil.addZipEntry(zip, entry.fileName(), input, true);
+            } catch (final IOException e) {
+                throw new UncheckedIOException(String.format("An error occurred when streaming file '%s' into " +
+                        "starter file: %s", entry.fileName(), e.getMessage()), e);
+            }
+        }
     }
 
     /**
@@ -547,9 +557,19 @@ public class ExportStarterUtil {
         addFolderToZip(zip, fileFilter, source);
     }
 
+    /**
+     * Adds every file under the given asset folder to the Starter ZIP file. A file that cannot be read is logged and
+     * skipped. A failure to write into the ZIP stops the export, since the output can take nothing more.
+     *
+     * @param zip        The {@link ZipOutputStream} which receives the files.
+     * @param fileFilter The {@link FileFilter} that selects the asset files.
+     * @param source     The asset folder.
+     *
+     * @throws UncheckedIOException A file could not be written into the ZIP.
+     */
     private void addFolderToZip(final ZipOutputStream zip, final FileFilter fileFilter, final File source){
         if(!source.exists() || ! source.isDirectory() || Files.isSymbolicLink(source.toPath())){
-            Logger.warn(this, String.format("-> Not a directory: %s", source));
+            Logger.debug(this, () -> String.format("-> Not a directory: %s", source));
             return;
         }
         FileUtil.listFilesRecursively(source, fileFilter).stream().filter(File::isFile).forEach(file -> {
@@ -571,9 +591,11 @@ public class ExportStarterUtil {
                 final FileEntry entry = new FileEntry(filePath, file);
                 this.addFileToZip(entry, zip);
 
+            } catch (final UncheckedIOException e) {
+                throw e;
             } catch (Exception e) {
                 Logger.error(this, String.format("Error processing file path for %s: %s",
-                        file.getPath(), e.getMessage()));
+                        file.getPath(), e.getMessage()), e);
             }
         });
 
