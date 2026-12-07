@@ -31,6 +31,7 @@ import com.dotmarketing.util.Config;
 import com.liferay.portal.util.WebKeys;
 import com.liferay.portal.model.User;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -205,10 +206,21 @@ public class ContentletDataFetcherTest extends IntegrationTestBase {
         for (final Contentlet item : limitItems) {
             ContentletDataGen.remove(item);
         }
-        for (final Contentlet contentlet : List.of(publishedWithDraft, neverPublished)) {
-            ContentletDataGen.remove(contentlet);
+        // Fields left null by a setup that failed partway are skipped, so the cleanup does not
+        // hide that failure behind a NullPointerException of its own
+        for (final Contentlet contentlet : Arrays.asList(publishedWithDraft, neverPublished)) {
+            if (null != contentlet) {
+                ContentletDataGen.remove(contentlet);
+            }
         }
-        ContentTypeDataGen.remove(draftType);
+        for (final User user : Arrays.asList(backEndUserWithoutGrant, backEndUserWithGrant)) {
+            if (null != user) {
+                UserDataGen.remove(user);
+            }
+        }
+        if (null != draftType) {
+            ContentTypeDataGen.remove(draftType);
+        }
         ContentTypeDataGen.remove(limitType);
         ContentTypeDataGen.remove(contentType);
         APILocator.getHostAPI().archive(site, APILocator.systemUser(), false);
