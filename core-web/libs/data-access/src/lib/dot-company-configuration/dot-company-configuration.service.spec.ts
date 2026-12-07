@@ -10,6 +10,8 @@ import {
 
 import { DotCompanyConfigurationService } from './dot-company-configuration.service';
 
+import { DOT_KEEP_SESSION_ON_UNAUTHORIZED } from '../dot-http-context/dot-http-context.tokens';
+
 const createFakeCompanyConfiguration = (
     overrides: Partial<DotCompanyConfiguration> = {}
 ): DotCompanyConfiguration => ({
@@ -97,6 +99,14 @@ describe('DotCompanyConfigurationService', () => {
                 .flush({ entity: configuration });
 
             expect(result).toEqual(configuration);
+        });
+
+        it('asks the admin UI to keep the session when the server refuses it', () => {
+            spectator.service.getConfiguration().subscribe();
+            const request = spectator.expectOne('/api/v1/configuration/branding', HttpMethod.GET);
+
+            expect(request.request.context.get(DOT_KEEP_SESSION_ON_UNAUTHORIZED)).toBe(true);
+            request.flush({ entity: createFakeCompanyConfiguration() });
         });
 
         it('propagates a server error', () => {

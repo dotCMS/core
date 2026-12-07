@@ -49,6 +49,7 @@ export * from './lib/dot-folder-bulk-delete/dot-folder-bulk-delete.service';
 export * from './lib/dot-format-date/dot-format-date.service';
 export * from './lib/dot-generate-secure-password/dot-generate-secure-password.service';
 export * from './lib/dot-global-message/dot-global-message.service';
+export * from './lib/dot-http-context/dot-http-context.tokens';
 export * from './lib/dot-http-error-manager/dot-http-error-manager.service';
 export * from './lib/dot-iframe/dot-iframe.service';
 export * from './lib/dot-languages/dot-languages.service';
