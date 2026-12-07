@@ -5,6 +5,7 @@ import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.api.v1.authentication.ResponseUtil;
 import com.dotcms.rest.api.v1.drive.export.ContentDriveExportHelper;
 import com.dotcms.rest.api.v1.drive.export.DriveExportRequestForm;
 import com.dotcms.rest.api.v1.drive.export.ExportFile;
@@ -254,6 +255,12 @@ public class ContentDriveResource {
                     .header(EXPORT_FILES_HEADER, file.files())
                     .build();
         } catch (final HttpStatusCodeException e) {
+            // answered here, not by the exception mapper, so this is the one record of it
+            final String message = String.format("Content Drive export failed for user '%s': %s",
+                    user.getUserId(), e.getMessage());
+            if (!ResponseUtil.logClientError(getClass(), message, e, e.getResponse())) {
+                Logger.error(this, message, e);
+            }
             return errorResponse(e.getResponse().getStatus(),
                     e.getResponse().getHeaderString("error-message"));
         } catch (final Exception e) {
