@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.Optional;
 
+import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.contenttype.model.field.ConstantField;
 import com.dotcms.contenttype.model.field.Field;
 import com.dotcms.contenttype.model.field.HiddenField;
@@ -71,7 +72,18 @@ public class FieldLoader implements DotLoader {
 
     @Override
     public InputStream writeObject(final VelocityResourceKey key) throws DotDataException, DotSecurityException {
-            return this.buildVelocity(key.id2, key.id1, key.mode, key.path);      
+        try {
+            return this.buildVelocity(key.id2, key.id1, key.mode, key.path);
+        } catch (final NotFoundInDbException e) {
+            // A page cached while the field existed still parses its resource. For a field that holds the same
+            // value for every content (a constant), a deleted field means there is nothing to run. For a field read
+            // from a given content, a missing field is still an error.
+            if (!key.path.contains("/" + FIELD_CONSTANT + "/")) {
+                throw e;
+            }
+            Logger.warn(this.getClass(), "Field not found, so its constant renders nothing: " + key.path);
+            return new ByteArrayInputStream(new byte[0]);
+        }
     }
     
     public void invalidate(Field field, Optional<Contentlet> con) {

@@ -173,6 +173,8 @@ public class FieldFactoryImpl implements FieldFactory {
   @Override
   public void delete(Field field) throws DotDataException {
       deleteFieldInDb(field);
+      // As when the field is saved, drop the Velocity resource of the field so what it ran stops running.
+      new FieldLoader().invalidate(field);
   }
 
   @Override

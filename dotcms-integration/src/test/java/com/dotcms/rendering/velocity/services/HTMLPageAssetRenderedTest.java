@@ -85,6 +85,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -2002,6 +2003,38 @@ public class HTMLPageAssetRenderedTest {
                 com.dotcms.datagen.TestUserUtils.getAdminUser(), type -> savePreExecute(type, "SecondCode"));
 
         assertTrue("html: " + html, html.contains("SecondCode") && !html.contains("FirstCode"));
+    }
+
+    /**
+     * Deletes the pre-execute field of a widget content type, as a type editor can.
+     *
+     * @param contentType the widget content type
+     */
+    private void deletePreExecute(final ContentType contentType) {
+        try {
+            final Field preExecuteField = APILocator.getContentTypeFieldAPI()
+                    .byContentTypeIdAndVar(contentType.id(), WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR);
+            APILocator.getContentTypeFieldAPI().delete(preExecuteField);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a type editor deletes the pre-execute field of a widget content type after a page holding a widget of that
+     * type was rendered (so the cached page still parses that field's resource)
+     * Should: render the page, with nothing from the deleted pre-execute code, and not fail on the missing field
+     */
+    @Test
+    public void test_WidgetPreExecuteFieldDeletedAfterThePageWasCached() throws Exception {
+
+        final String html = renderPageWithWidgetPreExecute(PageMode.LIVE, "FirstCode", null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), this::deletePreExecute);
+
+        assertTrue("the page renders, html: " + html, html.contains("data-dot-object=\"container\""));
+        assertFalse("the deleted code does not run, html: " + html, html.contains("FirstCode"));
     }
 
     /**
