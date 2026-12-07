@@ -86,7 +86,7 @@ public class ContentletDataFetcher implements DataFetcher<List<Contentlet>> {
                         ((DotGraphQLContext) environment.getContext()).getHttpServletRequest());
                 respectFrontendRoles = mode.respectAnonPerms;
                 if (mode.showLive) {
-                    // Prepended, so a trailing escape in the caller's query cannot reach it
+                    // Prepended, so a trailing backslash in the caller's query cannot reach it
                     query = "+live:true " + query;
                 }
             }
