@@ -106,8 +106,8 @@ public class AppsResource {
             return Response.ok(new ResponseEntityView<>(errors, result._1)).build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(), "Exception on listing all available apps.", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on listing all available apps.", e);
         }
     }
 
@@ -145,10 +145,8 @@ public class AppsResource {
             return helper.getAppSiteView(request, key, paginationContext, user);
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),
-                    String.format("Exception getting app for key: `%s`.",key) , e
-            );
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("Exception getting app for key: `%s`.",key), e);
         }
     }
 
@@ -196,8 +194,8 @@ public class AppsResource {
 
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(), "Exception getting app and secrets with message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception getting app and secrets with message: " + e.getMessage(), e);
         }
     }
 
@@ -245,8 +243,8 @@ public class AppsResource {
             return Response.ok(new ResponseEntityView<>(apps)).build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),"Exception saving/creating app.", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception saving/creating app.", e);
         }
     }
 
@@ -286,10 +284,8 @@ public class AppsResource {
             return Response.ok(new ResponseEntityView<>(OK)).build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),
-                    String.format("Exception creating secret integration with form `%s` ",secretForm), e
-            );
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("Exception creating secret integration with form `%s` ",secretForm), e);
         }
     }
 
@@ -328,10 +324,8 @@ public class AppsResource {
             return Response.ok(new ResponseEntityView(OK)).build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),
-               String.format("Exception saving/updating secret with form `%s` ",secretForm), e
-            );
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("Exception saving/updating secret with form `%s` ",secretForm), e);
         }
     }
 
@@ -368,10 +362,8 @@ public class AppsResource {
             return Response.ok(new ResponseEntityView(OK)).build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),
-               String.format("Exception creating secret with form `%s`",secretForm), e
-            );
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("Exception creating secret with form `%s`",secretForm), e);
         }
     }
 
@@ -412,10 +404,8 @@ public class AppsResource {
             return Response.ok(new ResponseEntityView(OK)).build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),
-              String.format("Exception getting service integration and secrets for `%s`, and `%s` ",key, siteId) , e
-            );
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("Exception getting service integration and secrets for `%s`, and `%s` ",key, siteId), e);
         }
     }
 
@@ -453,8 +443,8 @@ public class AppsResource {
             return Response.ok(new ResponseEntityView(OK)).build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),String.format("Exception creating secret for key %s",serviceKey), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    String.format("Exception creating secret for key %s",serviceKey), e);
         }
     }
 
@@ -491,8 +481,8 @@ public class AppsResource {
                     .build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),"Exception exporting secrets.", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception exporting secrets.", e);
         }
     }
 
@@ -533,8 +523,8 @@ public class AppsResource {
             return Response.ok(new ResponseEntityView(OK)).build(); // 200
         } catch (Exception e) {
             //By doing this mapping here. The resource becomes integration test friendly.
-            Logger.error(this.getClass(),"Exception importing secrets.", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception importing secrets.", e);
         }
     }
 
