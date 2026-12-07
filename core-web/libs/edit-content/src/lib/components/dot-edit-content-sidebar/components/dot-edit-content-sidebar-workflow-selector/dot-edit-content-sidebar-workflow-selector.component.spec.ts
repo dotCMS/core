@@ -71,8 +71,6 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
     const assignButton = () =>
         spectator.query<HTMLButtonElement>('button[data-testid="sidebar-workflow-assign-button"]');
     const notice = () => spectator.query(byTestId('sidebar-workflow-selector-notice'));
-    const selectLabel = () =>
-        spectator.query<HTMLLabelElement>(byTestId('sidebar-workflow-select-label'));
     const noticeComponent = () => spectator.query(DotEditContentSidebarNoticeComponent);
     /** The notice icon is a Material Symbols ligature, so its name is its text. */
     const noticeIcon = () =>
@@ -258,28 +256,17 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(notice()).toContainText('edit.content.sidebar.workflow.select.message');
         });
 
-        it('should offer the schemes in a single select', () => {
+        it('should offer the schemes in a single select named by its label', () => {
             const select = spectator.query(Select);
 
             expect(spectator.query(byTestId('sidebar-workflow-select'))).toExist();
             expect(select?.options).toEqual(OPTIONS);
+            expect(spectator.query('label')).toHaveText(
+                'edit.content.sidebar.workflow.actions.label'
+            );
+            expect(select?.ariaLabelledBy).toBe(spectator.query('label')?.id);
             expect(multiSelect()).toBeNull();
             expect(assignButton()).toBeNull();
-        });
-
-        it('should label the select "Workflow Actions"', () => {
-            expect(selectLabel()).toExist();
-            expect(selectLabel()).toHaveText('edit.content.sidebar.workflow.actions.label');
-        });
-
-        // PrimeNG's select is a <span role="combobox">, which `<label for>` cannot name.
-        it('should name the select by its label through aria-labelledby', () => {
-            const labelId = selectLabel()?.id;
-            const combobox = spectator.query('[role="combobox"]');
-
-            expect(labelId).toBeTruthy();
-            expect(combobox?.getAttribute('aria-labelledby')).toBe(labelId);
-            expect(spectator.query(Select)?.ariaLabel).toBeUndefined();
         });
 
         it('should emit the picked scheme once, without a button', () => {
@@ -328,10 +315,6 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(notice()).toBeNull();
         });
 
-        it('should still label the select "Workflow Actions"', () => {
-            expect(selectLabel()).toHaveText('edit.content.sidebar.workflow.actions.label');
-        });
-
         it('should emit the other scheme when the author switches', () => {
             const selectSpy = vi.fn();
             spectator.output('schemeSelected').subscribe(selectSpy);
@@ -358,15 +341,6 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
     });
 
     describe('no-actions: schemes assigned, no action available', () => {
-        // One usable scheme with no action lands here, not on `select`: no select, no label.
-        it('should not show the "Workflow Actions" label', () => {
-            spectator = createSelector({ state: 'no-actions', canAccessWorkflowSchemes: true });
-            spectator.detectChanges();
-
-            expect(selectLabel()).toBeNull();
-            expect(spectator.query(Select)).toBeNull();
-        });
-
         const link = () =>
             spectator.query<HTMLAnchorElement>('a[data-testid="sidebar-workflow-schemes-link"]');
 

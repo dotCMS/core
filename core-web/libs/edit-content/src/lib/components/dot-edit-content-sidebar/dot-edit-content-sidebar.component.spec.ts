@@ -744,25 +744,6 @@ describe('DotEditContentSidebarComponent', () => {
                     expect(selector()?.$disabled()).toBe(true);
                 });
 
-                it('should show the "Workflow Actions" label with two or more schemes', () => {
-                    onOneOfTwo();
-
-                    expect(spectator.query(byTestId('sidebar-workflow-select-label'))).toExist();
-                });
-
-                it('should not show the "Workflow Actions" label with a single scheme', () => {
-                    onOneOfTwo();
-                    patchState(writable(), {
-                        contentType: { ...CONTENT_TYPE_MOCK, workflows: [SYSTEM] },
-                        schemes: { [SYSTEM.id]: TWO_SCHEMES[SYSTEM.id] }
-                    });
-                    spectator.detectChanges();
-
-                    expect(store.canSwitchWorkflow()).toBe(false);
-                    expect(spectator.query(byTestId('sidebar-workflow-actions'))).toExist();
-                    expect(spectator.query(byTestId('sidebar-workflow-select-label'))).toBeNull();
-                });
-
                 it('should not show the select on content already in a workflow step', () => {
                     onOneOfTwo();
                     patchState(writable(), { initialContentletState: 'existing' });

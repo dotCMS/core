@@ -83,14 +83,11 @@
     @if (state === 'select') {
         <div class="form">
             <div class="field">
-                <!-- PrimeNG's select is a <span role="combobox">, which `<label for>` cannot name,
-                     so the label names it through `aria-labelledby`. Only this state shows the
-                     select, and it is reached only with two or more schemes. -->
-                <label [id]="selectLabelId" data-testId="sidebar-workflow-select-label">
+                <label id="workflow-select-label">
                     {{ 'edit.content.sidebar.workflow.actions.label' | dm }}
                 </label>
                 <p-select
-                    [ariaLabelledBy]="selectLabelId"
+                    ariaLabelledBy="workflow-select-label"
                     class="w-full"
                     appendTo="body"
                     optionLabel="label"

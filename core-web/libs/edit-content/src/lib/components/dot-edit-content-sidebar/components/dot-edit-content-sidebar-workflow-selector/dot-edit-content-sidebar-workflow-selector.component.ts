@@ -14,9 +14,6 @@ import { WorkflowSelectionState } from '../../../../models/dot-edit-content.mode
 import { WORKFLOW_SCHEMES_PORTLET_ID } from '../../../../utils/workflows.utils';
 import { DotEditContentSidebarNoticeComponent } from '../dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 
-/** Numbers each selector, so the ids its label is referenced by stay unique on the page. */
-let nextSelectorId = 0;
-
 /**
  * The workflow area of the sidebar Actions tab when there is no workflow action to show yet
  * (#38648): assign schemes to a content type that has none, pick one of several, or explain
@@ -92,12 +89,6 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
     readonly assignOptionsRequested = output<void>();
 
     readonly #dotMessageService = inject(DotMessageService);
-
-    /**
-     * The id of the scheme select's visible label, which names the select through
-     * `aria-labelledby`. Unique per instance: stacked editor panels can each render a selector.
-     */
-    protected readonly selectLabelId = `dot-edit-content-workflow-select-label-${nextSelectorId++}`;
 
     /** Where the `no-actions` message links to: the Workflows portlet. */
     protected readonly workflowSchemesUrl = `/dotAdmin/#/c/${WORKFLOW_SCHEMES_PORTLET_ID}`;
