@@ -453,14 +453,27 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
             expect(spectator.query(byTestId('field-loading-overlay'))).toBeNull();
         });
 
-        it('should leave the loading state, with the new editor, when the flag request fails', () => {
+        // #38884 AC7: the author is never blocked, and is told which editor they got.
+        it('should leave the loading state, with the new editor and a message, when the flag request fails', () => {
             render();
+            expect(spectator.query(byTestId('field-load-error'))).toBeNull();
 
             flag$.error(new Error('boom'));
             spectator.detectChanges();
 
             expect(spectator.query('dot-block-editor')).toBeTruthy();
             expectFieldLoading(spectator, { ...GLASS, busy: false });
+            expect(spectator.query(byTestId('field-load-error'))).toHaveText(
+                'dot.edit.content.field.loading.block-editor.error'
+            );
+        });
+
+        it('should show no message when the flag answers', () => {
+            render();
+
+            answer(true);
+
+            expect(spectator.query(byTestId('field-load-error'))).toBeNull();
         });
 
         it('should look like today when ready and the form is disabled', () => {

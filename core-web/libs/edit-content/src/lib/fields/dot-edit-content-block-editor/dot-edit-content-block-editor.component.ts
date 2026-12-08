@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
-import { catchError } from 'rxjs/operators';
+import { catchError, map } from 'rxjs/operators';
 
 import { BlockEditorModule } from '@dotcms/block-editor';
 import { DotPropertiesService } from '@dotcms/data-access';
@@ -54,20 +54,32 @@ export class DotEditContentBlockEditorComponent extends BaseWrapperField {
     private readonly dotPropertiesService = inject(DotPropertiesService);
 
     /**
+     * The `FEATURE_FLAG_NEW_BLOCK_EDITOR` request: `undefined` while in flight. A failed request
+     * settles as the new editor, so loading always ends, and is marked `failed`.
+     */
+    readonly #flagAnswer = toSignal(
+        this.dotPropertiesService.getFeatureFlag(FeaturedFlags.FEATURE_FLAG_NEW_BLOCK_EDITOR).pipe(
+            map((enabled) => ({ enabled, failed: false })),
+            catchError(() => of({ enabled: true, failed: true }))
+        )
+    );
+
+    /**
      * Resolves the `FEATURE_FLAG_NEW_BLOCK_EDITOR` flag — `undefined` while the HTTP request
      * is in flight, then `true` / `false` once it returns. Per the project-wide rule, a missing
      * flag resolves to `true` (`getFeatureFlag`), so the new editor renders unless the flag is
      * explicitly `false`. A failed request resolves to `true` too, so loading always ends.
      */
-    readonly isNewBlockEditorEnabled = toSignal(
-        this.dotPropertiesService
-            .getFeatureFlag(FeaturedFlags.FEATURE_FLAG_NEW_BLOCK_EDITOR)
-            .pipe(catchError(() => of(true)))
-    );
+    readonly isNewBlockEditorEnabled = computed(() => this.#flagAnswer()?.enabled);
 
     /** Whether the flag that decides which editor to render is still resolving. */
     protected override readonly $isLoading = computed(
         () => this.isNewBlockEditorEnabled() === undefined
+    );
+
+    /** Set when the flag request failed, so the field says which editor it fell back to. */
+    protected override readonly $loadError = computed(() =>
+        this.#flagAnswer()?.failed ? 'dot.edit.content.field.loading.block-editor.error' : null
     );
 
     /** The editor writes its value from its own events, outside change detection. */
