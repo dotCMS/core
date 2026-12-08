@@ -211,9 +211,17 @@ function flushIndiciesCache(){
 
 }
 
-function deleteIndex(indexName, live){
+// Every delete asks first, naming the index and its document count: which index is active is
+// decided by the node that renders the page, so an index shown as inactive may still be in use.
+// documentCount is null when the count is unknown (a closed index).
+function deleteIndex(indexName, documentCount){
 
-    if(live && ! confirm("<%= UtilMethods.escapeDoubleQuotes(LanguageUtil.get(pageContext, "Delete-Live-Index")) %>")){
+    const message = (documentCount === null
+            ? "<%= UtilMethods.escapeDoubleQuotes(LanguageUtil.get(pageContext, "Delete-Index-Confirmation-Unknown-Count")) %>"
+            : "<%= UtilMethods.escapeDoubleQuotes(LanguageUtil.get(pageContext, "Delete-Index-Confirmation")) %>")
+        .replace("{0}", indexName)
+        .replace("{1}", documentCount);
+    if(!confirm(message)){
         return;
     }
 

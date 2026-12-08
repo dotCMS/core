@@ -194,7 +194,8 @@ Map<String,ClusterIndexHealth> map = esapi.getClusterHealth();
 	                    <%= LanguageUtil.get(pageContext,"Close-Index") %>
 	                </div>
 			 	
-				 	<div dojoType="dijit.MenuItem" onclick="deleteIndex('<%=x%>', <%=(currentIdx.contains(x)) %>)" class="showPointer">
+				 	<%IndexStats stats = indexInfo.get(x);%>
+				 	<div dojoType="dijit.MenuItem" onclick="deleteIndex('<%=x%>', <%=stats != null ? String.valueOf(stats.documentCount()) : "null"%>)" class="showPointer">
 				 		<span class="deleteIcon"></span>
 				 		<%= LanguageUtil.get(pageContext,"Delete-Index") %>
 				 	</div>
@@ -211,7 +212,7 @@ Map<String,ClusterIndexHealth> map = esapi.getClusterHealth();
                      <%= LanguageUtil.get(pageContext,"Open-Index") %>
                  </div>
                  
-                 <div dojoType="dijit.MenuItem" onclick="deleteIndex('<%=idx%>', false)" class="showPointer">
+                 <div dojoType="dijit.MenuItem" onclick="deleteIndex('<%=idx%>', null)" class="showPointer">
                      <span class="deleteIcon"></span>
                      <%= LanguageUtil.get(pageContext,"Delete-Index") %>
                  </div>
