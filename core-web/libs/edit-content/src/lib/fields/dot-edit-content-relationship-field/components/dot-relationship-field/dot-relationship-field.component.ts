@@ -46,7 +46,7 @@ import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.m
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
 import { DEFAULT_RELATIONSHIP_COLUMNS } from '../../dot-edit-content-relationship-field.constants';
-import { TableColumn } from '../../models/relationship.models';
+import { TableColumn, TableColumnType } from '../../models/relationship.models';
 
 /**
  * Revision of the contentlet data a relationship field initialises from: the version
@@ -292,6 +292,9 @@ export class DotRelationshipFieldComponent
 
     /** Whether the stored related items are loading for the first time; re-inits keep the rows. */
     override readonly $isLoading = this.store.isLoading;
+
+    /** The column kinds the template switches on. */
+    protected readonly columnType = TableColumnType;
 
     /** Placeholder rows shown while loading; only their count and title widths matter. */
     protected readonly skeletonRows: { width: string }[] = [

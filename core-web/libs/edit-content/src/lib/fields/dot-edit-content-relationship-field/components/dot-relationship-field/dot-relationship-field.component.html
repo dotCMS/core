@@ -24,12 +24,12 @@
 
             @for (column of columns; track $index) {
                 @switch (column.type) {
-                    @case ('title') {
+                    @case (columnType.TITLE) {
                         <th scope="col" class="min-w-0 flex-1" [class.text-right!]="$last">
                             {{ 'dot.file.relationship.field.table.title' | dm }}
                         </th>
                     }
-                    @case ('language') {
+                    @case (columnType.LANGUAGE) {
                         <th
                             scope="col"
                             class="w-32 max-w-32 min-w-32"
@@ -38,7 +38,7 @@
                             {{ 'dot.file.relationship.field.table.language' | dm }}
                         </th>
                     }
-                    @case ('status') {
+                    @case (columnType.STATUS) {
                         <!-- Right-aligned because it is Status, not because it happens to sit
                              last: `$last` alignment is the table's generic rule and would drop the
                              alignment the moment a configured column follows this one. -->
@@ -49,7 +49,7 @@
                             {{ 'dot.file.relationship.field.table.status' | dm }}
                         </th>
                     }
-                    @case ('image') {
+                    @case (columnType.IMAGE) {
                         <th scope="col" class="w-24 max-w-24 min-w-24" [class.text-right!]="$last">
                             <p class="truncate capitalize">{{ column.header }}</p>
                         </th>
@@ -109,12 +109,12 @@
                 <td class="w-12 min-w-12"></td>
                 @for (column of columns; track $index) {
                     @switch (column.type) {
-                        @case ('title') {
+                        @case (columnType.TITLE) {
                             <td class="min-w-0 flex-1">
                                 <p-skeleton [width]="item.width" height="1rem" />
                             </td>
                         }
-                        @case ('language') {
+                        @case (columnType.LANGUAGE) {
                             <td class="w-32 max-w-32 min-w-32">
                                 <p-skeleton
                                     width="5.5rem"
@@ -122,7 +122,7 @@
                                     borderRadius="var(--p-tag-border-radius)" />
                             </td>
                         }
-                        @case ('status') {
+                        @case (columnType.STATUS) {
                             <td class="w-32 max-w-32 min-w-32">
                                 <div class="flex justify-end">
                                     <p-skeleton
@@ -132,7 +132,7 @@
                                 </div>
                             </td>
                         }
-                        @case ('image') {
+                        @case (columnType.IMAGE) {
                             <td class="w-24 max-w-24 min-w-24">
                                 <p-skeleton width="5rem" height="3.5rem" />
                             </td>
@@ -179,7 +179,7 @@
 
                 @for (column of columns; track $index) {
                     @switch (column.type) {
-                        @case ('title') {
+                        @case (columnType.TITLE) {
                             <td
                                 class="min-w-0 flex-1"
                                 [class.cursor-not-allowed]="isDisabled"
@@ -208,7 +208,7 @@
                                 </div>
                             </td>
                         }
-                        @case ('language') {
+                        @case (columnType.LANGUAGE) {
                             <td
                                 class="w-32 max-w-32 min-w-32"
                                 [class.cursor-not-allowed]="isDisabled"
@@ -222,7 +222,7 @@
                                 }
                             </td>
                         }
-                        @case ('status') {
+                        @case (columnType.STATUS) {
                             <td
                                 class="w-32 max-w-32 min-w-32 text-right!"
                                 [class.cursor-not-allowed]="isDisabled"
@@ -230,7 +230,7 @@
                                 <dot-contentlet-status-badge [state]="item" />
                             </td>
                         }
-                        @case ('image') {
+                        @case (columnType.IMAGE) {
                             <td
                                 class="w-24 max-w-24 min-w-24"
                                 [class.cursor-not-allowed]="isDisabled"
