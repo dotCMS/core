@@ -85,9 +85,10 @@ present.
   default off, so receivers behave exactly as today unless it is enabled.
 - With the flag on, the receiver resolves the content type's default action for the applicable
   system action (`PUBLISH`, `UNPUBLISH`, `ARCHIVE`, `UNARCHIVE`) with the same logic as
-  `/api/v1/workflow/fire/DEFAULT/<action>`, and fires it through the workflow API.
-- If the content type has no default action for that system action, or the system user is not
-  allowed to fire it, the receiver falls back to today's direct call and logs a warning.
+  `PUT /api/v1/workflow/actions/default/fire/{systemAction}`, and fires it through the workflow API.
+  The default action is only used when it is available from the content's current step.
+- If the content type has no default action for that system action, it is not available from
+  the content's current step, or the system user is not allowed to fire it, the receiver falls back to today's direct call and logs a warning.
 
 **Explicitly out of scope / non-goals**:
 
@@ -116,8 +117,8 @@ present.
   unpublish, archive or unarchive does the same for the matching default action.
 - **AC-002**: With the flag off (default), receiver behaviour is unchanged: state is the same
   as before and no workflow action is fired.
-- **AC-003**: With the flag on and no default action configured for the system action (or the
-  system user not allowed to fire it), the content is still published, unpublished, archived
+- **AC-003**: With the flag on and no default action configured for the system action, or it
+  not available from the content's current step (or the system user not allowed to fire it), the content is still published, unpublished, archived
   or unarchived directly and a warning is logged.
 - **AC-004**: With the flag on, the default action runs with all its actionlets; none are
   skipped; a test actionlet in the default action leaves a marker (for example a workflow
@@ -125,8 +126,10 @@ present.
 - **AC-005**: A bundle with several contents, languages or content types does not change the
   state or step of content it does not contain.
 - **AC-006**: Ingesting the same bundle a second time leaves the content in the same state and
-  step as after the first ingest, with no error and no loop. Actionlets of the default action
-  may run again; this is accepted and documented for the flag.
+  step as after the first ingest, with no error and no loop. If the default action is not
+  available from the step the content is now in, the receiver falls back to the direct call
+  with a warning (AC-003) and the actionlets do not run again; if the workflow does offer it
+  from that step, it runs again, which is accepted and documented for the flag.
 - **Verification method**: Integration tests extending the existing
   `ContentHandlerTest` (`-Dit.test=ContentHandlerTest`) for AC-001 to AC-006, plus a manual
   two-environment check of the reproduction steps.
