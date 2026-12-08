@@ -71,8 +71,11 @@ present.
   nothing is added to the actionlet contract (a "sender-side only" marker is a follow-up).
   Receiver admins who enable the flag accept that the default action's actionlets run there.
 - The cascade page-publish path is out of scope; it gets its own follow-up issue.
-- Removals that destroy content stay as they are. Only unpublish and archive fire the default
-  action.
+- Removals that destroy content stay as they are. Only unpublish, archive and unarchive fire
+  the default action.
+- The default action is resolved and fired as the system user, which is the user the receiver
+  handler already runs as. Re-delivery of the same bundle may run the actionlets again; the
+  receiver admin who enables the flag accepts that (no actionlet is skipped).
 
 ## Fix Scope & Non-Goals *(mandatory)*
 
@@ -81,10 +84,10 @@ present.
 - A new opt-in configuration flag, suggested name `PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER`,
   default off, so receivers behave exactly as today unless it is enabled.
 - With the flag on, the receiver resolves the content type's default action for the applicable
-  system action (`PUBLISH`, `UNPUBLISH`, `ARCHIVE`) with the same logic as
+  system action (`PUBLISH`, `UNPUBLISH`, `ARCHIVE`, `UNARCHIVE`) with the same logic as
   `/api/v1/workflow/fire/DEFAULT/<action>`, and fires it through the workflow API.
-- If the content type has no default action for that system action, the receiver falls back to
-  today's direct call and logs a warning.
+- If the content type has no default action for that system action, or the system user is not
+  allowed to fire it, the receiver falls back to today's direct call and logs a warning.
 
 **Explicitly out of scope / non-goals**:
 
@@ -110,21 +113,27 @@ present.
 
 - **AC-001**: With the flag on, pushing a live content item to a receiver leaves it live with
   the workflow step that the content type's default Publish action leads to; pushing an
-  unpublish or archive does the same for the matching default action.
+  unpublish, archive or unarchive does the same for the matching default action.
 - **AC-002**: With the flag off (default), receiver behaviour is unchanged: state is the same
   as before and no workflow action is fired.
-- **AC-003**: With the flag on and no default action configured for the system action, the
-  content is still published or unpublished directly and a warning is logged.
+- **AC-003**: With the flag on and no default action configured for the system action (or the
+  system user not allowed to fire it), the content is still published, unpublished, archived
+  or unarchived directly and a warning is logged.
 - **AC-004**: With the flag on, the default action runs with all its actionlets; none are
-  skipped. A pushed removal that destroys the content behaves as it does today.
+  skipped; a test actionlet in the default action leaves a marker (for example a workflow
+  comment) proving it ran. A pushed removal that destroys the content behaves as it does today.
 - **AC-005**: A bundle with several contents, languages or content types does not change the
   state or step of content it does not contain.
+- **AC-006**: Ingesting the same bundle a second time leaves the content in the same state and
+  step as after the first ingest, with no error and no loop. Actionlets of the default action
+  may run again; this is accepted and documented for the flag.
 - **Verification method**: Integration tests extending the existing
-  `ContentHandlerTest` (`-Dit.test=ContentHandlerTest`) for AC-001 to AC-005, plus a manual
+  `ContentHandlerTest` (`-Dit.test=ContentHandlerTest`) for AC-001 to AC-006, plus a manual
   two-environment check of the reproduction steps.
 
 ## Assumptions
 
 - Receivers run with an enterprise license, as the handler already requires.
-- The default-action resolution already used by the REST fire endpoint can be reused as is.
+- The default-action resolution already used by the REST fire endpoint can be reused as is,
+  with the system user as the actor.
 - The flag is read from configuration at ingest time, not per bundle or per push.
