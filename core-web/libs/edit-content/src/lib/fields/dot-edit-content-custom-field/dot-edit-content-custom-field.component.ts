@@ -22,7 +22,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
-import { loadingOf } from '../shared/field-loading.util';
+import { INPUT_TEXT_HEIGHT, loadingOf } from '../shared/field-loading.util';
 
 /**
  * This component renders custom fields in the DotCMS content editor.
@@ -101,4 +101,7 @@ export class DotEditContentCustomFieldComponent extends BaseWrapperField<Content
 
     /** The page or scripts write the value outside change detection, possibly a task later. */
     protected override readonly settleLoadingNextTask = true;
+
+    /** The loading skeleton is as tall as a text input, the usual custom field control. */
+    protected readonly skeletonHeight = INPUT_TEXT_HEIGHT;
 }
