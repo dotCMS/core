@@ -544,7 +544,7 @@ export class DotFileFieldComponent
      * @memberof DotFileFieldComponent
      */
     onEditImage() {
-        if (this.$isDisabled() || !this.$canEditImage()) {
+        if (this.$isInteractionDisabled() || !this.$canEditImage()) {
             return;
         }
 
@@ -638,7 +638,7 @@ export class DotFileFieldComponent
      * @return {void}
      */
     handleFileDrop({ validity, file }: DropZoneFileEvent): void {
-        if (this.$isDisabled() || !file) {
+        if (this.$isInteractionDisabled() || !file) {
             return;
         }
 
@@ -662,7 +662,7 @@ export class DotFileFieldComponent
      * @return {void}
      */
     fileSelected(files: FileList | null) {
-        if (this.$isDisabled() || !files || files.length === 0) {
+        if (this.$isInteractionDisabled() || !files || files.length === 0) {
             return;
         }
 
@@ -692,6 +692,20 @@ export class DotFileFieldComponent
     }
 
     /**
+     * Opens the browser's file picker from the "Choose file" button; nothing while the field is
+     * disabled or loading.
+     *
+     * @param input The hidden file input the picker fills
+     */
+    chooseFile(input: HTMLInputElement): void {
+        if (this.$isInteractionDisabled()) {
+            return;
+        }
+
+        input.click();
+    }
+
+    /**
      * Shows the import from URL dialog.
      *
      * If the field is disabled, nothing happens.
@@ -704,7 +718,7 @@ export class DotFileFieldComponent
      * @return {void}
      */
     showImportUrlDialog() {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -751,7 +765,7 @@ export class DotFileFieldComponent
      * @private
      */
     showAIImagePromptDialog() {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -833,7 +847,7 @@ export class DotFileFieldComponent
      *
      */
     showFileEditorDialog(uploadedFile: UploadedFile | null = this.store.uploadedFile()) {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -895,7 +909,7 @@ export class DotFileFieldComponent
      * @memberof DotEditContentFileFieldComponent
      */
     showSelectExistingFileDialog() {
-        if (this.$isDisabled() || this.#assetPickerPending) {
+        if (this.$isInteractionDisabled() || this.#assetPickerPending) {
             return;
         }
 

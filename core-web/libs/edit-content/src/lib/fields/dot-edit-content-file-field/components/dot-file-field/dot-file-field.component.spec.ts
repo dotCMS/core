@@ -568,6 +568,23 @@ describe('DotFileFieldComponent', () => {
         let asset$: Subject<DotCMSContentlet>;
 
         const container = () => spectator.query(byTestId('file-field-container'));
+        const fileInput = () => {
+            const input = spectator.query<HTMLInputElement>(byTestId('file-field__file-input'));
+
+            expect(input, 'the file input renders').toBeTruthy();
+
+            return input as HTMLInputElement;
+        };
+        /** The "Import from URL" action's button. */
+        const importFromUrl = () => {
+            const button = spectator
+                .query(byTestId('action-import-from-url'))
+                ?.querySelector('button');
+
+            expect(button, 'the Import from URL action renders').toBeTruthy();
+
+            return button as HTMLButtonElement;
+        };
         /** The widget's loading state: its own `aria-busy`, the empty state inert under glass. */
         const glass = (busy: boolean, inert = true) => ({
             busy,
@@ -625,6 +642,34 @@ describe('DotFileFieldComponent', () => {
 
                 expectFieldLoading(spectator, glass(false));
                 expect(spectator.component.$isLoading()).toBe(false);
+            });
+
+            // AC3: the controls under the glass are inert in a browser; a click that still
+            // reaches them (jsdom has no `inert`) must not start anything either.
+            it('should not open the file picker or the URL import from a click', () => {
+                const pickerClick = vi.spyOn(fileInput(), 'click');
+
+                spectator.click(byTestId('choose-file-btn'));
+                spectator.click(importFromUrl());
+
+                expect(pickerClick).not.toHaveBeenCalled();
+                expect(spectator.inject(DialogService).open).not.toHaveBeenCalled();
+            });
+
+            it('should open both from the same clicks once the request settles', () => {
+                asset$.error(new Error('boom'));
+                spectator.detectChanges();
+                (spectator.inject(DialogService).open as Mock).mockReturnValue({
+                    onClose: of(null),
+                    close: vi.fn()
+                });
+                const pickerClick = vi.spyOn(fileInput(), 'click');
+
+                spectator.click(byTestId('choose-file-btn'));
+                spectator.click(importFromUrl());
+
+                expect(pickerClick).toHaveBeenCalledTimes(1);
+                expect(spectator.inject(DialogService).open).toHaveBeenCalledTimes(1);
             });
         });
 

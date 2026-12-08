@@ -37,7 +37,7 @@
                         [uiMessage]="store.uiMessage()"
                         [disabled]="$isDisabled()">
                         <button
-                            (click)="inputFile.click()"
+                            (click)="chooseFile(inputFile)"
                             [disabled]="$isDisabled()"
                             class="dot-file-field__choose-file-btn"
                             data-testId="choose-file-btn"
