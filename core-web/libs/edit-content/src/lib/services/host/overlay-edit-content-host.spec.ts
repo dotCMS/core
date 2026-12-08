@@ -438,10 +438,40 @@ describe('OverlayEditContentHost', () => {
                 });
 
                 expect(resolveEditor()).toHaveBeenCalledWith('Banner');
-                expect(stackedOnce(events)).toEqual({ request, onSaved });
+                // It carries the breadcrumb, so the stacked panel shows "Relating content" too.
+                expect(stackedOnce(events)).toEqual({
+                    request: {
+                        ...request,
+                        relatedTrail: [
+                            { inode: 'inode-a', title: 'A' },
+                            { inode: 'inode-b', title: 'B' }
+                        ]
+                    },
+                    onSaved
+                });
+                expect(relatedNav.appendToTrail).toHaveBeenCalledWith(
+                    [],
+                    { inode: 'inode-a', title: 'A' },
+                    { inode: 'inode-b', title: 'B' }
+                );
                 expect(goToRelatedContent).not.toHaveBeenCalled();
                 expect(goToCrumb).not.toHaveBeenCalled();
                 expect(navigations).toEqual([]);
+            });
+
+            it('stacks a legacy-editor item with no breadcrumb when the field names no origin', () => {
+                resolveEditor().mockReturnValue(of({ editor: 'legacy', contentType: null }));
+                const events = stacked();
+                const request: DotEditContentRequest = {
+                    mode: 'edit',
+                    inode: 'inode-b',
+                    title: 'B',
+                    contentType: 'Banner'
+                };
+
+                openContent(host, { request, source: 'relationship', onSaved: vi.fn() });
+
+                expect(stackedOnce(events).request).toEqual(request);
             });
 
             it('stacks it without a lookup when the field names no content type', () => {

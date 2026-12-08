@@ -59,6 +59,13 @@ export interface DotEditContentRequest {
     depth?: number;
 
     /**
+     * The "Relating content" breadcrumb a stacked panel shows: the content the author came through,
+     * oldest first, ending with the one this request opens. A side panel sets it when it stacks
+     * related content that its own editor cannot show in place (#38664).
+     */
+    relatedTrail?: { inode: string; title: string }[];
+
+    /**
      * Present only when a Relationship field asked for a create; the reply needs it to place the
      * new item.
      */

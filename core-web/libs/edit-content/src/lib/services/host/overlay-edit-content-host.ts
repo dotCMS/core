@@ -226,7 +226,8 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
      * on a fresh trail when it names none. The field's row refreshes when the author navigates
      * back, so `onSaved` is not called for it. This panel only holds the new editor, so related
      * content whose type uses the legacy editor, or whose type the field did not name, is stacked
-     * instead and the opener picks its editor (#38664).
+     * instead and the opener picks its editor (#38664). A legacy item stacked from a named origin
+     * carries the trail on its request, so its panel shows the same breadcrumb.
      *
      * Everything else (any create, a block editor's edit, an edit naming no source) stacks a panel
      * over this one: it goes out on {@link openContent$}, and the panel hands it to the opener with
@@ -240,13 +241,18 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         if (source === 'relationship' && request.mode === 'edit' && inode && contentType) {
             // Emits once and completes; a failed lookup resolves to 'legacy', which stacks.
             this.#editUrl.resolveEditor(contentType).subscribe(({ editor }) => {
+                const target = { inode, title: request.title ?? '' };
+
                 if (editor !== 'new') {
-                    this.#openContent$.next({ request, onSaved });
+                    this.#openContent$.next({
+                        request: from
+                            ? { ...request, relatedTrail: this.#trailTo(from, target) }
+                            : request,
+                        onSaved
+                    });
 
                     return;
                 }
-
-                const target = { inode, title: request.title ?? '' };
 
                 if (from) {
                     this.goToRelatedContent(from, target);
@@ -259,6 +265,23 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         }
 
         this.#openContent$.next({ request, onSaved });
+    }
+
+    /**
+     * The breadcrumb a stacked panel shows for related content: this panel's trail, or `from` when
+     * it has none, followed by `target`. This panel's own trail is left as it is.
+     *
+     * @param from The content open in this panel.
+     * @param target The related content being stacked.
+     * @returns The trail as crumbs, oldest first.
+     */
+    #trailTo(
+        from: DotRelatedContentCrumb,
+        target: DotRelatedContentCrumb
+    ): DotRelatedContentCrumb[] {
+        const inodes = this.#relatedNav.appendToTrail(this.#trailInodes(), from, target);
+
+        return toRelatedContentCrumbs(inodes, this.#relatedNav.titleCache());
     }
 
     ngOnDestroy(): void {
