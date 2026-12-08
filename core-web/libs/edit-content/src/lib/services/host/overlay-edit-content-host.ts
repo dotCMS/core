@@ -4,6 +4,7 @@ import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 
 import { DynamicDialogConfig } from 'primeng/dynamicdialog';
 
+import { DotContentletEditUrlService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 
 import {
@@ -46,6 +47,7 @@ import {
 @Injectable()
 export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly #relatedNav = inject(DotRelatedContentNavigationStore);
+    readonly #editUrl = inject(DotContentletEditUrlService);
     /** Carries the request the side panel shows (see {@link resolveIdentity}). */
     readonly #config = inject(DynamicDialogConfig, { optional: true });
     readonly #navigation$ = new Subject<InPlaceNavigationRequest>();
@@ -219,10 +221,12 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     }
 
     /**
-     * An edit from a Relationship field replaces this panel's content in place, with a breadcrumb,
-     * as related-content navigation always has: from the content the field names as `from`, or on
-     * a fresh trail when it names none. The field's row refreshes when the author navigates back,
-     * so `onSaved` is not called for it.
+     * An edit from a Relationship field whose content type uses the new editor replaces this
+     * panel's content in place, with a breadcrumb: from the content the field names as `from`, or
+     * on a fresh trail when it names none. The field's row refreshes when the author navigates
+     * back, so `onSaved` is not called for it. This panel only holds the new editor, so related
+     * content whose type uses the legacy editor, or whose type the field did not name, is stacked
+     * instead and the opener picks its editor (#38664).
      *
      * Everything else (any create, a block editor's edit, an edit naming no source) stacks a panel
      * over this one: it goes out on {@link openContent$}, and the panel hands it to the opener with
@@ -231,14 +235,25 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
      * when this one is (#38303, FR-044).
      */
     openContent({ request, source, from, onSaved }: DotOpenContentEvent): void {
-        if (source === 'relationship' && request.mode === 'edit' && request.inode) {
-            const target = { inode: request.inode, title: request.title ?? '' };
+        const { inode, contentType } = request;
 
-            if (from) {
-                this.goToRelatedContent(from, target);
-            } else {
-                this.goToCrumb(target.inode, [target.inode]);
-            }
+        if (source === 'relationship' && request.mode === 'edit' && inode && contentType) {
+            // Emits once and completes; a failed lookup resolves to 'legacy', which stacks.
+            this.#editUrl.resolveEditor(contentType).subscribe(({ editor }) => {
+                if (editor !== 'new') {
+                    this.#openContent$.next({ request, onSaved });
+
+                    return;
+                }
+
+                const target = { inode, title: request.title ?? '' };
+
+                if (from) {
+                    this.goToRelatedContent(from, target);
+                } else {
+                    this.goToCrumb(target.inode, [target.inode]);
+                }
+            });
 
             return;
         }
