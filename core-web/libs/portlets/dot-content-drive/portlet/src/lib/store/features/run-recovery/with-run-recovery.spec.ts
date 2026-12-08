@@ -32,14 +32,15 @@ import {
     DEFAULT_PATH,
     DEFAULT_SORT,
     DEFAULT_TREE_EXPANDED,
-    DEFAULT_VIEW_TYPE
+    DEFAULT_VIEW_TYPE,
+    SYSTEM_HOST
 } from '../../../shared/constants';
 import { DotContentDriveState, DotContentDriveStatus } from '../../../shared/models';
 import { viewTypeScreen } from '../../../utils/view-type';
 import { withActionExecution } from '../action-execution/withActionExecution';
 
 const initialState: DotContentDriveState = {
-    currentSite: undefined,
+    currentSite: SYSTEM_HOST,
     path: DEFAULT_PATH,
     filters: {},
     items: [],

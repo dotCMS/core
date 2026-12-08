@@ -78,8 +78,11 @@ describe('DotAddToBundleComponent', () => {
 
             spectator.typeInElement('Release 3', bundleInput());
             spectator.detectChanges();
-            const add = document.querySelector('[data-testid="dotDialogAcceptAction"] button');
-            spectator.click(add);
+            const add = document.querySelector<HTMLButtonElement>(
+                '[data-testid="dotDialogAcceptAction"] button'
+            );
+            expect(add).toBeTruthy();
+            spectator.click(add ?? undefined);
 
             expect(JSON.parse(sessionStorage.getItem('lastSelectedBundle') ?? 'null')).toEqual({
                 id: 'Release 3',
