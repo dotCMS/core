@@ -53,6 +53,8 @@ tags:
 - description: Returns the content types valid for a page based on the container/types
     on the layout
   name: getPagesContentTypes
+- description: Manage push-publishing environments and their endpoints
+  name: Publishing Environments
 - description: Endpoints for managing folder structure and organization
   name: Folders
 - description: Form management and processing
@@ -10885,6 +10887,27 @@ paths:
           description: default response
       tags:
       - Apps
+  /v1/environments:
+    get:
+      description: "Every environment, with push mode, who can send to it and the\
+        \ endpoints this server sends to; endpoint keys are never returned. For CMS\
+        \ Admins and users with the Configuration tool; requires a Professional license."
+      operationId: listEnvironments
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityEnvironmentsListingView"
+          description: Every environment.
+        "401":
+          description: No authenticated backend user.
+        "403":
+          description: "The user is neither a CMS Admin nor has the Configuration\
+            \ tool, or the license is below Professional."
+      summary: Lists every push-publishing environment for management
+      tags:
+      - Publishing Environments
   /v1/environments/endpoints:
     get:
       operationId: getEndpoints
@@ -30407,6 +30430,48 @@ components:
       - name
       - port
       - protocol
+    EndpointManagementView:
+      type: object
+      properties:
+        address:
+          type: string
+          description: Receiver address
+        enabled:
+          type: boolean
+          description: Whether the endpoint is enabled
+        hasKey:
+          type: boolean
+          description: Whether a key or key file is stored; the key itself is never
+            returned
+        id:
+          type: string
+          description: Endpoint id
+        name:
+          type: string
+          description: "Endpoint name, unique on the server"
+        port:
+          type: string
+          description: Receiver port
+        properties:
+          type: string
+          description: "key=value configuration of awss3/static endpoints, secret\
+            \ values masked; null otherwise"
+        protocol:
+          type: string
+          description: Protocol
+          enum:
+          - http
+          - https
+          - awss3
+          - static
+      required:
+      - address
+      - enabled
+      - hasKey
+      - id
+      - name
+      - port
+      - protocol
     Environment:
       type: object
       properties:
@@ -30464,6 +30529,73 @@ components:
       required:
       - name
       - pushMode
+    EnvironmentManagementView:
+      type: object
+      properties:
+        endpoints:
+          type: array
+          description: Endpoints this server sends to; receiving endpoints excluded
+          items:
+            $ref: "#/components/schemas/EndpointManagementView"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/EndpointManagementView"
+            last:
+              $ref: "#/components/schemas/EndpointManagementView"
+        id:
+          type: string
+          description: Environment id
+        name:
+          type: string
+          description: "Environment name, unique on the server"
+        pushMode:
+          type: string
+          description: Push mode
+          enum:
+          - PUSH_TO_ONE
+          - PUSH_TO_ALL
+        whoCanSend:
+          type: array
+          description: Users and roles allowed to send to the environment
+          items:
+            $ref: "#/components/schemas/WhoCanSendView"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/WhoCanSendView"
+            last:
+              $ref: "#/components/schemas/WhoCanSendView"
+      required:
+      - endpoints
+      - id
+      - name
+      - pushMode
+      - whoCanSend
+    EnvironmentsListingView:
+      type: object
+      properties:
+        canRequestToken:
+          type: boolean
+          description: Whether the current user may request a token from a receiving
+            server
+        environments:
+          type: array
+          description: "Every environment, ordered by name"
+          items:
+            $ref: "#/components/schemas/EnvironmentManagementView"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/EnvironmentManagementView"
+            last:
+              $ref: "#/components/schemas/EnvironmentManagementView"
+      required:
+      - canRequestToken
+      - environments
     ErrorDetail:
       type: object
       properties:
@@ -32980,6 +33112,18 @@ components:
           $ref: "#/components/schemas/EndpointDetailView"
         last:
           $ref: "#/components/schemas/EndpointDetailView"
+    ImmutableListEndpointManagementView:
+      type: array
+      description: Endpoints this server sends to; receiving endpoints excluded
+      items:
+        $ref: "#/components/schemas/EndpointManagementView"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/EndpointManagementView"
+        last:
+          $ref: "#/components/schemas/EndpointManagementView"
     ImmutableListEnvironmentDetailView:
       type: array
       description: Environments with their endpoints and status details
@@ -32992,6 +33136,18 @@ components:
           $ref: "#/components/schemas/EnvironmentDetailView"
         last:
           $ref: "#/components/schemas/EnvironmentDetailView"
+    ImmutableListEnvironmentManagementView:
+      type: array
+      description: "Every environment, ordered by name"
+      items:
+        $ref: "#/components/schemas/EnvironmentManagementView"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/EnvironmentManagementView"
+        last:
+          $ref: "#/components/schemas/EnvironmentManagementView"
     ImmutableListExportContentletRefForm:
       type: array
       description: "Selected contentlets, one entry per selected language version."
@@ -33116,6 +33272,18 @@ components:
           $ref: "#/components/schemas/VariantResult"
         last:
           $ref: "#/components/schemas/VariantResult"
+    ImmutableListWhoCanSendView:
+      type: array
+      description: Users and roles allowed to send to the environment
+      items:
+        $ref: "#/components/schemas/WhoCanSendView"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/WhoCanSendView"
+        last:
+          $ref: "#/components/schemas/WhoCanSendView"
     ImmutableListWorkflowFilterForm:
       type: array
       items:
@@ -36712,6 +36880,29 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/Environment"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityEnvironmentsListingView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/EnvironmentsListingView"
         errors:
           type: array
           items:
@@ -44238,6 +44429,25 @@ components:
             type: string
     WebAssetView:
       type: object
+    WhoCanSendView:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Role id; a user is represented by their user role
+        name:
+          type: string
+          description: "Role name, or the user's name for a user role"
+        type:
+          type: string
+          description: USER or ROLE
+          enum:
+          - USER
+          - ROLE
+      required:
+      - id
+      - name
+      - type
     WidgetContentType:
       type: object
       allOf:

@@ -43,11 +43,13 @@
                     (onClick)="onBulkRetry()"
                     [pt]="{ root: { 'data-testid': 'pq-bulk-retry' } }" />
             } @else {
-                <!-- Placeholder: the Publishing Environments dialog ships in #37813. -->
-                <p-button
-                    [label]="'publishing-queue.publishing-environments' | dm"
-                    [outlined]="true"
-                    [pt]="{ root: { 'data-testid': 'pq-publishing-environments-btn' } }" />
+                @if (store.canManageEnvironments()) {
+                    <p-button
+                        [label]="'publishing-queue.publishing-environments' | dm"
+                        [outlined]="true"
+                        (onClick)="$environmentsClick.emit()"
+                        [pt]="{ root: { 'data-testid': 'pq-publishing-environments-btn' } }" />
+                }
                 <p-button
                     [label]="'publishing-queue.upload-bundle' | dm"
                     (onClick)="$uploadClick.emit()"

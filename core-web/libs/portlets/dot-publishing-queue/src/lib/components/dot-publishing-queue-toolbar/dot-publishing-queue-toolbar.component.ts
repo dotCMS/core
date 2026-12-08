@@ -35,6 +35,8 @@ export class DotPublishingQueueToolbarComponent {
     protected readonly store = inject(DotPublishingQueueStore);
     readonly $uploadClick = output<void>({ alias: 'uploadClick' });
     readonly $deleteClick = output<void>({ alias: 'deleteClick' });
+    /** Asks the shell to open the Publishing Environments dialog. */
+    readonly $environmentsClick = output<void>({ alias: 'environmentsClick' });
 
     readonly #destroyRef = inject(DestroyRef);
     #searchSubject = new Subject<string>();

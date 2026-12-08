@@ -24,6 +24,8 @@ describe('DotPublishingQueueToolbarComponent', () => {
     const bundlesTotal = signal<number>(0);
     /** Unsent bundles shown as New rows; only `bundleId` matters to the toolbar. */
     const newBundles = signal<{ bundleId: string }[]>([]);
+    /** Whether the current user may manage environments (CMS Admin or Configuration tool). */
+    const canManageEnvironments = signal<boolean>(true);
 
     function makeStoreStub() {
         return {
@@ -33,6 +35,7 @@ describe('DotPublishingQueueToolbarComponent', () => {
             bundlesSelectedIds,
             bundlesTotal,
             newBundles,
+            canManageEnvironments,
             retryBundles: vi.fn()
         };
     }
@@ -73,6 +76,7 @@ describe('DotPublishingQueueToolbarComponent', () => {
         bundlesSelectedIds.set([]);
         bundlesTotal.set(0);
         newBundles.set([]);
+        canManageEnvironments.set(true);
         spectator = createComponent();
         store = spectator.inject(DotPublishingQueueStore, true) as unknown as ReturnType<
             typeof makeStoreStub
@@ -120,14 +124,21 @@ describe('DotPublishingQueueToolbarComponent', () => {
             expect(btn?.classList).toContain('p-button-outlined');
         });
 
-        it('does nothing yet when clicked — the dialog ships separately', () => {
+        it('emits environmentsClick when clicked', () => {
             const emit = vi.fn();
-            spectator.component.$uploadClick.subscribe(emit);
+            spectator.component.$environmentsClick.subscribe(emit);
             spectator.click(
                 spectator.query(byTestId('pq-publishing-environments-btn')) as HTMLElement
             );
-            expect(emit).not.toHaveBeenCalled();
-            expect(store.refresh).not.toHaveBeenCalled();
+            expect(emit).toHaveBeenCalledTimes(1);
+        });
+
+        // FR-011: only CMS Admins and users with the Configuration tool may manage environments.
+        it('is hidden from users who may not manage environments', () => {
+            canManageEnvironments.set(false);
+            spectator.detectChanges();
+            expect(spectator.query(byTestId('pq-publishing-environments-btn'))).toBeFalsy();
+            expect(spectator.query(byTestId('pq-upload-bundle-btn'))).toBeTruthy();
         });
     });
 

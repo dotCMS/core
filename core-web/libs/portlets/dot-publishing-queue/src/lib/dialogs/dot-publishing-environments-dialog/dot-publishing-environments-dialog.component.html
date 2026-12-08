@@ -1,0 +1,237 @@
+<div class="flex items-center gap-3 border-b border-gray-200 px-6 py-4">
+    <h3 class="m-0 flex-1 text-lg font-semibold" data-testid="pe-dialog-title">
+        {{ 'publishing-environments.title' | dm }}
+    </h3>
+    <p-button
+        [text]="true"
+        [rounded]="true"
+        severity="secondary"
+        [attr.aria-label]="'publishing-environments.close' | dm"
+        (onClick)="close()"
+        data-testid="pe-close-btn">
+        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+    </p-button>
+</div>
+
+<div class="flex min-h-0 flex-1" data-testid="pe-dialog">
+    @switch (store.status()) {
+        @case ('loading') {
+            <div class="flex flex-1 flex-col gap-3 p-6" data-testid="pe-loading">
+                @for (row of skeletonRows; track row) {
+                    <p-skeleton height="3rem" />
+                }
+            </div>
+        }
+        @case ('unlicensed') {
+            <div
+                class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
+                data-testid="pe-unlicensed">
+                <span class="material-symbols-rounded text-4xl!" aria-hidden="true">lock</span>
+                <p class="m-0">{{ 'publishing-environments.unlicensed' | dm }}</p>
+            </div>
+        }
+        @case ('error') {
+            <div
+                class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
+                data-testid="pe-load-error">
+                <span class="material-symbols-rounded text-4xl!" aria-hidden="true">error</span>
+                <p class="m-0">{{ store.errorMessage() }}</p>
+            </div>
+        }
+        @default {
+            @if (store.environments().length === 0) {
+                <div
+                    class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+                    data-testid="pe-env-empty">
+                    <span class="material-symbols-rounded text-4xl!" aria-hidden="true">dns</span>
+                    <h4 class="m-0 text-base font-semibold">
+                        {{ 'publishing-environments.empty.title' | dm }}
+                    </h4>
+                    <p class="m-0 text-gray-600">
+                        {{ 'publishing-environments.empty.body' | dm }}
+                    </p>
+                    <p-button
+                        [label]="'publishing-environments.add-environment' | dm"
+                        [pt]="{ root: { 'data-testid': 'pe-env-empty-add-btn' } }" />
+                </div>
+            } @else {
+                <!-- Environments -->
+                <aside class="flex w-80 shrink-0 flex-col border-r border-gray-200">
+                    <div class="flex items-center justify-between px-4 py-3">
+                        <span class="font-semibold">
+                            {{ 'publishing-environments.environments' | dm }}
+                        </span>
+                        <p-button
+                            [label]="'publishing-environments.new' | dm"
+                            [outlined]="true"
+                            size="small"
+                            [pt]="{ root: { 'data-testid': 'pe-env-new-btn' } }" />
+                    </div>
+                    <ul class="m-0 flex min-h-0 flex-1 list-none flex-col gap-1 overflow-auto p-2">
+                        @for (environment of store.environments(); track environment.id) {
+                            @let count = endpointCount(environment);
+                            <li>
+                                <button
+                                    type="button"
+                                    class="flex w-full flex-col items-start gap-1 rounded-md border px-3 py-2 text-left"
+                                    [class.border-primary-500]="
+                                        environment.id === store.selectedId()
+                                    "
+                                    [class.border-transparent]="
+                                        environment.id !== store.selectedId()
+                                    "
+                                    [attr.aria-current]="environment.id === store.selectedId()"
+                                    (click)="store.select(environment.id)"
+                                    data-testid="pe-env-item">
+                                    <span class="w-full truncate font-medium">
+                                        {{ environment.name }}
+                                    </span>
+                                    <span class="text-sm text-gray-600">
+                                        {{ count.key | dm: count.args }} ·
+                                        {{
+                                            'publishing-environments.push-mode.' +
+                                                environment.pushMode | dm
+                                        }}
+                                    </span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                </aside>
+
+                <!-- Selected environment -->
+                @if (store.selectedEnvironment(); as environment) {
+                    <section
+                        class="flex min-w-0 flex-1 flex-col gap-4 overflow-auto p-6"
+                        data-testid="pe-env-detail">
+                        <div class="flex items-start gap-3">
+                            <div class="flex min-w-0 flex-1 flex-col gap-1">
+                                <div class="flex items-center gap-2">
+                                    <h4 class="m-0 truncate text-base font-semibold">
+                                        {{ environment.name }}
+                                    </h4>
+                                    <p-tag
+                                        severity="secondary"
+                                        [value]="
+                                            'publishing-environments.push-mode.' +
+                                                environment.pushMode | dm
+                                        " />
+                                </div>
+                                <span class="text-sm text-gray-600" data-testid="pe-env-who">
+                                    @if (environment.whoCanSend.length) {
+                                        {{
+                                            'publishing-environments.who-can-send'
+                                                | dm: [whoCanSend(environment)]
+                                        }}
+                                    } @else {
+                                        {{ 'publishing-environments.who-can-send.none' | dm }}
+                                    }
+                                </span>
+                            </div>
+                            <p-button
+                                [label]="'publishing-environments.add-endpoint' | dm"
+                                size="small"
+                                [pt]="{ root: { 'data-testid': 'pe-endpoint-add-btn' } }" />
+                            <p-button
+                                [text]="true"
+                                [rounded]="true"
+                                severity="secondary"
+                                size="small"
+                                [attr.aria-label]="'publishing-environments.actions' | dm"
+                                data-testid="pe-env-menu-btn">
+                                <span class="material-symbols-rounded" aria-hidden="true">
+                                    more_vert
+                                </span>
+                            </p-button>
+                        </div>
+
+                        @if (environment.endpoints.length) {
+                            <table
+                                class="w-full border-collapse text-left"
+                                data-testid="pe-endpoints">
+                                <thead>
+                                    <tr class="border-b border-gray-200 text-sm text-gray-600">
+                                        <th class="py-2 font-medium">
+                                            {{ 'publishing-environments.column.name' | dm }}
+                                        </th>
+                                        <th class="py-2 font-medium">
+                                            {{ 'publishing-environments.column.type' | dm }}
+                                        </th>
+                                        <th class="py-2 font-medium">
+                                            {{ 'publishing-environments.column.status' | dm }}
+                                        </th>
+                                        <th class="py-2 font-medium">
+                                            {{ 'publishing-environments.column.enabled' | dm }}
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (endpoint of environment.endpoints; track endpoint.id) {
+                                        <tr
+                                            class="border-b border-gray-100"
+                                            data-testid="pe-endpoint-row">
+                                            <td class="py-2">
+                                                <div class="flex flex-col">
+                                                    <span class="font-medium">
+                                                        {{ endpoint.name }}
+                                                    </span>
+                                                    <span class="text-sm break-all text-gray-600">
+                                                        {{ endpointAddress(endpoint) }}
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td class="py-2 text-sm">
+                                                {{
+                                                    'publishing-environments.type.' +
+                                                        endpoint.protocol | dm
+                                                }}
+                                            </td>
+                                            <td
+                                                class="py-2 text-sm"
+                                                data-testid="pe-endpoint-status">
+                                                —
+                                            </td>
+                                            <td class="py-2">
+                                                <p-toggleswitch
+                                                    [ngModel]="endpoint.enabled"
+                                                    [disabled]="true"
+                                                    [attr.aria-label]="
+                                                        'publishing-environments.column.enabled'
+                                                            | dm
+                                                    "
+                                                    data-testid="pe-endpoint-enabled" />
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        } @else {
+                            <div
+                                class="flex flex-col items-center gap-1 rounded-md border border-dashed border-gray-300 p-6 text-center"
+                                data-testid="pe-endpoints-empty">
+                                <span class="font-medium">
+                                    {{ 'publishing-environments.endpoints.empty' | dm }}
+                                </span>
+                                <span class="text-sm text-gray-600">
+                                    {{ 'publishing-environments.endpoints.empty.hint' | dm }}
+                                </span>
+                            </div>
+                        }
+                    </section>
+                }
+            }
+        }
+    }
+</div>
+
+<div class="flex justify-end gap-2 border-t border-gray-200 px-6 py-3">
+    <p-button
+        [label]="'publishing-environments.cancel' | dm"
+        [outlined]="true"
+        (onClick)="close()"
+        [pt]="{ root: { 'data-testid': 'pe-cancel-btn' } }" />
+    <p-button
+        [label]="'publishing-environments.save' | dm"
+        [disabled]="true"
+        [pt]="{ root: { 'data-testid': 'pe-save-btn' } }" />
+</div>

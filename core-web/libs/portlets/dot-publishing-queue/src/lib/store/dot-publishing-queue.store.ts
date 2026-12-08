@@ -97,6 +97,10 @@ interface DotPublishingQueueState {
     /** Unsent bundle whose Set Up dialog is open, or `null` when it is closed. */
     setupBundleId: string | null;
 
+    /** Whether the current user may manage push-publishing environments: a CMS Admin or a user
+     * with the Configuration tool (FR-011). Decides whether the toolbar offers the dialog. */
+    canManageEnvironments: boolean;
+
     selectedBundleId: string | null;
     selectedAssets: BundleAssetView[];
     assetListStatus: LoadStatus;
@@ -135,6 +139,7 @@ const initialState: DotPublishingQueueState = {
     newFilter: false,
 
     setupBundleId: null,
+    canManageEnvironments: false,
 
     selectedBundleId: null,
     selectedAssets: [],
@@ -442,9 +447,24 @@ export const DotPublishingQueueStore = signalStore(
 
         destroyRef.onDestroy(() => stopPolling());
 
+        /**
+         * Finds out whether the user may manage push-publishing environments: a CMS Admin or a user
+         * with the Configuration tool (FR-011). A failed check counts as no access.
+         */
+        function loadEnvironmentsAccess() {
+            currentUserService
+                .hasAccessToPortlet('configuration')
+                .pipe(
+                    take(1),
+                    catchError(() => of(false))
+                )
+                .subscribe((canManageEnvironments) => patchState(store, { canManageEnvironments }));
+        }
+
         return {
             loadBundles,
             loadNewBundles,
+            loadEnvironmentsAccess,
             loadAssets,
             loadDetail,
             refresh,
@@ -710,6 +730,7 @@ export const DotPublishingQueueStore = signalStore(
                     untracked(() => store.loadNewBundles());
                 });
 
+                store.loadEnvironmentsAccess();
                 store.startPolling();
             }
         };

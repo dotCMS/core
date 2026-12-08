@@ -34,6 +34,7 @@ import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-di
 
 import { DotPublishingQueueShellComponent } from './dot-publishing-queue-shell.component';
 
+import { DotPublishingEnvironmentsDialogComponent } from '../dialogs/dot-publishing-environments-dialog/dot-publishing-environments-dialog.component';
 import { DotPublishingQueueSetupBundleDialogComponent } from '../dialogs/dot-publishing-queue-setup-bundle-dialog/dot-publishing-queue-setup-bundle-dialog.component';
 import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
 
@@ -60,7 +61,8 @@ const shellProviders = () => [
         )
     }),
     mockProvider(DotCurrentUserService, {
-        getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' }))
+        getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' })),
+        hasAccessToPortlet: vi.fn().mockReturnValue(of(true))
     }),
     mockProvider(DotHttpErrorManagerService),
     mockProvider(DotFormatDateService),
@@ -265,6 +267,59 @@ describe('DotPublishingQueueShellComponent', () => {
         it('opens dialog when openUpload is called', () => {
             spectator.component.openUpload();
             expect(dialogService.open).toHaveBeenCalled();
+        });
+    });
+
+    describe('Publishing Environments', () => {
+        /** The component and config of the last dialog the shell opened. */
+        const lastOpen = () =>
+            dialogService.open.mock.calls.at(-1) as [unknown, DynamicDialogConfig];
+
+        it('opens the Publishing Environments dialog when the toolbar asks for it', () => {
+            spectator.triggerEventHandler(
+                'dot-publishing-queue-toolbar',
+                'environmentsClick',
+                undefined
+            );
+
+            expect(dialogService.open).toHaveBeenCalledTimes(1);
+            const [component, config] = lastOpen();
+            expect(component).toBe(DotPublishingEnvironmentsDialogComponent);
+            expect(config.closable).toBe(true);
+            // The dialog handles Escape itself, to ask before discarding unsaved changes (FR-026).
+            expect(config.closeOnEscape).toBe(false);
+        });
+
+        it('opens it only once while it is open', () => {
+            spectator.component.openEnvironments();
+            spectator.component.openEnvironments();
+
+            expect(dialogService.open).toHaveBeenCalledTimes(1);
+        });
+
+        it('can open it again after it closes', () => {
+            spectator.component.openEnvironments();
+            onCloseSubject.next(undefined);
+            spectator.component.openEnvironments();
+
+            expect(dialogService.open).toHaveBeenCalledTimes(2);
+        });
+
+        // FR-014: closing the dialog leaves the queue as it was.
+        it('leaves search, filter, selection and page as they were when it closes', () => {
+            store.setSearch('news');
+            store.setStatusFilter([PublishAuditStatus.SUCCESS], true);
+            store.setBundlesSelection(['b1']);
+            store.setBundlesPage(2);
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next(undefined);
+
+            expect(store.search()).toBe('news');
+            expect(store.statusFilter()).toEqual([PublishAuditStatus.SUCCESS]);
+            expect(store.newFilter()).toBe(true);
+            expect(store.bundlesSelectedIds()).toEqual(['b1']);
+            expect(store.bundlesPage()).toBe(2);
         });
     });
 

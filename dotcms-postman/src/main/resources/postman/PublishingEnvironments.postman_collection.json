@@ -9,7 +9,132 @@
     {
       "name": "Environments listing",
       "description": "US2: GET /api/v1/environments lists every environment to managers.",
-      "item": []
+      "item": [
+        {
+          "name": "Create an environment with no endpoints",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peEmptyEnvId', pm.response.json().entity.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/environment",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "environment"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"pe-empty-{{$timestamp}}\",\n  \"pushMode\": \"PUSH_TO_ONE\",\n  \"whoCanSend\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List every environment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const entity = pm.response.json().entity;",
+                  "const env = entity.environments.find((e) => e.id === pm.collectionVariables.get('peEmptyEnvId'));",
+                  "pm.test('lists the environment with no endpoints', () => pm.expect(env).to.be.an('object'));",
+                  "pm.test('reports its push mode, who can send and endpoints', () => {",
+                  "    pm.expect(env.pushMode).to.eql('PUSH_TO_ONE');",
+                  "    pm.expect(env.whoCanSend).to.eql([]);",
+                  "    pm.expect(env.endpoints).to.eql([]);",
+                  "});",
+                  "pm.test('says whether Get Token is allowed', () => pm.expect(entity.canRequestToken).to.be.a('boolean'));",
+                  "pm.test('no endpoint key in the response', () => pm.expect(pm.response.text().toLowerCase()).to.not.include('authkey'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List environments without a session is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "Endpoint keeps stored key",
@@ -39,7 +164,42 @@
     {
       "name": "Cleanup",
       "description": "Deletes everything the collection created.",
-      "item": []
+      "item": [
+        {
+          "name": "Delete the empty environment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/environment/{{peEmptyEnvId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "environment",
+                "{{peEmptyEnvId}}"
+              ]
+            }
+          }
+        }
+      ]
     }
   ],
   "auth": {

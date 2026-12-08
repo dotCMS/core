@@ -19,6 +19,7 @@ import {
 } from '@dotcms/edit-content';
 
 import { DotPublishingQueueToolbarComponent } from '../components/dot-publishing-queue-toolbar/dot-publishing-queue-toolbar.component';
+import { DotPublishingEnvironmentsDialogComponent } from '../dialogs/dot-publishing-environments-dialog/dot-publishing-environments-dialog.component';
 import { DotPublishingQueueAssetListDialogHeaderComponent } from '../dialogs/dot-publishing-queue-asset-list-dialog/dot-publishing-queue-asset-list-dialog-header.component';
 import { DotPublishingQueueAssetListDialogComponent } from '../dialogs/dot-publishing-queue-asset-list-dialog/dot-publishing-queue-asset-list-dialog.component';
 import { DotPublishingQueueBundleDetailsDialogComponent } from '../dialogs/dot-publishing-queue-bundle-details-dialog/dot-publishing-queue-bundle-details-dialog.component';
@@ -75,6 +76,7 @@ export class DotPublishingQueueShellComponent {
 
     #detailRef: DynamicDialogRef | null = null;
     #uploadRef: DynamicDialogRef | null = null;
+    #environmentsRef: DynamicDialogRef | null = null;
     #assetListRef: DynamicDialogRef | null = null;
     #setupRef: DynamicDialogRef | null = null;
 
@@ -138,6 +140,34 @@ export class DotPublishingQueueShellComponent {
             { ...request, portletId: 'publishing-queue' },
             { injector: this.#injector, closed: () => this.#store.refresh(), url: {} }
         );
+    }
+
+    /**
+     * Opens the Publishing Environments dialog, once at a time. The dialog draws its own header and
+     * handles Escape itself, so it can ask before discarding unsaved changes (FR-026). Closing it
+     * leaves the queue's search, filter, selection and page as they were (FR-014).
+     */
+    openEnvironments(): void {
+        if (this.#environmentsRef) {
+            return;
+        }
+        const ref = this.#dialogService.open(DotPublishingEnvironmentsDialogComponent, {
+            showHeader: false,
+            width: 'min(95vw, 1220px)',
+            contentStyle: { height: 'min(85vh, 840px)', padding: '0' },
+            closable: true,
+            closeOnEscape: false,
+            draggable: false,
+            position: 'center'
+        });
+        // `open` answers null when the dialog cannot be created; the button then simply works again.
+        if (!ref) {
+            return;
+        }
+        this.#environmentsRef = ref;
+        ref.onClose.pipe(take(1)).subscribe(() => {
+            this.#environmentsRef = null;
+        });
     }
 
     openUpload(): void {

@@ -114,7 +114,8 @@ describe('DotPublishingQueueStore', () => {
                 getUnsendBundles: vi.fn().mockReturnValue(of(UNSENT_BUNDLES_RESPONSE))
             }),
             mockProvider(DotCurrentUserService, {
-                getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' }))
+                getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' })),
+                hasAccessToPortlet: vi.fn().mockReturnValue(of(true))
             }),
             mockProvider(DotHttpErrorManagerService),
             mockProvider(DotMessageDisplayService, {
@@ -161,6 +162,42 @@ describe('DotPublishingQueueStore', () => {
             );
             expect(store.bundlesStatus()).toBe('loaded');
             expect(store.bundlesRows().length).toBe(2);
+        });
+
+        // FR-011: the Publishing Environments button follows the Configuration tool access rule.
+        it('asks on init whether the user may manage environments, and not again on refresh', () => {
+            const hasAccessToPortlet = currentUserService.hasAccessToPortlet as Mock;
+
+            expect(hasAccessToPortlet).toHaveBeenCalledWith('configuration');
+            expect(store.canManageEnvironments()).toBe(true);
+
+            const calls = hasAccessToPortlet.mock.calls.length;
+            store.refresh();
+            expect(hasAccessToPortlet.mock.calls.length).toBe(calls);
+        });
+    });
+
+    describe('canManageEnvironments', () => {
+        afterEach(() => {
+            (currentUserService.hasAccessToPortlet as Mock).mockReturnValue(of(true));
+        });
+
+        it('is false when the user has no access to the Configuration tool', () => {
+            (currentUserService.hasAccessToPortlet as Mock).mockReturnValue(of(false));
+
+            store.loadEnvironmentsAccess();
+
+            expect(store.canManageEnvironments()).toBe(false);
+        });
+
+        it('is false when the access check fails', () => {
+            (currentUserService.hasAccessToPortlet as Mock).mockReturnValue(
+                throwError(() => new Error('boom'))
+            );
+
+            store.loadEnvironmentsAccess();
+
+            expect(store.canManageEnvironments()).toBe(false);
         });
     });
 
