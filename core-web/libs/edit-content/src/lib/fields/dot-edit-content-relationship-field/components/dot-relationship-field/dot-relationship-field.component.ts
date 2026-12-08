@@ -338,7 +338,14 @@ export class DotRelationshipFieldComponent
         }
 
         this.#host.openContent({
-            request: { mode: 'edit', inode: item.inode, title: item.title ?? '' },
+            // The type tells a side panel whether the item can replace its content in place
+            // (new editor) or needs a panel of its own (legacy editor) (#38664).
+            request: {
+                mode: 'edit',
+                inode: item.inode,
+                title: item.title ?? '',
+                contentType: item.contentType
+            },
             source: 'relationship',
             from: this.#relatedOrigin(item.inode),
             onSaved: (contentlet) => this.#refreshRelatedItem(contentlet)

@@ -1,8 +1,10 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
+import { of, Subject } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { DynamicDialogConfig } from 'primeng/dynamicdialog';
 
+import { DotContentletEditUrlService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 import { DotSidePanelRef } from '@dotcms/ui';
 import { createFakeContentlet } from '@dotcms/utils-testing';
@@ -48,7 +50,8 @@ describe('OverlayEditContentHost', () => {
             mockProvider(DynamicDialogConfig, { data: undefined }),
             mockProvider(DotEditContentOpenerService, {
                 open: vi.fn(() => new DotSidePanelRef(() => undefined))
-            })
+            }),
+            mockProvider(DotContentletEditUrlService, { resolveEditor: vi.fn() })
         ]
     });
 
@@ -57,6 +60,10 @@ describe('OverlayEditContentHost', () => {
         host = spectator.service;
         // Shared across tests (providers are evaluated once).
         (spectator.inject(DotEditContentOpenerService).open as Mock).mockClear();
+        // Related content uses the new editor unless a test says otherwise.
+        (spectator.inject(DotContentletEditUrlService).resolveEditor as Mock)
+            .mockReset()
+            .mockReturnValue(of({ editor: 'new', contentType: null }));
         relatedNav = spectator.inject(
             DotRelatedContentNavigationStore
         ) as unknown as typeof relatedNav;
@@ -338,6 +345,10 @@ describe('OverlayEditContentHost', () => {
         /** The opener's `open`, as the mock records it. */
         const opened = () => spectator.inject(DotEditContentOpenerService).open as Mock;
 
+        /** The editor lookup for the related item's content type, as the mock records it. */
+        const resolveEditor = () =>
+            spectator.inject(DotContentletEditUrlService).resolveEditor as Mock;
+
         /** The requests the host handed its panel to stack, from now on. */
         const stacked = (): DotOpenContentEvent[] => {
             const events: DotOpenContentEvent[] = [];
@@ -367,12 +378,13 @@ describe('OverlayEditContentHost', () => {
                 const goToRelatedContent = vi.spyOn(host, 'goToRelatedContent');
 
                 openContent(host, {
-                    request: { mode: 'edit', inode: 'inode-b', title: 'B' },
+                    request: { mode: 'edit', inode: 'inode-b', title: 'B', contentType: 'Blog' },
                     source: 'relationship',
                     from: { inode: 'inode-a', title: 'A' },
                     onSaved: vi.fn()
                 });
 
+                expect(resolveEditor()).toHaveBeenCalledWith('Blog');
                 expect(goToRelatedContent).toHaveBeenCalledTimes(1);
                 // The origin is the field's: inside a panel only the field knows what it shows.
                 expect(goToRelatedContent.mock.calls[0][0]).toEqual({
@@ -391,7 +403,7 @@ describe('OverlayEditContentHost', () => {
                 const goToCrumb = vi.spyOn(host, 'goToCrumb');
 
                 openContent(host, {
-                    request: { mode: 'edit', inode: 'inode-b', title: 'B' },
+                    request: { mode: 'edit', inode: 'inode-b', title: 'B', contentType: 'Blog' },
                     source: 'relationship',
                     onSaved: vi.fn()
                 });
@@ -399,6 +411,141 @@ describe('OverlayEditContentHost', () => {
                 expect(goToCrumb).toHaveBeenCalledWith('inode-b', ['inode-b']);
                 expect(goToRelatedContent).not.toHaveBeenCalled();
                 expect(opened().mock.calls.length).toBe(0);
+            });
+
+            // #38664: this panel only holds the new editor, so a legacy item rendered in place
+            // lost the dojo its custom fields need.
+            it('stacks it, for the opener to pick its editor, when its type uses the legacy editor', () => {
+                resolveEditor().mockReturnValue(of({ editor: 'legacy', contentType: null }));
+                const goToRelatedContent = vi.spyOn(host, 'goToRelatedContent');
+                const goToCrumb = vi.spyOn(host, 'goToCrumb');
+                const navigations: unknown[] = [];
+                host.inPlaceNavigation$?.subscribe((nav) => navigations.push(nav));
+                const events = stacked();
+                const onSaved = vi.fn();
+                const request: DotEditContentRequest = {
+                    mode: 'edit',
+                    inode: 'inode-b',
+                    title: 'B',
+                    contentType: 'Banner'
+                };
+
+                openContent(host, {
+                    request,
+                    source: 'relationship',
+                    from: { inode: 'inode-a', title: 'A' },
+                    onSaved
+                });
+
+                expect(resolveEditor()).toHaveBeenCalledWith('Banner');
+                // It carries the breadcrumb, so the stacked panel shows "Relating content" too.
+                expect(stackedOnce(events)).toEqual({
+                    request: {
+                        ...request,
+                        relatedTrail: [
+                            { inode: 'inode-a', title: 'A' },
+                            { inode: 'inode-b', title: 'B' }
+                        ]
+                    },
+                    onSaved,
+                    // The choice rides along, so the opener does not look the type up again.
+                    resolved: { editor: 'legacy', contentType: null }
+                });
+                expect(relatedNav.appendToTrail).toHaveBeenCalledWith(
+                    [],
+                    { inode: 'inode-a', title: 'A' },
+                    { inode: 'inode-b', title: 'B' }
+                );
+                expect(goToRelatedContent).not.toHaveBeenCalled();
+                expect(goToCrumb).not.toHaveBeenCalled();
+                expect(navigations).toEqual([]);
+            });
+
+            it('stacks a legacy-editor item with no breadcrumb when the field names no origin', () => {
+                resolveEditor().mockReturnValue(of({ editor: 'legacy', contentType: null }));
+                const events = stacked();
+                const request: DotEditContentRequest = {
+                    mode: 'edit',
+                    inode: 'inode-b',
+                    title: 'B',
+                    contentType: 'Banner'
+                };
+
+                openContent(host, { request, source: 'relationship', onSaved: vi.fn() });
+
+                expect(stackedOnce(events).request).toEqual(request);
+            });
+
+            it('ignores a second click while the first lookup is pending', () => {
+                const pending = new Subject<{ editor: 'legacy'; contentType: null }>();
+                resolveEditor().mockReturnValue(pending);
+                const events = stacked();
+                const click = () =>
+                    openContent(host, {
+                        request: {
+                            mode: 'edit',
+                            inode: 'inode-b',
+                            title: 'B',
+                            contentType: 'Banner'
+                        },
+                        source: 'relationship',
+                        from: { inode: 'inode-a', title: 'A' },
+                        onSaved: vi.fn()
+                    });
+
+                click();
+                click();
+                pending.next({ editor: 'legacy', contentType: null });
+                pending.complete();
+
+                expect(resolveEditor()).toHaveBeenCalledTimes(1);
+                expect(stackedOnce(events).request.inode).toBe('inode-b');
+            });
+
+            it('navigates once in place on a double click of a new-editor item', () => {
+                const pending = new Subject<{ editor: 'new'; contentType: null }>();
+                resolveEditor().mockReturnValue(pending);
+                const goToRelatedContent = vi.spyOn(host, 'goToRelatedContent');
+                const click = () =>
+                    openContent(host, {
+                        request: {
+                            mode: 'edit',
+                            inode: 'inode-b',
+                            title: 'B',
+                            contentType: 'Blog'
+                        },
+                        source: 'relationship',
+                        from: { inode: 'inode-a', title: 'A' },
+                        onSaved: vi.fn()
+                    });
+
+                click();
+                click();
+                pending.next({ editor: 'new', contentType: null });
+                pending.complete();
+
+                expect(goToRelatedContent).toHaveBeenCalledTimes(1);
+            });
+
+            it('stacks it without a lookup when the field names no content type', () => {
+                const goToRelatedContent = vi.spyOn(host, 'goToRelatedContent');
+                const events = stacked();
+                const request: DotEditContentRequest = {
+                    mode: 'edit',
+                    inode: 'inode-b',
+                    title: 'B'
+                };
+
+                openContent(host, {
+                    request,
+                    source: 'relationship',
+                    from: { inode: 'inode-a', title: 'A' },
+                    onSaved: vi.fn()
+                });
+
+                expect(stackedOnce(events).request).toEqual(request);
+                expect(resolveEditor()).not.toHaveBeenCalled();
+                expect(goToRelatedContent).not.toHaveBeenCalled();
             });
         });
 
