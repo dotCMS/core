@@ -68,28 +68,54 @@ two outputs are identical.
 
 ---
 
-### User Story 2 - Try the wrapper before switching engines (Priority: P2)
+### User Story 2 - Pages that use the old calls are proven on OpenSearch in Phase 2 (Priority: P1)
 
-Support, QA or a customer wants to confirm their pages will render the same in Phase 3 before
-moving there. They turn on a flag while the instance is still on Elasticsearch (Phases 0–2); the old
-calls start returning the compatibility objects, and they compare their pages.
+Phase 2 is where an instance reads from OpenSearch while Elasticsearch is still kept up to date, so
+going back to Phase 1 is cheap if something renders wrong. Today the old calls ignore that: in
+Phase 2 they still query Elasticsearch directly, so pages that use them meet OpenSearch for the
+first time in Phase 3, when going back is expensive. With this feature, an instance entering
+Phase 2 serves the old calls through the wrapper by default, so those pages are proven on
+OpenSearch along with everything else. If one renders wrong, support turns the wrapper off with
+the flag, without leaving Phase 2, while the template is fixed.
 
-**Why this priority**: it removes the surprise from the switch. Without it, the first time the
-wrapper runs on a customer's real templates is the moment they can no longer go back cheaply.
+**Why this priority**: without it the wrapper's first run on a customer's real templates is the
+Phase 3 cutover, which defeats the purpose of Phase 2 for every page that uses the old calls.
 
-**Independent Test**: on an instance in Phase 1, render a fixture page with the flag off and with
-it on; the outputs are identical, and with the flag on the call is served by the compatibility
-objects (observable in the log or a test seam).
+**Independent Test**: on an instance in Phase 2, render a fixture page with the flag at its
+default and confirm the call is served by the compatibility objects from OpenSearch; set the flag
+off and confirm the call queries Elasticsearch as today.
 
 **Acceptance Scenarios**:
 
-1. **Given** an instance in Phase 0, 1 or 2 with the flag off (the default), **When** a template
-   calls `$estool.esSearch` / `$estool.esRaw`, **Then** behavior is exactly today's: the real
-   Elasticsearch types are returned.
-2. **Given** an instance in Phase 0, 1 or 2 with the flag on, **When** a template calls them,
-   **Then** they return the compatibility objects, filled by the neutral search.
-3. **Given** an instance in Phase 3, **When** the flag is on or off, **Then** the compatibility
-   objects are returned: in Phase 3 the wrapper is the only path, whatever the flag says.
+1. **Given** an instance in Phase 2 with the flag unset, **When** a template calls
+   `$estool.esSearch` / `$estool.esRaw`, **Then** they return the compatibility objects, filled by
+   the neutral search (which reads OpenSearch in Phase 2).
+2. **Given** an instance in Phase 2 with the flag explicitly off, **When** a template calls them,
+   **Then** behavior is exactly today's: the real Elasticsearch types are returned.
+3. **Given** an instance in Phase 3, **When** the flag is on, off or unset, **Then** the
+   compatibility objects are returned: in Phase 3 the wrapper is the only path.
+
+---
+
+### User Story 2b - Try the wrapper before Phase 2 (Priority: P3)
+
+Support or QA wants to compare pages through the wrapper while the instance still reads from
+Elasticsearch (Phases 0–1). They turn the flag on; the old calls start returning the compatibility
+objects, and they compare their pages.
+
+**Why this priority**: useful for early checks on a copy of a customer's site, but Phase 2 (User
+Story 2) is where the proof happens by default.
+
+**Independent Test**: on an instance in Phase 1, render a fixture page with the flag unset and with
+it on; the outputs are identical, and with the flag on the call is served by the compatibility
+objects.
+
+**Acceptance Scenarios**:
+
+1. **Given** an instance in Phase 0 or 1 with the flag unset (the default there), **When** a template
+   calls `$estool.esSearch` / `$estool.esRaw`, **Then** behavior is exactly today's.
+2. **Given** an instance in Phase 0 or 1 with the flag on, **When** a template calls them, **Then**
+   they return the compatibility objects.
 
 ---
 
@@ -153,10 +179,14 @@ row does not produce one warning per render.
 - **FR-001**: In Phase 3, `$estool.esSearch(query)` and `$estool.esRaw(query)` MUST return
   compatibility objects built from the neutral search, instead of failing the render or returning
   `null`.
-- **FR-002**: In Phases 0–2 with the flag off, both calls MUST behave exactly as today, returning
+- **FR-002**: In Phases 0–1 with the flag unset or off, and in Phase 2 with the flag explicitly off,
+  both calls MUST behave exactly as today, returning
   the real Elasticsearch types.
-- **FR-003**: A feature flag, default **off**, MUST make Phases 0–2 return the compatibility objects
-  too. In Phase 3 the flag MUST have no effect: the compatibility objects are always returned. The
+- **FR-003**: A feature flag MUST control the wrapper before Phase 3, with a default that depends on
+  the phase: **off** in Phases 0–1 (turning it on returns the compatibility objects), **on** in
+  Phase 2 (turning it off returns to today's behavior, as an escape hatch while a template is
+  fixed). In Phase 3 the flag MUST have no effect: the compatibility objects are always returned.
+  Both defaults are stated where the flag is declared. The
   flag follows the repository's feature-flag convention (declared in the flag registry, `FEATURE_FLAG_`
   prefix, default stated where it is declared).
 - **FR-004**: The wrapper path MUST use the same user, live/working mode and front-end-role handling
@@ -293,7 +323,9 @@ row does not produce one warning per render.
   neutral calls (`search`, `raw`) keep their behavior; the neutral response types they return gain
   members (FR-012), additively.
 - **Backward-compatibility expectations**: existing templates MUST keep working unchanged; that is
-  the purpose. With the flag off, Phases 0–2 are unchanged. The opt-in "return null in Phase 3" flag
+  the purpose. Phases 0–1 are unchanged by default. Phase 2 changes by default: the old calls read
+  OpenSearch through the wrapper instead of Elasticsearch directly, and the flag restores today's
+  behavior. The opt-in "return null in Phase 3" flag
   becomes obsolete; leaving it configured must be harmless. No schema change, no index mapping
   change, no REST or GraphQL contract change (FR-013 keeps the raw search JSON identical). Plugins
   built against the neutral types keep compiling and running. The deprecation stays (new code should use `search` /
