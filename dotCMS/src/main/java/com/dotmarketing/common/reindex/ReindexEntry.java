@@ -93,7 +93,18 @@ public abstract class ReindexEntry {
      * @return {@code true} when the entry is parked
      */
     public boolean isParked() {
-        return getPriority() >= ReindexQueueFactory.Priority.ERROR.dbValue();
+        return isParkedPriority(getPriority());
+    }
+
+    /**
+     * Whether a journal row at {@code priority} is parked: the same rule as {@link #isParked()}, for
+     * callers that read the priority straight from {@code dist_reindex_journal}.
+     *
+     * @param priority the row's {@code priority}
+     * @return {@code true} when a row at that priority is parked
+     */
+    public static boolean isParkedPriority(final int priority) {
+        return priority >= ReindexQueueFactory.Priority.ERROR.dbValue();
     }
 
     @Override

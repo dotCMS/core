@@ -4,7 +4,7 @@ import {
     mockProvider,
     Spectator
 } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
@@ -14,6 +14,7 @@ import { FileUpload } from 'primeng/fileupload';
 import {
     DotCompanyConfigurationService,
     DotHttpErrorManagerService,
+    DotMessageDisplayService,
     DotMessageService
 } from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -38,7 +39,9 @@ describe('DotConfigurationLogoDialogComponent', () => {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
                     'configuration.validation.asset-path':
-                        'Use an asset path that starts with /dA/.'
+                        'Use an asset path that starts with /dA/.',
+                    'configuration.validation.asset-not-found': 'No image was found at this path.',
+                    'configuration.validation.required': 'This field is required.'
                 })
             },
             mockProvider(DynamicDialogRef, { close: vi.fn() }),
@@ -46,6 +49,7 @@ describe('DotConfigurationLogoDialogComponent', () => {
                 uploadImage: vi.fn().mockReturnValue(of('/dA/new-id/asset/brand.svg'))
             }),
             mockProvider(DotHttpErrorManagerService, { handle: vi.fn() }),
+            mockProvider(DotMessageDisplayService, { push: vi.fn() }),
             mockProvider(DotCompanyConfigurationService, { getDotcmsLogo })
         ],
         detectChanges: false
@@ -189,7 +193,7 @@ describe('DotConfigurationLogoDialogComponent', () => {
         );
     });
 
-    it('rejects a path outside the asset store and blocks Apply', () => {
+    it('rejects a path outside the asset store, keeping Apply enabled', () => {
         open('/dA/logo-id/asset/logo.svg');
 
         spectator.typeInElement('/application/logo.svg', byTestId('configuration-logo-path'));
@@ -198,13 +202,41 @@ describe('DotConfigurationLogoDialogComponent', () => {
         expect(spectator.query(byTestId('configuration-logo-path-error'))).toHaveText(
             'Use an asset path that starts with /dA/.'
         );
-        expect(applyButton()).toBeDisabled();
+        expect(applyButton()).not.toBeDisabled();
+
+        spectator.click(applyButton());
+
+        expect(spectator.inject(DynamicDialogRef).close).not.toHaveBeenCalled();
     });
 
-    it('does not allow leaving the logo empty', () => {
+    it('does not allow leaving the logo empty, saying so on Apply', () => {
         open('');
 
-        expect(applyButton()).toBeDisabled();
+        expect(applyButton()).not.toBeDisabled();
+
+        spectator.click(applyButton());
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('configuration-logo-path-error'))).toHaveText(
+            'This field is required.'
+        );
+        expect(spectator.inject(DynamicDialogRef).close).not.toHaveBeenCalled();
+    });
+
+    it('ignores Apply while an upload is in progress', () => {
+        open('/dA/logo-id/asset/logo.svg');
+        const upload = new Subject<string>();
+        vi.mocked(spectator.inject(DotConfigurationAssetService).uploadImage).mockReturnValueOnce(
+            upload
+        );
+
+        selectFile(new File(['<svg/>'], 'brand.svg', { type: 'image/svg+xml' }));
+
+        expect(applyButton()).not.toBeDisabled();
+
+        spectator.click(applyButton());
+
+        expect(spectator.inject(DynamicDialogRef).close).not.toHaveBeenCalled();
     });
 
     it('opens empty without showing an error', () => {
@@ -240,5 +272,57 @@ describe('DotConfigurationLogoDialogComponent', () => {
         );
 
         expect(spectator.inject(DynamicDialogRef).close).toHaveBeenCalledWith();
+    });
+
+    describe('an asset path with no image behind it', () => {
+        const brokenPreview = () => {
+            spectator.dispatchFakeEvent(
+                spectator.query('[data-testid="configuration-logo-selected"] img') as HTMLElement,
+                'error'
+            );
+            spectator.detectChanges();
+        };
+
+        it('says nothing until Apply is clicked', () => {
+            open('/dA/doesnotexist/asset/x.png');
+
+            brokenPreview();
+
+            expect(spectator.query(byTestId('configuration-logo-path-error'))).not.toExist();
+            expect(applyButton()).not.toBeDisabled();
+        });
+
+        it('says so on Apply and stays open', () => {
+            open('/dA/doesnotexist/asset/x.png');
+            brokenPreview();
+
+            spectator.click(applyButton());
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('configuration-logo-path-error'))).toHaveText(
+                'No image was found at this path.'
+            );
+            expect(spectator.query(byTestId('configuration-logo-path'))).toHaveAttribute(
+                'aria-invalid',
+                'true'
+            );
+            expect(spectator.inject(DynamicDialogRef).close).not.toHaveBeenCalled();
+        });
+
+        it('clears the error once another path is typed', () => {
+            open('/dA/doesnotexist/asset/x.png');
+            brokenPreview();
+            spectator.click(applyButton());
+            spectator.detectChanges();
+
+            spectator.typeInElement(
+                '/dA/logo-id/asset/custom.png',
+                byTestId('configuration-logo-path')
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('configuration-logo-path-error'))).not.toExist();
+            expect(applyButton()).not.toBeDisabled();
+        });
     });
 });
