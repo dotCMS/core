@@ -568,4 +568,22 @@ public class VelocityRequestWrapperTest extends UnitTestBase {
 
         assertNull(((HttpServletRequest) session.getAttribute("storedRequest")).getHeader("Authorization"));
     }
+
+    /**
+     * The URI and the custom User-Agent set through the request template code holds are set on
+     * the Java side's request, as they were when both were one object.
+     */
+    @Test
+    public void templateRequest_settersReachJavaSide() {
+        final VelocityRequestWrapper javaSide = VelocityRequestWrapper.wrapVelocityRequest(mockRequest);
+        final VelocityRequestWrapper template = VelocityRequestWrapper.forTemplates(javaSide);
+
+        template.setRequestUri("/from-template");
+        template.setCustomUserAgentHeader("template-agent");
+
+        assertEquals("/from-template", javaSide.getRequestURI());
+        assertEquals("template-agent", javaSide.getCustomUserAgentHeader());
+        assertEquals("/from-template", template.getRequestURI());
+        assertEquals("template-agent", template.getHeader("User-Agent"));
+    }
 }
