@@ -24,6 +24,7 @@ import { defaultIfEmpty } from 'rxjs/operators';
 
 import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
+import { asNumber, asString } from '@dotcms/utils';
 
 import { DotWysiwygTinymceService } from './service/dot-wysiwyg-tinymce.service';
 
@@ -72,24 +73,19 @@ const TINYMCE_DEFAULT_MIN_HEIGHT = 100;
  */
 function editorHeight(config: RawEditorOptions): string {
     const { height, min_height, max_height } = config;
+    const text = asString(height)?.trim();
     const pixels =
-        typeof height === 'number'
-            ? height
-            : typeof height === 'string' && /^\s*\d+(\.\d+)?(px)?\s*$/.test(height)
-              ? parseFloat(height)
-              : null;
+        asNumber(height) ??
+        (text && /^\d+(\.\d+)?(px)?$/.test(text) ? parseFloat(text) : undefined);
 
-    if (pixels === null) {
-        return typeof height === 'string' && height.trim() ? height : `${TINYMCE_DEFAULT_HEIGHT}px`;
+    if (pixels === undefined) {
+        return text || `${TINYMCE_DEFAULT_HEIGHT}px`;
     }
 
-    const minHeight = typeof min_height === 'number' ? min_height : TINYMCE_DEFAULT_MIN_HEIGHT;
-    const capped = Math.max(
-        minHeight,
-        typeof max_height === 'number' ? Math.min(pixels, max_height) : pixels
-    );
+    const minHeight = asNumber(min_height) ?? TINYMCE_DEFAULT_MIN_HEIGHT;
+    const maxHeight = asNumber(max_height) ?? Infinity;
 
-    return `${capped}px`;
+    return `${Math.max(minHeight, Math.min(pixels, maxHeight))}px`;
 }
 
 /** How many toolbar rows a config renders, as TinyMCE counts them. */
@@ -287,7 +283,7 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
     /** Reads the stored value the loading preview shows. */
     ngOnInit(): void {
         const value = this.#controlContainer.control?.get(this.$field().variable)?.value;
-        this.previewHtml = typeof value === 'string' ? value : '';
+        this.previewHtml = asString(value) ?? '';
     }
 
     /** Starts the fallback that ends loading if `onInit` never fires. */
