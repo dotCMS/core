@@ -12,7 +12,7 @@
 
 **Input**: User description: "Issue 38378 as rewritten: confirm a Content Drive run starts promptly now that the job queue wakes an idle worker on job creation, find any other place a run still waits, and stop the Drive from losing a run's outcome when its completion event is missed or arrives during a page reload."
 
-**Differences from the issue text**: This spec replaces two parts of the issue. The issue proposes a new endpoint listing the user's runs; this spec needs no backend change, because the Drive remembers its own runs in browser storage and reads each one with the existing job status read. And this spec adds a part the issue does not have: moving the Drive's remaining browser storage to the shared typed storage, which landed after the issue was written.
+**Differences from the issue text**: This spec replaces two parts of the issue. The issue proposes a new endpoint listing the user's runs; this spec needs no backend change, because the Drive remembers its own runs in browser storage. On load it keeps its existing active-run reads and uses the existing job status read only for a remembered run those reads do not return. And this spec adds a part the issue does not have: moving the Drive's remaining browser storage to the shared typed storage, which landed after the issue was written.
 
 ## Problem Statement *(mandatory)*
 
@@ -21,7 +21,7 @@ Content Drive starts long operations as background runs; bulk upload, folder cop
 Two situations lose the outcome in the Drive:
 
 1. **The completion event never arrives**, because the events socket was disconnected when it was sent: an open socket receives the event, but a socket that reconnects afterwards is not sent it again. The toast keeps spinning until the user reloads the page.
-2. **The run finishes while the page is reloading.** On load, the Drive restores only runs that are still in progress, so a run that finished meanwhile is never restored and its summary (what was created, what failed and why) is never shown.
+2. **The run finishes while the page is reloading.** On load, the Drive asks the server for the runs still in progress (one active-run read per run type) and takes those back, so a run still in progress after a reload already comes back with its toast. A run that finished meanwhile is not in that answer, so it is never restored and its summary (what was created, what failed and why) is never shown.
 
 For bulk upload, folder copy and folder delete, the outcome is not lost entirely: each also writes a lasting notification when it finishes, which the user can open from the notifications menu. CSV import sends only the event, so for an import the outcome is lost.
 
@@ -74,7 +74,7 @@ Finally, the shared typed browser storage (`DOT_STORAGE`, issue #38880) moved on
 **Actual Behavior**:
 
 - Missed event: the toast keeps spinning until the page is reloaded.
-- Reload: no toast and no summary in the Drive.
+- Reload: a run still in progress comes back, as it should. A run that finished during the reload shows no toast and no summary in the Drive.
 - Start time: not measured since the wake-up fix; up to 30 seconds before it.
 - The second user opens in the first user's card view; the "New" dialog shows a list.
 
@@ -103,10 +103,23 @@ Finally, the shared typed browser storage (`DOT_STORAGE`, issue #38880) moved on
 **In scope**:
 
 - Measuring and recording the submit-to-start time on an idle server, and the time from a run finishing to its toast settling, including a run that finishes on another node.
-- **Remembering tracked runs in the browser.** When the user starts a run, the Drive records it in browser storage, under the current user, as an entry declared in the shared typed storage (`DOT_STORAGE`), never through direct `localStorage` access. When the Drive shows the run's outcome, it removes the record. A record is therefore exactly a run whose outcome this user has not yet been shown in this browser.
-- **On load**, for each recorded run, reading its status with the existing per-job status read: a finished run shows its outcome and its record is removed; a run still in progress is tracked as it is today; a run the server no longer knows is dropped.
-- **When the events socket reconnects**, doing the same for every run the Drive is tracking, so a run that finished while the socket was down settles with its outcome.
-- Showing each outcome once, even when the reconnect check and a late or repeated completion event both report it, or when several Drive tabs are open.
+- **Remembering tracked runs in the browser.** When the user starts a run, the Drive records it in `localStorage`, under the current user, as an entry declared in the shared typed storage (`DOT_STORAGE`), never through direct `localStorage` access. `localStorage` rather than `sessionStorage`, because a record must outlive the tab: a run started in one tab, or before the browser was closed, still shows its outcome the next time this user opens the Drive in this browser, whereas `sessionStorage` is lost when the tab closes and is never seen by another tab. When the Drive shows the run's outcome, it removes the record. A record is therefore exactly a run whose outcome this user has not yet been shown in this browser.
+- **On load, both sources together.** The Drive keeps its active-run reads as they are and also reads its records, then matches them by job:
+  - a recorded run that the active reads return is still in progress: it is tracked as today and its record stays, with no extra request;
+  - a recorded run that the active reads do not return is read with the existing per-job status read, and that answer decides: a finished run shows its outcome and its record is removed; a run still in progress is tracked as today; a run the server no longer knows is dropped. Missing from the active reads does not by itself mean finished: a failed active read answers with no runs, each read returns at most 100 runs per run type, and a run in a non-terminal failed or abandoned state is filtered out of it;
+  - a run the active reads return without a record (started in another browser or tab, or before this change) is tracked as today and is not recorded.
+- **When the events socket reconnects**, doing the same for every run the Drive is tracking, so a run that finished while the socket was down settles with its outcome. "Reconnects" means a `connected` status that follows `reconnecting` or `closed`; the first connection and the value `status$()` replays to a new subscriber do not count.
+- **Rules the recovery follows:**
+  - *Where records live*: one per-user entry in `DOT_STORAGE` holding the records by job id, of a kind that is never evicted when storage is full (a `preference`), so a record is never silently lost. A record holds what the Drive needs to show the outcome without the event: the job id, the run type and whatever the run's toast shows (for example an import's file name), and nothing else; where the status answer carries a display detail, the plan prefers reading it from there over storing it. The remembered view is likewise one per-user entry holding the view by screen (`portletId`).
+  - *Which runs are recorded*: every covered run the user starts, except CSV import previews (`cmd` `preview`), which belong to the import dialog; only import publish runs are recorded.
+  - *Reading a status answer*: a run in an in-progress state (`PENDING`, `RUNNING`, `CANCEL_REQUESTED`, `CANCELLING`, the states `isJobInProgress` counts) keeps being tracked. Any other state settles the run exactly as its completion event would, with the same outcome and the same handling of each state. A 404 drops the record. Any other failure (network, 5xx, 401, 403) keeps the record and changes nothing until the next load or reconnect.
+  - *One settle path*: settling from a status read goes through the same handling as the completion event: folder busy marks are lifted, held completions are released, and the run is added to its type's already-reported list, so a late or repeated event afterwards is ignored.
+  - *Runs tracked without a record* (restored from the active reads): on reconnect they get the same status read and settle the same way, showing what a restored run shows today.
+  - *Login As*: while an admin is logged in as someone else, records are neither read nor written. The shared storage would otherwise hand back the admin's own records, which the impersonated user's status reads would answer with 404.
+  - *Several tabs*: a tab removes the record when it shows the outcome, so a tab that loads afterwards does not show it again. Tabs open while the run finishes are not coordinated: each tab that is tracking the run may show its outcome, as each tab does today for a run it restored.
+  - *Request count*: on load, one status read per record the active reads did not return. Records are only the user's own unseen runs, so this is accepted without a cap.
+  - *The "New" picker*: the plan decides where the cards-only switch lives (the Drive's dialog, or an option of the shared palette list); either way the Drive's picker must never write the palette's saved layout.
+- Showing each outcome once per tab, even when the reconnect check and a late or repeated completion event both report it, and never again in a tab loaded after the outcome was shown.
 - **Moving the Drive's remaining browser storage to the shared typed storage:**
   - the remembered view per screen becomes a per-user entry in `DOT_STORAGE`. Users start from the default once: the old key is not read, migrated or deleted, as the storage guide prescribes;
   - the last bundle used becomes a `contract` entry for the `lastSelectedBundle` key in `sessionStorage`, with its name and JSON shape unchanged, so the legacy push-publishing code keeps sharing it;
@@ -117,7 +130,9 @@ Finally, the shared typed browser storage (`DOT_STORAGE`, issue #38880) moved on
 
 - A new REST endpoint, or any other backend change.
 - Showing a finished run's outcome in a browser other than the one that started it. Runs still in progress keep coming back in any browser through the existing active-run reads, which stay as they are (including folder delete's busy marks for every author's deletes).
-- Recovering after a reload a run started during Login As. The shared storage does not save per-user values while an admin is logged in as someone else, so such a run behaves as it does today: its outcome shows only if its event arrives.
+- Recovering after a reload a run started during Login As. Records are neither read nor written during Login As (see the rules above), so such a run behaves as it does today: its outcome shows only if its event arrives.
+- Making `lastSelectedBundle` per user. It stays one key shared by everyone using the tab, so users taking turns in one tab may see the previous user's last bundle preselected, as today.
+- Coordinating Drive tabs that are open at the same time. A record removed by one tab is not shown again by a tab loaded later, but two tabs open while a run finishes may each show its outcome.
 - Changing, lowering or removing the job queue's idle backoff, or reading run state on a timer.
 - Waking workers on other cluster nodes. Only revisit if the measurement shows a delay that needs it.
 - Changing worker pool sizing or queue priorities. If the measurement shows that busy workers or the cross-node poll cause delays, that becomes a separate ticket.
@@ -129,9 +144,9 @@ Finally, the shared typed browser storage (`DOT_STORAGE`, issue #38880) moved on
 ## Regression Risk *(mandatory)*
 
 - **Blast radius**:
-  - The Drive's run tracking for every covered run type: toasts, folder busy marks, and the handling that holds a completion until the Drive starts tracking its job. A run must never be settled twice, whether by the reconnect check and then a late event, by a repeated event, or by two tabs.
+  - The Drive's run tracking for every covered run type: toasts, folder busy marks, and the handling that holds a completion until the Drive starts tracking its job. A run must never be settled twice in one tab, whether by the reconnect check and then a late event, or by a repeated event; a tab loaded after another tab showed the outcome must not show it again.
   - Browser storage shared by everyone using the same browser: records must be kept per user, so one user never sees another's runs.
-  - Requests: the new reads happen only on page load and on socket reconnect, one per recorded run, never on a timer.
+  - Requests: the new reads happen only on page load and on socket reconnect, never on a timer. On load, a status read is made only for a recorded run the active reads did not return; on reconnect, one per tracked run.
   - The view each screen opens in: the order the Drive resolves it from (the URL, then the remembered view, then the custom tool's default, then the table) must stay the same; only where the remembered view is kept changes.
   - Push publishing from legacy screens: the `lastSelectedBundle` key and its JSON shape must stay exactly as they are, or the legacy dialogs stop preselecting the last bundle.
   - The UVE palette: forcing cards in the Drive's picker must not change the palette's own saved layout.
@@ -141,27 +156,28 @@ Finally, the shared typed browser storage (`DOT_STORAGE`, issue #38880) moved on
 ## Acceptance & Verification *(mandatory)*
 
 - **AC-001**: The submit-to-start time on an idle server is measured and recorded on the issue. If a run does not start within 1 to 2 seconds on the node that accepted it, the measurement says where the time goes and that work moves to its own ticket.
-- **AC-002**: The time from a run finishing to its toast settling is measured and recorded, for a run finishing on the node serving the user's socket and for one finishing on another node.
+- **AC-002**: The time from a run finishing to its toast settling is measured and recorded, for a run finishing on the node serving the user's socket and, when a two-node cluster is available, for one finishing on another node; without one, the issue records that the cross-node case was not measured.
 - **AC-003**: For every covered run type, a run whose completion event was missed while the events socket was disconnected settles with its outcome once the socket reconnects, without a reload.
 - **AC-004**: For every covered run type, a run that finished during a page reload shows its outcome after the reload.
 - **AC-005**: An outcome the Drive has already shown is not shown again after a reload.
-- **AC-006**: Runs still in progress at load are restored as they are today, including folder-delete busy marks.
+- **AC-006**: Runs still in progress at load are restored as they are today, including folder-delete busy marks. A recorded run that the active reads return is tracked without a status read and keeps its record; a run the active reads return without a record is tracked but not recorded.
 - **AC-007**: A user never sees a run recorded by another user in the same browser.
-- **AC-008**: A run is settled exactly once, even when the reconnect check and a late or repeated completion event both report it, and when two Drive tabs are open.
+- **AC-008**: In one tab, a run is settled exactly once, even when the reconnect check and a late or repeated completion event both report it. A tab loaded after another tab showed the outcome does not show it again.
 - **AC-009**: A recorded run the server no longer knows is dropped, not retried on every load.
-- **AC-010**: Nothing reads run state on a timer, no backend code changes, and the job queue's idle backoff is unchanged.
+- **AC-010**: Nothing reads run state on a timer: after the load reads, no status read happens until the socket reconnects. No backend code changes, and the job queue's idle backoff is unchanged.
+- **AC-015**: A status answer is handled by the rules above: an in-progress state keeps tracking, any other state settles the run as its completion event would (busy marks lifted, run marked as reported), a 404 drops the record, and any other failure keeps it. During Login As no record is read or written, and an import preview is never recorded.
 - **AC-011**: The Drive's remembered view is kept per user: a second user on the same browser opens in their own remembered view or the default, never the first user's. The view still resolves from the URL first, then the remembered view, then the custom tool's default, then the table.
 - **AC-012**: The last bundle used is kept under `lastSelectedBundle` in `sessionStorage` with the same JSON shape: a bundle picked in the Drive is preselected in the legacy push-publishing dialog, and the other way round.
 - **AC-013**: The Drive's "New" dialog shows content types as cards whatever layout the UVE palette has saved, and opening it does not change that saved layout.
 - **AC-014**: The Drive has no direct `localStorage` or `sessionStorage` access left; the storage lint rule reports no warning in it.
 - **Verification method**:
-  - Spectator specs in the Drive store and its data-access services: recording a run on start and removing it once its outcome is shown; restoring a finished run on load; settling on reconnect; settling once against a repeated event and across tabs; records kept per user; dropping a run the server no longer knows.
+  - Spectator specs in the Drive store and its data-access services: recording a run on start and removing it once its outcome is shown; on load, matching records against the active reads (a recorded run still active is tracked with no status read, a recorded run not active is read and then settled, tracked or dropped by its status, including when the active read failed, an active run without a record is tracked and not recorded); settling on reconnect, and not on the first connection or the replayed status; settling once against a repeated event and a late event after a status read; a record removed by one tab not shown by a tab loaded later; no status read after load without a reconnect (fake timers advanced); each status answer (in progress, finished, 404, other failure); no records read or written during Login As; import previews not recorded; records kept per user; dropping a run the server no longer knows.
   - Spectator specs for the storage moves: the remembered view read and written per user, with the resolution order unchanged; the last bundle read and written under the unchanged key and shape; the "New" dialog rendering cards with a saved list layout.
   - Lint: the core-web lint run reports no storage warning in the Drive.
   - Manual: the reproduction steps above for each covered run type, the "already shown" reload, the two measurements (recorded on the issue), the two-user view check, and the last bundle carried between the Drive and a legacy push-publishing dialog.
 
 ## Assumptions
 
-- A finished job's status read returns everything its completion event carries for the summary (counts, per-item failures and reasons). If it does not for some run type, the plan addresses that run type.
+- A finished job's status read returns everything its completion event carries for the summary (counts, per-item failures and reasons). The import event is built from the job's result, so for imports this is expected to hold; for upload, copy and delete it is not yet checked. The plan checks it per run type first. Where the status read lacks part of the summary, that run type settles with the outcome the status does carry (succeeded or failed, with its counts) rather than staying unsettled, and still needs no backend change.
 - The existing per-job status read (`GET /api/v1/jobs/{jobId}/status`) answers with the job, including its result, for the user who created it, and answers 404 once the job no longer exists.
 - "Shown" means the Drive displayed the run's outcome to the user (the toast settled with its result), not that the user dismissed it.
