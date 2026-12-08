@@ -5,6 +5,8 @@ import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotCMSContentType,
+    DotPaletteSortOption,
+    DotPaletteViewMode,
     ESContent
 } from '@dotcms/dotcms-models';
 
@@ -12,8 +14,6 @@ import {
     DEFAULT_PER_PAGE,
     DotCMSPaletteContentType,
     DotPaletteListStatus,
-    DotPaletteSortOption,
-    DotPaletteViewMode,
     DotUVEPaletteListTypes
 } from '../models';
 
@@ -64,11 +64,6 @@ export const EMPTY_CONTENTLET_RESPONSE = {
     contentlets: [] as DotCMSContentlet[],
     pagination: EMPTY_PAGINATION,
     status: DotPaletteListStatus.EMPTY
-};
-
-export const DEFAULT_SORT_OPTIONS: DotPaletteSortOption = {
-    orderby: 'name',
-    direction: 'ASC'
 };
 
 /**
@@ -394,16 +389,6 @@ export function buildESContentParams(searchParams: {
         sortOrder: 'DESC'
     };
 }
-
-/**
- * Key for storing the layout mode in the local storage.
- */
-export const DOT_PALETTE_LAYOUT_MODE_STORAGE_KEY = 'dot-uve-palette-layout-mode';
-
-/**
- * Key for storing the orderby in the local storage.
- */
-export const DOT_PALETTE_SORT_OPTIONS_STORAGE_KEY = 'dot-uve-palette-sort-options';
 
 /**
  * Object containing the empty message for the search state.

@@ -1149,3 +1149,20 @@ export function toActionableFolder(
         ]
     };
 }
+
+/**
+ * Reads a configuration value as a positive whole number.
+ *
+ * @param value the value as the configuration endpoint returns it
+ * @returns the number, or `null` when the value is missing, not a whole number, or not positive
+ */
+export function toPositiveInteger(value: string | boolean | null | undefined): number | null {
+    const parsed = Number(value);
+
+    return typeof value === 'string' &&
+        value.trim() !== '' &&
+        Number.isInteger(parsed) &&
+        parsed > 0
+        ? parsed
+        : null;
+}

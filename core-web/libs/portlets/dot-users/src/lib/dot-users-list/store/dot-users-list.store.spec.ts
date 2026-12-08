@@ -4,12 +4,10 @@ import { Mocked, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
-import {
-    DotHttpErrorManagerService,
-    DotMessageDisplayService,
-    DotMessageService
-} from '@dotcms/data-access';
-import { ComponentStatus, DotMessageSeverity, DotMessageType } from '@dotcms/dotcms-models';
+import { MessageService } from 'primeng/api';
+
+import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotUsersListStore } from './dot-users-list.store';
@@ -18,11 +16,16 @@ import { DotUsersService } from '../../services/dot-users.service';
 import { createFakeUser } from '../../testing/dot-user.mock';
 
 const MESSAGES = {
-    'users.delete.success.one': 'User deleted.',
-    'users.delete.success.many': 'Deleted {0} users.',
-    'users.delete.partial-success': 'Deleted {0} of {1} users. {2} failed.',
-    'users.create.success': 'User created.',
-    'users.update.success': 'User updated.'
+    'users.delete.success.one': 'User deleted',
+    'users.delete.success.one.detail': 'The user was removed and their content reassigned.',
+    'users.delete.success.many': 'Users deleted',
+    'users.delete.success.many.detail': '{0} users were removed and their content reassigned.',
+    'users.delete.partial-success': "Some users weren't deleted",
+    'users.delete.partial-success.detail': 'Deleted {0} of {1} users. {2} failed.',
+    'users.create.success': 'User created',
+    'users.create.success.detail': 'The user was added to the list.',
+    'users.update.success': 'User updated',
+    'users.update.success.detail': 'Your changes were saved.'
 };
 
 const MOCK_USERS = [
@@ -78,7 +81,7 @@ describe('DotUsersListStore', () => {
                 updateUser: vi.fn().mockReturnValue(of(MOCK_USERS[0]))
             }),
             mockProvider(DotHttpErrorManagerService),
-            mockProvider(DotMessageDisplayService, { push: vi.fn() }),
+            mockProvider(MessageService, { add: vi.fn() }),
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) }
         ]
     });
@@ -519,7 +522,7 @@ describe('DotUsersListStore', () => {
     });
 
     it('deleteSelectedUsers should delete each selected user, reload, and push a success toast', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         store.setSelectedUsers([MOCK_USERS[0], MOCK_USERS[1]]);
         usersService.getUsersPaginated.mockClear();
 
@@ -529,31 +532,32 @@ describe('DotUsersListStore', () => {
         expect(usersService.deleteUser).toHaveBeenCalledWith('dotcms.org.2', undefined);
         expect(store.selectedUsers()).toEqual([]);
         expect(usersService.getUsersPaginated).toHaveBeenCalled();
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.SUCCESS,
-                type: DotMessageType.SIMPLE_MESSAGE,
-                message: 'Deleted 2 users.'
+                severity: 'success',
+                summary: 'Users deleted',
+                detail: '2 users were removed and their content reassigned.'
             })
         );
     });
 
     it('deleteSelectedUsers should push the singular success toast when only one is deleted', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         store.setSelectedUsers([MOCK_USERS[0]]);
 
         store.deleteSelectedUsers();
 
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.SUCCESS,
-                message: 'User deleted.'
+                severity: 'success',
+                summary: 'User deleted',
+                detail: 'The user was removed and their content reassigned.'
             })
         );
     });
 
     it('deleteSelectedUsers should push a WARNING partial-success toast when some deletes fail', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         const errorManager = spectator.inject(DotHttpErrorManagerService);
         usersService.deleteUser
             .mockReturnValueOnce(of({}))
@@ -563,23 +567,24 @@ describe('DotUsersListStore', () => {
         store.deleteSelectedUsers();
 
         expect(errorManager.handle).toHaveBeenCalled();
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.WARNING,
-                message: 'Deleted 1 of 2 users. 1 failed.'
+                severity: 'warn',
+                summary: "Some users weren't deleted",
+                detail: 'Deleted 1 of 2 users. 1 failed.'
             })
         );
         expect(store.selectedUsers()).toEqual([]);
     });
 
     it('deleteSelectedUsers should not push a toast when every delete fails', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         usersService.deleteUser.mockReturnValue(throwError(() => new Error('boom')));
         store.setSelectedUsers([MOCK_USERS[0], MOCK_USERS[1]]);
 
         store.deleteSelectedUsers();
 
-        expect(messageDisplay.push).not.toHaveBeenCalled();
+        expect(toast.add).not.toHaveBeenCalled();
     });
 
     it('deleteSelectedUsers should no-op when nothing selected', () => {
@@ -615,7 +620,7 @@ describe('DotUsersListStore', () => {
     });
 
     it('createUser should call the service, push a success toast, and reload the list', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         usersService.getUsersPaginated.mockClear();
 
         store.createUser({
@@ -631,10 +636,11 @@ describe('DotUsersListStore', () => {
         expect(usersService.createUser).toHaveBeenCalledWith(
             expect.objectContaining({ firstName: 'Ada', email: 'ada@dotcms.com' })
         );
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.SUCCESS,
-                message: 'User created.'
+                severity: 'success',
+                summary: 'User created',
+                detail: 'The user was added to the list.'
             })
         );
         expect(usersService.getUsersPaginated).toHaveBeenCalled();
@@ -658,7 +664,7 @@ describe('DotUsersListStore', () => {
     });
 
     it('updateUser should call the service, push a success toast, and reload the list', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         usersService.getUsersPaginated.mockClear();
 
         store.updateUser({
@@ -674,17 +680,18 @@ describe('DotUsersListStore', () => {
         expect(usersService.updateUser).toHaveBeenCalledWith(
             expect.objectContaining({ userId: 'dotcms.org.1' })
         );
-        expect(messageDisplay.push).toHaveBeenCalledWith(
+        expect(toast.add).toHaveBeenCalledWith(
             expect.objectContaining({
-                severity: DotMessageSeverity.SUCCESS,
-                message: 'User updated.'
+                severity: 'success',
+                summary: 'User updated',
+                detail: 'Your changes were saved.'
             })
         );
         expect(usersService.getUsersPaginated).toHaveBeenCalled();
     });
 
     it('deleteSingleUser should forward the replacementUserId when provided', () => {
-        const messageDisplay = spectator.inject(DotMessageDisplayService);
+        const toast = spectator.inject(MessageService);
         usersService.getUsersPaginated.mockClear();
 
         store.deleteSingleUser({
@@ -693,7 +700,7 @@ describe('DotUsersListStore', () => {
         });
 
         expect(usersService.deleteUser).toHaveBeenCalledWith('dotcms.org.1', 'dotcms.org.42');
-        expect(messageDisplay.push).toHaveBeenCalled();
+        expect(toast.add).toHaveBeenCalled();
         expect(usersService.getUsersPaginated).toHaveBeenCalled();
     });
 

@@ -177,7 +177,7 @@ public class DotConcurrentFactory implements DotConcurrentFactoryMBean, Serializ
         final String className = Config.getStringProperty(executorName + DOTCMS_CONCURRENT_THREADFACTORYCLASS, null);
 
         if (UtilMethods.isSet(className)) {
-            Logger.debug(DotConcurrentFactory.class, "Using the thread factory implementation: " + className);
+            Logger.debug(DotConcurrentFactory.class, () -> "Using the thread factory implementation: " + className);
 
             return (ThreadFactory) ReflectionUtils.newInstance(className);
         }

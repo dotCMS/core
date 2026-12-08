@@ -309,11 +309,12 @@ public class LayoutResourceIntegrationTest {
 
     /**
      * Method to test: {@link LayoutResource#list}
-     * Given: a section holding the old Languages tool, which the tools catalog hides by default
-     * Expected: the tool is still listed in the section, because the read reflects what is stored
+     * Given: a section still holding the id of the removed Languages tool, as an install that
+     *        never ran the move to Locales may have stored
+     * Expected: the id is still listed in the section, because the read reflects what is stored
      */
     @Test
-    public void list_includesHiddenLanguagesTool_whenStoredInSection() throws Exception {
+    public void list_includesRemovedLanguagesTool_whenStoredInSection() throws Exception {
         final Layout layout = new LayoutDataGen().name("Languages " + uniq())
                 .portletIds("languages").tabOrder(900005).nextPersisted();
         try {
@@ -901,22 +902,6 @@ public class LayoutResourceIntegrationTest {
             fail("Getting Started emptied");
         } catch (final BadRequestException expected) {
             assertEquals(before, layoutAPI.loadLayout(LayoutAPI.GETTING_STARTED_LAYOUT_ID).getPortletIds());
-        }
-    }
-
-    /**
-     * Method to test: {@link LayoutResource#setTools}
-     * Given: the old Languages tool, which the catalog hides but which is registered and placeable
-     * Expected: accepted
-     */
-    @Test
-    public void setTools_hiddenLanguages_accepted() throws Exception {
-        final Layout layout = new LayoutDataGen().name("Tools " + uniq()).tabOrder(900025).nextPersisted();
-        try {
-            listOf(resource.setTools(adminRequest(), response(), layout.getId(), tools("languages")));
-            assertEquals(List.of("languages"), layoutAPI.loadLayout(layout.getId()).getPortletIds());
-        } finally {
-            layoutAPI.removeLayout(layoutAPI.findLayout(layout.getId()));
         }
     }
 

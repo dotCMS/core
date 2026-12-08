@@ -19,7 +19,8 @@ import org.junit.Test;
 
 /**
  * Integration test for {@link Task261110PromoteUsersRolesToolsPortlets}: the {@code -beta} menu rows
- * become the promoted {@code users}, {@code roles} and {@code tools} ids, Tools lands right after
+ * and the removed {@code users-legacy} / {@code roles-legacy} rows become the promoted
+ * {@code users}, {@code roles} and {@code tools} ids, Tools lands right after
  * Roles in every layout that has Roles, rows that already point at {@code users} or {@code roles}
  * are left exactly as they were, and a second run changes nothing.
  * <p>
@@ -36,6 +37,9 @@ public class Task261110PromoteUsersRolesToolsPortletsTest {
     private static final String USERS_BETA = "users-beta";
     private static final String ROLES_BETA = "roles-beta";
     private static final String TOOLS_BETA = "tools-beta";
+    // the legacy screens are no longer declared anywhere, so their ids are spelled out here too
+    private static final String USERS_LEGACY = "users-legacy";
+    private static final String ROLES_LEGACY = "roles-legacy";
 
     private static final List<String> layoutsToClean = new ArrayList<>();
 
@@ -198,6 +202,94 @@ public class Task261110PromoteUsersRolesToolsPortletsTest {
         final Map<String, Integer> expected = new LinkedHashMap<>();
         expected.put(TOOLS, 1);
         assertEquals(expected, portletOrder(layoutId));
+    }
+
+    /**
+     * Method to test: {@link Task261110PromoteUsersRolesToolsPortlets#executeUpgrade()}
+     * Given Scenario: a layout holding Content, the legacy Users screen, the legacy Roles &amp; Tools
+     * screen and Maintenance, in that order, with none of the promoted ids
+     * ExpectedResult: the legacy rows become {@code users} and {@code roles} at their positions,
+     * Tools lands right after Roles (the old screen had a Tools tab) and Maintenance moves down one
+     * place
+     */
+    @Test
+    public void executeUpgrade_convertsLegacyRows_andAddsToolsAfterRoles() throws Exception {
+        final String layoutId = newLayout("legacy");
+        insert(layoutId, "content", 1);
+        insert(layoutId, USERS_LEGACY, 2);
+        insert(layoutId, ROLES_LEGACY, 3);
+        insert(layoutId, "maintenance", 4);
+
+        new Task261110PromoteUsersRolesToolsPortlets().executeUpgrade();
+
+        final Map<String, Integer> expected = new LinkedHashMap<>();
+        expected.put("content", 1);
+        expected.put(USERS, 2);
+        expected.put(ROLES, 3);
+        expected.put(TOOLS, 4);
+        expected.put("maintenance", 5);
+        assertEquals(expected, portletOrder(layoutId));
+    }
+
+    /**
+     * Method to test: {@link Task261110PromoteUsersRolesToolsPortlets#executeUpgrade()}
+     * Given Scenario: a layout holding only the legacy Users screen
+     * ExpectedResult: the row becomes {@code users} and no Tools is added, since the old Users
+     * screen had no Tools tab
+     */
+    @Test
+    public void executeUpgrade_usersLegacyOnly_becomesUsersWithoutTools() throws Exception {
+        final String layoutId = newLayout("users-legacy-only");
+        insert(layoutId, USERS_LEGACY, 1);
+
+        new Task261110PromoteUsersRolesToolsPortlets().executeUpgrade();
+
+        final Map<String, Integer> expected = new LinkedHashMap<>();
+        expected.put(USERS, 1);
+        assertEquals(expected, portletOrder(layoutId));
+    }
+
+    /**
+     * Method to test: {@link Task261110PromoteUsersRolesToolsPortlets#executeUpgrade()}
+     * Given Scenario: a layout holding each legacy id next to the portlet that replaced it
+     * ExpectedResult: the legacy rows are deleted, one row per promoted id remains, and the rows
+     * that already pointed at {@code users} and {@code roles} are the same rows as before
+     */
+    @Test
+    public void executeUpgrade_legacyRowBesideItsPromotedId_isDeleted() throws Exception {
+        final String layoutId = newLayout("legacy-dedupe");
+        final String usersRowId = insert(layoutId, USERS, 1);
+        insert(layoutId, USERS_LEGACY, 2);
+        final String rolesRowId = insert(layoutId, ROLES, 3);
+        insert(layoutId, ROLES_LEGACY, 4);
+        insert(layoutId, TOOLS, 5);
+
+        new Task261110PromoteUsersRolesToolsPortlets().executeUpgrade();
+
+        assertEquals(0, countInLayout(layoutId, USERS_LEGACY));
+        assertEquals(0, countInLayout(layoutId, ROLES_LEGACY));
+        assertEquals(1, countInLayout(layoutId, USERS));
+        assertEquals(1, countInLayout(layoutId, ROLES));
+        assertEquals(1, countInLayout(layoutId, TOOLS));
+        assertEquals(USERS, portletOfRow(usersRowId));
+        assertEquals(ROLES, portletOfRow(rolesRowId));
+    }
+
+    /**
+     * Method to test: {@link Task261110PromoteUsersRolesToolsPortlets#forceRun()}
+     * Given Scenario: every layout has been reconciled, then a legacy row appears in a layout that
+     * otherwise needs nothing, as a custom starter or an imported bundle could bring in
+     * ExpectedResult: the task needs to run
+     */
+    @Test
+    public void forceRun_isTrueWhenALegacyRowExists() throws Exception {
+        final Task261110PromoteUsersRolesToolsPortlets task = new Task261110PromoteUsersRolesToolsPortlets();
+        task.executeUpgrade();
+
+        final String layoutId = newLayout("pending-legacy");
+        insert(layoutId, USERS_LEGACY, 1);
+
+        assertTrue(task.forceRun());
     }
 
     /**

@@ -12,6 +12,7 @@ import com.dotmarketing.portlets.structure.model.Structure;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import com.dotmarketing.util.VelocityUtil;
 import com.liferay.portal.model.User;
@@ -149,20 +150,24 @@ public class WidgetRenderer {
 
         // The widget's own code is about to run, so say who wrote it: the view tools it calls
         // decide from this and not from the Velocity resource name, which the code itself
-        // chooses through #parse.
+        // chooses through #parse. The code is stored on the widget's content type and the second
+        // pass runs text from the widget's fields, so both run with nothing editable, as stored
+        // code does, and so do the macros they define, wherever they are called later.
         final Context widgetContext = context;
         return RestrictedViewToolAccess.withRenderingAuthorReturn(request, widget.getModUser(),
                 () -> {
-                    VelocityUtil.getEngine().evaluate(widgetContext, firstEval, "",
-                            widgetExecuteCode.toString());
-                    final String firstPass = firstEval.toString();
-                    if (!rendersFieldVelocity(widget)) {
-                        return new Rendering(firstPass, fieldValuesHoldVelocity(widget));
-                    }
+                    try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                        VelocityUtil.getEngine().evaluate(widgetContext, firstEval, "",
+                                widgetExecuteCode.toString());
+                        final String firstPass = firstEval.toString();
+                        if (!rendersFieldVelocity(widget)) {
+                            return new Rendering(firstPass, fieldValuesHoldVelocity(widget));
+                        }
 
-                    final StringWriter secondEval = new StringWriter();
-                    VelocityUtil.getEngine().evaluate(widgetContext, secondEval, "", firstPass);
-                    return new Rendering(secondEval.toString(), false);
+                        final StringWriter secondEval = new StringWriter();
+                        VelocityUtil.getEngine().evaluate(widgetContext, secondEval, "", firstPass);
+                        return new Rendering(secondEval.toString(), false);
+                    }
                 });
     }
 

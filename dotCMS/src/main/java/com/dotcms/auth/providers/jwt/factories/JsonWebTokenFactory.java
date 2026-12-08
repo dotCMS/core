@@ -141,7 +141,7 @@ public class JsonWebTokenFactory implements Serializable {
                                 DEFAULT_JSON_WEB_TOKEN_SIGNING_KEY_FACTORY_CLASS);
 
                 if (UtilMethods.isSet(signingKeyFactoryClass)) {
-                    Logger.debug(JsonWebTokenService.class, "Using the signing key factory class: " + signingKeyFactoryClass);
+                    Logger.debug(JsonWebTokenService.class, () -> "Using the signing key factory class: " + signingKeyFactoryClass);
 
                     SigningKeyFactory signingKeyFactory =   (SigningKeyFactory) ReflectionUtils.newInstance(signingKeyFactoryClass);
                     if (null != signingKeyFactory) {

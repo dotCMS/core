@@ -315,7 +315,7 @@ public class BulkUploadProcessor implements JobProcessor, Cancellable {
                 .filter(WorkflowAction::hasSaveActionlet);
 
         if (saveAction.isEmpty()) {
-            Logger.debug(this, String.format(
+            Logger.debug(this, () -> String.format(
                     "No NEW action saves for [%s]; checking in directly", contentType.variable()));
             contentlet.setBoolProperty(Contentlet.DISABLE_WORKFLOW, true);
             return APILocator.getContentletAPI().checkin(contentlet, user, false);
@@ -374,7 +374,7 @@ public class BulkUploadProcessor implements JobProcessor, Cancellable {
                             .build());
         }
 
-        Logger.debug(this, String.format(
+        Logger.debug(this, () -> String.format(
                 "No PUBLISH action publishes for job [%s]; publishing directly", job.id()));
 
         created.setBoolProperty(Contentlet.DISABLE_WORKFLOW, true);
@@ -627,7 +627,7 @@ public class BulkUploadProcessor implements JobProcessor, Cancellable {
                     : Optional.empty();
 
         } catch (final Exception e) {
-            Logger.debug(this, String.format(
+            Logger.debug(this, () -> String.format(
                     "Could not pre-check the target folder for '%s'; leaving it to the create: %s",
                     fileName, e.getMessage()));
             return Optional.empty();

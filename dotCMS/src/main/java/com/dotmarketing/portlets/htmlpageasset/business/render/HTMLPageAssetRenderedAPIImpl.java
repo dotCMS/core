@@ -335,13 +335,13 @@ public class HTMLPageAssetRenderedAPIImpl implements HTMLPageAssetRenderedAPI {
             final HttpServletRequest request,
             final HttpServletResponse response)
             throws DotSecurityException, DotDataException {
-        Logger.debug(this, "HTMLPageAssetRenderedAPIImpl_getPageHtml Getting the HTML for the context: " + context.toString());
+        Logger.debug(this, () -> "HTMLPageAssetRenderedAPIImpl_getPageHtml Getting the HTML for the context: " + context.toString());
 
         final Host host = this.hostWebAPI.getCurrentHost(request, context.getUser());
-        Logger.debug(this, "HTMLPageAssetRenderedAPIImpl_getPageHtml Host object retrieved from the request is: " + host.getIdentifier());
+        Logger.debug(this, () -> "HTMLPageAssetRenderedAPIImpl_getPageHtml Host object retrieved from the request is: " + host.getIdentifier());
         final HTMLPageUrl htmlPageUrl = getHtmlPageAsset(context, host, request);
         final HTMLPageAsset page = htmlPageUrl.getHTMLPage();
-        Logger.debug(this, "HTMLPageAssetRenderedAPIImpl_getPageHtml HTMLPageUrl: " + htmlPageUrl.toString());
+        Logger.debug(this, () -> "HTMLPageAssetRenderedAPIImpl_getPageHtml HTMLPageUrl: " + htmlPageUrl.toString());
 
         String pageHTML = new HTMLPageAssetRenderedBuilder()
                 .setHtmlPageAsset(page)
@@ -423,7 +423,7 @@ public class HTMLPageAssetRenderedAPIImpl implements HTMLPageAssetRenderedAPI {
         }
 
         final HTMLPageUrl htmlPageUrl = htmlPageUrlOptional.get();
-        Logger.debug(this, "HTMLPageAssetRenderedAPIImpl_getHtmlPageAsset htmlPageUrl: " + htmlPageUrl.htmlPage.toString());
+        Logger.debug(this, () -> "HTMLPageAssetRenderedAPIImpl_getHtmlPageAsset htmlPageUrl: " + htmlPageUrl.htmlPage.toString());
         checkPagePermission(context, htmlPageUrl.htmlPage);
         Logger.debug(this, "HTMLPageAssetRenderedAPIImpl_getHtmlPageAsset User has permission to access the page");
 
@@ -454,7 +454,7 @@ public class HTMLPageAssetRenderedAPIImpl implements HTMLPageAssetRenderedAPI {
             final String message = String.format("User: %s does not have permissions %s for page %s",
                     context.getUser(),
                     PermissionLevel.READ, htmlPageAsset.getURI());
-            Logger.debug(this, "HTMLPageAssetRenderedAPIImpl_checkPagePermission " + message);
+            Logger.debug(this, () -> "HTMLPageAssetRenderedAPIImpl_checkPagePermission " + message);
             throw new DotSecurityException(message);
         }
     }
@@ -484,7 +484,7 @@ public class HTMLPageAssetRenderedAPIImpl implements HTMLPageAssetRenderedAPI {
                 this.htmlPageAssetAPI.findPage(pageUriOrInode, user, mode.respectAnonPerms) :
                 getPageByUri(mode, host, pageUriOrInode, request));
 
-        Logger.debug(this, "HTMLPageAssetRenderedAPIImpl_findPageByContext htmlPageAsset: " + (htmlPageAsset == null ? "Not Found" : htmlPageAsset.toString()));
+        Logger.debug(this, () -> "HTMLPageAssetRenderedAPIImpl_findPageByContext htmlPageAsset: " + (htmlPageAsset == null ? "Not Found" : htmlPageAsset.toString()));
         return Optional.ofNullable(htmlPageAsset == null ? null : new HTMLPageUrl(htmlPageAsset));
     }
 
@@ -543,7 +543,7 @@ public class HTMLPageAssetRenderedAPIImpl implements HTMLPageAssetRenderedAPI {
 
         final Language defaultLanguage = this.languageAPI.getDefaultLanguage();
         final Language language = this.getCurrentLanguage(request);
-        Logger.debug(this, "HTMLPageAssetRenderedAPIImpl_getPageByUri pageUri: " + pageUri + " host: " + host + " language: " + language + " mode: " + mode);
+        Logger.debug(this, () -> "HTMLPageAssetRenderedAPIImpl_getPageByUri pageUri: " + pageUri + " host: " + host + " language: " + language + " mode: " + mode);
 
         IHTMLPage htmlPage = this.htmlPageAssetAPI.getPageByPath(pageUri, host, language.getId(),
                 mode.showLive);

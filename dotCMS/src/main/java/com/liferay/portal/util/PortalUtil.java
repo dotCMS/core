@@ -304,7 +304,7 @@ public class PortalUtil {
     try {
       userId = WebAPILocator.getUserWebAPI().getLoggedInUser(req).getUserId();
     } catch (Exception e) {
-      Logger.debug(PortalUtil.class, "Unable to get logged in User Setting to default user: " + e.getMessage(), e);
+      Logger.debug(PortalUtil.class, e, () -> "Unable to get logged in User Setting to default user: " + e.getMessage());
       userId = User.getDefaultUserId(companyId);
     }
     String layoutId = PortletKeys.SHARED_PREF_ID; // I think this is right JT

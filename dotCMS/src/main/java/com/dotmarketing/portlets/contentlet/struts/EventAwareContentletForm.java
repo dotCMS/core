@@ -182,7 +182,7 @@ public class EventAwareContentletForm extends ContentletForm {
 		try {
 			this.recurrenceStarts = new SimpleDateFormat("yyyy-MM-dd").parse(recurrenceStarts);
 		} catch (ParseException e) {
-			Logger.error(this, "Error parsing recurrence end date", e);
+			Logger.warnAndDebug(this.getClass(), "Error parsing recurrence start date '" + recurrenceStarts + "'", e);
 		}
 	}
 
@@ -202,7 +202,7 @@ public class EventAwareContentletForm extends ContentletForm {
 		try {
 			this.recurrenceEnds = new SimpleDateFormat("yyyy-MM-dd").parse(recurrenceEnds);
 		} catch (ParseException e) {
-			Logger.error(this, "Error parsing recurrence end date", e);
+			Logger.warnAndDebug(this.getClass(), "Error parsing recurrence end date '" + recurrenceEnds + "'", e);
 		}
 	}
 

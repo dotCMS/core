@@ -51,6 +51,7 @@ import {
     hasNonDefaultFilters,
     withDefaultLanguage,
     withDefaultSharedAssets,
+    toPositiveInteger,
     withFilterDefaults,
     workflowEntryToToken
 } from './functions';
@@ -2331,5 +2332,25 @@ describe('resolveContentDriveUrlIntent', () => {
                 resolveContentDriveUrlIntent({ editContent: 'new', createContent: 'Banner' })
             ).toEqual({ kind: 'refused', reason: 'malformed' });
         });
+    });
+});
+
+describe('toPositiveInteger', () => {
+    it.each(['1', '60', ' 7 '])('reads "%s" as a positive whole number', (value) => {
+        expect(toPositiveInteger(value)).toBe(Number(value));
+    });
+
+    it.each([
+        ['missing', undefined],
+        ['null', null],
+        ['empty', ''],
+        ['blank', '   '],
+        ['zero', '0'],
+        ['negative', '-5'],
+        ['a fraction', '2.5'],
+        ['not a number', 'sixty'],
+        ['a boolean', true]
+    ])('gives null for a value that is %s', (_label, value) => {
+        expect(toPositiveInteger(value)).toBeNull();
     });
 });

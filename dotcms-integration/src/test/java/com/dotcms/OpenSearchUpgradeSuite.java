@@ -56,6 +56,7 @@ import org.junit.runners.Suite.SuiteClasses;
         ContentletIndexAPIImplMigrationIntegrationTest.class,
         ContentletIndexAPIImplPhaseSwitchIntegrationTest.class,
         ContentletIndexAPIImplMidReindexRollbackIT.class,
+        com.dotcms.content.index.migration.drift.IndexDriftServiceIntegrationTest.class,
         MigrationPhaseStoreBootstrapIT.class,
         DeactivateIndexEmptyStoreIT.class,
         OsBootstrapForbiddenIndexTest.class,

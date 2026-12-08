@@ -9,16 +9,19 @@ import {
 
 import { computed, effect, untracked } from '@angular/core';
 
+import { rememberTab } from './remembered-tab';
+
 import {
     getStoredUIState,
     resolveSidebarOpen,
-    saveStoreUIState
+    saveStoreUIState,
+    transformFormDataFn
 } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
 
 /**
- * Feature that manages UI-related state for the content editor
- * This includes tab management and potentially other UI-specific state
+ * Feature that manages UI-related state for the content editor: the form's tabs, the sidebar,
+ * and the preferences saved in sessionStorage (`uiState`).
  */
 export function withUI() {
     return signalStoreFeature(
@@ -26,15 +29,10 @@ export function withUI() {
 
         withComputed((store) => ({
             /**
-             * Computed property that returns the currently active tab index.
-             * Returns 0 if the initial content state is 'new'.
+             * The tabs of the current content type, built from its layout. The shown tab,
+             * `activeTab`, is an index into them.
              */
-            activeTab: computed(() => {
-                const initialState = store.initialContentletState();
-                const uiState = store.uiState();
-
-                return initialState === 'new' ? 0 : uiState.activeTab;
-            }),
+            tabs: computed(() => transformFormDataFn(store.contentType())),
             /**
              * Whether the sidebar is open for the current item: a temporary override for this
              * item when set (see {@link openSidebarTemporarily}), otherwise the saved preference.
@@ -60,21 +58,26 @@ export function withUI() {
         })),
         withMethods((store) => ({
             /**
-             * Sets the active tab index in the store and persists it to localStorage
-             * @param index - The index of the tab to set as active
+             * Shows a tab. For a saved contentlet (one with an identifier) the tab is also
+             * remembered in sessionStorage, so reopening that contentlet opens on it (#38858).
+             * New content has nothing to tie the tab to, so it only moves the tabs.
+             *
+             * @param index - The index of the tab to show.
              */
             setActiveTab(index: number): void {
-                const newState = {
-                    ...store.uiState(),
-                    activeTab: index
-                };
-                patchState(store, { uiState: newState });
+                const identifier = store.contentlet()?.identifier;
+                const lastTab = identifier ? rememberTab(store.tabs(), identifier, index) : null;
+
+                patchState(store, {
+                    activeTab: index,
+                    ...(lastTab ? { uiState: { ...store.uiState(), lastTab } } : {})
+                });
             },
 
             /**
              * Toggles the sidebar visibility. While the sidebar is open or closed only for this
              * item (an override), the toggle flips the override and saves nothing, so the user's
-             * saved preference is untouched; otherwise it is saved to localStorage as before.
+             * saved preference is untouched; otherwise it is saved to sessionStorage as before.
              */
             toggleSidebar(): void {
                 if (store.sidebarOpenOverride() !== null) {
@@ -91,7 +94,7 @@ export function withUI() {
             },
 
             /**
-             * Toggles the beta message visibility and persists it to localStorage
+             * Toggles the beta message visibility and persists it to sessionStorage
              */
             toggleBetaMessage(): void {
                 const newState = {
@@ -102,7 +105,7 @@ export function withUI() {
             },
 
             /**
-             * Sets the active sidebar tab and persists it to localStorage
+             * Sets the active sidebar tab and persists it to sessionStorage
              * @param tab - The tab to set as active
              */
             setActiveSidebarTab(tab: number): void {
@@ -128,7 +131,7 @@ export function withUI() {
             },
 
             /**
-             * Sets the locale selector's tab and persists it to localStorage.
+             * Sets the locale selector's tab and persists it to sessionStorage.
              *
              * @param tab The tab to show.
              */

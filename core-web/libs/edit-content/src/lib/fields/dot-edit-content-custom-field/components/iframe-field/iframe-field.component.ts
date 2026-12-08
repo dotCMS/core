@@ -26,6 +26,10 @@ import { WINDOW } from '@dotcms/utils';
 
 import { CustomFieldConfig } from '../../../../models/dot-edit-content-custom-field.interface';
 import { DEFAULT_CUSTOM_FIELD_CONFIG } from '../../../../models/dot-edit-content-field.constant';
+import {
+    FIELD_AUTHOR_EVENT_FILTER,
+    forwardFieldInteractions
+} from '../../../../utils/field-interaction.util';
 import { createCustomFieldConfig } from '../../../../utils/functions.util';
 import { INPUT_TEXT_OPTIONS } from '../../../dot-edit-content-text-field/utils';
 
@@ -184,10 +188,13 @@ export class IframeFieldComponent implements OnDestroy {
 
     /** Resolves the site `openBrowserModal` browses; see `createFormBridge`. */
     readonly #siteService = inject(DotSiteService);
-    /**
-     * The form to get the form.
-     */
-    $form = computed(() => (this.#controlContainer as FormGroupDirective).form);
+    /** The field's own element, where interactions inside the iframe are forwarded. */
+    readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+    /** Which events inside the field are the author's; script-dispatched ones are not. */
+    readonly #isAuthorEvent = inject(FIELD_AUTHOR_EVENT_FILTER);
+
+    /** Removes the interaction listeners from the iframe document; `null` while none. */
+    #stopForwardingInteractions: (() => void) | null = null;
 
     /**
      * Whether the modal dialog is visible
@@ -275,6 +282,7 @@ export class IframeFieldComponent implements OnDestroy {
         if (!iframeEl) return;
 
         iframeEl.classList.add('loaded');
+        this.#listenForInteractions(iframeEl);
         this.initializeFormBridge();
         this.$variables.set(this.initializeVariables());
 
@@ -284,6 +292,43 @@ export class IframeFieldComponent implements OnDestroy {
         this.#zone.run(() => {
             this.initializeCustomFieldApi(iframeWindow);
         });
+    }
+
+    /**
+     * Forwards the events a person makes inside the iframe's document to the field's element (see
+     * {@link forwardFieldInteractions}): the edit-content form only sees events in its own
+     * document, so without this a real edit inside an iframe custom field never counts as one.
+     * Called on every load: the listeners on the previous document are removed first, so each
+     * event is forwarded once. The iframe is same origin (the bridge already reaches its window);
+     * if its document can't be read, nothing is listened to.
+     *
+     * @param iframeEl The custom field's iframe
+     */
+    #listenForInteractions(iframeEl: HTMLIFrameElement): void {
+        this.#stopListeningForInteractions();
+
+        let doc: Document | null = null;
+        try {
+            doc = iframeEl.contentDocument;
+        } catch {
+            doc = null;
+        }
+
+        if (!doc) {
+            return;
+        }
+
+        this.#stopForwardingInteractions = forwardFieldInteractions(
+            doc,
+            this.#host.nativeElement,
+            this.#isAuthorEvent
+        );
+    }
+
+    /** Removes the interaction listeners from the iframe document, if any. */
+    #stopListeningForInteractions(): void {
+        this.#stopForwardingInteractions?.();
+        this.#stopForwardingInteractions = null;
     }
 
     /**
@@ -370,7 +415,12 @@ export class IframeFieldComponent implements OnDestroy {
         this.$showModal.set(false);
     }
 
+    /**
+     * Removes the iframe interaction listeners and destroys the form bridge.
+     */
     ngOnDestroy(): void {
+        this.#stopListeningForInteractions();
+
         if (this.#formBridge) {
             this.#formBridge.destroy();
         }

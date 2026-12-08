@@ -582,7 +582,7 @@ public class HealthStateManager {
             CompletableFuture.runAsync(() -> {
                 try {
                     runSingleHealthCheck(healthCheck);
-                    Logger.debug(this, String.format("Async health check completed: %s", healthCheck.getName()));
+                    Logger.debug(this, () -> String.format("Async health check completed: %s", healthCheck.getName()));
                 } catch (Exception e) {
                     Logger.warn(this, String.format("Async health check failed: %s - %s", healthCheck.getName(), e.getMessage()));
                 }
@@ -645,7 +645,7 @@ public class HealthStateManager {
                 HealthCheckResult eventDrivenResult = baseCheck.getEventDrivenResult();
                 
                 if (eventDrivenResult != null) {
-                    Logger.debug(this, "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
+                    Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
                     
                     // Apply tolerance and safety mode handling 
                     HealthCheckResult processedResult = processHealthCheckResult(eventDrivenResult, healthCheck);
@@ -655,7 +655,7 @@ public class HealthStateManager {
             }
             
             // Fallback to traditional polling check (blocking)
-            Logger.debug(this, "Running traditional health check for " + checkName);
+            Logger.debug(this, () -> "Running traditional health check for " + checkName);
             
             long timeoutMs = getHealthCheckTimeoutMs(healthCheck);
             HealthCheckResult result;
@@ -725,9 +725,9 @@ public class HealthStateManager {
         if (blocking) {
             // Execute the health check synchronously to get fresh result
             CompletableFuture<Void> refreshFuture = CompletableFuture.runAsync(() -> {
-                Logger.debug(this, String.format("Executing health check: %s", healthCheckName));
+                Logger.debug(this, () -> String.format("Executing health check: %s", healthCheckName));
                 HealthCheckResult result = healthCheck.get().check();
-                Logger.debug(this, String.format("Health check %s completed with status: %s", healthCheckName, result.status()));
+                Logger.debug(this, () -> String.format("Health check %s completed with status: %s", healthCheckName, result.status()));
                 
                 // Process and store the result
                 HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck.get());
@@ -736,7 +736,7 @@ public class HealthStateManager {
                 // Invalidate all affected cache entries - Caffeine will recompute on next access
                 invalidateAffectedCaches(healthCheckName);
                 
-                Logger.debug(this, String.format("Health check result updated and caches invalidated for: %s", healthCheckName));
+                Logger.debug(this, () -> String.format("Health check result updated and caches invalidated for: %s", healthCheckName));
             }, executor);
             
             // Track this refresh for race condition prevention
@@ -764,9 +764,9 @@ public class HealthStateManager {
         } else {
             // Execute asynchronously - just run the check and invalidate
             CompletableFuture<Void> refreshFuture = CompletableFuture.runAsync(() -> {
-                Logger.debug(this, String.format("Executing health check asynchronously: %s", healthCheckName));
+                Logger.debug(this, () -> String.format("Executing health check asynchronously: %s", healthCheckName));
                 HealthCheckResult result = healthCheck.get().check();
-                Logger.debug(this, String.format("Async health check %s completed with status: %s", healthCheckName, result.status()));
+                Logger.debug(this, () -> String.format("Async health check %s completed with status: %s", healthCheckName, result.status()));
                 
                 // Process and store the result
                 HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck.get());
@@ -775,7 +775,7 @@ public class HealthStateManager {
                 // Invalidate caches - they'll be recomputed on next access
                 invalidateAffectedCaches(healthCheckName);
                 
-                Logger.debug(this, String.format("Async health check result updated and caches invalidated for: %s", healthCheckName));
+                Logger.debug(this, () -> String.format("Async health check result updated and caches invalidated for: %s", healthCheckName));
             }, executor);
             
             // Track this refresh for race condition prevention and clean up when complete
@@ -804,7 +804,7 @@ public class HealthStateManager {
             healthCache.invalidate("readiness");
         }
         
-        Logger.debug(this, String.format("Cache invalidation completed for health check: %s", healthCheckName));
+        Logger.debug(this, () -> String.format("Cache invalidation completed for health check: %s", healthCheckName));
     }
     
     /**
@@ -837,7 +837,7 @@ public class HealthStateManager {
             CompletableFuture<Void> ongoingRefresh = ongoingRefreshes.get(checkName);
             if (ongoingRefresh != null) {
                 refreshesToWaitFor.add(ongoingRefresh);
-                Logger.debug(this, String.format("Waiting for ongoing refresh of: %s", checkName));
+                Logger.debug(this, () -> String.format("Waiting for ongoing refresh of: %s", checkName));
             }
         }
         
@@ -850,10 +850,10 @@ public class HealthStateManager {
                 refreshesToWaitFor.toArray(new CompletableFuture[0]));
             
             allRefreshes.get(timeoutMs, TimeUnit.MILLISECONDS);
-            Logger.debug(this, String.format("All ongoing refreshes completed within %dms", timeoutMs));
+            Logger.debug(this, () -> String.format("All ongoing refreshes completed within %dms", timeoutMs));
             return true;
         } catch (Exception e) {
-            Logger.debug(this, String.format("Some ongoing refreshes did not complete within %dms: %s", timeoutMs, e.getMessage()));
+            Logger.debug(this, () -> String.format("Some ongoing refreshes did not complete within %dms: %s", timeoutMs, e.getMessage()));
             return false;
         }
     }
@@ -877,7 +877,7 @@ public class HealthStateManager {
         initialized = false;
         
         // Cancel all ongoing refreshes to prevent new work
-        Logger.debug(this, String.format("Cancelling %d ongoing refreshes", ongoingRefreshes.size()));
+        Logger.debug(this, () -> String.format("Cancelling %d ongoing refreshes", ongoingRefreshes.size()));
         ongoingRefreshes.values().forEach(future -> future.cancel(true));
         ongoingRefreshes.clear();
         
@@ -990,7 +990,7 @@ public class HealthStateManager {
         
         // Skip expensive health checks during shutdown to avoid accessing services that are shutting down
         if (shouldSkipHealthCheckDuringShutdown(healthCheck)) {
-            Logger.debug(this, "Skipping health check during shutdown: " + checkName);
+            Logger.debug(this, () -> "Skipping health check during shutdown: " + checkName);
             HealthCheckResult shutdownResult = createShutdownSkippedResult(checkName);
             updateHealthCheckResult(checkName, shutdownResult);
             return;
@@ -1002,7 +1002,7 @@ public class HealthStateManager {
             HealthCheckResult eventDrivenResult = baseCheck.getEventDrivenResult();
             
             if (eventDrivenResult != null) {
-                Logger.debug(this, "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
+                Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
                 
                 // Apply tolerance and safety mode handling 
                 HealthCheckResult processedResult = processHealthCheckResult(eventDrivenResult, healthCheck);
@@ -1014,7 +1014,7 @@ public class HealthStateManager {
         }
         
         // Fallback to traditional polling check
-        Logger.debug(this, "Running traditional health check for " + checkName);
+        Logger.debug(this, () -> "Running traditional health check for " + checkName);
         
         // Framework-level timeout handling with CompletableFuture
         CompletableFuture<HealthCheckResult> future = CompletableFuture.supplyAsync(() -> {
@@ -1067,7 +1067,7 @@ public class HealthStateManager {
                     // Health check succeeded - reset timeout warning flag for this check
                     timeoutWarningLogged.remove(checkName);
                     
-                    Logger.debug(this, "Health check completed: " + checkName + " - status: " + result.status() + " - duration: " + result.durationMs() + "ms");
+                    Logger.debug(this, () -> "Health check completed: " + checkName + " - status: " + result.status() + " - duration: " + result.durationMs() + "ms");
                     
                     // Apply tolerance and safety mode handling
                     HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck);
@@ -1142,7 +1142,7 @@ public class HealthStateManager {
         HealthCheckResult toleranceResult = toleranceManager.evaluateWithTolerance(
             originalResult, isLivenessCheck, inStartupPhase);
         
-        Logger.debug(this, String.format(
+        Logger.debug(this, () -> String.format(
             "Processed %s result: original=%s, final=%s, startup=%s, liveness=%s", 
             healthCheck.getName(), originalResult.status(), toleranceResult.status(), 
             inStartupPhase, isLivenessCheck
@@ -1195,7 +1195,7 @@ public class HealthStateManager {
             
         } catch (Exception e) {
             // If we can't check shutdown status, err on the side of running the check
-            Logger.debug(this, "Could not check shutdown status, running health check: " + healthCheck.getName());
+            Logger.debug(this, () -> "Could not check shutdown status, running health check: " + healthCheck.getName());
             return false;
         }
     }
