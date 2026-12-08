@@ -734,14 +734,16 @@ public class MaintenanceUtil {
 						final String replaced = replaceInFieldValue(jsonFields.contains(field),
 								entry.getValue().path("type").asText(), value.asText(), textToSearchFor, textToReplaceWith);
 						if (!replaced.equals(value.asText())) {
-							new DotConnect().setSQL(UPDATE_CONTENTLET_JSON_FIELD_SQL)
-									.addParam(entry.getKey())
-									.addParam(replaced)
-									.addParam(lastInode)
-									.addParam(entry.getKey())
-									.addParam(value.asText())
-									.loadResult();
-							changedIdentifiers.add((String) row.get("identifier"));
+							final int updated = new DotConnect().executeUpdate(UPDATE_CONTENTLET_JSON_FIELD_SQL,
+									entry.getKey(), replaced, lastInode, entry.getKey(), value.asText());
+							if (updated > 0) {
+								changedIdentifiers.add((String) row.get("identifier"));
+							} else {
+								// The value changed after it was read: leave it, and report it so the replace can be run again.
+								Logger.warn(MaintenanceUtil.class, String.format("Field '%s' of contentlet version '%s' "
+										+ "changed during search and replace and was left as it was", entry.getKey(), lastInode));
+								succeeded = false;
+							}
 						}
 					}
 				}
