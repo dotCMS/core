@@ -40,12 +40,7 @@ public class HealthCheckToleranceManager {
      */
     public HealthCheckResult evaluateWithTolerance(HealthCheckResult originalResult, boolean isForLiveness, boolean isInStartupPhase) {
         String checkName = originalResult.name();
-        HealthStatus rawStatus = originalResult.status();
-        Instant now = Instant.now();
-        
-        // Check if this is a monitor mode result (DEGRADED status from monitor mode conversion)
-        boolean isMonitorModeConversion = rawStatus == HealthStatus.DEGRADED && isMonitorModeResult(checkName);
-        
+
         // CRITICAL: During startup phase, do NOT apply tolerance logic
         // Startup failures should return genuine DOWN status (503) so K8s doesn't route traffic
         if (isInStartupPhase) {
@@ -61,10 +56,9 @@ public class HealthCheckToleranceManager {
             return originalResult;
         }
         
-        // IMPORTANT: Check if this is a DEGRADED result from MONITOR_MODE
-        // MONITOR_MODE converts DOWN->DEGRADED and we should preserve this conversion
-        // Don't apply additional tolerance logic to results that are already converted by monitor mode
-        if (originalResult.status() == HealthStatus.DEGRADED && isMonitorModeResult(checkName)) {
+        // Preserve monitor-mode degradation, including checks that default to monitor mode.
+        if (originalResult.status() == HealthStatus.DEGRADED
+                && (originalResult.monitorModeApplied() || isMonitorModeResult(checkName))) {
             Logger.debug(this, () -> String.format(
                 "Health check '%s' already converted to DEGRADED by monitor mode - preserving status",
                 checkName
@@ -104,9 +98,6 @@ public class HealthCheckToleranceManager {
         String checkName = result.name();
         HealthStatus rawStatus = result.status();
         Instant now = Instant.now();
-        
-        // Check if this DEGRADED status is from MONITOR_MODE conversion (underlying failure)
-        boolean isMonitorModeConversion = rawStatus == HealthStatus.DEGRADED && isMonitorModeResult(checkName);
         
         // If check is genuinely passing (UP), reset the failure window
         // NOTE: DEGRADED status should NOT be treated as recovery - it indicates ongoing issues
