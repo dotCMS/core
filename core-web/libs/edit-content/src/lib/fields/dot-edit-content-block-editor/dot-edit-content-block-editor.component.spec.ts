@@ -421,13 +421,16 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
         /** The Block Editor's loading state: its editor, inert under the glass overlay. */
         const GLASS = { overlay: true, inert: 'block-editor-content' } as const;
 
-        it('should render the new editor, inert, undimmed and busy while the flag is pending', () => {
+        it('should render the new editor, inert, enabled and busy while the flag is pending', () => {
             render();
+            const control = spectator.hostComponent.formGroup.get(BLOCK_EDITOR_FIELD_MOCK.variable);
 
             expect(spectator.query('dot-block-editor')).toBeTruthy();
             expect(spectator.query('dot-old-block-editor')).toBeNull();
             expectFieldLoading(spectator, { ...GLASS, busy: true });
-            expect(spectator.query('.opacity-60')).toBeNull();
+            // The glass and `inert` are the whole treatment: loading never disables the control,
+            // which would dim the editor and drop its value from the form's value.
+            expect(control?.enabled).toBe(true);
         });
 
         it('should keep the same editor and drop the overlay when the flag answers true', () => {
