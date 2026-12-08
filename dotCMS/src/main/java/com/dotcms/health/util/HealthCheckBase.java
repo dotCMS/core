@@ -118,7 +118,7 @@ public abstract class HealthCheckBase implements HealthCheck {
     }
     
     /**
-     * Keeps failures created outside {@link #check()}, such as framework timeouts, non-blocking in monitor mode.
+     * Keeps framework-generated DOWN results, including timeouts and pending checks, non-blocking in monitor mode.
      */
     public final HealthCheckResult applyMonitorMode(final HealthCheckResult result) {
         if (result.status() != HealthStatus.DOWN || getMode() != HealthCheckMode.MONITOR_MODE) {

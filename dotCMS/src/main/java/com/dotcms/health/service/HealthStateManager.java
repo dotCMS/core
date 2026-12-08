@@ -352,7 +352,7 @@ public class HealthStateManager {
                 } else {
                     // No cached result - trigger background check but return conservative default
                     executor.execute(() -> runSingleHealthCheck(check));
-                    return createConservativeReadinessResult(check.getName());
+                    return applyMonitorMode(check, createConservativeReadinessResult(check.getName()));
                 }
             })
             .collect(Collectors.toList());
@@ -403,7 +403,7 @@ public class HealthStateManager {
                 } else {
                     // No cached result - trigger background check but return conservative default
                     executor.execute(() -> runSingleHealthCheck(check));
-                    return createConservativeHealthResult(check.getName());
+                    return applyMonitorMode(check, createConservativeHealthResult(check.getName()));
                 }
             })
             .collect(Collectors.toList());
@@ -475,7 +475,7 @@ public class HealthStateManager {
             return HealthCheckResult.builder()
                 .name(checkName)
                 .status(HealthStatus.DOWN)
-                .message("Readiness startup phase - not ready to serve traffic (health check running in background)")
+                .message("Readiness startup phase - health check running in background")
                 .lastChecked(Instant.now())
                 .durationMs(0L)
                 .build();
@@ -1136,9 +1136,7 @@ public class HealthStateManager {
      * This ensures event-driven and traditional polling results are handled consistently.
      */
     private HealthCheckResult processHealthCheckResult(HealthCheckResult originalResult, HealthCheck healthCheck) {
-        final HealthCheckResult modeResult = healthCheck instanceof HealthCheckBase baseCheck
-                ? baseCheck.applyMonitorMode(originalResult)
-                : originalResult;
+        final HealthCheckResult modeResult = applyMonitorMode(healthCheck, originalResult);
         final boolean inStartupPhase = isInStartupPhase();
         final boolean isLivenessCheck = healthCheck.isLivenessCheck();
         final HealthCheckResult toleranceResult = toleranceManager.evaluateWithTolerance(
@@ -1153,6 +1151,13 @@ public class HealthStateManager {
         return toleranceResult;
     }
     
+    /**
+     * Preserves monitor mode for framework failures and pending probe results.
+     */
+    private HealthCheckResult applyMonitorMode(final HealthCheck healthCheck, final HealthCheckResult result) {
+        return healthCheck instanceof HealthCheckBase baseCheck ? baseCheck.applyMonitorMode(result) : result;
+    }
+
     private void updateHealthCheckResult(String checkName, HealthCheckResult result) {
         healthResults.put(checkName, result);
     }
