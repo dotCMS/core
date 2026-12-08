@@ -85,6 +85,19 @@ public class MaintenanceUtil {
 	private static final String WORKING_CONTENTLET_CONDITION = "contentlet.inode = (SELECT working_inode FROM contentlet_version_info cvi "
 			+ "WHERE (cvi.working_inode = contentlet.inode OR cvi.live_inode = contentlet.inode))";
 
+	/** System fields of the built-in types and unique fields. Parameters: true, true. */
+	private static final String FIND_SYSTEM_AND_UNIQUE_FIELDS_SQL =
+			"SELECT structure_inode, velocity_var_name FROM field WHERE fixed = ? OR unique_ = ?";
+
+	/** JSON fields, under their current or legacy type name. Parameters: both type names. */
+	private static final String FIND_JSON_FIELDS_SQL =
+			"SELECT structure_inode, velocity_var_name FROM field WHERE field_type = ? OR field_type = ?";
+
+	/** Counts the working contentlet versions stored as JSON. */
+	private static final String COUNT_WORKING_CONTENTLETS_STORED_AS_JSON_SQL =
+			"SELECT COUNT(*) AS total FROM contentlet WHERE contentlet.contentlet_as_json IS NOT NULL AND "
+					+ WORKING_CONTENTLET_CONDITION;
+
 	/** Contentlet versions read per page by the {@code contentlet_as_json} search and replace. */
 	private static final int CONTENTLET_JSON_PAGE_SIZE = 500;
 
@@ -688,10 +701,13 @@ public class MaintenanceUtil {
 		int skippedValues = 0;
 		boolean succeeded = true;
 		try {
-			final Set<String> protectedFields = findFields("fixed = ? OR unique_ = ?", true, true);
+			final Set<String> protectedFields = fieldKeys(new DotConnect().setSQL(FIND_SYSTEM_AND_UNIQUE_FIELDS_SQL)
+					.addObject(true)
+					.addObject(true));
 			// JSON fields store their value with the TextArea type, so only the field definition tells them apart.
-			final Set<String> jsonFields = findFields("field_type = ? OR field_type = ?",
-					JSONField.class.getName(), LegacyFieldTypes.JSON_FIELD.legacyValue());
+			final Set<String> jsonFields = fieldKeys(new DotConnect().setSQL(FIND_JSON_FIELDS_SQL)
+					.addParam(JSONField.class.getName())
+					.addParam(LegacyFieldTypes.JSON_FIELD.legacyValue()));
 			String lastInode = "";
 			List<Map<String, Object>> page;
 			do {
@@ -897,20 +913,15 @@ public class MaintenanceUtil {
 	}
 
 	/**
-	 * Lists the fields that meet a condition on the {@code field} table, as {@code contentTypeId.fieldVariable}.
+	 * Runs a query on the {@code field} table and lists the fields it returns, as {@code contentTypeId.fieldVariable}.
 	 *
-	 * @param condition the SQL condition, with {@code ?} for each parameter
-	 * @param params the parameters of the condition
+	 * @param fieldQuery a field query of this class, with its parameters, selecting {@code structure_inode} and
+	 *                   {@code velocity_var_name}
 	 * @return the matching fields of every content type
 	 * @throws DotDataException if the fields cannot be read
 	 */
-	private static Set<String> findFields(final String condition, final Object... params) throws DotDataException {
-		final DotConnect dotConnect = new DotConnect()
-				.setSQL("SELECT structure_inode, velocity_var_name FROM field WHERE " + condition);
-		for (final Object param : params) {
-			dotConnect.addObject(param);
-		}
-		return dotConnect.loadObjectResults().stream()
+	private static Set<String> fieldKeys(final DotConnect fieldQuery) throws DotDataException {
+		return fieldQuery.loadObjectResults().stream()
 				.map(row -> row.get("structure_inode") + "." + row.get("velocity_var_name"))
 				.collect(Collectors.toSet());
 	}
@@ -943,8 +954,7 @@ public class MaintenanceUtil {
 	private static boolean hasWorkingContentletsStoredAsJson() {
 		try {
 			final int total = new DotConnect()
-					.setSQL("SELECT COUNT(*) AS total FROM contentlet WHERE contentlet.contentlet_as_json IS NOT NULL AND "
-							+ WORKING_CONTENTLET_CONDITION)
+					.setSQL(COUNT_WORKING_CONTENTLETS_STORED_AS_JSON_SQL)
 					.getInt("total");
 			if (total > 0) {
 				Logger.error(MaintenanceUtil.class, String.format("Search and replace cannot change the %d contentlet "
