@@ -1,5 +1,14 @@
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
-import { Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import {
+    Component,
+    DestroyRef,
+    OnInit,
+    computed,
+    inject,
+    linkedSignal,
+    signal,
+    viewChild
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
@@ -78,14 +87,45 @@ export class DotConfigurationLogoDialogComponent implements OnInit {
     protected readonly offerDotcmsLogo = !!this.#config.data?.offerDotcmsLogo;
 
     protected readonly $path = signal(this.#config.data?.current ?? '');
+    /**
+     * The preview of the current path failed to load: no image is published at that path, so
+     * applying it would leave a broken logo on the login screen and in emails.
+     */
+    protected readonly $previewFailed = linkedSignal({
+        source: this.$path,
+        computation: () => false
+    });
+    /**
+     * Apply was clicked with the current path and refused. Apply is never disabled: an empty
+     * path or one with no image behind it is reported when the user tries to apply it.
+     */
+    protected readonly $applyRefused = linkedSignal({
+        source: this.$path,
+        computation: () => false
+    });
     protected readonly $uploading = this.#imageUpload.$uploading;
+    protected readonly $pathEmpty = computed(() => !this.$path().trim());
     protected readonly $pathInvalid = computed(() => !ASSET_PATH.test(this.$path().trim()));
-    // An empty path only keeps Apply disabled: the navbar logo opens empty, and an error before
-    // the user has typed or uploaded anything reads as if something already went wrong.
-    protected readonly $showPathError = computed(
-        () => !!this.$path().trim() && this.$pathInvalid()
-    );
     protected readonly $fileName = computed(() => assetFileName(this.$path()));
+    /**
+     * i18n key of the message under the path field, or `null` when there is none to show. A
+     * malformed path is reported as it is typed; an empty one only on Apply, since the navbar
+     * logo opens empty and an error before the user has done anything reads as if something
+     * already went wrong.
+     */
+    protected readonly $pathErrorKey = computed(() => {
+        if (this.$pathEmpty()) {
+            return this.$applyRefused() ? 'configuration.validation.required' : null;
+        }
+
+        if (this.$pathInvalid()) {
+            return 'configuration.validation.asset-path';
+        }
+
+        return this.$applyRefused() && this.$previewFailed()
+            ? 'configuration.validation.asset-not-found'
+            : null;
+    });
 
     /** Path of the stock dotCMS logo; `null` while it loads or when the instance has none. */
     protected readonly $dotcmsLogo = signal<string | null>(null);
@@ -130,10 +170,28 @@ export class DotConfigurationLogoDialogComponent implements OnInit {
         }
     }
 
+    /** The preview image could not be loaded from the current path. */
+    onPreviewError(): void {
+        this.$previewFailed.set(true);
+    }
+
+    /**
+     * Closes with the path, unless it is empty, malformed or has no image behind it: then the
+     * dialog stays open and says why. Ignored while an upload is still running, since the
+     * upload replaces the path when it finishes.
+     */
     apply(): void {
-        if (!this.$pathInvalid()) {
-            this.#ref.close(this.$path().trim());
+        if (this.$uploading()) {
+            return;
         }
+
+        if (this.$pathInvalid() || this.$previewFailed()) {
+            this.$applyRefused.set(true);
+
+            return;
+        }
+
+        this.#ref.close(this.$path().trim());
     }
 
     cancel(): void {

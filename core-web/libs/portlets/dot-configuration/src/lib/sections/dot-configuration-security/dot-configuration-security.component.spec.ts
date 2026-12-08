@@ -25,7 +25,9 @@ describe('DotConfigurationSecurityComponent', () => {
                 useValue: new MockDotMessageService({
                     'configuration.security.auth-type.email': 'Email Address',
                     'configuration.security.auth-type.user-id': 'User ID',
-                    'configuration.security.key-digest': 'SHA-256 key digest'
+                    'configuration.security.key-digest': 'SHA-256 key digest',
+                    'configuration.security.key-digest.copy': 'Copy key digest',
+                    'configuration.security.regenerate': 'Regenerate key'
                 })
             }
         ],
@@ -88,6 +90,15 @@ describe('DotConfigurationSecurityComponent', () => {
             spectator.click(regenerateButton());
 
             expect(spy).toHaveBeenCalled();
+        });
+
+        it('names the Copy and Regenerate buttons for assistive technology', () => {
+            const copyButton = spectator
+                .query(byTestId('configuration-key-digest-copy'))
+                ?.querySelector('button');
+
+            expect(regenerateButton()).toHaveAttribute('aria-label', 'Regenerate key');
+            expect(copyButton).toHaveAttribute('aria-label', 'Copy key digest');
         });
 
         it('locks regeneration while saving', () => {
