@@ -5,9 +5,10 @@ import {
     SpectatorHost,
     SpyObject
 } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -22,6 +23,7 @@ import { DotEditContentHostFolderFieldComponent } from './dot-edit-content-host-
 import { HostFolderFiledStore } from './store/host-folder-field.store';
 
 import { HOST_FOLDER_TEXT_MOCK, TREE_SELECT_SITES_MOCK } from '../../utils/mocks';
+import { expectFieldLoading } from '../shared/testing/field-loading.testing';
 
 @Component({
     standalone: false,
@@ -246,6 +248,116 @@ describe('DotEditContentHostFolderFieldComponent', () => {
             spectator.detectChanges();
 
             expect(field.$isDisabled()).toBe(false);
+        });
+    });
+
+    // #38884: until the sites and folders arrive, today's skeleton stays and the picker can't open.
+    describe('Loading state (#38884)', () => {
+        const trigger = () => spectator.query(byTestId('host-folder-trigger')) as HTMLButtonElement;
+        const copyButton = () =>
+            spectator.query(byTestId('host-folder-copy'))?.querySelector('button');
+        /** The picker's Sites list; the popover renders it in `body` only while open. */
+        const pickerSites = () => document.querySelector('[data-testid="host-folder-sites"]');
+        /** The Host/Folder loading state: the trigger's own skeleton, announced. */
+        const SKELETON = { status: true, skeleton: 'host-folder-trigger-skeleton' } as const;
+
+        describe('while the sites load', () => {
+            let sitesPage$: Subject<{
+                sites: typeof TREE_SELECT_SITES_MOCK;
+                pagination: { currentPage: number; perPage: number; totalEntries: number };
+            }>;
+
+            beforeEach(() => {
+                sitesPage$ = new Subject();
+                service.getSitesPage.mockReturnValueOnce(sitesPage$);
+                spectator.detectChanges();
+            });
+
+            it('should keep the trigger skeleton and mark the field busy', () => {
+                expectFieldLoading(spectator, { ...SKELETON, busy: true });
+                // The picker also renders outside the editor, so it marks its own host busy.
+                expect(spectator.query('dot-host-folder-field')?.getAttribute('aria-busy')).toBe(
+                    'true'
+                );
+            });
+
+            it('should disable the trigger and the copy action', () => {
+                expect(trigger().disabled).toBe(true);
+                expect(copyButton()?.disabled).toBe(true);
+            });
+
+            it('should not open the picker when the trigger is clicked', () => {
+                spectator.click(byTestId('host-folder-trigger'));
+                spectator.detectChanges();
+
+                expect(trigger().getAttribute('aria-expanded')).toBe('false');
+                expect(pickerSites()).toBeNull();
+            });
+
+            it('should leave the loading state once the sites and the selection arrive', () => {
+                sitesPage$.next({
+                    sites: TREE_SELECT_SITES_MOCK,
+                    pagination: {
+                        currentPage: 1,
+                        perPage: 40,
+                        totalEntries: TREE_SELECT_SITES_MOCK.length
+                    }
+                });
+                spectator.detectChanges();
+
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
+                expect(trigger().disabled).toBe(false);
+            });
+
+            // The opposite of the blocked click above, so it cannot pass vacuously.
+            it('should open the picker from the trigger once the sites arrive', () => {
+                sitesPage$.next({
+                    sites: TREE_SELECT_SITES_MOCK,
+                    pagination: {
+                        currentPage: 1,
+                        perPage: 40,
+                        totalEntries: TREE_SELECT_SITES_MOCK.length
+                    }
+                });
+                spectator.detectChanges();
+
+                spectator.click(byTestId('host-folder-trigger'));
+                spectator.detectChanges();
+
+                expect(pickerSites()).toBeTruthy();
+            });
+
+            it('should leave the loading state when the sites request fails', () => {
+                sitesPage$.error(new HttpErrorResponse({ status: 500 }));
+                spectator.detectChanges();
+
+                expect(store.sitesLoadFailed()).toBe(true);
+                expectFieldLoading(spectator, { busy: false });
+                expect(trigger().disabled).toBe(false);
+            });
+        });
+
+        it('should leave the loading state when the current site cannot be resolved for a required field', () => {
+            service.getCurrentSiteAsTreeNodeItem.mockReturnValueOnce(
+                throwError(() => new HttpErrorResponse({ status: 500 }))
+            );
+            spectator.setHostInput({
+                field: { ...HOST_FOLDER_TEXT_MOCK, required: true }
+            });
+            spectator.detectChanges();
+
+            expect(store.sitesLoadFailed()).toBe(true);
+            expectFieldLoading(spectator, { busy: false });
+        });
+
+        it('should look exactly like today when ready and the form is disabled', () => {
+            spectator.detectChanges();
+            hostFormControl.disable();
+            spectator.detectChanges();
+
+            expect(trigger().disabled).toBe(true);
+            expect(spectator.query('dot-host-folder-field')?.getAttribute('aria-busy')).toBeNull();
+            expectFieldLoading(spectator, { busy: false });
         });
     });
 });

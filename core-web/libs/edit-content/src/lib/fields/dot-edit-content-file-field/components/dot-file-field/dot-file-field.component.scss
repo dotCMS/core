@@ -48,6 +48,11 @@
     pointer-events: none;
 }
 
+.dot-file-field__container--loading {
+    // Nothing is usable until the stored asset arrives, so no hover border either.
+    pointer-events: none;
+}
+
 .dot-file-field__container--uploading {
     border-style: dashed;
     // The only child in this state is the spinner — center it in the card

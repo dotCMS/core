@@ -2811,6 +2811,55 @@ describe('DotFormComponent', () => {
 
             expect(store.isFormDirty()).toBe(false);
         });
+
+        describe('a field that is still loading (#38884, Slow 3G)', () => {
+            beforeEach(() => store.setFieldLoading('text2', true));
+
+            it('should stay pristine when the loading field’s value lands while the author works in another field', () => {
+                // The author presses in field A; field B's request answers in the same task.
+                const fieldA = fieldHost('text1');
+                fieldA.addEventListener('click', () => cvaOnChange('text2', 'loaded value'));
+
+                fieldA.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+                fieldA.dispatchEvent(new Event('click', { bubbles: true }));
+
+                expect(store.form().values['text2']).toBe('loaded value');
+                expect(store.form().editedFields['text2']).toBeUndefined();
+                expect(store.isFormDirty()).toBe(false);
+            });
+
+            it('should stay pristine when the author presses on the loading field before its value lands', fakeAsync(() => {
+                fieldHost('text2').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+                fieldHost('text2').dispatchEvent(new Event('click', { bubbles: true }));
+
+                tick(5000);
+                bridgeSet('text2', 'slow 3G value');
+
+                expect(store.form().values['text2']).toBe('slow 3G value');
+                expect(store.isFormDirty()).toBe(false);
+            }));
+
+            it('should still count the author’s edit in another field', () => {
+                fieldHost('text1').dispatchEvent(new Event('input', { bubbles: true }));
+
+                cvaOnChange('text1', 'edited value');
+                cvaOnChange('text2', 'loaded value');
+
+                expect(store.form().baseline['text2']).toBe('loaded value');
+                expect(store.isFormDirty()).toBe(true);
+            });
+
+            it('should count an edit to the field once it is ready', fakeAsync(() => {
+                cvaOnChange('text2', 'loaded value');
+                store.setFieldLoading('text2', false);
+
+                fieldHost('text2').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+                tick(1);
+                cvaOnChange('text2', 'picked value');
+
+                expect(store.isFormDirty()).toBe(true);
+            }));
+        });
     });
 
     describe('Load writes through the real Relationship and Host/Folder fields (T-D1)', () => {
@@ -2978,8 +3027,43 @@ describe('DotFormComponent', () => {
             expect(store.isFormDirty()).toBe(true);
         }));
 
+        it('should report the Host/Folder field as loading until its site resolves', fakeAsync(() => {
+            expect(store.loadingFields()['siteOrFolder']).toBe(1);
+
+            hostFolderLoads([site('demo.dotcms.com')]);
+            tick(1);
+
+            expect(store.loadingFields()['siteOrFolder']).toBeUndefined();
+        }));
+
+        it('should stay pristine when the author presses on the Host/Folder field while it loads (#38884, Slow 3G)', fakeAsync(() => {
+            pressOn('siteOrFolder');
+            tick(5000);
+
+            hostFolderLoads([site('demo.dotcms.com')]);
+            tick(1);
+
+            expect(store.form().values['siteOrFolder']).toBe('demo.dotcms.com:/');
+            expect(store.isFormDirty()).toBe(false);
+        }));
+
+        it('should stay pristine when the Host/Folder site resolves during a press in another field (#38884, Slow 3G)', fakeAsync(() => {
+            const otherField = spectator.query('[data-field-variable="text1"]') as HTMLElement;
+            otherField.addEventListener('pointerdown', () =>
+                hostFolderLoads([site('demo.dotcms.com')])
+            );
+
+            pressOn('text1');
+            tick(1);
+
+            expect(store.form().values['siteOrFolder']).toBe('demo.dotcms.com:/');
+            expect(store.isFormDirty()).toBe(false);
+        }));
+
         it('should mark the form dirty when the author picks another site', fakeAsync(() => {
             hostFolderLoads([site('demo.dotcms.com')]);
+            // The author's press is a later task than the load: the field is ready by then (#38884).
+            tick(1);
 
             pressOn('siteOrFolder');
             // The pick comes back from a dialog or an overlay outside the field, in a later task.

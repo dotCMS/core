@@ -1,6 +1,17 @@
 import { merge } from 'rxjs';
 
-import { afterNextRender, computed, DestroyRef, inject, InputSignal, signal } from '@angular/core';
+import {
+    afterNextRender,
+    afterRenderEffect,
+    computed,
+    DestroyRef,
+    effect,
+    inject,
+    InputSignal,
+    Signal,
+    signal,
+    untracked
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ControlContainer, FormControl, TouchedChangeEvent, Validators } from '@angular/forms';
 
@@ -69,7 +80,30 @@ export abstract class BaseWrapperField<
     /** Bumped on every control event, to give `$hasError` something to depend on. */
     protected $controlRevision = signal(0);
 
+    /** Whether the field is still loading; usually {@link loadingOf} over its widget queries. */
+    protected readonly $isLoading: Signal<boolean> = signal(false).asReadonly();
+
+    /**
+     * The message key explaining why the field's first load failed or hung, shown under the
+     * field; `null` while it has not. Usually {@link loadErrorOf} over its widget queries.
+     */
+    protected readonly $loadError: Signal<string | null> = signal(null).asReadonly();
+
+    /**
+     * Whether the ready report waits one more task after the render in which loading ended.
+     * Store-backed widgets write their loaded value from a component effect, which Angular runs
+     * before after-render hooks, so they don't need it. Fields written from outside change
+     * detection (custom field page, TinyMCE, block editor) do.
+     */
+    protected readonly settleLoadingNextTask: boolean = false;
+
+    #reportedVariable: string | null = null;
+
+    #settleTimeoutId: ReturnType<typeof setTimeout> | undefined;
+
     constructor() {
+        this.#reportLoading();
+
         afterNextRender(() => {
             const control = this.formControl;
             if (!control) return;
@@ -123,6 +157,11 @@ export abstract class BaseWrapperField<
         () => !(this.editContentStore?.isFormEditable?.() ?? true)
     );
 
+    /** Whether the author can't act on the field: the form isn't editable or it is loading. */
+    protected readonly $isInteractionDisabled = computed(
+        () => this.$isDisabled() || this.$isLoading()
+    );
+
     /**
      * Whether the current user has no permission to edit this content (`readOnlyReason` is
      * 'no-permission'). Use it for UI that should disappear for a read-only user but stay put
@@ -153,6 +192,68 @@ export abstract class BaseWrapperField<
         // `controlContainer.control` is itself nullable — a subclass rendered outside a form
         // directive has no container control to ask.
         return (this.controlContainer.control?.get(field.variable) as FormControl) ?? null;
+    }
+
+    /**
+     * Reports this field's loading state to the store. Loading is reported at once; ready only
+     * after the render in which loading ended (one task later with {@link settleLoadingNextTask}),
+     * so the value the widget writes as loading ends still counts as a load-time write.
+     */
+    #reportLoading(): void {
+        effect(() => {
+            if (this.$isLoading()) {
+                untracked(() => this.#openLoadingReport());
+            }
+        });
+
+        afterRenderEffect(() => {
+            if (!this.$isLoading()) {
+                untracked(() => this.#closeLoadingReportAfterRender());
+            }
+        });
+
+        this.destroyRef.onDestroy(() => {
+            clearTimeout(this.#settleTimeoutId);
+            this.#closeLoadingReport();
+        });
+    }
+
+    /** Opens a loading report, unless one is open; cancels a pending ready report. */
+    #openLoadingReport(): void {
+        clearTimeout(this.#settleTimeoutId);
+        const variable = this.$field()?.variable;
+        if (!this.editContentStore || this.#reportedVariable || !variable) {
+            return;
+        }
+
+        this.#reportedVariable = variable;
+        this.editContentStore.setFieldLoading(variable, true);
+    }
+
+    /** Closes the open report now, or one task later with {@link settleLoadingNextTask}. */
+    #closeLoadingReportAfterRender(): void {
+        if (!this.#reportedVariable) {
+            return;
+        }
+
+        if (!this.settleLoadingNextTask) {
+            this.#closeLoadingReport();
+
+            return;
+        }
+
+        clearTimeout(this.#settleTimeoutId);
+        this.#settleTimeoutId = setTimeout(() => this.#closeLoadingReport());
+    }
+
+    /** Closes this field's open loading report, if any. */
+    #closeLoadingReport(): void {
+        if (!this.#reportedVariable) {
+            return;
+        }
+
+        this.editContentStore?.setFieldLoading(this.#reportedVariable, false);
+        this.#reportedVariable = null;
     }
 
     get statusChanges$() {

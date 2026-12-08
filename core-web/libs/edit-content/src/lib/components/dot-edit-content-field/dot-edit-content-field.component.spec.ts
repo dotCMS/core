@@ -120,6 +120,7 @@ const FIELD_TYPES_COMPONENTS: Partial<
         providers: [
             mockProvider(DialogService),
             mockProvider(DotEditContentStore, {
+                setFieldLoading: vi.fn(),
                 // BaseWrapperField gates required errors on this.
                 hasAttemptedSubmit: vi.fn().mockReturnValue(false),
                 contentType: signal(null),
@@ -191,6 +192,7 @@ const FIELD_TYPES_COMPONENTS: Partial<
             {
                 provide: DotEditContentStore,
                 useValue: {
+                    setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
                     currentLocale: signal({ id: 1, language: 'English', country: 'US' })
                 }
@@ -278,6 +280,7 @@ const FIELD_TYPES_COMPONENTS: Partial<
             {
                 provide: DotEditContentStore,
                 useValue: {
+                    setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
                     showSidebar: signal(false)
                 }
