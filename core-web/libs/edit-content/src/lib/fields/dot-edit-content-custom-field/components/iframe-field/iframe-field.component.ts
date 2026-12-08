@@ -2,6 +2,7 @@ import {
     ChangeDetectionStrategy,
     Component,
     computed,
+    effect,
     ElementRef,
     HostListener,
     inject,
@@ -9,6 +10,7 @@ import {
     NgZone,
     OnDestroy,
     signal,
+    untracked,
     viewChild
 } from '@angular/core';
 import { ControlContainer, FormGroupDirective, ReactiveFormsModule } from '@angular/forms';
@@ -32,7 +34,11 @@ import {
 } from '../../../../utils/field-interaction.util';
 import { createCustomFieldConfig } from '../../../../utils/functions.util';
 import { INPUT_TEXT_OPTIONS } from '../../../dot-edit-content-text-field/utils';
-import { DotFieldLoadable } from '../../../shared/field-loading.util';
+import {
+    CUSTOM_FIELD_LOAD_ERROR,
+    DotFieldLoadable,
+    FIELD_LOAD_TIMEOUT_MS
+} from '../../../shared/field-loading.util';
 
 /**
  * Renders custom fields using the legacy iframe-based approach (VTL templates).
@@ -277,15 +283,66 @@ export class IframeFieldComponent implements OnDestroy, DotFieldLoadable {
 
     readonly #$iframeLoaded = signal(false);
 
-    /** Whether the inline iframe hasn't loaded yet; the modal mode loads only when opened. */
-    readonly $isLoading = computed(
+    /** Whether the inline iframe did not fire `load` within {@link FIELD_LOAD_TIMEOUT_MS}. */
+    readonly #$loadTimedOut = signal(false);
+
+    #loadTimeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    /** Whether the inline iframe is expected to load; the modal mode loads only when opened. */
+    readonly #$awaitsInlineLoad = computed(
         () => !!this.$src() && !this.$fieldConfig().showAsModal && !this.#$iframeLoaded()
     );
+
+    /**
+     * Whether the inline iframe hasn't loaded yet. A page that never fires `load` (hung or
+     * blocked) stops counting after {@link FIELD_LOAD_TIMEOUT_MS}, so the field never stays
+     * disabled.
+     */
+    readonly $isLoading = computed(() => this.#$awaitsInlineLoad() && !this.#$loadTimedOut());
+
+    /** Set while the page has timed out without loading; a late `load` clears it. */
+    readonly $loadError = computed(() =>
+        this.#$loadTimedOut() && !this.#$iframeLoaded() ? CUSTOM_FIELD_LOAD_ERROR : null
+    );
+
+    constructor() {
+        effect(() => {
+            if (this.#$awaitsInlineLoad()) {
+                untracked(() => this.#startLoadTimeout());
+            }
+        });
+    }
+
+    /**
+     * Starts the timer that ends loading if the inline iframe never fires `load`. It runs outside
+     * Angular's zone, so a pending timer does not hold the app unstable for ten seconds.
+     */
+    #startLoadTimeout(): void {
+        if (this.#loadTimeoutId !== null || this.#$loadTimedOut()) {
+            return;
+        }
+
+        this.#zone.runOutsideAngular(() => {
+            this.#loadTimeoutId = setTimeout(() => {
+                this.#loadTimeoutId = null;
+                this.#zone.run(() => this.#$loadTimedOut.set(true));
+            }, FIELD_LOAD_TIMEOUT_MS);
+        });
+    }
+
+    /** Cancels the pending load timeout, if any. */
+    #clearLoadTimeout(): void {
+        if (this.#loadTimeoutId !== null) {
+            clearTimeout(this.#loadTimeoutId);
+            this.#loadTimeoutId = null;
+        }
+    }
 
     /**
      * Handles the iframe load event.
      */
     onIframeLoad() {
+        this.#clearLoadTimeout();
         this.#$iframeLoaded.set(true);
         const iframeEl = this.$iframe()?.nativeElement;
         if (!iframeEl) return;
@@ -428,6 +485,7 @@ export class IframeFieldComponent implements OnDestroy, DotFieldLoadable {
      * Removes the iframe interaction listeners and destroys the form bridge.
      */
     ngOnDestroy(): void {
+        this.#clearLoadTimeout();
         this.#stopListeningForInteractions();
 
         if (this.#formBridge) {

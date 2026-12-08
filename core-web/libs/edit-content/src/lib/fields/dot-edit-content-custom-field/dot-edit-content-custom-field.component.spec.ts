@@ -16,6 +16,7 @@ import { DotEditContentCustomFieldComponent } from './dot-edit-content-custom-fi
 import { DotEditContentStore } from '../../store/edit-content.store';
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
+import { CUSTOM_FIELD_LOAD_ERROR, FIELD_LOAD_TIMEOUT_MS } from '../shared/field-loading.util';
 import { expectFieldLoading } from '../shared/testing/field-loading.testing';
 
 const MOCK_CONTENT_TYPE_NAME = 'test';
@@ -483,6 +484,25 @@ describe('DotEditContentCustomFieldComponent', () => {
             spectator.detectChanges();
 
             expectFieldLoading(spectator, { ...SKELETON, busy: false });
+        });
+
+        // #38884 AC7: a page that never loads ends the loading state with a message.
+        it('should show the field and a load error when its page never loads', () => {
+            vi.useFakeTimers();
+            try {
+                mount([]);
+                expect(spectator.query(byTestId('field-load-error'))).toBeNull();
+
+                vi.advanceTimersByTime(FIELD_LOAD_TIMEOUT_MS);
+                spectator.detectChanges();
+
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
+                expect(spectator.query(byTestId('field-load-error'))).toHaveText(
+                    CUSTOM_FIELD_LOAD_ERROR
+                );
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         it('should keep the skeleton while a native field script loads, then show the field', async () => {

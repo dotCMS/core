@@ -16,6 +16,10 @@ import {
     FieldInteractionDetail
 } from '../../../../models/dot-edit-content-form.interface';
 import { FIELD_AUTHOR_EVENT_FILTER } from '../../../../utils/field-interaction.util';
+import {
+    CUSTOM_FIELD_LOAD_ERROR,
+    FIELD_LOAD_TIMEOUT_MS
+} from '../../../shared/field-loading.util';
 
 const MOCK_CONTENT_TYPE_NAME = 'test';
 const MOCK_INODE = 'test-inode';
@@ -193,6 +197,58 @@ describe('IframeFieldComponent', () => {
             spectator.dispatchFakeEvent(byTestId('custom-field-iframe'), 'load');
 
             expect(spectator.component.$isLoading()).toBe(false);
+        });
+
+        // #38884 AC7: a page that never fires `load` (hung or blocked) must not keep the field
+        // disabled.
+        describe('when the page never loads', () => {
+            beforeEach(() => vi.useFakeTimers());
+            afterEach(() => vi.useRealTimers());
+
+            it('should stop loading and report the error once the load timeout passes', () => {
+                spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+                spectator.detectChanges();
+
+                vi.advanceTimersByTime(FIELD_LOAD_TIMEOUT_MS - 1);
+                expect(spectator.component.$isLoading()).toBe(true);
+                expect(spectator.component.$loadError()).toBeNull();
+
+                vi.advanceTimersByTime(1);
+
+                expect(spectator.component.$isLoading()).toBe(false);
+                expect(spectator.component.$loadError()).toBe(CUSTOM_FIELD_LOAD_ERROR);
+            });
+
+            it('should clear the error when the page loads late', () => {
+                spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+                spectator.detectChanges();
+                vi.advanceTimersByTime(FIELD_LOAD_TIMEOUT_MS);
+
+                spectator.dispatchFakeEvent(byTestId('custom-field-iframe'), 'load');
+
+                expect(spectator.component.$loadError()).toBeNull();
+            });
+
+            it('should not time out once the page has loaded', () => {
+                spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+                spectator.detectChanges();
+
+                spectator.dispatchFakeEvent(byTestId('custom-field-iframe'), 'load');
+                expect(vi.getTimerCount()).toBe(0);
+                vi.advanceTimersByTime(FIELD_LOAD_TIMEOUT_MS);
+
+                expect(spectator.component.$loadError()).toBeNull();
+            });
+
+            it('should cancel the timeout when the field is destroyed', () => {
+                spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+                spectator.detectChanges();
+                expect(vi.getTimerCount()).toBe(1);
+
+                spectator.fixture.destroy();
+
+                expect(vi.getTimerCount()).toBe(0);
+            });
         });
 
         it('should not be loading when the field opens in a modal', () => {

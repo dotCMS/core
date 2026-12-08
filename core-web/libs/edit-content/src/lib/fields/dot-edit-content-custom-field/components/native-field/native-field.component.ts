@@ -28,7 +28,7 @@ import { createFormBridge, FormBridge } from '@dotcms/edit-content-bridge';
 import { WINDOW } from '@dotcms/utils';
 
 import { DotEditContentStore } from '../../../../store/edit-content.store';
-import { DotFieldLoadable } from '../../../shared/field-loading.util';
+import { CUSTOM_FIELD_LOAD_ERROR, DotFieldLoadable } from '../../../shared/field-loading.util';
 
 /**
  * Renders custom fields using the native web components approach.
@@ -118,6 +118,10 @@ export class NativeFieldComponent implements OnInit, OnDestroy, DotFieldLoadable
     /** Whether the template and its scripts are still being mounted. */
     readonly #$isLoading = signal(true);
     readonly $isLoading = this.#$isLoading.asReadonly();
+    /** Whether the template was rejected or one of its scripts failed to load. */
+    readonly #$loadFailed = signal(false);
+    /** Set when the field did not mount completely; it stays usable as far as it got. */
+    readonly $loadError = computed(() => (this.#$loadFailed() ? CUSTOM_FIELD_LOAD_ERROR : null));
     /**
      * References to style elements created by this component.
      */
@@ -217,7 +221,8 @@ export class NativeFieldComponent implements OnInit, OnDestroy, DotFieldLoadable
 
         const templateCode = this.$templateCode();
 
-        if (!templateCode) {
+        // Blank is no template, not a broken one: nothing to mount and nothing to report.
+        if (!templateCode?.trim()) {
             this.#$isLoading.set(false);
             return;
         }
@@ -226,6 +231,7 @@ export class NativeFieldComponent implements OnInit, OnDestroy, DotFieldLoadable
         // SECURITY: This performs basic validation. Full sanitization must occur on the backend.
         if (!this.validateTemplateCode(templateCode)) {
             console.error('[NativeFieldComponent] Invalid template code structure');
+            this.#$loadFailed.set(true);
             this.#$isLoading.set(false);
             return;
         }
@@ -347,7 +353,14 @@ export class NativeFieldComponent implements OnInit, OnDestroy, DotFieldLoadable
             const settled = mustWait
                 ? new Promise<void>((resolve) => {
                       scriptElement.addEventListener('load', () => resolve(), { once: true });
-                      scriptElement.addEventListener('error', () => resolve(), { once: true });
+                      scriptElement.addEventListener(
+                          'error',
+                          () => {
+                              this.#$loadFailed.set(true);
+                              resolve();
+                          },
+                          { once: true }
+                      );
                   })
                 : null;
 

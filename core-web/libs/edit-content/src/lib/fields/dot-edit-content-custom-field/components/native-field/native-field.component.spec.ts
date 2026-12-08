@@ -1,8 +1,9 @@
-import { createHostFactory, SpectatorHost } from '@openng/spectator/vitest';
-import { vi } from 'vitest';
+import { createHostFactory, mockProvider, SpectatorHost } from '@openng/spectator/vitest';
+import { MockInstance, vi } from 'vitest';
 
 import { signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { DomSanitizer } from '@angular/platform-browser';
 
 import { WINDOW } from '@dotcms/utils';
 import { createFakeContentlet, createFakeCustomField } from '@dotcms/utils-testing';
@@ -10,6 +11,7 @@ import { createFakeContentlet, createFakeCustomField } from '@dotcms/utils-testi
 import { NativeFieldComponent } from './native-field.component';
 
 import { DotEditContentStore } from '../../../../store/edit-content.store';
+import { CUSTOM_FIELD_LOAD_ERROR } from '../../../shared/field-loading.util';
 
 const MOCK_INODE = 'test-inode';
 
@@ -352,6 +354,76 @@ describe('NativeFieldComponent', () => {
             await mountNative();
 
             expect(spectator.component.$isLoading()).toBe(false);
+            expect(spectator.component.$loadError()).toBeNull();
+        });
+
+        // #38884 AC7: a failed mount ends loading and says so; it never blocks the author.
+        describe('when the template does not load', () => {
+            let consoleError: MockInstance;
+
+            beforeEach(() => {
+                consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            });
+
+            afterEach(() => consoleError.mockRestore());
+
+            it('should report no error once the template and its scripts are in', async () => {
+                await mountNative(`<div></div><script src="/lib/picker.js"></script>`);
+                const container = spectator.component.$container().nativeElement as HTMLElement;
+
+                container.querySelector('script')?.dispatchEvent(new Event('load'));
+                await spectator.fixture.whenStable();
+                await Promise.resolve();
+
+                expect(spectator.component.$isLoading()).toBe(false);
+                expect(spectator.component.$loadError()).toBeNull();
+            });
+
+            it('should stop loading and report the error when a script fails to load', async () => {
+                await mountNative(`<input id="picker" /><script src="/lib/missing.js"></script>`);
+                const container = spectator.component.$container().nativeElement as HTMLElement;
+
+                container.querySelector('script')?.dispatchEvent(new Event('error'));
+                await spectator.fixture.whenStable();
+                await Promise.resolve();
+
+                expect(spectator.component.$isLoading()).toBe(false);
+                expect(spectator.component.$loadError()).toBe(CUSTOM_FIELD_LOAD_ERROR);
+                // What did mount stays in place for the author.
+                expect(container.querySelector('#picker')).toBeTruthy();
+            });
+
+            it('should stop loading and report the error when the template is rejected', async () => {
+                const field = createFakeCustomField({ rendered: '<div>Field</div>' });
+                spectator = createHost(
+                    `<form [formGroup]="formGroup">
+                        <dot-native-field [field]="field" [contentlet]="contentlet" />
+                    </form>`,
+                    {
+                        hostProps: {
+                            formGroup: new FormGroup({ [field.variable]: new FormControl('') }),
+                            field,
+                            contentlet: createFakeContentlet({
+                                inode: MOCK_INODE,
+                                [field.variable]: ''
+                            })
+                        },
+                        providers: [
+                            mockProvider(DomSanitizer, {
+                                sanitize: vi.fn(() => {
+                                    throw new Error('unsafe');
+                                })
+                            })
+                        ]
+                    }
+                );
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
+                spectator.flushEffects();
+
+                expect(spectator.component.$isLoading()).toBe(false);
+                expect(spectator.component.$loadError()).toBe(CUSTOM_FIELD_LOAD_ERROR);
+            });
         });
     });
 
