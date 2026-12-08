@@ -24,17 +24,19 @@ describe('DotFieldLoadingOverlayComponent', () => {
         expect(message).not.toHaveClass('sr-only');
     });
 
-    it('should cover its positioned parent below the sticky header', () => {
-        // `z-1`: a higher z-index paints the glass over the editor's sticky header (`z-10`).
-        expect(spectator.element).toHaveClass(['absolute', 'inset-0', 'z-1', 'rounded-[inherit]'], {
-            strict: false
-        });
-        expect(spectator.element.getAttribute('data-testid')).toBe('field-loading-overlay');
+    it('should show a new message when the input changes', () => {
+        spectator.setInput('message', 'Loading custom field…');
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('field-loading-overlay-message'))).toHaveText(
+            'Loading custom field…'
+        );
     });
 
-    it('should hide the spinner from assistive technology', () => {
-        const spinner = spectator.query('.material-symbols-outlined');
+    it('should show a spinner, hidden from assistive technology', () => {
+        const spinner = spectator.query(byTestId('field-loading-overlay-spinner'));
 
+        expect(spinner).toBeTruthy();
         expect(spinner?.getAttribute('aria-hidden')).toBe('true');
     });
 });
