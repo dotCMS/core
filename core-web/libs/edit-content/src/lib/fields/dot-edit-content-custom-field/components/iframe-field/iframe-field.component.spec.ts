@@ -190,7 +190,7 @@ describe('IframeFieldComponent', () => {
 
             expect(spectator.component.$isLoading()).toBe(true);
 
-            spectator.component.onIframeLoad();
+            spectator.dispatchFakeEvent(byTestId('custom-field-iframe'), 'load');
 
             expect(spectator.component.$isLoading()).toBe(false);
         });

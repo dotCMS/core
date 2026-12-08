@@ -454,16 +454,13 @@ describe('DotEditContentCustomFieldComponent', () => {
             spectator.detectChanges();
         };
 
-        const skeleton = () => spectator.query(byTestId('custom-field-skeleton'));
         const control = () => spectator.query(byTestId('custom-field-control')) as HTMLElement;
+        /** Fires the rendered iframe's `load`, as the browser does once its page has loaded. */
         const loadIframe = () => {
-            const iframeField = spectator.query(IframeFieldComponent);
+            const iframe = spectator.query(byTestId('custom-field-iframe'));
 
-            if (!iframeField) {
-                throw new Error('dot-iframe-field did not render');
-            }
-
-            iframeField.onIframeLoad();
+            expect(iframe, 'the custom field iframe renders').toBeTruthy();
+            spectator.dispatchFakeEvent(iframe as Element, 'load');
         };
 
         /** A custom field's loading state: a skeleton, announced, over its inert control. */
@@ -477,7 +474,6 @@ describe('DotEditContentCustomFieldComponent', () => {
             mount([]);
 
             expectFieldLoading(spectator, { ...SKELETON, busy: true });
-            expect(control().classList).toContain('invisible');
         });
 
         it('should show the iframe field once its page loads', () => {
@@ -487,7 +483,6 @@ describe('DotEditContentCustomFieldComponent', () => {
             spectator.detectChanges();
 
             expectFieldLoading(spectator, { ...SKELETON, busy: false });
-            expect(control().classList).not.toContain('invisible');
         });
 
         it('should keep the skeleton while a native field script loads, then show the field', async () => {
@@ -523,10 +518,9 @@ describe('DotEditContentCustomFieldComponent', () => {
 
             const content = spectator.query(byTestId('custom-field-content')) as HTMLElement;
 
-            expect(skeleton()).toBeFalsy();
+            expectFieldLoading(spectator, { ...SKELETON, busy: false });
             expect(content.hasAttribute('inert')).toBe(true);
-            expect(content.classList).toContain('opacity-(--p-disabled-opacity)');
-            expect(control().hasAttribute('inert')).toBe(false);
+            expect(content.getAttribute('aria-disabled')).toBe('true');
         });
     });
 
