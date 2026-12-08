@@ -37,48 +37,6 @@ describe('DotLoginPageStateServiceService', () => {
         });
     });
 
-    describe('email placeholder', () => {
-        const loginInfoWith = (
-            authorizationType: string,
-            companyEmail: string
-        ): DotLoginInformation => ({
-            ...mockLoginFormResponse,
-            entity: { ...mockLoginFormResponse.entity, authorizationType, companyEmail },
-            i18nMessagesMap: {
-                ...mockLoginFormResponse.i18nMessagesMap,
-                'email-address.placeholder': 'name{0}'
-            }
-        });
-
-        const placeholderFor = (loginInfo: DotLoginInformation): string | undefined => {
-            vi.mocked(loginService.getLoginFormInfo).mockReturnValue(of(loginInfo));
-            let placeholder: string | undefined;
-            dotloginPageStateService
-                .set('en_US')
-                .subscribe((info) => (placeholder = info.i18nMessagesMap['emailPlaceholder']));
-
-            return placeholder;
-        };
-
-        it('asks the server for the placeholder text', () => {
-            expect(LOGIN_LABELS).toContain('email-address.placeholder');
-        });
-
-        it('shows the company email domain when users sign in with their email', () => {
-            expect(placeholderFor(loginInfoWith('emailAddress', '@qa-example.org'))).toBe(
-                'name@qa-example.org'
-            );
-        });
-
-        it('is empty when users sign in with a user ID', () => {
-            expect(placeholderFor(loginInfoWith('userId', '@qa-example.org'))).toBe('');
-        });
-
-        it('is empty when the company has no email domain', () => {
-            expect(placeholderFor(loginInfoWith('emailAddress', '@'))).toBe('');
-        });
-    });
-
     it('should update value of dotLoginInformation$', () => {
         dotloginPageStateService.update('es_ES');
         dotloginPageStateService.get().subscribe((loginInfo: DotLoginInformation) => {

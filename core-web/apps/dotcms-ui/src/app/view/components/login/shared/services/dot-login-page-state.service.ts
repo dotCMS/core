@@ -9,7 +9,6 @@ import { DotLoginInformation } from '@dotcms/dotcms-models';
 
 export const LOGIN_LABELS = [
     'email-address',
-    'email-address.placeholder',
     'user-id',
     'password',
     'remember-me',
@@ -53,8 +52,7 @@ export class DotLoginPageStateService {
                     ...loginInfo,
                     i18nMessagesMap: {
                         ...loginInfo.i18nMessagesMap,
-                        emailAddressLabel: this.getUserNameLabel(loginInfo),
-                        emailPlaceholder: this.getEmailPlaceholder(loginInfo)
+                        emailAddressLabel: this.getUserNameLabel(loginInfo)
                     }
                 };
             }),
@@ -66,22 +64,6 @@ export class DotLoginPageStateService {
 
     update(lang: string): void {
         this.set(lang).pipe(take(1)).subscribe();
-    }
-
-    /**
-     * Example address for the user name field, built from the domain of the company's system
-     * email (`companyEmail` comes as `@domain`), e.g. `name@dotcms.com`. Empty when users sign
-     * in with a user ID or the company has no email domain.
-     */
-    private getEmailPlaceholder(loginInfo: DotLoginInformation): string {
-        const { authorizationType, companyEmail } = loginInfo.entity;
-        const template = loginInfo.i18nMessagesMap['email-address.placeholder'];
-
-        if (authorizationType !== 'emailAddress' || !/^@.+/.test(companyEmail ?? '') || !template) {
-            return '';
-        }
-
-        return template.replace('{0}', companyEmail);
     }
 
     private getUserNameLabel(loginInfo: DotLoginInformation): string {
