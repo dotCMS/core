@@ -28,20 +28,7 @@ import { DotFieldLoadingStatusComponent } from './components/dot-field-loading-s
 @Component({
     selector: 'dot-card-field',
     imports: [DotFieldLoadingStatusComponent],
-    template: `
-        @if ($hasError()) {
-            <div class="field-error-marker"></div>
-        }
-
-        <div class="field" [attr.aria-busy]="$loading() || null">
-            <ng-content select="label[dotCardFieldLabel]" />
-            @if ($loading() && $loadingMessage(); as message) {
-                <dot-field-loading-status [message]="message" />
-            }
-            <ng-content select="dot-card-field-content" />
-            <ng-content select="dot-card-field-footer" />
-        </div>
-    `,
+    templateUrl: './dot-card-field.component.html',
     styles: [
         `
             :host ::ng-deep dot-card-field-footer:empty {
