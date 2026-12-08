@@ -111,9 +111,10 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
      * <p>The cached pointers are dropped, not overwritten: every node keeps its own copy, and only a
      * cache removal reaches the other nodes, so overwriting it here would leave them writing to and
      * reading from the indices they had before (issue #38916). This node drops its copy at once, so
-     * its next read in this transaction goes to the database; the removal every node hears about
-     * runs once the transaction commits, so no node can reload the old row in between and keep
-     * it.</p>
+     * its next read in this transaction goes to the database. The removal every node hears about
+     * runs once the transaction commits, so the reloads that follow it see the new row. If the
+     * transaction rolls back, this node drops its copy again, since a read in between may have
+     * cached the uncommitted row.</p>
      */
     @WrapInTransaction
     @Override
@@ -127,6 +128,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
         final String version = tagged.version();
         cache.removeLocally(version);
         HibernateUtil.addSyncCommitListener(() -> cache.remove(version));
+        HibernateUtil.addRollbackListener(() -> cache.removeLocally(version));
     }
 
     /**

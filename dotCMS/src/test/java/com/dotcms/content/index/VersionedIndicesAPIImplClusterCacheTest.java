@@ -1,18 +1,20 @@
 package com.dotcms.content.index;
 
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.dotmarketing.business.DotCacheAdministrator;
 import com.dotmarketing.db.HibernateUtil;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.MockedStatic;
@@ -24,23 +26,41 @@ import org.mockito.MockedStatic;
  * (issue #38916).
  *
  * <p>Only a cache {@code remove} reaches the other nodes: a {@code put} updates the local copy
- * alone. These tests pin that saving the pointers removes the cached copy, and that the removal
- * waits for the transaction to commit, so no node can reload the old row in between.</p>
+ * alone. These tests pin that saving the pointers drops this node's copy at once, removes the
+ * cached copy on every node once the transaction commits, and only drops this node's copy again
+ * if the transaction rolls back.</p>
  */
 public class VersionedIndicesAPIImplClusterCacheTest {
 
     private static final String GROUP = "VersionedIndicesCache";
     private static final String VERSION_KEY = "version:" + VersionedIndices.OPENSEARCH_3X;
+    private static final String ALL_VERSIONS_KEY = "all_versions";
 
     private IndicesFactory indicesFactory;
     private DotCacheAdministrator cacheAdmin;
     private VersionedIndicesAPIImpl api;
+
+    private MockedStatic<HibernateUtil> hibernate;
+    private final List<Runnable> onCommit = new ArrayList<>();
+    private final List<Runnable> onRollback = new ArrayList<>();
 
     @Before
     public void setUp() {
         indicesFactory = mock(IndicesFactory.class);
         cacheAdmin = mock(DotCacheAdministrator.class);
         api = new VersionedIndicesAPIImpl(indicesFactory, cacheAdmin);
+
+        // saveIndices always runs in a transaction: capture the listeners instead of running them.
+        hibernate = mockStatic(HibernateUtil.class);
+        hibernate.when(() -> HibernateUtil.addSyncCommitListener(any(Runnable.class)))
+                .thenAnswer(inv -> onCommit.add(inv.getArgument(0)));
+        hibernate.when(() -> HibernateUtil.addRollbackListener(any(Runnable.class)))
+                .thenAnswer(inv -> onRollback.add(inv.getArgument(0)));
+    }
+
+    @After
+    public void tearDown() {
+        hibernate.close();
     }
 
     private static VersionedIndices reindexStarted() {
@@ -54,47 +74,48 @@ public class VersionedIndicesAPIImplClusterCacheTest {
     }
 
     /**
-     * Saving the pointers removes the cached copy (which every node hears about) instead of
-     * overwriting it locally (which only this node sees).
+     * Before the commit, this node has already dropped its own copy (so its next read goes to the
+     * database) but nothing has been sent to the other nodes, and the saved pointers were never
+     * put in the cache.
      */
     @Test
-    public void saveIndices_removesTheCachedPointersOnEveryNode() throws Exception {
-        try (MockedStatic<HibernateUtil> hibernate = mockStatic(HibernateUtil.class)) {
-            // Outside a transaction a commit listener runs at once.
-            hibernate.when(() -> HibernateUtil.addSyncCommitListener(any(Runnable.class)))
-                    .thenAnswer(inv -> {
-                        inv.<Runnable>getArgument(0).run();
-                        return null;
-                    });
+    public void saveIndices_dropsOnlyTheLocalCopyBeforeCommit() throws Exception {
+        api.saveIndices(reindexStarted());
 
-            api.saveIndices(reindexStarted());
-
-            verify(cacheAdmin).remove(VERSION_KEY, GROUP);
-            verify(cacheAdmin, never()).put(eq(VERSION_KEY), any(), anyString());
-        }
+        verify(cacheAdmin).removeLocalOnly(VERSION_KEY, GROUP, false);
+        verify(cacheAdmin).removeLocalOnly(ALL_VERSIONS_KEY, GROUP, false);
+        verify(cacheAdmin, never()).remove(anyString(), anyString());
+        verify(cacheAdmin, never()).put(eq(VERSION_KEY), any(), anyString());
     }
 
     /**
-     * The removal waits for the commit: a node that reloaded the pointers before it would cache
-     * the old row again and keep it.
+     * Once the transaction commits, the cached pointers are removed through the call every node
+     * hears about, for both the version entry and the list of all versions.
      */
     @Test
-    public void saveIndices_removesTheCachedPointersOnlyAfterCommit() throws Exception {
-        final List<Runnable> onCommit = new ArrayList<>();
-        try (MockedStatic<HibernateUtil> hibernate = mockStatic(HibernateUtil.class)) {
-            hibernate.when(() -> HibernateUtil.addSyncCommitListener(any(Runnable.class)))
-                    .thenAnswer(inv -> {
-                        onCommit.add(inv.getArgument(0));
-                        return null;
-                    });
+    public void saveIndices_removesTheCachedPointersOnEveryNodeAfterCommit() throws Exception {
+        api.saveIndices(reindexStarted());
+        assertEquals("one removal must be registered to run on commit", 1, onCommit.size());
 
-            api.saveIndices(reindexStarted());
+        onCommit.forEach(Runnable::run);
 
-            verify(cacheAdmin, never()).remove(VERSION_KEY, GROUP);
-            assertTrue("the removal must be registered to run on commit", !onCommit.isEmpty());
+        verify(cacheAdmin).remove(VERSION_KEY, GROUP);
+        verify(cacheAdmin).remove(ALL_VERSIONS_KEY, GROUP);
+    }
 
-            onCommit.forEach(Runnable::run);
-            verify(cacheAdmin).remove(VERSION_KEY, GROUP);
-        }
+    /**
+     * If the transaction rolls back, nothing is sent to the other nodes (their copy is still
+     * right), and this node drops its copy again in case a read cached the uncommitted row.
+     */
+    @Test
+    public void saveIndices_onRollbackDropsOnlyTheLocalCopyAgain() throws Exception {
+        api.saveIndices(reindexStarted());
+        assertEquals("one local drop must be registered to run on rollback", 1, onRollback.size());
+
+        onRollback.forEach(Runnable::run);
+
+        verify(cacheAdmin, times(2)).removeLocalOnly(VERSION_KEY, GROUP, false);
+        verify(cacheAdmin, times(2)).removeLocalOnly(ALL_VERSIONS_KEY, GROUP, false);
+        verify(cacheAdmin, never()).remove(anyString(), anyString());
     }
 }
