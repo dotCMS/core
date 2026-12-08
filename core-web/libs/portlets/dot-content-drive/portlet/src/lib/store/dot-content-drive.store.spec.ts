@@ -1921,6 +1921,19 @@ describe('DotContentDriveStore - runs in progress on load', () => {
         expect(Object.keys(store.folderDeleteRuns())).toEqual([]);
     });
 
+    it('should not mark the folders of a delete reported before the read of running deletes answered', () => {
+        // The read was taken while the delete ran; its completion overtook the answer.
+        const activeDeletes = new Subject<DotFolderDeleteActiveRun[]>();
+        activeDeletes$ = activeDeletes;
+        build();
+
+        store.reportFolderDeleteCompleted('Delete', { jobId: 'delete-1', state: 'SUCCESS' });
+        activeDeletes.next([{ id: 'delete-1', state: 'RUNNING', paths: ['//demo.com/gone/'] }]);
+        activeDeletes.complete();
+
+        expect(Object.keys(store.folderDeleteRuns())).toEqual([]);
+    });
+
     it('should still restore the other runs when one read throws', () => {
         // Each read answers `[]` on failure, but one that throws anyway, from a mapping bug say,
         // must cost only its own runs: the reads are joined, and a join fails as a whole.

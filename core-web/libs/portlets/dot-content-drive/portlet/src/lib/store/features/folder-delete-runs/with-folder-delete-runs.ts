@@ -280,14 +280,21 @@ export function withFolderDeleteRuns() {
              * Replaces rather than merges: this is what recovers from a run that died without
              * announcing its end. Inheriting what the client was previously told would keep
              * such a folder marked forever (FR-020b).
+             *
+             * Skips a run this page has already reported: the reading was taken while it ran,
+             * and its completion overtook the answer. Marked now, nothing would lift it again.
              */
             const applyInFlightFolders = (runs: DotFolderDeleteActiveRun[]): void => {
-                patchState(store, {
-                    folderDeleteRuns: runs.reduce<Record<string, string[]>>((acc, run) => {
-                        acc[run.id] = run.paths.map(normalizeFolderRef);
+                const settled = store.settledFolderDeleteJobs();
 
-                        return acc;
-                    }, {}),
+                patchState(store, {
+                    folderDeleteRuns: runs
+                        .filter((run) => !settled.includes(run.id))
+                        .reduce<Record<string, string[]>>((acc, run) => {
+                            acc[run.id] = run.paths.map(normalizeFolderRef);
+
+                            return acc;
+                        }, {}),
                     folderDeleteRunsEstablished: true
                 });
             };
@@ -334,12 +341,14 @@ export function withFolderDeleteRuns() {
                  *
                  * The **submitter's** only way out of the server-derived marking. Both
                  * per-folder announcements are pushed with `EXCLUDE_OWNER`, so whoever started
-                 * the run never hears their own folders leave it. The completion event they
-                 * *do* receive is handled by `reportFolderDeleteCompleted`, which publishes the
-                 * outcome and ends any local run — but it knows nothing about
-                 * `folderDeleteRuns`, which lives in this feature and composes after it.
-                 * Without this, a folder marked from the load-time listing stays marked until
-                 * the next reload, which is precisely the inert folder FR-021 forbids.
+                 * the run never hears their own folders leave it. Called when the run's
+                 * completion event arrives, and when this page reports the run any other way,
+                 * such as from a status read after a reconnect (the `settledFolderDeleteJobs`
+                 * watcher in `onInit`). `reportFolderDeleteCompleted`, which publishes the
+                 * outcome, knows nothing about `folderDeleteRuns`, which lives in this feature
+                 * and composes after it. Without this, a folder marked from the load-time
+                 * listing stays marked until the next reload, which is precisely the inert
+                 * folder FR-021 forbids.
                  *
                  * Keyed by job rather than by path because a completion names the run, not the
                  * folders: by the time it arrives a successful delete has left no folder to name.
