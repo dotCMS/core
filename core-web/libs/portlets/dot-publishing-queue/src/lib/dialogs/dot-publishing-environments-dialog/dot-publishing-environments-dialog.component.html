@@ -7,7 +7,7 @@
         [rounded]="true"
         severity="secondary"
         [attr.aria-label]="'publishing-environments.close' | dm"
-        (onClick)="close()"
+        (onClick)="requestClose($event.target)"
         data-testid="pe-close-btn">
         <span class="material-symbols-rounded" aria-hidden="true">close</span>
     </p-button>
@@ -52,6 +52,7 @@
                     </p>
                     <p-button
                         [label]="'publishing-environments.add-environment' | dm"
+                        (onClick)="openEnvironmentForm({ mode: 'create' }, $event.target)"
                         [pt]="{ root: { 'data-testid': 'pe-env-empty-add-btn' } }" />
                 </div>
             } @else {
@@ -65,11 +66,13 @@
                             [label]="'publishing-environments.new' | dm"
                             [outlined]="true"
                             size="small"
+                            (onClick)="openEnvironmentForm({ mode: 'create' }, $event.target)"
                             [pt]="{ root: { 'data-testid': 'pe-env-new-btn' } }" />
                     </div>
                     <ul class="m-0 flex min-h-0 flex-1 list-none flex-col gap-1 overflow-auto p-2">
                         @for (environment of store.environments(); track environment.id) {
                             @let count = endpointCount(environment);
+                            @let pending = store.pendingStates()[environment.id];
                             <li>
                                 <button
                                     type="button"
@@ -83,8 +86,20 @@
                                     [attr.aria-current]="environment.id === store.selectedId()"
                                     (click)="store.select(environment.id)"
                                     data-testid="pe-env-item">
-                                    <span class="w-full truncate font-medium">
-                                        {{ environment.name }}
+                                    <span class="flex w-full items-center gap-2">
+                                        <span class="truncate font-medium">
+                                            {{ environment.name }}
+                                        </span>
+                                        @if (pending) {
+                                            <span
+                                                class="shrink-0 rounded-sm bg-amber-100 px-1.5 text-xs text-amber-800"
+                                                data-testid="pe-pending-marker">
+                                                {{
+                                                    'publishing-environments.pending.' + pending
+                                                        | dm
+                                                }}
+                                            </span>
+                                        }
                                     </span>
                                     <span class="text-sm text-gray-600">
                                         {{ count.key | dm: count.args }} ·
@@ -131,18 +146,50 @@
                             <p-button
                                 [label]="'publishing-environments.add-endpoint' | dm"
                                 size="small"
+                                (onClick)="openEndpointForm(null, $event.target)"
                                 [pt]="{ root: { 'data-testid': 'pe-endpoint-add-btn' } }" />
-                            <p-button
-                                [text]="true"
-                                [rounded]="true"
-                                severity="secondary"
-                                size="small"
-                                [attr.aria-label]="'publishing-environments.actions' | dm"
-                                data-testid="pe-env-menu-btn">
-                                <span class="material-symbols-rounded" aria-hidden="true">
-                                    more_vert
-                                </span>
-                            </p-button>
+                            <div class="relative">
+                                <p-button
+                                    [text]="true"
+                                    [rounded]="true"
+                                    severity="secondary"
+                                    size="small"
+                                    [attr.aria-label]="'publishing-environments.actions' | dm"
+                                    [attr.aria-expanded]="$environmentMenuOpen()"
+                                    (onClick)="$environmentMenuOpen.set(!$environmentMenuOpen())"
+                                    data-testid="pe-env-menu-btn">
+                                    <span class="material-symbols-rounded" aria-hidden="true">
+                                        more_vert
+                                    </span>
+                                </p-button>
+                                @if ($environmentMenuOpen()) {
+                                    <div
+                                        class="absolute right-0 z-10 flex min-w-48 flex-col rounded-md border border-gray-200 bg-white p-1 shadow-md"
+                                        role="menu">
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            class="rounded-sm px-3 py-2 text-left hover:bg-gray-100"
+                                            (click)="
+                                                openEnvironmentForm(
+                                                    { mode: 'edit', id: environment.id },
+                                                    $event.target
+                                                )
+                                            "
+                                            data-testid="pe-env-menu-edit">
+                                            {{ 'publishing-environments.menu.edit' | dm }}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            class="rounded-sm px-3 py-2 text-left text-red-700 hover:bg-red-50"
+                                            (click)="confirmDeleteEnvironment($event.target)"
+                                            data-testid="pe-env-menu-delete">
+                                            {{ 'publishing-environments.menu.delete' | dm }}
+                                        </button>
+                                    </div>
+                                }
+                            </div>
                         </div>
 
                         @if (environment.endpoints.length) {
@@ -163,17 +210,32 @@
                                         <th class="py-2 font-medium">
                                             {{ 'publishing-environments.column.enabled' | dm }}
                                         </th>
+                                        <th class="w-12 py-2"></th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @for (endpoint of environment.endpoints; track endpoint.id) {
+                                        @let pending = store.pendingStates()[endpoint.id];
                                         <tr
                                             class="border-b border-gray-100"
+                                            [class.opacity-60]="endpoint.deleted"
                                             data-testid="pe-endpoint-row">
                                             <td class="py-2">
                                                 <div class="flex flex-col">
-                                                    <span class="font-medium">
+                                                    <span
+                                                        class="flex items-center gap-2 font-medium"
+                                                        [class.line-through]="endpoint.deleted">
                                                         {{ endpoint.name }}
+                                                        @if (pending) {
+                                                            <span
+                                                                class="rounded-sm bg-amber-100 px-1.5 text-xs font-normal text-amber-800"
+                                                                data-testid="pe-pending-marker">
+                                                                {{
+                                                                    'publishing-environments.pending.' +
+                                                                        pending | dm
+                                                                }}
+                                                            </span>
+                                                        }
                                                     </span>
                                                     <span class="text-sm break-all text-gray-600">
                                                         {{ endpointAddress(endpoint) }}
@@ -194,12 +256,72 @@
                                             <td class="py-2">
                                                 <p-toggleswitch
                                                     [ngModel]="endpoint.enabled"
-                                                    [disabled]="true"
-                                                    [attr.aria-label]="
+                                                    (ngModelChange)="setEnabled(endpoint, $event)"
+                                                    [disabled]="endpoint.deleted"
+                                                    [ariaLabel]="
                                                         'publishing-environments.column.enabled'
                                                             | dm
                                                     "
                                                     data-testid="pe-endpoint-enabled" />
+                                            </td>
+                                            <td class="relative py-2 text-right">
+                                                @if (!endpoint.deleted) {
+                                                    <p-button
+                                                        [text]="true"
+                                                        [rounded]="true"
+                                                        severity="secondary"
+                                                        size="small"
+                                                        [attr.aria-label]="
+                                                            'publishing-environments.endpoint.actions'
+                                                                | dm
+                                                        "
+                                                        (onClick)="toggleEndpointMenu(endpoint.id)"
+                                                        data-testid="pe-endpoint-menu-btn">
+                                                        <span
+                                                            class="material-symbols-rounded"
+                                                            aria-hidden="true">
+                                                            more_vert
+                                                        </span>
+                                                    </p-button>
+                                                }
+                                                @if ($endpointMenuId() === endpoint.id) {
+                                                    <div
+                                                        class="absolute right-0 z-10 flex min-w-40 flex-col rounded-md border border-gray-200 bg-white p-1 text-left shadow-md"
+                                                        role="menu">
+                                                        <button
+                                                            type="button"
+                                                            role="menuitem"
+                                                            class="rounded-sm px-3 py-2 text-left hover:bg-gray-100"
+                                                            (click)="
+                                                                openEndpointForm(
+                                                                    endpoint.id,
+                                                                    $event.target
+                                                                )
+                                                            "
+                                                            data-testid="pe-endpoint-menu-edit">
+                                                            {{
+                                                                'publishing-environments.menu.edit'
+                                                                    | dm
+                                                            }}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            role="menuitem"
+                                                            class="rounded-sm px-3 py-2 text-left text-red-700 hover:bg-red-50"
+                                                            (click)="
+                                                                confirmDeleteEndpoint(
+                                                                    endpoint,
+                                                                    $event.target
+                                                                )
+                                                            "
+                                                            data-testid="pe-endpoint-menu-delete">
+                                                            {{
+                                                                'publishing-environments.menu.delete'
+                                                                    | dm
+                                                            }}
+                                                        </button>
+                                                    </div>
+                                                }
                                             </td>
                                         </tr>
                                     }
@@ -224,14 +346,126 @@
     }
 </div>
 
-<div class="flex justify-end gap-2 border-t border-gray-200 px-6 py-3">
+<div class="flex items-center justify-end gap-2 border-t border-gray-200 px-6 py-3">
+    @if (store.hasPendingChanges()) {
+        <span class="mr-auto text-sm text-gray-600" data-testid="pe-unsaved-note">
+            {{ 'publishing-environments.unsaved' | dm }}
+        </span>
+    }
     <p-button
         [label]="'publishing-environments.cancel' | dm"
         [outlined]="true"
-        (onClick)="close()"
+        (onClick)="requestClose($event.target)"
         [pt]="{ root: { 'data-testid': 'pe-cancel-btn' } }" />
     <p-button
         [label]="'publishing-environments.save' | dm"
-        [disabled]="true"
+        [disabled]="!store.hasPendingChanges() || store.saving()"
+        [loading]="store.saving()"
+        (onClick)="store.save()"
         [pt]="{ root: { 'data-testid': 'pe-save-btn' } }" />
 </div>
+
+<!-- Layers inside the dialog: Escape closes the topmost one (FR-026). -->
+@if ($environmentForm() || $endpointForm() || $confirm() || $discardOpen()) {
+    <div class="absolute inset-0 z-20 flex items-center justify-center bg-black/30 p-6">
+        @if ($environmentForm(); as form) {
+            <div
+                class="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg"
+                role="dialog"
+                aria-modal="true"
+                [attr.aria-label]="
+                    (form.mode === 'edit'
+                        ? 'publishing-environments.form.edit-title'
+                        : 'publishing-environments.form.add-title'
+                    ) | dm
+                ">
+                <h4 class="mt-0 mb-4 text-base font-semibold">
+                    {{
+                        (form.mode === 'edit'
+                            ? 'publishing-environments.form.edit-title'
+                            : 'publishing-environments.form.add-title'
+                        ) | dm
+                    }}
+                </h4>
+                <dot-environment-form
+                    [initial]="$environmentFormInitial()"
+                    [otherNames]="$otherEnvironmentNames()"
+                    (saved)="saveEnvironment($event)"
+                    (cancelled)="cancelEnvironmentForm()" />
+            </div>
+        }
+        @if ($endpointForm(); as form) {
+            <div
+                class="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg"
+                role="dialog"
+                aria-modal="true"
+                [attr.aria-label]="
+                    (form.mode === 'edit'
+                        ? 'publishing-environments.endpoint-form.edit-title'
+                        : 'publishing-environments.endpoint-form.add-title'
+                    ) | dm
+                ">
+                <h4 class="mt-0 mb-4 text-base font-semibold">
+                    {{
+                        (form.mode === 'edit'
+                            ? 'publishing-environments.endpoint-form.edit-title'
+                            : 'publishing-environments.endpoint-form.add-title'
+                        ) | dm
+                    }}
+                </h4>
+                <dot-endpoint-form
+                    [initial]="$endpointFormInitial()"
+                    [environmentName]="store.selectedEnvironment()?.name ?? ''"
+                    (saved)="saveEndpoint($event)"
+                    (cancelled)="cancelEndpointForm()" />
+            </div>
+        }
+        @if ($confirm(); as confirm) {
+            <div
+                class="w-full max-w-md rounded-lg bg-white p-6 shadow-lg"
+                role="alertdialog"
+                aria-modal="true"
+                data-testid="pe-confirm">
+                <p class="mt-0 mb-4 font-semibold">{{ confirm.messageKey | dm: confirm.args }}</p>
+                <div class="flex justify-end gap-2">
+                    <p-button
+                        [label]="'publishing-environments.cancel' | dm"
+                        [outlined]="true"
+                        (onClick)="cancelConfirm()"
+                        [pt]="{ root: { 'data-testid': 'pe-confirm-cancel' } }" />
+                    <p-button
+                        [label]="confirm.acceptKey | dm"
+                        severity="danger"
+                        (onClick)="acceptConfirm()"
+                        [pt]="{ root: { 'data-testid': 'pe-confirm-accept' } }" />
+                </div>
+            </div>
+        }
+        @if ($discardOpen()) {
+            <div
+                class="w-full max-w-md rounded-lg bg-white p-6 shadow-lg"
+                role="alertdialog"
+                aria-modal="true"
+                data-testid="pe-discard-confirm">
+                <p class="mt-0 mb-1 font-semibold">
+                    {{ 'publishing-environments.discard.title' | dm }}
+                </p>
+                <p class="mt-0 mb-4 text-sm text-gray-600">
+                    {{ 'publishing-environments.discard.body' | dm }}
+                </p>
+                <div class="flex justify-end gap-2">
+                    <p-button
+                        [label]="'publishing-environments.discard.keep' | dm"
+                        [outlined]="true"
+                        (onClick)="keepEditing()"
+                        [pt]="{ root: { 'data-testid': 'pe-discard-cancel' } }" />
+                    <p-button
+                        [label]="'publishing-environments.discard.accept' | dm"
+                        severity="danger"
+                        (onClick)="discardAndClose()"
+                        [pt]="{ root: { 'data-testid': 'pe-discard-accept' } }" />
+                </div>
+            </div>
+        }
+    </div>
+}

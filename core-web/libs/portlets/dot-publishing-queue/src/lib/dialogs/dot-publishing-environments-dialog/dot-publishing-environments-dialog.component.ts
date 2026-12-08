@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
@@ -7,14 +7,36 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { TagModule } from 'primeng/tag';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 
-import { DotPublishingEndpoint, DotPublishingEnvironment } from '@dotcms/dotcms-models';
+import { DotEndpointValues, DotEnvironmentValues } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
+import { DotEndpointFormComponent } from './components/dot-endpoint-form/dot-endpoint-form.component';
+import { DotEnvironmentFormComponent } from './components/dot-environment-form/dot-environment-form.component';
+import { DotWorkingEndpoint, DotWorkingEnvironment } from './dot-publishing-environments.models';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
+
+/** The environment form, when open: adding one, or editing the one with this id. */
+type DotEnvironmentFormState = { mode: 'create' } | { mode: 'edit'; id: string };
+
+/** The endpoint form, when open: adding one to an environment, or editing one of its endpoints. */
+type DotEndpointFormState =
+    | { mode: 'create'; environmentId: string }
+    | { mode: 'edit'; environmentId: string; id: string };
+
+/** A confirmation waiting for an answer. */
+interface DotConfirmState {
+    messageKey: string;
+    args: string[];
+    acceptKey: string;
+    accept: () => void;
+}
 
 /**
  * The Publishing Environments dialog, opened from the Publishing Queue toolbar: environments on the
  * left, the selected environment's push mode, who can send to it and its endpoints on the right.
+ * Every edit is held as a pending change until Save (FR-024). The forms, confirmations and the
+ * discard prompt are layers inside the dialog, so Escape always closes the topmost one and focus
+ * goes back to what opened it (FR-026).
  */
 @Component({
     selector: 'dot-publishing-environments-dialog',
@@ -24,11 +46,16 @@ import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environme
         SkeletonModule,
         TagModule,
         ToggleSwitchModule,
-        DotMessagePipe
+        DotMessagePipe,
+        DotEnvironmentFormComponent,
+        DotEndpointFormComponent
     ],
     providers: [DotPublishingEnvironmentsStore],
     templateUrl: './dot-publishing-environments-dialog.component.html',
-    host: { class: 'flex h-full min-h-0 flex-col' }
+    host: {
+        class: 'relative flex h-full min-h-0 flex-col',
+        '(document:keydown.escape)': 'onEscape($event)'
+    }
 })
 export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     protected readonly store = inject(DotPublishingEnvironmentsStore);
@@ -37,22 +64,82 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     /** Placeholder rows while the listing loads. */
     protected readonly skeletonRows = [1, 2, 3];
 
+    protected readonly $environmentForm = signal<DotEnvironmentFormState | null>(null);
+    protected readonly $endpointForm = signal<DotEndpointFormState | null>(null);
+    protected readonly $confirm = signal<DotConfirmState | null>(null);
+    protected readonly $discardOpen = signal(false);
+    protected readonly $environmentMenuOpen = signal(false);
+    /** The endpoint whose row menu is open, if any. */
+    protected readonly $endpointMenuId = signal<string | null>(null);
+
+    /** Elements that opened the layers still open, topmost last, to give focus back to. */
+    #openers: (HTMLElement | null)[] = [];
+
+    /** Values the environment form starts with: the edited environment's, or none. */
+    protected readonly $environmentFormInitial = computed<DotEnvironmentValues | null>(() => {
+        const state = this.$environmentForm();
+        if (state?.mode !== 'edit') {
+            return null;
+        }
+        const env = this.store.environments().find((e) => e.id === state.id);
+
+        return env ? { name: env.name, pushMode: env.pushMode, whoCanSend: env.whoCanSend } : null;
+    });
+
+    /** Names the environment form must not repeat: every other environment's. */
+    protected readonly $otherEnvironmentNames = computed(() => {
+        const state = this.$environmentForm();
+        const editedId = state?.mode === 'edit' ? state.id : null;
+
+        return this.store
+            .environments()
+            .filter((env) => env.id !== editedId)
+            .map((env) => env.name);
+    });
+
+    /** Values the endpoint form starts with: the edited endpoint's, or none. */
+    protected readonly $endpointFormInitial = computed<DotEndpointValues | null>(() => {
+        const state = this.$endpointForm();
+        if (state?.mode !== 'edit') {
+            return null;
+        }
+        const endpoint = this.#endpoint(state.environmentId, state.id);
+
+        return endpoint
+            ? {
+                  name: endpoint.name,
+                  protocol: endpoint.protocol,
+                  address: endpoint.address,
+                  port: endpoint.port,
+                  enabled: endpoint.enabled,
+                  token: null,
+                  properties: endpoint.properties
+              }
+            : null;
+    });
+
+    constructor() {
+        // A Save in which every change succeeded closes the dialog (FR-027).
+        effect(() => {
+            const result = this.store.saveResult();
+            if (result && result.failed === 0 && result.saved > 0) {
+                this.#dialogRef?.close({ saved: result.saved });
+            }
+        });
+    }
+
     ngOnInit(): void {
         this.store.load();
     }
 
-    /** Closes the dialog. */
-    close(): void {
-        this.#dialogRef?.close();
-    }
-
     /**
-     * Message key and argument for an environment's endpoint count.
+     * Message key and argument for an environment's endpoint count. Endpoints pending removal are
+     * still counted until Save.
      *
      * @param environment the environment
      * @returns the key and its arguments
      */
-    endpointCount(environment: DotPublishingEnvironment): { key: string; args: string[] } {
+    endpointCount(environment: DotWorkingEnvironment): { key: string; args: string[] } {
         const count = environment.endpoints.length;
         if (count === 0) {
             return { key: 'publishing-environments.endpoint-count.none', args: [] };
@@ -69,7 +156,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      * @param environment the environment
      * @returns the names, or an empty string when nobody may send
      */
-    whoCanSend(environment: DotPublishingEnvironment): string {
+    whoCanSend(environment: DotWorkingEnvironment): string {
         return environment.whoCanSend.map((who) => who.name).join(', ');
     }
 
@@ -80,11 +167,239 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      * @param endpoint the endpoint
      * @returns the address to display
      */
-    endpointAddress(endpoint: DotPublishingEndpoint): string {
+    endpointAddress(endpoint: DotWorkingEndpoint): string {
         const isDynamic = endpoint.protocol === 'http' || endpoint.protocol === 'https';
 
         return isDynamic
             ? `${endpoint.protocol}://${endpoint.address}:${endpoint.port}`
             : `${endpoint.protocol}://${endpoint.address}`;
+    }
+
+    /**
+     * Opens the environment form.
+     *
+     * @param state  adding, or editing which environment
+     * @param opener the element that opened it, to give focus back to
+     */
+    openEnvironmentForm(state: DotEnvironmentFormState, opener: EventTarget | null): void {
+        this.$environmentMenuOpen.set(false);
+        this.#pushOpener(opener);
+        this.$environmentForm.set(state);
+    }
+
+    /**
+     * Applies the environment form as a pending change and closes it.
+     *
+     * @param values the form values
+     */
+    saveEnvironment(values: DotEnvironmentValues): void {
+        const state = this.$environmentForm();
+        if (state?.mode === 'edit') {
+            this.store.updateEnvironment(state.id, values);
+        } else {
+            this.store.addEnvironment(values);
+        }
+        this.#closeLayer(() => this.$environmentForm.set(null));
+    }
+
+    /**
+     * Opens the endpoint form for the selected environment.
+     *
+     * @param id     the endpoint to edit, or `null` to add one
+     * @param opener the element that opened it, to give focus back to
+     */
+    openEndpointForm(id: string | null, opener: EventTarget | null): void {
+        const environmentId = this.store.selectedId();
+        if (!environmentId) {
+            return;
+        }
+        this.$endpointMenuId.set(null);
+        this.#pushOpener(opener);
+        this.$endpointForm.set(
+            id ? { mode: 'edit', environmentId, id } : { mode: 'create', environmentId }
+        );
+    }
+
+    /**
+     * Applies the endpoint form as a pending change and closes it.
+     *
+     * @param values the form values
+     */
+    saveEndpoint(values: DotEndpointValues): void {
+        const state = this.$endpointForm();
+        if (state?.mode === 'edit') {
+            this.store.updateEndpoint(state.environmentId, state.id, values);
+        } else if (state) {
+            this.store.addEndpoint(state.environmentId, values);
+        }
+        this.#closeLayer(() => this.$endpointForm.set(null));
+    }
+
+    /** Closes the environment form without applying it. */
+    cancelEnvironmentForm(): void {
+        this.#closeLayer(() => this.$environmentForm.set(null));
+    }
+
+    /** Closes the endpoint form without applying it. */
+    cancelEndpointForm(): void {
+        this.#closeLayer(() => this.$endpointForm.set(null));
+    }
+
+    /**
+     * Asks before deleting the selected environment; the deletion is a pending change.
+     *
+     * @param opener the element that asked, to give focus back to
+     */
+    confirmDeleteEnvironment(opener: EventTarget | null): void {
+        const env = this.store.selectedEnvironment();
+        if (!env) {
+            return;
+        }
+        this.$environmentMenuOpen.set(false);
+        this.#askConfirm(
+            {
+                messageKey: 'publishing-environments.confirm.delete-environment',
+                args: [env.name],
+                acceptKey: 'publishing-environments.confirm.delete-environment.accept',
+                accept: () => this.store.deleteEnvironment(env.id)
+            },
+            opener
+        );
+    }
+
+    /**
+     * Asks before deleting an endpoint; the deletion is a pending change.
+     *
+     * @param endpoint the endpoint
+     * @param opener   the element that asked, to give focus back to
+     */
+    confirmDeleteEndpoint(endpoint: DotWorkingEndpoint, opener: EventTarget | null): void {
+        const environmentId = this.store.selectedId();
+        if (!environmentId) {
+            return;
+        }
+        this.$endpointMenuId.set(null);
+        this.#askConfirm(
+            {
+                messageKey: 'publishing-environments.confirm.delete-endpoint',
+                args: [endpoint.name],
+                acceptKey: 'publishing-environments.confirm.delete-endpoint.accept',
+                accept: () => this.store.deleteEndpoint(environmentId, endpoint.id)
+            },
+            opener
+        );
+    }
+
+    /** Runs the confirmed action and closes the confirmation. */
+    acceptConfirm(): void {
+        const confirm = this.$confirm();
+        this.#closeLayer(() => this.$confirm.set(null));
+        confirm?.accept();
+    }
+
+    /** Closes the confirmation without acting. */
+    cancelConfirm(): void {
+        this.#closeLayer(() => this.$confirm.set(null));
+    }
+
+    /**
+     * Switches an endpoint of the selected environment on or off, as a pending change.
+     *
+     * @param endpoint the endpoint
+     * @param enabled  whether it is enabled
+     */
+    setEnabled(endpoint: DotWorkingEndpoint, enabled: boolean): void {
+        const environmentId = this.store.selectedId();
+        if (environmentId) {
+            this.store.setEndpointEnabled(environmentId, endpoint.id, enabled);
+        }
+    }
+
+    /**
+     * Closes the dialog, asking first when there are unsaved changes (FR-026).
+     *
+     * @param opener the element that asked, to give focus back to if the user goes back
+     */
+    requestClose(opener: EventTarget | null = null): void {
+        if (!this.store.hasPendingChanges()) {
+            this.#dialogRef?.close();
+
+            return;
+        }
+        this.#pushOpener(opener);
+        this.$discardOpen.set(true);
+    }
+
+    /** Throws away the unsaved changes and closes the dialog. */
+    discardAndClose(): void {
+        this.$discardOpen.set(false);
+        this.#openers.pop();
+        this.store.discard();
+        this.#dialogRef?.close();
+    }
+
+    /** Closes the discard prompt and goes back to the dialog with every change kept. */
+    keepEditing(): void {
+        this.#closeLayer(() => this.$discardOpen.set(false));
+    }
+
+    /**
+     * Escape closes the topmost open layer; with none open, it closes the dialog as Cancel does.
+     *
+     * @param event the key event
+     */
+    onEscape(event: Event): void {
+        event.preventDefault();
+        if (this.$confirm()) {
+            this.cancelConfirm();
+        } else if (this.$discardOpen()) {
+            this.keepEditing();
+        } else if (this.$endpointForm()) {
+            this.cancelEndpointForm();
+        } else if (this.$environmentForm()) {
+            this.cancelEnvironmentForm();
+        } else if (this.$environmentMenuOpen() || this.$endpointMenuId()) {
+            this.$environmentMenuOpen.set(false);
+            this.$endpointMenuId.set(null);
+        } else {
+            this.requestClose();
+        }
+    }
+
+    /**
+     * Opens or closes an endpoint's row menu.
+     *
+     * @param id the endpoint id
+     */
+    toggleEndpointMenu(id: string): void {
+        this.$endpointMenuId.set(this.$endpointMenuId() === id ? null : id);
+    }
+
+    /** The working copy of an endpoint. */
+    #endpoint(environmentId: string, id: string): DotWorkingEndpoint | undefined {
+        return this.store
+            .environments()
+            .find((env) => env.id === environmentId)
+            ?.endpoints.find((ep) => ep.id === id);
+    }
+
+    /** Opens a confirmation. */
+    #askConfirm(state: DotConfirmState, opener: EventTarget | null): void {
+        this.#pushOpener(opener);
+        this.$confirm.set(state);
+    }
+
+    /** Remembers the button that opened a layer. */
+    #pushOpener(opener: EventTarget | null): void {
+        this.#openers.push(opener instanceof HTMLElement ? opener.closest('button') : null);
+    }
+
+    /** Closes a layer and gives focus back to what opened it. */
+    #closeLayer(close: () => void): void {
+        close();
+        const opener = this.#openers.pop();
+        if (opener?.isConnected) {
+            opener.focus();
+        }
     }
 }

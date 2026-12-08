@@ -139,7 +139,270 @@
     {
       "name": "Endpoint keeps stored key",
       "description": "US3: an endpoint PUT with a blank token keeps the stored key.",
-      "item": []
+      "item": [
+        {
+          "name": "Create the self environment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peSelfEnvId', pm.response.json().entity.id);",
+                  "pm.collectionVariables.set('peSelfEndpointName', 'pe-self-endpoint-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/environment",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "environment"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"pe-self-{{$timestamp}}\",\n  \"pushMode\": \"PUSH_TO_ONE\",\n  \"whoCanSend\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get a token from this server",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token issued', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peSelfToken', pm.response.json().entity.jwt);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/apitoken/remote",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "apitoken",
+                "remote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"auth\": {\n    \"login\": \"admin@dotcms.com\",\n    \"password\": \"YWRtaW4=\"\n  },\n  \"remote\": {\n    \"host\": \"{{remoteTokenHost}}\",\n    \"port\": \"{{remoteTokenPort}}\",\n    \"protocol\": \"http\"\n  },\n  \"token\": {\n    \"expirationSeconds\": 86400,\n    \"network\": \"0.0.0.0/0\",\n    \"claims\": {\n      \"label\": \"Publishing Environments self receiver\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create an endpoint pointing at this server",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peSelfEndpointId', pm.response.json().entity.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"{{peSelfToken}}\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Switch it off with an empty token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('saved', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints/{{peSelfEndpointId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints",
+                "{{peSelfEndpointId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"\",\n  \"enabled\": false,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Switch it back on without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('saved', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints/{{peSelfEndpointId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints",
+                "{{peSelfEndpointId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "The stored key is still there",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const env = pm.response.json().entity.environments.find((e) => e.id === pm.collectionVariables.get('peSelfEnvId'));",
+                  "const endpoint = env.endpoints.find((e) => e.id === pm.collectionVariables.get('peSelfEndpointId'));",
+                  "pm.test('the key is kept', () => pm.expect(endpoint.hasKey).to.eql(true));",
+                  "pm.test('the switch is applied', () => pm.expect(endpoint.enabled).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments"
+              ]
+            }
+          }
+        }
+      ]
     },
     {
       "name": "Get Token",
@@ -165,6 +428,40 @@
       "name": "Cleanup",
       "description": "Deletes everything the collection created.",
       "item": [
+        {
+          "name": "Delete the self environment and its endpoints",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/environment/{{peSelfEnvId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "environment",
+                "{{peSelfEnvId}}"
+              ]
+            }
+          }
+        },
         {
           "name": "Delete the empty environment",
           "event": [

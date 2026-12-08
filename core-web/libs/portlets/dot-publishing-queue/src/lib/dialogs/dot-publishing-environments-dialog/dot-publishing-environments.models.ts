@@ -1,0 +1,44 @@
+import { DotPublishingEndpoint, DotPublishingEnvironment } from '@dotcms/dotcms-models';
+
+export type { DotEndpointValues, DotEnvironmentValues } from '@dotcms/dotcms-models';
+
+/**
+ * An endpoint in the dialog's working copy: the server's endpoint plus what is pending for it.
+ * A deleted endpoint stays listed, marked as pending removal, until Save.
+ */
+export interface DotWorkingEndpoint extends DotPublishingEndpoint {
+    /** A token typed in the form and not saved yet; `null` when the stored one is kept. */
+    token: string | null;
+    /** Removed in the dialog, not saved yet. */
+    deleted: boolean;
+}
+
+/** An environment in the dialog's working copy. */
+export interface DotWorkingEnvironment extends Omit<DotPublishingEnvironment, 'endpoints'> {
+    endpoints: DotWorkingEndpoint[];
+}
+
+/** How an environment or endpoint differs from what is saved. */
+export type DotPendingState = 'created' | 'updated' | 'deleted';
+
+/**
+ * One server operation Save will send: the net effect of everything done to one environment or
+ * endpoint since the last save (FR-027).
+ */
+export interface DotPendingChange {
+    kind: 'environment' | 'endpoint';
+    action: 'create' | 'update' | 'delete';
+    /** The environment or endpoint id; a `tmp-` id until it is created. */
+    id: string;
+    /** The environment an endpoint belongs to. */
+    environmentId?: string;
+}
+
+/** How the last Save went. */
+export interface DotSaveResult {
+    saved: number;
+    failed: number;
+}
+
+/** Prefix of the ids the dialog gives environments and endpoints it creates, until Save. */
+export const TEMP_ID_PREFIX = 'tmp-';

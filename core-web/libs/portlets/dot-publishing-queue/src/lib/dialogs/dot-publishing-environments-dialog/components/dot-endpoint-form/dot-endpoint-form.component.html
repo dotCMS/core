@@ -1,0 +1,125 @@
+<form
+    class="form flex flex-col gap-4"
+    (ngSubmit)="save()"
+    novalidate
+    data-testid="pe-endpoint-form">
+    @if ($environmentName()) {
+        <p class="m-0 text-sm text-gray-600">
+            {{ 'publishing-environments.endpoint-form.environment' | dm: [$environmentName()] }}
+        </p>
+    }
+
+    <div class="field">
+        <label for="pe-endpoint-form-name">{{ 'publishing-environments.column.name' | dm }}</label>
+        <input
+            id="pe-endpoint-form-name"
+            pInputText
+            name="name"
+            [value]="$name()"
+            (input)="$name.set($any($event.target).value)"
+            data-testid="pe-endpoint-form-name" />
+        @if ($missing().includes('name')) {
+            <small class="p-error" data-testid="pe-endpoint-form-error">
+                {{ 'publishing-environments.form.required' | dm }}
+            </small>
+        }
+    </div>
+
+    <div class="field">
+        <label for="pe-endpoint-form-type">{{ 'publishing-environments.column.type' | dm }}</label>
+        <p-select
+            inputId="pe-endpoint-form-type"
+            name="protocol"
+            [options]="protocols"
+            [ngModel]="$protocol()"
+            (ngModelChange)="$protocol.set($event)"
+            appendTo="body"
+            data-testid="pe-endpoint-form-type">
+            <ng-template let-protocol #item>
+                {{ 'publishing-environments.type.' + protocol | dm }}
+            </ng-template>
+            <ng-template let-protocol #selectedItem>
+                {{ 'publishing-environments.type.' + protocol | dm }}
+            </ng-template>
+        </p-select>
+    </div>
+
+    <div class="grid grid-cols-[1fr_8rem] gap-3">
+        <div class="field">
+            <label for="pe-endpoint-form-address">
+                {{ 'publishing-environments.endpoint-form.address' | dm }}
+            </label>
+            <input
+                id="pe-endpoint-form-address"
+                pInputText
+                name="address"
+                [value]="$address()"
+                (input)="$address.set($any($event.target).value)"
+                data-testid="pe-endpoint-form-address" />
+            @if ($missing().includes('address')) {
+                <small class="p-error" data-testid="pe-endpoint-form-error">
+                    {{ 'publishing-environments.form.required' | dm }}
+                </small>
+            }
+        </div>
+        <div class="field">
+            <label for="pe-endpoint-form-port">
+                {{ 'publishing-environments.endpoint-form.port' | dm }}
+            </label>
+            <input
+                id="pe-endpoint-form-port"
+                pInputText
+                name="port"
+                inputmode="numeric"
+                [value]="$port()"
+                (input)="$port.set($any($event.target).value)"
+                data-testid="pe-endpoint-form-port" />
+            @if ($missing().includes('port')) {
+                <small class="p-error" data-testid="pe-endpoint-form-error">
+                    {{ 'publishing-environments.form.required' | dm }}
+                </small>
+            }
+        </div>
+    </div>
+
+    <div class="field">
+        <label for="pe-endpoint-form-token">
+            {{ 'publishing-environments.endpoint-form.token' | dm }}
+        </label>
+        <input
+            id="pe-endpoint-form-token"
+            pInputText
+            name="token"
+            autocomplete="off"
+            [value]="$token()"
+            (input)="$token.set($any($event.target).value)"
+            data-testid="pe-endpoint-form-token" />
+        @if ($initial()) {
+            <small>{{ 'publishing-environments.endpoint-form.token.keep' | dm }}</small>
+        }
+    </div>
+
+    <div class="flex items-center gap-2">
+        <p-toggleswitch
+            inputId="pe-endpoint-form-enabled"
+            name="enabled"
+            [ngModel]="$enabled()"
+            (ngModelChange)="$enabled.set($event)"
+            data-testid="pe-endpoint-form-enabled" />
+        <label for="pe-endpoint-form-enabled">
+            {{ 'publishing-environments.column.enabled' | dm }}
+        </label>
+    </div>
+
+    <div class="flex justify-end gap-2">
+        <p-button
+            [label]="'publishing-environments.cancel' | dm"
+            [outlined]="true"
+            (onClick)="$cancelled.emit()"
+            [pt]="{ root: { 'data-testid': 'pe-endpoint-form-cancel' } }" />
+        <p-button
+            type="submit"
+            [label]="'publishing-environments.form.confirm' | dm"
+            [pt]="{ root: { 'data-testid': 'pe-endpoint-form-save' } }" />
+    </div>
+</form>

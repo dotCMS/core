@@ -1,0 +1,374 @@
+import {
+    byTestId,
+    createComponentFactory,
+    mockProvider,
+    Spectator
+} from '@openng/spectator/vitest';
+import { of } from 'rxjs';
+import { vi } from 'vitest';
+
+import { computed, signal } from '@angular/core';
+
+import { DynamicDialogRef } from 'primeng/dynamicdialog';
+
+import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import { MockDotMessageService } from '@dotcms/utils-testing';
+
+import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
+import {
+    DotPendingState,
+    DotSaveResult,
+    DotWorkingEnvironment
+} from './dot-publishing-environments.models';
+import {
+    DotPublishingEnvironmentsStatus,
+    DotPublishingEnvironmentsStore
+} from './store/dot-publishing-environments.store';
+
+const MESSAGES = {
+    'publishing-environments.form.name.required': 'Environment name is required.',
+    'publishing-environments.form.name.duplicate': 'Another environment already has this name.',
+    'publishing-environments.form.required': 'This field is required.',
+    'publishing-environments.confirm.delete-endpoint': 'Delete endpoint {0}?',
+    'publishing-environments.confirm.delete-environment': 'Delete environment {0}?',
+    'publishing-environments.discard.title': 'Discard unsaved changes?'
+};
+
+const PROD: DotWorkingEnvironment = {
+    id: 'env-prod',
+    name: 'Prod',
+    pushMode: 'PUSH_TO_ONE',
+    whoCanSend: [{ id: 'r1', name: 'Publishers', type: 'ROLE' }],
+    endpoints: [
+        {
+            id: 'ep-a',
+            name: 'A',
+            protocol: 'http',
+            address: 'a.example.com',
+            port: '80',
+            enabled: true,
+            hasKey: true,
+            properties: null,
+            token: null,
+            deleted: false
+        }
+    ]
+};
+
+const STAGING: DotWorkingEnvironment = {
+    id: 'env-staging',
+    name: 'Staging',
+    pushMode: 'PUSH_TO_ALL',
+    whoCanSend: [],
+    endpoints: []
+};
+
+describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () => {
+    let spectator: Spectator<DotPublishingEnvironmentsDialogComponent>;
+    let dialogRef: { close: ReturnType<typeof vi.fn> };
+
+    const status = signal<DotPublishingEnvironmentsStatus>('ready');
+    const environments = signal<DotWorkingEnvironment[]>([PROD, STAGING]);
+    const selectedId = signal<string | null>('env-prod');
+    const hasPendingChanges = signal(false);
+    const pendingStates = signal<Record<string, DotPendingState>>({});
+    const saveResult = signal<DotSaveResult | null>(null);
+    const storeStub = {
+        status,
+        errorMessage: signal<string | null>(null),
+        environments,
+        selectedId,
+        canRequestToken: signal(true),
+        saving: signal(false),
+        saveResult,
+        hasPendingChanges,
+        pendingStates,
+        pendingChanges: computed(() => []),
+        selectedEnvironment: computed(
+            () => environments().find((env) => env.id === selectedId()) ?? null
+        ),
+        load: vi.fn(),
+        select: vi.fn((id: string) => selectedId.set(id)),
+        addEnvironment: vi.fn(() => 'tmp-1'),
+        updateEnvironment: vi.fn(),
+        deleteEnvironment: vi.fn(),
+        addEndpoint: vi.fn(() => 'tmp-2'),
+        updateEndpoint: vi.fn(),
+        setEndpointEnabled: vi.fn(),
+        deleteEndpoint: vi.fn(),
+        discard: vi.fn(),
+        save: vi.fn()
+    };
+
+    const createComponent = createComponentFactory({
+        component: DotPublishingEnvironmentsDialogComponent,
+        componentProviders: [mockProvider(DotPublishingEnvironmentsStore, storeStub)],
+        providers: [
+            { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
+            mockProvider(DotPublishingEnvironmentsService, {
+                searchWhoCanSend: vi.fn(() => of([]))
+            })
+        ]
+    });
+
+    beforeEach(() => {
+        status.set('ready');
+        environments.set([PROD, STAGING]);
+        selectedId.set('env-prod');
+        hasPendingChanges.set(false);
+        pendingStates.set({});
+        saveResult.set(null);
+        Object.values(storeStub).forEach((value) => {
+            if (typeof value === 'function' && 'mockClear' in value) {
+                (value as ReturnType<typeof vi.fn>).mockClear();
+            }
+        });
+        dialogRef = { close: vi.fn() };
+        spectator = createComponent({
+            providers: [{ provide: DynamicDialogRef, useValue: dialogRef }]
+        });
+    });
+
+    /** Types into an input found by test id. */
+    const type = (testId: string, value: string) =>
+        spectator.typeInElement(value, spectator.query(byTestId(testId)) as HTMLInputElement);
+
+    /** Clicks a button, whether the test id sits on the PrimeNG host or on the button itself. */
+    const button = (testId: string): HTMLElement => {
+        const el = spectator.query(byTestId(testId)) as HTMLElement;
+        return el.matches('button') ? el : (el.querySelector('button') ?? el);
+    };
+
+    const click = (testId: string) => spectator.click(button(testId));
+
+    describe('environment form', () => {
+        it('opens empty, with Push to One preselected, from New', () => {
+            click('pe-env-new-btn');
+
+            expect(spectator.query(byTestId('pe-env-form'))).toBeTruthy();
+            expect((spectator.query(byTestId('pe-env-form-name')) as HTMLInputElement).value).toBe(
+                ''
+            );
+            expect(spectator.query(byTestId('pe-env-form-mode-PUSH_TO_ONE'))).toHaveAttribute(
+                'aria-checked',
+                'true'
+            );
+        });
+
+        it('refuses an empty name', () => {
+            click('pe-env-new-btn');
+            click('pe-env-form-save');
+
+            expect(spectator.query(byTestId('pe-env-form-error'))).toContainText(
+                'Environment name is required.'
+            );
+            expect(storeStub.addEnvironment).not.toHaveBeenCalled();
+        });
+
+        it('refuses a name another environment already has', () => {
+            click('pe-env-new-btn');
+            type('pe-env-form-name', 'staging');
+            click('pe-env-form-save');
+
+            expect(spectator.query(byTestId('pe-env-form-error'))).toContainText(
+                'Another environment already has this name.'
+            );
+            expect(storeStub.addEnvironment).not.toHaveBeenCalled();
+        });
+
+        it('adds the environment as a pending change and closes', () => {
+            click('pe-env-new-btn');
+            type('pe-env-form-name', 'QA');
+            click('pe-env-form-mode-PUSH_TO_ALL');
+            click('pe-env-form-save');
+
+            expect(storeStub.addEnvironment).toHaveBeenCalledWith({
+                name: 'QA',
+                pushMode: 'PUSH_TO_ALL',
+                whoCanSend: []
+            });
+            expect(spectator.query(byTestId('pe-env-form'))).toBeFalsy();
+        });
+
+        it('edits the selected environment from its actions menu, filled with its values', () => {
+            click('pe-env-menu-btn');
+            click('pe-env-menu-edit');
+
+            expect((spectator.query(byTestId('pe-env-form-name')) as HTMLInputElement).value).toBe(
+                'Prod'
+            );
+            type('pe-env-form-name', 'Production');
+            click('pe-env-form-save');
+
+            expect(storeStub.updateEnvironment).toHaveBeenCalledWith('env-prod', {
+                name: 'Production',
+                pushMode: 'PUSH_TO_ONE',
+                whoCanSend: PROD.whoCanSend
+            });
+        });
+
+        it('deletes the selected environment after confirming', () => {
+            click('pe-env-menu-btn');
+            click('pe-env-menu-delete');
+
+            expect(spectator.query(byTestId('pe-confirm'))).toContainText(
+                'Delete environment Prod?'
+            );
+            click('pe-confirm-accept');
+
+            expect(storeStub.deleteEnvironment).toHaveBeenCalledWith('env-prod');
+        });
+    });
+
+    describe('endpoint form and row actions', () => {
+        it('requires a name, an address and a port', () => {
+            click('pe-endpoint-add-btn');
+            click('pe-endpoint-form-save');
+
+            expect(spectator.queryAll(byTestId('pe-endpoint-form-error')).length).toBe(3);
+            expect(storeStub.addEndpoint).not.toHaveBeenCalled();
+        });
+
+        it('adds an enabled endpoint to the selected environment', () => {
+            click('pe-endpoint-add-btn');
+            type('pe-endpoint-form-name', 'B');
+            type('pe-endpoint-form-address', 'b.example.com');
+            type('pe-endpoint-form-port', '8080');
+            type('pe-endpoint-form-token', 'token-b');
+            click('pe-endpoint-form-save');
+
+            expect(storeStub.addEndpoint).toHaveBeenCalledWith('env-prod', {
+                name: 'B',
+                protocol: 'http',
+                address: 'b.example.com',
+                port: '8080',
+                enabled: true,
+                token: 'token-b',
+                properties: null
+            });
+            expect(spectator.query(byTestId('pe-endpoint-form'))).toBeFalsy();
+        });
+
+        it('deletes an endpoint after confirming', () => {
+            click('pe-endpoint-menu-btn');
+            click('pe-endpoint-menu-delete');
+
+            expect(spectator.query(byTestId('pe-confirm'))).toContainText('Delete endpoint A?');
+            click('pe-confirm-accept');
+
+            expect(storeStub.deleteEndpoint).toHaveBeenCalledWith('env-prod', 'ep-a');
+        });
+
+        it('switches an endpoint as a pending change', () => {
+            spectator.click(
+                spectator
+                    .query(byTestId('pe-endpoint-enabled'))
+                    ?.querySelector('input') as HTMLElement
+            );
+
+            expect(storeStub.setEndpointEnabled).toHaveBeenCalledWith('env-prod', 'ep-a', false);
+        });
+
+        it('marks rows with pending changes', () => {
+            pendingStates.set({ 'ep-a': 'updated' });
+            spectator.detectChanges();
+
+            expect(
+                spectator
+                    .query(byTestId('pe-endpoint-row'))
+                    ?.querySelector('[data-testid="pe-pending-marker"]')
+            ).toBeTruthy();
+        });
+    });
+
+    describe('Save', () => {
+        it('is disabled without pending changes', () => {
+            expect(button('pe-save-btn')).toBeDisabled();
+        });
+
+        it('saves the pending changes', () => {
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+
+            click('pe-save-btn');
+
+            expect(storeStub.save).toHaveBeenCalledTimes(1);
+        });
+
+        it('closes the dialog once every change is saved', () => {
+            saveResult.set({ saved: 2, failed: 0 });
+            spectator.detectChanges();
+
+            expect(dialogRef.close).toHaveBeenCalled();
+        });
+    });
+
+    describe('closing (FR-026)', () => {
+        it('closes at once without pending changes', () => {
+            click('pe-cancel-btn');
+
+            expect(dialogRef.close).toHaveBeenCalledTimes(1);
+        });
+
+        it.each(['pe-cancel-btn', 'pe-close-btn'])(
+            'asks before discarding pending changes from %s',
+            (testId) => {
+                hasPendingChanges.set(true);
+                spectator.detectChanges();
+
+                click(testId);
+
+                expect(spectator.query(byTestId('pe-discard-confirm'))).toContainText(
+                    'Discard unsaved changes?'
+                );
+                expect(dialogRef.close).not.toHaveBeenCalled();
+            }
+        );
+
+        it('asks before discarding pending changes on Escape', () => {
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+
+            spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-discard-confirm'))).toBeTruthy();
+            expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+
+        it('discards and closes when the user confirms', () => {
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+            click('pe-cancel-btn');
+
+            click('pe-discard-accept');
+
+            expect(storeStub.discard).toHaveBeenCalled();
+            expect(dialogRef.close).toHaveBeenCalled();
+        });
+
+        it('keeps every change when the user goes back', () => {
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+            click('pe-cancel-btn');
+
+            click('pe-discard-cancel');
+
+            expect(spectator.query(byTestId('pe-discard-confirm'))).toBeFalsy();
+            expect(storeStub.discard).not.toHaveBeenCalled();
+            expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+
+        it('closes only the topmost layer on Escape and returns focus to its opener', () => {
+            const newButton = button('pe-env-new-btn');
+            click('pe-env-new-btn');
+
+            spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-env-form'))).toBeFalsy();
+            expect(dialogRef.close).not.toHaveBeenCalled();
+            expect(document.activeElement).toBe(newButton);
+        });
+    });
+});

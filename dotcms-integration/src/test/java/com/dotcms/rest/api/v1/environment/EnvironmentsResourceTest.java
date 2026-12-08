@@ -15,6 +15,8 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.PortletID;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -233,7 +235,11 @@ public class EnvironmentsResourceTest {
     private static EnvironmentsListingView listAs(final User user) {
         final HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getAttribute(WebKeys.USER)).thenReturn(user);
-        return resource.listEnvironments(request, mock(HttpServletResponse.class)).getEntity();
+        try {
+            return resource.listEnvironments(request, mock(HttpServletResponse.class)).getEntity();
+        } catch (final DotDataException e) {
+            throw new DotRuntimeException(e);
+        }
     }
 
     /**

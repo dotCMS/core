@@ -11043,6 +11043,8 @@ paths:
       tags:
       - Environment
     put:
+      description: A null or blank authorizationToken keeps the stored key; any other
+        value replaces it.
       operationId: update
       parameters:
       - in: path

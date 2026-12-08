@@ -49,7 +49,8 @@ describe('DotPublishingEnvironmentsStore', () => {
 
         expect(getEnvironments).toHaveBeenCalledTimes(1);
         expect(store.status()).toBe('ready');
-        expect(store.environments()).toEqual(LISTING.environments);
+        // The working copy adds what is pending to each endpoint.
+        expect(store.environments()).toMatchObject(LISTING.environments);
         expect(store.canRequestToken()).toBe(true);
         expect(store.selectedId()).toBe('env-1');
         expect(store.selectedEnvironment()?.name).toBe('Production');

@@ -1,0 +1,70 @@
+<form class="form flex flex-col gap-4" (ngSubmit)="save()" novalidate data-testid="pe-env-form">
+    <div class="field">
+        <label for="pe-env-form-name">{{ 'publishing-environments.form.name' | dm }}</label>
+        <input
+            id="pe-env-form-name"
+            pInputText
+            name="name"
+            [value]="$name()"
+            (input)="$name.set($any($event.target).value); $error.set(null)"
+            [attr.aria-invalid]="!!$error()"
+            data-testid="pe-env-form-name" />
+        @if ($error(); as error) {
+            <small class="p-error" data-testid="pe-env-form-error">{{ error | dm }}</small>
+        }
+    </div>
+
+    <div class="field">
+        <span id="pe-env-form-mode-label">{{ 'publishing-environments.form.push-mode' | dm }}</span>
+        <div
+            class="grid grid-cols-2 gap-2"
+            role="radiogroup"
+            aria-labelledby="pe-env-form-mode-label">
+            @for (mode of pushModes; track mode) {
+                <button
+                    type="button"
+                    role="radio"
+                    class="flex flex-col items-start gap-1 rounded-md border p-3 text-left"
+                    [class.border-primary-500]="$pushMode() === mode"
+                    [class.border-gray-200]="$pushMode() !== mode"
+                    [attr.aria-checked]="$pushMode() === mode"
+                    (click)="$pushMode.set(mode)"
+                    [attr.data-testid]="'pe-env-form-mode-' + mode">
+                    <span class="font-medium">
+                        {{ 'publishing-environments.push-mode.' + mode | dm }}
+                    </span>
+                    <span class="text-sm text-gray-600">
+                        {{ 'publishing-environments.push-mode.' + mode + '.hint' | dm }}
+                    </span>
+                </button>
+            }
+        </div>
+    </div>
+
+    <div class="field">
+        <label for="pe-env-form-who">{{ 'publishing-environments.form.who-can-send' | dm }}</label>
+        <p-autocomplete
+            inputId="pe-env-form-who"
+            name="whoCanSend"
+            [ngModel]="$whoCanSend()"
+            (ngModelChange)="$whoCanSend.set($event)"
+            [suggestions]="$suggestions()"
+            (completeMethod)="search($event)"
+            optionLabel="name"
+            [multiple]="true"
+            appendTo="body"
+            data-testid="pe-env-form-who" />
+    </div>
+
+    <div class="flex justify-end gap-2">
+        <p-button
+            [label]="'publishing-environments.cancel' | dm"
+            [outlined]="true"
+            (onClick)="$cancelled.emit()"
+            [pt]="{ root: { 'data-testid': 'pe-env-form-cancel' } }" />
+        <p-button
+            type="submit"
+            [label]="'publishing-environments.form.confirm' | dm"
+            [pt]="{ root: { 'data-testid': 'pe-env-form-save' } }" />
+    </div>
+</form>

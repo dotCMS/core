@@ -294,13 +294,20 @@ public class EndpointResource {
 	} // create.
 
 	/**
-	 * Updates an endpoint and its permissions
-	 * If the permission can not be resolved will be just skipped and logged
+	 * Updates an endpoint. The stored key is never returned, so a {@code null} or blank
+	 * {@code authorizationToken} keeps it, and any other value replaces it.
 	 *
-	 * @param httpServletRequest
-	 * @throws Exception
+	 * @param httpServletRequest  the HTTP request
+	 * @param httpServletResponse the HTTP response
+	 * @param id                  the endpoint id
+	 * @param endpointForm        the endpoint's new values
+	 * @return the updated endpoint
+	 * @throws DotDataException                     if the endpoint cannot be read or saved
+	 * @throws DotSecurityException                 if the user cannot be resolved
+	 * @throws PublishingEndPointValidationException if the endpoint is not valid
 	 */
 	@Operation(summary = "Updates an endpoint",
+			description = "A null or blank authorizationToken keeps the stored key; any other value replaces it.",
 			responses = {
 					@ApiResponse(
 							responseCode = "200",
@@ -376,9 +383,7 @@ public class EndpointResource {
 		endpoint.setAddress(endpointForm.getAddress());
 		endpoint.setPort(endpointForm.getPort());
 		endpoint.setProtocol(protocol);
-		endpoint.setAuthKey(new StringBuilder(
-				PublicEncryptionFactory.encryptString(
-						endpointForm.getAuthorizationToken())));
+		endpoint.setAuthKey(authKeyForUpdate(id, endpointForm.getAuthorizationToken()));
 		endpoint.setEnabled(endpointForm.isEnabled());
 		endpoint.setSending(endpointForm.isSending());
 		endpoint.setGroupId(endpointForm.getEnvironmentId());
@@ -389,6 +394,27 @@ public class EndpointResource {
 		publishingEndPointAPI.updateEndPoint(endpoint);
 
 		return new ResponseEntityEndpointView(endpoint);
+	}
+
+	/**
+	 * The encrypted key an update stores. The key is never returned to clients, so they cannot send
+	 * it back: a {@code null} or blank token means "keep the stored key", and any other value
+	 * replaces it. An endpoint with no stored key keeps none.
+	 *
+	 * @param id    the endpoint being updated
+	 * @param token the token the client sent, possibly {@code null} or blank
+	 * @return the encrypted key to store
+	 * @throws DotDataException if the stored endpoint cannot be read
+	 */
+	private StringBuilder authKeyForUpdate(final String id, final String token) throws DotDataException {
+		if (UtilMethods.isSet(token) && UtilMethods.isSet(token.trim())) {
+			return new StringBuilder(PublicEncryptionFactory.encryptString(token));
+		}
+
+		final PublishingEndPoint stored = this.publisherEndPointAPI.findEndPointById(id);
+		return Objects.nonNull(stored) && Objects.nonNull(stored.getAuthKey())
+				? new StringBuilder(stored.getAuthKey())
+				: new StringBuilder();
 	}
 
 	private static void updateSelectEnv(HttpServletRequest httpServletRequest, User modUser, Environment environment) {

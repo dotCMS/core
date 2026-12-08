@@ -60,3 +60,23 @@ export interface DotEndpointStatus {
     /** ISO-8601 time the result was produced; `null` when no check ran. */
     checkedAt: string | null;
 }
+
+/** What the environment form edits, and what an environment create or update sends. */
+export interface DotEnvironmentValues {
+    name: string;
+    pushMode: DotPushMode;
+    whoCanSend: DotWhoCanSend[];
+}
+
+/** What the endpoint form edits, and what an endpoint create or update sends. */
+export interface DotEndpointValues {
+    name: string;
+    protocol: DotEndpointProtocol;
+    address: string;
+    port: string;
+    enabled: boolean;
+    /** A new token or key file path; `null` keeps the stored one (FR-022). */
+    token: string | null;
+    /** `key=value` configuration of static types; `null` for dotCMS receivers. */
+    properties: string | null;
+}

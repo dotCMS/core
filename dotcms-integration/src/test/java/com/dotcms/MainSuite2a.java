@@ -143,6 +143,7 @@ import org.junit.runners.Suite.SuiteClasses;
         MaintenanceResourceIntegrationTest.class,
         FolderHandlerTest.class,
         ContentAnalyticsPersistenceModeIT.class,
+        com.dotcms.rest.EndpointResourceTest.class,
         EventAnalyticsProxyResourceIntegrationTest.class,
         com.dotmarketing.portlets.contentlet.action.ExportContentletsToCSVTest.class,
         GenericBundleActivatorIntegrationTest.class,
