@@ -165,6 +165,17 @@ describe('BaseWrapperField: reporting loading to the editor', () => {
             ]);
         });
 
+        // Fails if loading again does not cancel the pending ready report (the clearTimeout
+        // in #openLoadingReport): the stale timer would report a loading field ready.
+        it('should not report ready when the field loads again before the settle task runs', () => {
+            const { setLoading } = render(createComponent);
+
+            setLoading(true, false, true);
+            vi.runAllTimers();
+
+            expect(setFieldLoading.mock.calls).toEqual([['title', true]]);
+        });
+
         it.each([
             ['while loading', [true]],
             ['during the settle window', [true, false]]
