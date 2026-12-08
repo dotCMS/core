@@ -9,7 +9,8 @@
     [class.dot-wysiwyg-tinymce__container--focused]="$isFocused()"
     [class.dot-wysiwyg-tinymce__container--loading]="isLoading"
     [style.height]="isLoading ? preview.height : null"
-    class="dot-wysiwyg-tinymce__container relative rounded-(--p-inputtext-border-radius)">
+    class="dot-wysiwyg-tinymce__container relative rounded-(--p-inputtext-border-radius)"
+    data-testid="wysiwyg-container">
     @if ($configReady()) {
         <!-- Visible from the start, so its iframe paints under the preview; `isolate` keeps
              TinyMCE's own z-indexes below the preview. -->
@@ -21,7 +22,8 @@
             <editor
                 [formControlName]="field.variable"
                 [init]="$editorConfig()"
-                (onInit)="handleEditorInit($event)" />
+                (onInit)="handleEditorInit($event)"
+                data-testid="wysiwyg-editor" />
         </div>
     }
 

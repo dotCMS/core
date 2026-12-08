@@ -231,8 +231,8 @@ describe('DotWysiwygTinymceComponent', () => {
         const previewContent = () => spectator.query(byTestId('wysiwyg-preview-content'));
         const overlays = () => spectator.queryAll(byTestId('field-loading-overlay'));
         const editorFrame = () => spectator.query(byTestId('wysiwyg-editor-frame'));
-        const container = () =>
-            spectator.query('.dot-wysiwyg-tinymce__container') as HTMLElement | null;
+        const container = () => spectator.query<HTMLElement>(byTestId('wysiwyg-container'));
+        const editors = () => spectator.queryAll(byTestId('wysiwyg-editor'));
 
         const renderStored = (value: string | null = STORED) => {
             spectator = createHost(HOST_TEMPLATE, {
@@ -250,7 +250,7 @@ describe('DotWysiwygTinymceComponent', () => {
         it('should show the stored value read-only, with a toolbar skeleton and one overlay, while the config is pending', () => {
             renderStored();
 
-            expect(spectator.queryAll('editor')).toHaveLength(0);
+            expect(editors()).toHaveLength(0);
             expect(previewContent()?.innerHTML).toBe(STORED);
             expect(preview()?.hasAttribute('inert')).toBe(true);
             expect(preview()?.getAttribute('aria-hidden')).toBe('true');
@@ -324,7 +324,7 @@ describe('DotWysiwygTinymceComponent', () => {
             renderStored();
             respond(mockSystemWideConfig);
 
-            expect(spectator.queryAll('editor')).toHaveLength(1);
+            expect(editors()).toHaveLength(1);
             expect(editorFrame()?.hasAttribute('inert')).toBe(true);
             expect(editorFrame()?.classList).not.toContain('invisible');
             expect(editorFrame()?.classList).not.toContain('hidden');
@@ -353,7 +353,7 @@ describe('DotWysiwygTinymceComponent', () => {
             expect(overlays()).toHaveLength(0);
             expect(editorFrame()?.hasAttribute('inert')).toBe(false);
             expect(container()?.style.height).toBe('');
-            expect(spectator.queryAll('editor')).toHaveLength(1);
+            expect(editors()).toHaveLength(1);
         });
 
         it("should mark the container loading, which hides TinyMCE's own throbber, until ready", () => {
