@@ -186,6 +186,19 @@
                                             data-testid="pe-env-menu-edit">
                                             {{ 'publishing-environments.menu.edit' | dm }}
                                         </button>
+                                        @if (store.canDeletePushHistory(environment.id)) {
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                class="rounded-sm px-3 py-2 text-left hover:bg-gray-100"
+                                                (click)="confirmDeletePushHistory($event.target)"
+                                                data-testid="pe-env-menu-delete-history">
+                                                {{
+                                                    'publishing-environments.menu.delete-history'
+                                                        | dm
+                                                }}
+                                            </button>
+                                        }
                                         <button
                                             type="button"
                                             role="menuitem"
@@ -199,6 +212,105 @@
                             </div>
                         </div>
 
+                        @if (store.banner(); as banner) {
+                            @if (banner.environmentId === environment.id) {
+                                <div
+                                    class="flex items-start gap-3 rounded-md border px-4 py-3 text-sm"
+                                    [class.border-blue-200]="banner.kind === 'checking'"
+                                    [class.bg-blue-50]="banner.kind === 'checking'"
+                                    [class.border-green-200]="
+                                        banner.kind === 'inSync' || banner.kind === 'historyDeleted'
+                                    "
+                                    [class.bg-green-50]="
+                                        banner.kind === 'inSync' || banner.kind === 'historyDeleted'
+                                    "
+                                    [class.border-red-200]="
+                                        banner.kind === 'couldNotStart' ||
+                                        banner.kind === 'checkFailed' ||
+                                        banner.kind === 'historyNotDeleted'
+                                    "
+                                    [class.bg-red-50]="
+                                        banner.kind === 'couldNotStart' ||
+                                        banner.kind === 'checkFailed' ||
+                                        banner.kind === 'historyNotDeleted'
+                                    "
+                                    role="status"
+                                    data-testid="pe-integrity-banner">
+                                    <div class="flex flex-1 flex-col gap-1">
+                                        @switch (banner.kind) {
+                                            @case ('checking') {
+                                                <span class="font-semibold">
+                                                    {{
+                                                        'publishing-environments.integrity.checking'
+                                                            | dm
+                                                    }}
+                                                </span>
+                                                <span>
+                                                    {{
+                                                        'publishing-environments.integrity.checking.body'
+                                                            | dm: [banner.endpointName]
+                                                    }}
+                                                </span>
+                                            }
+                                            @case ('inSync') {
+                                                <span>
+                                                    {{
+                                                        'publishing-environments.integrity.in-sync'
+                                                            | dm: [banner.endpointName]
+                                                    }}
+                                                </span>
+                                            }
+                                            @case ('couldNotStart') {
+                                                <span class="font-semibold">
+                                                    {{
+                                                        'publishing-environments.integrity.could-not-start'
+                                                            | dm
+                                                    }}
+                                                </span>
+                                                <span>{{ banner.message }}</span>
+                                            }
+                                            @case ('checkFailed') {
+                                                <span class="font-semibold">
+                                                    {{
+                                                        'publishing-environments.integrity.failed'
+                                                            | dm
+                                                    }}
+                                                </span>
+                                                <span>{{ banner.message }}</span>
+                                            }
+                                            @case ('historyDeleted') {
+                                                <span>
+                                                    {{
+                                                        'publishing-environments.push-history.deleted'
+                                                            | dm
+                                                    }}
+                                                </span>
+                                            }
+                                            @case ('historyNotDeleted') {
+                                                <span>
+                                                    {{
+                                                        'publishing-environments.push-history.not-deleted'
+                                                            | dm
+                                                    }}
+                                                </span>
+                                            }
+                                        }
+                                    </div>
+                                    <p-button
+                                        [text]="true"
+                                        [rounded]="true"
+                                        severity="secondary"
+                                        size="small"
+                                        [attr.aria-label]="'publishing-environments.close' | dm"
+                                        (onClick)="store.dismissBanner()"
+                                        data-testid="pe-integrity-banner-dismiss">
+                                        <span class="material-symbols-rounded" aria-hidden="true">
+                                            close
+                                        </span>
+                                    </p-button>
+                                </div>
+                            }
+                        }
                         @if (environment.endpoints.length) {
                             <table
                                 class="w-full border-collapse text-left"
@@ -268,7 +380,17 @@
                                             <td
                                                 class="py-2 text-sm"
                                                 data-testid="pe-endpoint-status">
-                                                —
+                                                @if (
+                                                    store.integrity()[endpoint.id]?.state ===
+                                                    'checking'
+                                                ) {
+                                                    {{
+                                                        'publishing-environments.status.checking'
+                                                            | dm
+                                                    }}
+                                                } @else {
+                                                    —
+                                                }
                                             </td>
                                             <td class="py-2">
                                                 <p-toggleswitch
@@ -305,6 +427,24 @@
                                                     <div
                                                         class="absolute right-0 z-10 flex min-w-40 flex-col rounded-md border border-gray-200 bg-white p-1 text-left shadow-md"
                                                         role="menu">
+                                                        @if (
+                                                            store.canCheckIntegrity(
+                                                                environment.id,
+                                                                endpoint.id
+                                                            )
+                                                        ) {
+                                                            <button
+                                                                type="button"
+                                                                role="menuitem"
+                                                                class="rounded-sm px-3 py-2 text-left hover:bg-gray-100"
+                                                                (click)="checkIntegrity(endpoint)"
+                                                                data-testid="pe-endpoint-menu-integrity">
+                                                                {{
+                                                                    'publishing-environments.menu.check-integrity'
+                                                                        | dm
+                                                                }}
+                                                            </button>
+                                                        }
                                                         <button
                                                             type="button"
                                                             role="menuitem"
@@ -395,7 +535,7 @@
 </div>
 
 <!-- Layers inside the dialog: Escape closes the topmost one (FR-026). -->
-@if ($environmentForm() || $endpointForm() || $confirm() || $discardOpen()) {
+@if ($environmentForm() || $endpointForm() || $confirm() || $discardOpen() || store.conflicts()) {
     <div class="absolute inset-0 z-20 flex items-center justify-center bg-black/30 p-6">
         @if ($environmentForm(); as form) {
             <div
@@ -470,6 +610,83 @@
                         (onClick)="acceptConfirm()"
                         [pt]="{ root: { 'data-testid': 'pe-confirm-accept' } }" />
                 </div>
+            </div>
+        }
+        @if (store.conflicts(); as open) {
+            <div
+                class="flex max-h-full w-full max-w-3xl flex-col gap-4 overflow-auto rounded-lg bg-white p-6 shadow-lg"
+                role="dialog"
+                aria-modal="true"
+                [attr.aria-label]="'publishing-environments.integrity.results' | dm"
+                data-testid="pe-integrity-results">
+                <div class="flex items-center gap-2">
+                    <h4 class="m-0 flex-1 text-base font-semibold">
+                        {{ 'publishing-environments.integrity.results' | dm }}
+                    </h4>
+                    <p-button
+                        [text]="true"
+                        [rounded]="true"
+                        severity="secondary"
+                        [attr.aria-label]="'publishing-environments.close' | dm"
+                        (onClick)="closeConflicts()"
+                        data-testid="pe-integrity-close">
+                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    </p-button>
+                </div>
+                @if (store.conflictMessage(); as message) {
+                    <p
+                        class="m-0 text-sm"
+                        [class.text-green-700]="message.kind === 'success'"
+                        [class.text-red-700]="message.kind === 'error'"
+                        role="status">
+                        {{ message.message }}
+                    </p>
+                }
+                @for (entry of conflictEntries(open); track entry.type) {
+                    <section class="flex flex-col gap-2" data-testid="pe-integrity-type">
+                        <h5 class="m-0 text-sm font-semibold">{{ entry.table.title }}</h5>
+                        <div class="overflow-auto">
+                            <table class="w-full border-collapse text-left text-sm">
+                                <thead>
+                                    <tr class="border-b border-gray-200 text-gray-600">
+                                        @for (column of entry.table.columns; track column) {
+                                            <th class="py-1 pr-3 font-medium">{{ column }}</th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (row of entry.table.values; track $index) {
+                                        <tr class="border-b border-gray-100">
+                                            @for (column of entry.table.columns; track column) {
+                                                <td class="py-1 pr-3 break-all">
+                                                    {{ row[column] }}
+                                                </td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="flex justify-end gap-2">
+                            <p-button
+                                [label]="'publishing-environments.integrity.discard' | dm"
+                                [text]="true"
+                                severity="secondary"
+                                (onClick)="store.discardConflicts(entry.type)"
+                                [pt]="{ root: { 'data-testid': 'pe-integrity-discard' } }" />
+                            <p-button
+                                [label]="'publishing-environments.integrity.fix-local' | dm"
+                                [outlined]="true"
+                                (onClick)="store.fixConflicts(entry.type, 'local')"
+                                [pt]="{ root: { 'data-testid': 'pe-integrity-fix-local' } }" />
+                            <p-button
+                                [label]="'publishing-environments.integrity.fix-remote' | dm"
+                                [outlined]="true"
+                                (onClick)="store.fixConflicts(entry.type, 'remote')"
+                                [pt]="{ root: { 'data-testid': 'pe-integrity-fix-remote' } }" />
+                        </div>
+                    </section>
+                }
             </div>
         }
         @if ($discardOpen()) {

@@ -9,6 +9,10 @@ import {
     DotCMSResponse,
     DotEndpointValues,
     DotEnvironmentValues,
+    DotIntegrityConflicts,
+    DotIntegrityFixSide,
+    DotIntegrityProcessStatus,
+    DotIntegrityType,
     DotPublishingEnvironmentsListing,
     DotRemoteTokenRequest,
     DotWhoCanSend
@@ -25,6 +29,17 @@ interface DotSearchedRole {
 const ENVIRONMENTS_URL = '/api/environment';
 const ENDPOINTS_URL = '/api/v1/environments/endpoints';
 const SECONDS_PER_DAY = 24 * 60 * 60;
+const INTEGRITY_URL = '/api/integrity';
+
+/** The kinds of conflict an integrity check reports, as the results name them. */
+const INTEGRITY_TYPES: DotIntegrityType[] = [
+    'structures',
+    'hosts',
+    'folders',
+    'htmlpages',
+    'fileassets',
+    'cms_roles'
+];
 
 /**
  * Server calls for the Publishing Environments dialog of the Publishing Queue: the management
@@ -184,6 +199,115 @@ export class DotPublishingEnvironmentsService {
                 auth: { login: request.login, password: btoa(request.password) }
             })
             .pipe(map((response) => response.entity.jwt));
+    }
+
+    /**
+     * Deletes an environment's push history, so the next push resends everything (FR-031).
+     *
+     * @param environmentId the environment
+     * @returns whether the server deleted it
+     */
+    deletePushHistory(environmentId: string): Observable<boolean> {
+        return this.#http
+            .get(
+                `/api/bundle/deleteenvironmentpushhistory/environmentid/${encodeURIComponent(environmentId)}`,
+                { responseType: 'text' }
+            )
+            .pipe(map((answer) => answer.trim() === 'true'));
+    }
+
+    /**
+     * Starts an integrity check against an endpoint (FR-033).
+     *
+     * @param endpointId the endpoint
+     * @returns whether it started, and the server's message
+     */
+    checkIntegrity(endpointId: string): Observable<{ success: boolean; message: string }> {
+        return this.#http.get<{ success: boolean; message: string }>(
+            `${INTEGRITY_URL}/checkintegrity/endpoint/${encodeURIComponent(endpointId)}`
+        );
+    }
+
+    /**
+     * Where an integrity check against an endpoint stands. The server keeps it in the session, so
+     * only checks started in the same login are found.
+     *
+     * @param endpointId the endpoint
+     * @returns its status and the server's message
+     */
+    integrityStatus(
+        endpointId: string
+    ): Observable<{ status: DotIntegrityProcessStatus; message: string }> {
+        return this.#http
+            .get<{
+                status: DotIntegrityProcessStatus;
+                message: string;
+            }>(
+                `${INTEGRITY_URL}/checkIntegrityProcessStatus/endPoint/${encodeURIComponent(endpointId)}`
+            )
+            .pipe(map(({ status, message }) => ({ status, message })));
+    }
+
+    /**
+     * The conflicts a finished integrity check found, by kind; kinds without conflicts are left out.
+     *
+     * @param endpointId the endpoint
+     * @returns the conflicts
+     */
+    integrityResult(
+        endpointId: string
+    ): Observable<Partial<Record<DotIntegrityType, DotIntegrityConflicts>>> {
+        return this.#http
+            .get<
+                Record<string, unknown>
+            >(`${INTEGRITY_URL}/getIntegrityResult/endPoint/${encodeURIComponent(endpointId)}`)
+            .pipe(
+                map((body) => {
+                    const results: Partial<Record<DotIntegrityType, DotIntegrityConflicts>> = {};
+                    for (const type of INTEGRITY_TYPES) {
+                        const table = (body[type] as DotIntegrityConflicts[] | undefined)?.[0];
+                        if (table && table.values.length > 0) {
+                            results[type] = table;
+                        }
+                    }
+
+                    return results;
+                })
+            );
+    }
+
+    /**
+     * Fixes one kind of conflict on this server or on the receiving one (FR-034).
+     *
+     * @param endpointId the endpoint
+     * @param type       the kind of conflict
+     * @param side       where to fix it
+     * @returns whether it worked, and the server's message
+     */
+    fixConflicts(
+        endpointId: string,
+        type: DotIntegrityType,
+        side: DotIntegrityFixSide
+    ): Observable<{ success: boolean; message: string }> {
+        return this.#http.get<{ success: boolean; message: string }>(
+            `${INTEGRITY_URL}/fixconflicts/endPoint/${encodeURIComponent(endpointId)}/type/${type}/whereToFix/${side}`
+        );
+    }
+
+    /**
+     * Discards one kind of conflict (FR-034).
+     *
+     * @param endpointId the endpoint
+     * @param type       the kind of conflict
+     * @returns whether it worked, and the server's message
+     */
+    discardConflicts(
+        endpointId: string,
+        type: DotIntegrityType
+    ): Observable<{ success: boolean; message: string }> {
+        return this.#http.get<{ success: boolean; message: string }>(
+            `${INTEGRITY_URL}/discardconflicts/endPoint/${encodeURIComponent(endpointId)}/type/${type}`
+        );
     }
 }
 

@@ -91,3 +91,30 @@ export interface DotRemoteTokenRequest {
     /** How long the token lasts, in days. */
     expirationDays: number;
 }
+
+/** Where an integrity check against an endpoint stands, as the server reports it. */
+export type DotIntegrityProcessStatus =
+    | 'nopresent'
+    | 'processing'
+    | 'finished'
+    | 'noConflicts'
+    | 'error';
+
+/** The kinds of conflict an integrity check reports. */
+export type DotIntegrityType =
+    | 'structures'
+    | 'hosts'
+    | 'folders'
+    | 'htmlpages'
+    | 'fileassets'
+    | 'cms_roles';
+
+/** The conflicts of one kind: a table whose rows are keyed by its columns. */
+export interface DotIntegrityConflicts {
+    title: string;
+    columns: string[];
+    values: Record<string, string>[];
+}
+
+/** Where a conflict is fixed: on this server, or on the receiving one. */
+export type DotIntegrityFixSide = 'local' | 'remote';

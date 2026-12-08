@@ -27,7 +27,10 @@ describe('DotPublishingEnvironmentsStore', () => {
     const createService = createServiceFactory({
         service: DotPublishingEnvironmentsStore,
         providers: [
-            mockProvider(DotPublishingEnvironmentsService, { getEnvironments }),
+            mockProvider(DotPublishingEnvironmentsService, {
+                getEnvironments,
+                integrityStatus: vi.fn(() => of({ status: 'nopresent', message: '' }))
+            }),
             mockProvider(DotLicenseService, { isProfessional, isPlatform: vi.fn(() => of(false)) })
         ]
     });

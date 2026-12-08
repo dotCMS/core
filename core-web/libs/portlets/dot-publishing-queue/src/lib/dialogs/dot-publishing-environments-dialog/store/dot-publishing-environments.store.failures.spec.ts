@@ -70,7 +70,8 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
         deleteEnvironment: vi.fn(),
         createEndpoint: vi.fn(),
         updateEndpoint: vi.fn(),
-        deleteEndpoint: vi.fn()
+        deleteEndpoint: vi.fn(),
+        integrityStatus: vi.fn(() => of({ status: 'nopresent', message: '' }))
     };
 
     const createService = createServiceFactory({

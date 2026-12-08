@@ -1,17 +1,24 @@
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
-import { EMPTY, Observable, from, of } from 'rxjs';
+import { EMPTY, Observable, Subscription, from, of, timer } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, inject } from '@angular/core';
+import { DestroyRef, computed, inject } from '@angular/core';
 
-import { catchError, concatMap, map, switchMap, take, toArray } from 'rxjs/operators';
+import { catchError, concatMap, map, switchMap, take, takeWhile, toArray } from 'rxjs/operators';
 
 import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
-import { DotPublishingEnvironment } from '@dotcms/dotcms-models';
+import {
+    DotIntegrityFixSide,
+    DotIntegrityType,
+    DotPublishingEnvironment
+} from '@dotcms/dotcms-models';
 
 import {
     DotChangeFailure,
     DotEndpointValues,
+    DotEnvironmentsBanner,
+    DotIntegrityState,
+    DotOpenConflicts,
     DotEnvironmentValues,
     DotPendingChange,
     DotPendingState,
@@ -42,6 +49,14 @@ export interface DotPublishingEnvironmentsState {
     canRequestToken: boolean;
     /** Whether the license is Platform, which the static endpoint types need (FR-019). */
     platform: boolean;
+    /** Integrity checks by endpoint id. */
+    integrity: Record<string, DotIntegrityState>;
+    /** The banner over the selected environment. */
+    banner: DotEnvironmentsBanner | null;
+    /** Conflicts shown in the Integrity results dialog. */
+    conflicts: DotOpenConflicts | null;
+    /** Outcome of the last fix or discard in the Integrity results dialog. */
+    conflictMessage: { kind: 'success' | 'error'; message: string } | null;
 }
 
 const initialState: DotPublishingEnvironmentsState = {
@@ -54,8 +69,31 @@ const initialState: DotPublishingEnvironmentsState = {
     failures: {},
     selectedId: null,
     canRequestToken: false,
-    platform: false
+    platform: false,
+    integrity: {},
+    banner: null,
+    conflicts: null,
+    conflictMessage: null
 };
+
+/** How often a running integrity check is followed, as the legacy tab follows it. */
+const INTEGRITY_POLL_MS = 5000;
+
+/** Whether an endpoint type is a dotCMS receiver, the only kind an integrity check runs against. */
+const isDynamicProtocol = (protocol: string) => protocol === 'http' || protocol === 'https';
+
+/** The text of a failed request: the body when the server answered with text, else its message. */
+function requestMessage(error: unknown): string {
+    if (
+        error instanceof HttpErrorResponse &&
+        typeof error.error === 'string' &&
+        error.error.trim()
+    ) {
+        return error.error;
+    }
+
+    return serverMessage(error);
+}
 
 /** Order Save sends changes in, so a name freed in the same Save can be reused (FR-027). */
 const SEND_ORDER: ReadonlyArray<Pick<DotPendingChange, 'kind' | 'action'>> = [
@@ -406,6 +444,9 @@ export const DotPublishingEnvironmentsStore = signalStore(
     withMethods((store) => {
         const service = inject(DotPublishingEnvironmentsService);
         const license = inject(DotLicenseService);
+        /** Integrity checks being followed, by endpoint id. */
+        const polls = new Map<string, Subscription>();
+        inject(DestroyRef).onDestroy(() => polls.forEach((poll) => poll.unsubscribe()));
         let nextTempId = 0;
 
         /** A new id for something created in the dialog. */
@@ -478,6 +519,181 @@ export const DotPublishingEnvironmentsStore = signalStore(
                         .createEndpoint(environmentId, endpointValues(endpoint))
                         .pipe(map(({ id }) => id));
             }
+        }
+
+        /**
+         * Whether an integrity check may run against an endpoint (FR-032): a saved dotCMS receiver
+         * with no unsaved change, the first one of a Push to One environment or any of a Push to
+         * All one.
+         */
+        function integrityAllowed(environmentId: string, endpointId: string): boolean {
+            const saved = store.saved().find((env) => env.id === environmentId);
+            const endpoint = saved?.endpoints.find((ep) => ep.id === endpointId);
+            const pending = store.pendingStates();
+            if (!saved || !endpoint || pending[endpointId] || pending[environmentId]) {
+                return false;
+            }
+            if (!isDynamicProtocol(endpoint.protocol)) {
+                return false;
+            }
+
+            return saved.pushMode === 'PUSH_TO_ALL' || saved.endpoints[0]?.id === endpointId;
+        }
+
+        /** The name of a saved endpoint, for banners. */
+        function endpointName(environmentId: string, endpointId: string): string {
+            return (
+                store
+                    .saved()
+                    .find((env) => env.id === environmentId)
+                    ?.endpoints.find((ep) => ep.id === endpointId)?.name ?? endpointId
+            );
+        }
+
+        /** Records where an endpoint's integrity check stands; `null` forgets it. */
+        function setIntegrity(endpointId: string, state: DotIntegrityState['state'] | null): void {
+            const integrity = { ...store.integrity() };
+            if (state) {
+                integrity[endpointId] = { state };
+            } else {
+                delete integrity[endpointId];
+            }
+            patchState(store, { integrity });
+        }
+
+        /**
+         * Follows a running integrity check every 5 seconds until it finishes (FR-033): in sync,
+         * conflicts to show in the results dialog, an error, or gone.
+         */
+        function follow(environmentId: string, endpointId: string): void {
+            polls.get(endpointId)?.unsubscribe();
+            const name = endpointName(environmentId, endpointId);
+            const poll = timer(INTEGRITY_POLL_MS, INTEGRITY_POLL_MS)
+                .pipe(
+                    concatMap(() => service.integrityStatus(endpointId).pipe(take(1))),
+                    takeWhile(({ status }) => status === 'processing', true)
+                )
+                .subscribe({
+                    next: ({ status, message }) => {
+                        if (status === 'processing') {
+                            return;
+                        }
+                        polls.delete(endpointId);
+                        if (status === 'noConflicts') {
+                            setIntegrity(endpointId, 'inSync');
+                            patchState(store, {
+                                banner: { kind: 'inSync', environmentId, endpointName: name }
+                            });
+                        } else if (status === 'finished') {
+                            setIntegrity(endpointId, 'conflicts');
+                            showConflicts(endpointId);
+                        } else if (status === 'error') {
+                            setIntegrity(endpointId, null);
+                            patchState(store, {
+                                banner: {
+                                    kind: 'checkFailed',
+                                    environmentId,
+                                    endpointName: name,
+                                    message
+                                }
+                            });
+                        } else {
+                            setIntegrity(endpointId, null);
+                        }
+                    },
+                    error: (error: unknown) => {
+                        polls.delete(endpointId);
+                        setIntegrity(endpointId, null);
+                        patchState(store, {
+                            banner: {
+                                kind: 'checkFailed',
+                                environmentId,
+                                endpointName: name,
+                                message: requestMessage(error)
+                            }
+                        });
+                    }
+                });
+            polls.set(endpointId, poll);
+        }
+
+        /** Loads the conflicts of a finished check into the Integrity results dialog. */
+        function showConflicts(endpointId: string): void {
+            service
+                .integrityResult(endpointId)
+                .pipe(take(1))
+                .subscribe({
+                    next: (results) =>
+                        patchState(store, {
+                            conflicts: { endpointId, results },
+                            conflictMessage: null,
+                            banner: null
+                        }),
+                    error: (error: unknown) =>
+                        patchState(store, {
+                            conflictMessage: { kind: 'error', message: requestMessage(error) }
+                        })
+                });
+        }
+
+        /**
+         * Finds the integrity checks already running when the dialog opens and follows them: the
+         * server keeps them in the login session, so only checks started in this login are found.
+         */
+        function resumeIntegrityChecks(): void {
+            for (const env of store.saved()) {
+                for (const endpoint of env.endpoints) {
+                    if (!integrityAllowed(env.id, endpoint.id)) {
+                        continue;
+                    }
+                    service
+                        .integrityStatus(endpoint.id)
+                        .pipe(
+                            take(1),
+                            catchError(() => EMPTY)
+                        )
+                        .subscribe(({ status }) => {
+                            if (status === 'processing') {
+                                setIntegrity(endpoint.id, 'checking');
+                                follow(env.id, endpoint.id);
+                            }
+                        });
+                }
+            }
+        }
+
+        /**
+         * Applies the outcome of a fix or discard to the Integrity results dialog: a kind that
+         * worked leaves it, and with none left the dialog closes.
+         */
+        function settleConflictType(
+            type: DotIntegrityType,
+            outcome: Observable<{ success: boolean; message: string }>
+        ): void {
+            outcome.pipe(take(1)).subscribe({
+                next: ({ success, message }) => {
+                    const open = store.conflicts();
+                    if (!success || !open) {
+                        patchState(store, { conflictMessage: { kind: 'error', message } });
+
+                        return;
+                    }
+                    const results = { ...open.results };
+                    delete results[type];
+                    const remaining = Object.keys(results).length > 0;
+                    if (!remaining) {
+                        setIntegrity(open.endpointId, null);
+                    }
+                    patchState(store, {
+                        conflicts: remaining ? { ...open, results } : null,
+                        conflictMessage: remaining ? { kind: 'success', message } : null
+                    });
+                },
+                error: (error: unknown) =>
+                    patchState(store, {
+                        conflictMessage: { kind: 'error', message: requestMessage(error) }
+                    })
+            });
         }
 
         /**
@@ -556,6 +772,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             canRequestToken: listing.canRequestToken,
                             selectedId: listing.environments[0]?.id ?? null
                         });
+                        resumeIntegrityChecks();
                     });
             },
 
@@ -565,7 +782,12 @@ export const DotPublishingEnvironmentsStore = signalStore(
              * @param id the environment id
              */
             select(id: string): void {
-                patchState(store, { selectedId: id });
+                const banner = store.banner();
+                patchState(store, {
+                    selectedId: id,
+                    // A banner belongs to the environment it was raised for.
+                    banner: banner && banner.environmentId !== id ? null : banner
+                });
             },
 
             /**
@@ -668,6 +890,132 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 }
 
                 updateWorkingEndpoint(environmentId, id, (ep) => ({ ...ep, deleted: true }));
+            },
+
+            /**
+             * Whether Check Integrity is offered on an endpoint (FR-030, FR-032).
+             *
+             * @param environmentId the environment
+             * @param endpointId    the endpoint
+             * @returns `true` when a check may run against it
+             */
+            canCheckIntegrity(environmentId: string, endpointId: string): boolean {
+                return integrityAllowed(environmentId, endpointId);
+            },
+
+            /**
+             * Whether Delete Push History is offered on an environment: a saved one with no unsaved
+             * change (FR-030).
+             *
+             * @param environmentId the environment
+             * @returns `true` when its push history may be deleted
+             */
+            canDeletePushHistory(environmentId: string): boolean {
+                return (
+                    store.saved().some((env) => env.id === environmentId) &&
+                    !store.pendingStates()[environmentId]
+                );
+            },
+
+            /**
+             * Starts an integrity check against an endpoint and follows it (FR-033).
+             *
+             * @param environmentId the environment
+             * @param endpointId    the endpoint
+             */
+            checkIntegrity(environmentId: string, endpointId: string): void {
+                const name = endpointName(environmentId, endpointId);
+                service
+                    .checkIntegrity(endpointId)
+                    .pipe(take(1))
+                    .subscribe({
+                        next: ({ success, message }) => {
+                            if (!success) {
+                                patchState(store, {
+                                    banner: {
+                                        kind: 'couldNotStart',
+                                        environmentId,
+                                        endpointName: name,
+                                        message
+                                    }
+                                });
+
+                                return;
+                            }
+                            setIntegrity(endpointId, 'checking');
+                            patchState(store, {
+                                banner: { kind: 'checking', environmentId, endpointName: name }
+                            });
+                            follow(environmentId, endpointId);
+                        },
+                        error: (error: unknown) =>
+                            patchState(store, {
+                                banner: {
+                                    kind: 'couldNotStart',
+                                    environmentId,
+                                    endpointName: name,
+                                    message: requestMessage(error)
+                                }
+                            })
+                    });
+            },
+
+            /**
+             * Deletes an environment's push history at once, so the next push resends everything
+             * (FR-031).
+             *
+             * @param environmentId the environment
+             */
+            deletePushHistory(environmentId: string): void {
+                service
+                    .deletePushHistory(environmentId)
+                    .pipe(
+                        take(1),
+                        catchError(() => of(false))
+                    )
+                    .subscribe((deleted) =>
+                        patchState(store, {
+                            banner: {
+                                kind: deleted ? 'historyDeleted' : 'historyNotDeleted',
+                                environmentId
+                            }
+                        })
+                    );
+            },
+
+            /**
+             * Fixes one kind of conflict on this server or the receiving one (FR-034).
+             *
+             * @param type the kind of conflict
+             * @param side where to fix it
+             */
+            fixConflicts(type: DotIntegrityType, side: DotIntegrityFixSide): void {
+                const open = store.conflicts();
+                if (open) {
+                    settleConflictType(type, service.fixConflicts(open.endpointId, type, side));
+                }
+            },
+
+            /**
+             * Discards one kind of conflict (FR-034).
+             *
+             * @param type the kind of conflict
+             */
+            discardConflicts(type: DotIntegrityType): void {
+                const open = store.conflicts();
+                if (open) {
+                    settleConflictType(type, service.discardConflicts(open.endpointId, type));
+                }
+            },
+
+            /** Hides the banner. A running check keeps being followed. */
+            dismissBanner(): void {
+                patchState(store, { banner: null });
+            },
+
+            /** Closes the Integrity results dialog. */
+            closeConflicts(): void {
+                patchState(store, { conflicts: null, conflictMessage: null });
             },
 
             /** Throws away every change not saved yet. */

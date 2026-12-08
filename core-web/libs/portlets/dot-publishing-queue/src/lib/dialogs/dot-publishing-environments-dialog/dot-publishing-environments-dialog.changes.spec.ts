@@ -95,6 +95,12 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         selectedEnvironment: computed(
             () => environments().find((env) => env.id === selectedId()) ?? null
         ),
+        banner: signal(null),
+        integrity: signal({}),
+        conflicts: signal(null),
+        conflictMessage: signal(null),
+        canCheckIntegrity: vi.fn(() => false),
+        canDeletePushHistory: vi.fn(() => false),
         load: vi.fn(),
         select: vi.fn((id: string) => selectedId.set(id)),
         addEnvironment: vi.fn(() => 'tmp-1'),

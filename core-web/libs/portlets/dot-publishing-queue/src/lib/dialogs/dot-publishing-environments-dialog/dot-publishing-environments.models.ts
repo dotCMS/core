@@ -1,4 +1,9 @@
-import { DotPublishingEndpoint, DotPublishingEnvironment } from '@dotcms/dotcms-models';
+import {
+    DotIntegrityConflicts,
+    DotIntegrityType,
+    DotPublishingEndpoint,
+    DotPublishingEnvironment
+} from '@dotcms/dotcms-models';
 
 export type { DotEndpointValues, DotEnvironmentValues } from '@dotcms/dotcms-models';
 
@@ -52,3 +57,28 @@ export interface DotSaveResult {
 
 /** Prefix of the ids the dialog gives environments and endpoints it creates, until Save. */
 export const TEMP_ID_PREFIX = 'tmp-';
+
+/** Where an integrity check against an endpoint stands in the dialog. */
+export interface DotIntegrityState {
+    state: 'checking' | 'inSync' | 'conflicts';
+}
+
+/**
+ * The banner over the selected environment: an integrity check running or done, or the outcome of
+ * deleting its push history (FR-031, FR-033). It belongs to that environment.
+ */
+export type DotEnvironmentsBanner =
+    | { kind: 'checking' | 'inSync'; environmentId: string; endpointName: string }
+    | {
+          kind: 'couldNotStart' | 'checkFailed';
+          environmentId: string;
+          endpointName: string;
+          message: string;
+      }
+    | { kind: 'historyDeleted' | 'historyNotDeleted'; environmentId: string };
+
+/** The conflicts an integrity check found, shown in the Integrity results dialog (FR-034). */
+export interface DotOpenConflicts {
+    endpointId: string;
+    results: Partial<Record<DotIntegrityType, DotIntegrityConflicts>>;
+}

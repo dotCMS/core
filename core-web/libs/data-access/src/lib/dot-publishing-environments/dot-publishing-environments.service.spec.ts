@@ -204,4 +204,89 @@ describe('DotPublishingEnvironmentsService', () => {
             expect(token).toBe('issued-token');
         });
     });
+
+    describe('push history and integrity (reused legacy endpoints)', () => {
+        it("deletes an environment's push history, reading the plain-text answer", () => {
+            let result: boolean | undefined;
+            spectator.service.deletePushHistory('env-9').subscribe((value) => (result = value));
+
+            const req = httpMock.expectOne(
+                '/api/bundle/deleteenvironmentpushhistory/environmentid/env-9'
+            );
+            expect(req.request.method).toBe('GET');
+            expect(req.request.responseType).toBe('text');
+            req.flush('true');
+
+            expect(result).toBe(true);
+        });
+
+        it('starts an integrity check', () => {
+            let result: unknown;
+            spectator.service.checkIntegrity('ep-9').subscribe((value) => (result = value));
+
+            const req = httpMock.expectOne('/api/integrity/checkintegrity/endpoint/ep-9');
+            expect(req.request.method).toBe('GET');
+            req.flush({ success: true, message: 'Integrity Checking Initialized...' });
+
+            expect(result).toEqual({ success: true, message: 'Integrity Checking Initialized...' });
+        });
+
+        it('reads where a check stands', () => {
+            let result: unknown;
+            spectator.service.integrityStatus('ep-9').subscribe((value) => (result = value));
+
+            httpMock.expectOne('/api/integrity/checkIntegrityProcessStatus/endPoint/ep-9').flush({
+                success: true,
+                endPoint: 'ep-9',
+                status: 'processing',
+                message: 'Success'
+            });
+
+            expect(result).toEqual({ status: 'processing', message: 'Success' });
+        });
+
+        it('reads the conflicts, keeping only the kinds that have some', () => {
+            let result: unknown;
+            spectator.service.integrityResult('ep-9').subscribe((value) => (result = value));
+
+            httpMock.expectOne('/api/integrity/getIntegrityResult/endPoint/ep-9').flush({
+                success: true,
+                message: 'ok',
+                folders: [
+                    {
+                        title: 'Folders',
+                        columns: ['folder', 'local_inode', 'remote_inode'],
+                        values: [{ folder: '/news', local_inode: 'a', remote_inode: 'b' }]
+                    }
+                ],
+                hosts: [{ title: 'Sites', columns: ['host'], values: [] }]
+            });
+
+            expect(result).toEqual({
+                folders: {
+                    title: 'Folders',
+                    columns: ['folder', 'local_inode', 'remote_inode'],
+                    values: [{ folder: '/news', local_inode: 'a', remote_inode: 'b' }]
+                }
+            });
+        });
+
+        it('fixes one kind of conflict on the chosen side', () => {
+            spectator.service.fixConflicts('ep-9', 'folders', 'remote').subscribe();
+
+            httpMock
+                .expectOne(
+                    '/api/integrity/fixconflicts/endPoint/ep-9/type/folders/whereToFix/remote'
+                )
+                .flush({ success: true, message: 'Fixed' });
+        });
+
+        it('discards one kind of conflict', () => {
+            spectator.service.discardConflicts('ep-9', 'folders').subscribe();
+
+            httpMock
+                .expectOne('/api/integrity/discardconflicts/endPoint/ep-9/type/folders')
+                .flush({ success: true, message: 'Discarded' });
+        });
+    });
 });

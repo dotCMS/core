@@ -8,13 +8,19 @@ import { TagModule } from 'primeng/tag';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 
 import { DotMessageService } from '@dotcms/data-access';
-import { DotEndpointValues, DotEnvironmentValues } from '@dotcms/dotcms-models';
+import {
+    DotEndpointValues,
+    DotEnvironmentValues,
+    DotIntegrityConflicts,
+    DotIntegrityType
+} from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotEndpointFormComponent } from './components/dot-endpoint-form/dot-endpoint-form.component';
 import { DotEnvironmentFormComponent } from './components/dot-environment-form/dot-environment-form.component';
 import {
     DotChangeFailure,
+    DotOpenConflicts,
     DotWorkingEndpoint,
     DotWorkingEnvironment
 } from './dot-publishing-environments.models';
@@ -314,6 +320,63 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         );
     }
 
+    /**
+     * Asks before deleting the push history of the selected environment. Unlike the edits, this is
+     * done at once, not held until Save (FR-031).
+     *
+     * @param opener the element that asked, to give focus back to
+     */
+    confirmDeletePushHistory(opener: EventTarget | null): void {
+        const env = this.store.selectedEnvironment();
+        if (!env) {
+            return;
+        }
+        this.$environmentMenuOpen.set(false);
+        this.#askConfirm(
+            {
+                messageKey: 'publishing-environments.confirm.delete-history',
+                args: [env.name],
+                acceptKey: 'publishing-environments.confirm.delete-history.accept',
+                accept: () => this.store.deletePushHistory(env.id)
+            },
+            opener
+        );
+    }
+
+    /**
+     * Starts an integrity check of an endpoint of the selected environment (FR-033).
+     *
+     * @param endpoint the endpoint
+     */
+    checkIntegrity(endpoint: DotWorkingEndpoint): void {
+        const environmentId = this.store.selectedId();
+        this.$endpointMenuId.set(null);
+        if (environmentId) {
+            this.store.checkIntegrity(environmentId, endpoint.id);
+        }
+    }
+
+    /**
+     * The kinds of conflict an integrity check found, each with its table.
+     *
+     * @param open the open results
+     * @returns one entry per kind found
+     */
+    conflictEntries(
+        open: DotOpenConflicts
+    ): { type: DotIntegrityType; table: DotIntegrityConflicts }[] {
+        return (Object.keys(open.results) as DotIntegrityType[]).flatMap((type) => {
+            const table = open.results[type];
+
+            return table ? [{ type, table }] : [];
+        });
+    }
+
+    /** Closes the integrity results. */
+    closeConflicts(): void {
+        this.store.closeConflicts();
+    }
+
     /** Runs the confirmed action and closes the confirmation. */
     acceptConfirm(): void {
         const confirm = this.$confirm();
@@ -378,6 +441,8 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
             this.cancelConfirm();
         } else if (this.$discardOpen()) {
             this.keepEditing();
+        } else if (this.store.conflicts()) {
+            this.closeConflicts();
         } else if (this.$endpointForm()) {
             this.cancelEndpointForm();
         } else if (this.$environmentForm()) {
