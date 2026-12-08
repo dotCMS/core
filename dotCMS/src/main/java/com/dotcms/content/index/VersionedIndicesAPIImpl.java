@@ -407,6 +407,10 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
          * Drops the cached indices of one version, and the all-versions list, from this node only.
          * Used before the change is committed, when telling the other nodes would be too early.
          *
+         * <p>The cache administrator stores keys and groups lowercased, but its
+         * {@code removeLocalOnly} passes them through unchanged, so they are lowercased here the
+         * same way {@code put} and {@code remove} do it; otherwise the call misses the entry.</p>
+         *
          * @param version the version to drop from this node's cache
          */
         public void removeLocally(final String version) {
@@ -414,9 +418,11 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
                 return;
             }
 
+            // Same case folding as ChainableCacheAdministratorImpl.put/remove (default locale).
+            final String group = primaryGroup.toLowerCase();
             try {
-                cacheAdmin.removeLocalOnly(VERSION_KEY_PREFIX + version, primaryGroup, false);
-                cacheAdmin.removeLocalOnly(ALL_VERSIONS_KEY, primaryGroup, false);
+                cacheAdmin.removeLocalOnly((VERSION_KEY_PREFIX + version).toLowerCase(), group, false);
+                cacheAdmin.removeLocalOnly(ALL_VERSIONS_KEY.toLowerCase(), group, false);
             } catch (Exception ex) {
                 Logger.warn(this, "Error removing locally cached indices for version: " + version, ex);
             }

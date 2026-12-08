@@ -3,7 +3,7 @@ package com.dotcms.content.index;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -32,8 +32,11 @@ import org.mockito.MockedStatic;
  */
 public class VersionedIndicesAPIImplClusterCacheTest {
 
-    private static final String GROUP = "VersionedIndicesCache";
-    private static final String VERSION_KEY = "version:" + VersionedIndices.OPENSEARCH_3X;
+    // The cache administrator stores keys and groups lowercased (put/get/remove fold the case),
+    // but removeLocalOnly passes them through as given: a local drop only hits the stored entry
+    // when the caller lowercases them first.
+    private static final String GROUP = "versionedindicescache";
+    private static final String VERSION_KEY = "version:3.x";
     private static final String ALL_VERSIONS_KEY = "all_versions";
 
     private IndicesFactory indicesFactory;
@@ -85,7 +88,7 @@ public class VersionedIndicesAPIImplClusterCacheTest {
         verify(cacheAdmin).removeLocalOnly(VERSION_KEY, GROUP, false);
         verify(cacheAdmin).removeLocalOnly(ALL_VERSIONS_KEY, GROUP, false);
         verify(cacheAdmin, never()).remove(anyString(), anyString());
-        verify(cacheAdmin, never()).put(eq(VERSION_KEY), any(), anyString());
+        verify(cacheAdmin, never()).put(argThat(VERSION_KEY::equalsIgnoreCase), any(), anyString());
     }
 
     /**
@@ -99,8 +102,9 @@ public class VersionedIndicesAPIImplClusterCacheTest {
 
         onCommit.forEach(Runnable::run);
 
-        verify(cacheAdmin).remove(VERSION_KEY, GROUP);
-        verify(cacheAdmin).remove(ALL_VERSIONS_KEY, GROUP);
+        // remove() folds the case itself, so it may receive the arguments in any case.
+        verify(cacheAdmin).remove(argThat(VERSION_KEY::equalsIgnoreCase), argThat(GROUP::equalsIgnoreCase));
+        verify(cacheAdmin).remove(argThat(ALL_VERSIONS_KEY::equalsIgnoreCase), argThat(GROUP::equalsIgnoreCase));
     }
 
     /**
