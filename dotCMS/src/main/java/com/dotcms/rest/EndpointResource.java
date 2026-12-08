@@ -4,6 +4,7 @@ import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
 import com.dotcms.publisher.environment.bean.Environment;
 import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.api.v1.environment.EndpointSecretProperties;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
@@ -383,7 +384,7 @@ public class EndpointResource {
 		endpoint.setAddress(endpointForm.getAddress());
 		endpoint.setPort(endpointForm.getPort());
 		endpoint.setProtocol(protocol);
-		endpoint.setAuthKey(authKeyForUpdate(id, endpointForm.getAuthorizationToken()));
+		endpoint.setAuthKey(authKeyForUpdate(id, protocol, endpointForm.getAuthorizationToken()));
 		endpoint.setEnabled(endpointForm.isEnabled());
 		endpoint.setSending(endpointForm.isSending());
 		endpoint.setGroupId(endpointForm.getEnvironmentId());
@@ -401,17 +402,27 @@ public class EndpointResource {
 	 * it back: a {@code null} or blank token means "keep the stored key", and any other value
 	 * replaces it. An endpoint with no stored key keeps none.
 	 *
-	 * @param id    the endpoint being updated
-	 * @param token the token the client sent, possibly {@code null} or blank
+	 * For an AWS S3 endpoint the token field carries its configuration, and the listing masks the
+	 * credentials in it, so a credential still masked is put back from the stored configuration.
+	 *
+	 * @param id       the endpoint being updated
+	 * @param protocol the endpoint's protocol
+	 * @param token    the token the client sent, possibly {@code null} or blank
 	 * @return the encrypted key to store
 	 * @throws DotDataException if the stored endpoint cannot be read
 	 */
-	private StringBuilder authKeyForUpdate(final String id, final String token) throws DotDataException {
+	private StringBuilder authKeyForUpdate(final String id, final String protocol, final String token)
+			throws DotDataException {
+		final PublishingEndPoint stored = this.publisherEndPointAPI.findEndPointById(id);
 		if (UtilMethods.isSet(token) && UtilMethods.isSet(token.trim())) {
-			return new StringBuilder(PublicEncryptionFactory.encryptString(token));
+			final String toStore = "awss3".equalsIgnoreCase(protocol)
+					&& Objects.nonNull(stored) && UtilMethods.isSet(stored.getAuthKey())
+					? EndpointSecretProperties.restore(token,
+							PublicEncryptionFactory.decryptString(stored.getAuthKey().toString()))
+					: token;
+			return new StringBuilder(PublicEncryptionFactory.encryptString(toStore));
 		}
 
-		final PublishingEndPoint stored = this.publisherEndPointAPI.findEndPointById(id);
 		return Objects.nonNull(stored) && Objects.nonNull(stored.getAuthKey())
 				? new StringBuilder(stored.getAuthKey())
 				: new StringBuilder();

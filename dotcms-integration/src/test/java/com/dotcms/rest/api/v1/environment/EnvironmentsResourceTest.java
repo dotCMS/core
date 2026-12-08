@@ -7,6 +7,9 @@ import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
+import com.dotcms.publisher.endpoint.bean.impl.AWSS3PublishingEndPoint;
+import com.dotmarketing.cms.factories.PublicEncryptionFactory;
+import com.dotmarketing.util.UUIDGenerator;
 import com.dotcms.publisher.environment.bean.Environment;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.util.IntegrationTestInitService;
@@ -61,6 +64,9 @@ public class EnvironmentsResourceTest {
     private static Role otherRole;
     private static PublishingEndPoint sendingEndpoint;
     private static PublishingEndPoint receivingEndpoint;
+    private static Environment s3Environment;
+    private static final String S3_ACCESS_KEY = "AKIA-NEVER-RETURNED";
+    private static final String S3_SECRET = "s3-secret-never-returned";
     private static final List<User> createdUsers = new ArrayList<>();
     private static final List<Environment> createdEnvironments = new ArrayList<>();
 
@@ -95,6 +101,23 @@ public class EnvironmentsResourceTest {
         receivingEndpoint = new PushPublishingEndPointDataGen().environment(otherRoleEnvironment)
                 .address("sender.example.com").port("8080").authKey(SECRET_KEY).sending(true)
                 .nextPersisted();
+
+        // An AWS S3 endpoint, saved through the API, which stores it without trying AWS.
+        s3Environment = new EnvironmentDataGen().name("s3-env-" + System.nanoTime()).nextPersisted();
+        createdEnvironments.add(s3Environment);
+        final AWSS3PublishingEndPoint s3Endpoint = new AWSS3PublishingEndPoint();
+        s3Endpoint.setId(UUIDGenerator.generateUuid());
+        s3Endpoint.setServerName(new StringBuilder("s3-endpoint-" + System.nanoTime()));
+        s3Endpoint.setAddress("static.dotcms.com");
+        s3Endpoint.setPort("80");
+        s3Endpoint.setProtocol("awss3");
+        s3Endpoint.setEnabled(true);
+        s3Endpoint.setSending(false);
+        s3Endpoint.setGroupId(s3Environment.getId());
+        s3Endpoint.setAuthKey(new StringBuilder(PublicEncryptionFactory.encryptString(
+                "aws_access_key=" + S3_ACCESS_KEY + "\naws_secret_access_key=" + S3_SECRET
+                        + "\naws_bucket_name=dotcms-bucket-{hostname}-{languageIso}\naws_bucket_region=us-west-2")));
+        APILocator.getPublisherEndPointAPI().saveEndPoint(s3Endpoint);
     }
 
     @AfterClass
@@ -160,6 +183,28 @@ public class EnvironmentsResourceTest {
         assertFalse("the stored key never leaves the server", json.contains(SECRET_KEY));
         assertFalse("no key field at all", json.toLowerCase().contains("authkey"));
         assertFalse("the receiving endpoint is not listed", json.contains(receivingEndpoint.getId()));
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentsResource#listEnvironments(HttpServletRequest, HttpServletResponse)}
+     * Given: an AWS S3 endpoint whose configuration holds an access key and a secret
+     * When:  it is listed
+     * Should: return its configuration with the bucket and region and the credentials masked, and
+     *         never the credentials themselves (FR-022).
+     */
+    @Test
+    public void test_listEnvironments_awsS3Properties_masksCredentials() throws Exception {
+        final EnvironmentsListingView listing = listAs(adminUser);
+        final EndpointManagementView endpoint = find(listing, s3Environment).orElseThrow().endpoints().get(0);
+
+        assertEquals("awss3", endpoint.protocol());
+        assertTrue(endpoint.properties().contains("aws_bucket_name=dotcms-bucket-{hostname}-{languageIso}"));
+        assertTrue(endpoint.properties().contains("aws_access_key=" + EndpointSecretProperties.MASK));
+        assertTrue(endpoint.properties().contains("aws_secret_access_key=" + EndpointSecretProperties.MASK));
+
+        final String json = new ObjectMapper().writeValueAsString(listing);
+        assertFalse("the access key never leaves the server", json.contains(S3_ACCESS_KEY));
+        assertFalse("the secret never leaves the server", json.contains(S3_SECRET));
     }
 
     /**

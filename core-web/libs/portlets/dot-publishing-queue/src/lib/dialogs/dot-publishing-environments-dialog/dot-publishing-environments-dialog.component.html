@@ -416,6 +416,8 @@
                 <dot-endpoint-form
                     [initial]="$endpointFormInitial()"
                     [environmentName]="store.selectedEnvironment()?.name ?? ''"
+                    [platform]="store.platform()"
+                    [canRequestToken]="store.canRequestToken()"
                     (saved)="saveEndpoint($event)"
                     (cancelled)="cancelEndpointForm()" />
             </div>

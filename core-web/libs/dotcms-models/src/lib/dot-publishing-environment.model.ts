@@ -80,3 +80,14 @@ export interface DotEndpointValues {
     /** `key=value` configuration of static types; `null` for dotCMS receivers. */
     properties: string | null;
 }
+
+/** What Get Token asks a receiving server for. */
+export interface DotRemoteTokenRequest {
+    protocol: 'http' | 'https';
+    host: string;
+    port: string;
+    login: string;
+    password: string;
+    /** How long the token lasts, in days. */
+    expirationDays: number;
+}

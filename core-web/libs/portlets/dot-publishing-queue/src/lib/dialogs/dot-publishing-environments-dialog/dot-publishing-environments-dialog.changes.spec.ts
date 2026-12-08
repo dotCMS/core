@@ -79,6 +79,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         environments,
         selectedId,
         canRequestToken: signal(true),
+        platform: signal(false),
         saving: signal(false),
         saveResult,
         hasPendingChanges,
@@ -221,11 +222,14 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
     });
 
     describe('endpoint form and row actions', () => {
-        it('requires a name, an address and a port', () => {
+        // The port comes prefilled (80 for HTTP); a new dotCMS receiver needs a token (FR-020).
+        it('requires a name, an address and a token for a new endpoint', () => {
             click('pe-endpoint-add-btn');
             click('pe-endpoint-form-save');
 
-            expect(spectator.queryAll(byTestId('pe-endpoint-form-error')).length).toBe(3);
+            expect(spectator.query(byTestId('pe-endpoint-form-error-name'))).toBeTruthy();
+            expect(spectator.query(byTestId('pe-endpoint-form-error-address'))).toBeTruthy();
+            expect(spectator.query(byTestId('pe-endpoint-form-error-token'))).toBeTruthy();
             expect(storeStub.addEndpoint).not.toHaveBeenCalled();
         });
 

@@ -407,7 +407,38 @@
     {
       "name": "Get Token",
       "description": "US4: PUT /api/v1/apitoken/remote against this server, as admin and as a Configuration user.",
-      "item": []
+      "item": [
+        {
+          "name": "An admin may use Get Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('Get Token is allowed for an admin with requests to receivers on', () => pm.expect(pm.response.json().entity.canRequestToken).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments"
+              ]
+            }
+          }
+        }
+      ]
     },
     {
       "name": "Endpoint key required",

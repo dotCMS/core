@@ -28,7 +28,7 @@ describe('DotPublishingEnvironmentsStore', () => {
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, { getEnvironments }),
-            mockProvider(DotLicenseService, { isProfessional })
+            mockProvider(DotLicenseService, { isProfessional, isPlatform: vi.fn(() => of(false)) })
         ]
     });
 

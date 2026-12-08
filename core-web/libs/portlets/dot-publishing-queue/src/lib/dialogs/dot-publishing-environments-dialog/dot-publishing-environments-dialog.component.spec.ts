@@ -85,6 +85,7 @@ describe('DotPublishingEnvironmentsDialogComponent', () => {
         environments,
         selectedId,
         canRequestToken: signal(true),
+        platform: signal(false),
         saving: signal(false),
         saveResult: signal(null),
         hasPendingChanges: signal(false),

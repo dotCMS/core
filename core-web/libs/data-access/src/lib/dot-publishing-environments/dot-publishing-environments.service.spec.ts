@@ -172,4 +172,36 @@ describe('DotPublishingEnvironmentsService', () => {
             ]);
         });
     });
+
+    describe('requestRemoteToken', () => {
+        it('asks the receiving server for a token through PUT /api/v1/apitoken/remote', () => {
+            let token: string | undefined;
+            spectator.service
+                .requestRemoteToken({
+                    protocol: 'https',
+                    host: 'receiver.example.com',
+                    port: '443',
+                    login: 'admin@dotcms.com',
+                    password: 'admin',
+                    expirationDays: 30
+                })
+                .subscribe((value) => (token = value));
+
+            const req = httpMock.expectOne('/api/v1/apitoken/remote');
+            expect(req.request.method).toBe('PUT');
+            expect(req.request.body).toEqual({
+                token: {
+                    expirationSeconds: 30 * 24 * 60 * 60,
+                    network: '0.0.0.0/0',
+                    claims: { label: 'Push Publishing' }
+                },
+                remote: { host: 'receiver.example.com', port: 443, protocol: 'https' },
+                // The legacy page sends the password Base64-encoded; the server decodes it.
+                auth: { login: 'admin@dotcms.com', password: btoa('admin') }
+            });
+            req.flush({ entity: { jwt: 'issued-token' } });
+
+            expect(token).toBe('issued-token');
+        });
+    });
 });

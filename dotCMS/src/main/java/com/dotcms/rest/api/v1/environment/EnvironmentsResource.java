@@ -11,6 +11,7 @@ import com.dotcms.rest.exception.ForbiddenException;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -47,6 +48,8 @@ public class EnvironmentsResource {
 
     /** Setting that allows requesting an authorization token from a receiving server (Get Token). */
     static final String PROXY_TOKEN_REQUESTS = "ENABLE_PROXY_TOKEN_REQUESTS";
+    private static final String AWS_S3 = "awss3";
+    private static final String STATIC = "static";
 
     private final WebResource webResource;
 
@@ -209,6 +212,25 @@ public class EnvironmentsResource {
                 .port(endpoint.getPort())
                 .enabled(endpoint.isEnabled())
                 .hasKey(UtilMethods.isSet(endpoint.getAuthKey()))
+                .properties(properties(endpoint))
                 .build();
+    }
+
+    /**
+     * The {@code key=value} configuration of a static endpoint, which is kept in its key field:
+     * AWS S3 credentials masked, a static target as it is. Endpoints to dotCMS receivers have none.
+     *
+     * @param endpoint the endpoint
+     * @return its configuration, or {@code null}
+     */
+    private static String properties(final PublishingEndPoint endpoint) {
+        final String protocol = endpoint.getProtocol();
+        if (!AWS_S3.equalsIgnoreCase(protocol) && !STATIC.equalsIgnoreCase(protocol)
+                || !UtilMethods.isSet(endpoint.getAuthKey())) {
+            return null;
+        }
+
+        final String decrypted = PublicEncryptionFactory.decryptString(endpoint.getAuthKey().toString());
+        return AWS_S3.equalsIgnoreCase(protocol) ? EndpointSecretProperties.mask(decrypted) : decrypted;
     }
 }

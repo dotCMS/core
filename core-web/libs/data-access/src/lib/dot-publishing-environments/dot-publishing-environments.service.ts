@@ -10,6 +10,7 @@ import {
     DotEndpointValues,
     DotEnvironmentValues,
     DotPublishingEnvironmentsListing,
+    DotRemoteTokenRequest,
     DotWhoCanSend
 } from '@dotcms/dotcms-models';
 
@@ -23,6 +24,7 @@ interface DotSearchedRole {
 
 const ENVIRONMENTS_URL = '/api/environment';
 const ENDPOINTS_URL = '/api/v1/environments/endpoints';
+const SECONDS_PER_DAY = 24 * 60 * 60;
 
 /**
  * Server calls for the Publishing Environments dialog of the Publishing Queue: the management
@@ -156,6 +158,32 @@ export class DotPublishingEnvironmentsService {
                     }))
                 )
             );
+    }
+
+    /**
+     * Asks a receiving server for an authorization token, through this server (Get Token). Only a
+     * CMS Admin may, on a server where requesting tokens from receivers is turned on. The password
+     * is sent Base64-encoded, as the server expects, and is neither stored nor logged by it.
+     *
+     * @param request the receiving server, the login on it and how long the token lasts
+     * @returns the issued token
+     */
+    requestRemoteToken(request: DotRemoteTokenRequest): Observable<string> {
+        return this.#http
+            .put<DotCMSResponse<{ jwt: string }>>('/api/v1/apitoken/remote', {
+                token: {
+                    expirationSeconds: request.expirationDays * SECONDS_PER_DAY,
+                    network: '0.0.0.0/0',
+                    claims: { label: 'Push Publishing' }
+                },
+                remote: {
+                    host: request.host,
+                    port: Number(request.port),
+                    protocol: request.protocol
+                },
+                auth: { login: request.login, password: btoa(request.password) }
+            })
+            .pipe(map((response) => response.entity.jwt));
     }
 }
 

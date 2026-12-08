@@ -37,6 +37,8 @@ export interface DotPublishingEnvironmentsState {
     selectedId: string | null;
     /** Whether the current user may request a token from a receiving server (Get Token). */
     canRequestToken: boolean;
+    /** Whether the license is Platform, which the static endpoint types need (FR-019). */
+    platform: boolean;
 }
 
 const initialState: DotPublishingEnvironmentsState = {
@@ -47,7 +49,8 @@ const initialState: DotPublishingEnvironmentsState = {
     saving: false,
     saveResult: null,
     selectedId: null,
-    canRequestToken: false
+    canRequestToken: false,
+    platform: false
 };
 
 /** Order Save sends changes in, so a name freed in the same Save can be reused (FR-027). */
@@ -361,6 +364,11 @@ export const DotPublishingEnvironmentsStore = signalStore(
 
                                 return EMPTY;
                             }
+
+                            license
+                                .isPlatform()
+                                .pipe(take(1))
+                                .subscribe((platform) => patchState(store, { platform }));
 
                             return service.getEnvironments().pipe(take(1));
                         }),

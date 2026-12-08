@@ -1,20 +1,46 @@
-import { Component, OnInit, input, output, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
-import { SelectModule } from 'primeng/select';
+import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 
+import { take } from 'rxjs/operators';
+
+import { DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import { DotEndpointProtocol, DotEndpointValues } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
-/** The fields the endpoint form requires. */
-type DotEndpointRequiredField = 'name' | 'address' | 'port';
+/** Fields the endpoint form can flag as missing. */
+type DotEndpointField = 'name' | 'address' | 'port' | 'token' | 'properties';
+
+/** Default port of each dotCMS receiver protocol. */
+const DEFAULT_PORTS: Record<'http' | 'https', string> = { http: '80', https: '443' };
 
 /**
- * Adds or edits an endpoint of an environment: name, type, address and port, the authorization
- * token, and whether it is enabled. An empty token keeps the stored one when editing (FR-022).
+ * Configuration a static type starts with, as the legacy form prefills it; `{hostname}` and
+ * `{languageIso}` are replaced at push time.
+ */
+const PROPERTY_TEMPLATES: Record<'awss3' | 'static', string> = {
+    awss3: [
+        'aws_access_key=myToken',
+        'aws_secret_access_key=mySecret',
+        'aws_bucket_name=dotcms-bucket-{hostname}-{languageIso}',
+        'aws_bucket_region=us-west-2'
+    ].join('\n'),
+    static: 'static_publish_to=dotcms-static-{hostname}-{languageIso}'
+};
+
+/** Address the legacy form gives static endpoints, which have no receiver. */
+const STATIC_ADDRESS = 'static.dotcms.com';
+
+/**
+ * Adds or edits an endpoint of an environment. dotCMS receivers take an address, a port and an
+ * authorization token, which Get Token can request from the receiver; static types take their
+ * `key=value` configuration instead and need a Platform license (FR-019, FR-020, FR-021). The
+ * stored token is never shown: an empty field keeps it when editing (FR-022).
  */
 @Component({
     selector: 'dot-endpoint-form',
@@ -22,32 +48,54 @@ type DotEndpointRequiredField = 'name' | 'address' | 'port';
         FormsModule,
         ButtonModule,
         InputTextModule,
-        SelectModule,
+        TextareaModule,
         ToggleSwitchModule,
         DotMessagePipe
     ],
     templateUrl: './dot-endpoint-form.component.html'
 })
 export class DotEndpointFormComponent implements OnInit {
+    readonly #service = inject(DotPublishingEnvironmentsService);
+
     /** The endpoint being edited, or `null` to add one. */
     readonly $initial = input<DotEndpointValues | null>(null, { alias: 'initial' });
     /** Name of the environment the endpoint belongs to, for the subtitle. */
     readonly $environmentName = input<string>('', { alias: 'environmentName' });
+    /** Whether the license is Platform, which the static types need (FR-019). */
+    readonly $platform = input<boolean>(false, { alias: 'platform' });
+    /** Whether the user may request a token from the receiving server (FR-021). */
+    readonly $canRequestToken = input<boolean>(false, { alias: 'canRequestToken' });
 
     readonly $saved = output<DotEndpointValues>({ alias: 'saved' });
     readonly $cancelled = output<void>({ alias: 'cancelled' });
 
-    protected readonly protocols: DotEndpointProtocol[] = ['http', 'https', 'awss3', 'static'];
-    protected readonly requiredFields: DotEndpointRequiredField[] = ['name', 'address', 'port'];
-
     protected readonly $name = signal('');
     protected readonly $protocol = signal<DotEndpointProtocol>('http');
     protected readonly $address = signal('');
-    protected readonly $port = signal('80');
+    protected readonly $port = signal(DEFAULT_PORTS.http);
     protected readonly $token = signal('');
+    protected readonly $properties = signal('');
     protected readonly $enabled = signal(true);
-    /** Required fields left empty on the last attempt to save. */
-    protected readonly $missing = signal<DotEndpointRequiredField[]>([]);
+    /** Fields left empty on the last attempt to save. */
+    protected readonly $missing = signal<DotEndpointField[]>([]);
+
+    /** The types offered: the static ones only with a Platform license. */
+    protected readonly $protocols = computed<DotEndpointProtocol[]>(() =>
+        this.$platform() ? ['http', 'https', 'awss3', 'static'] : ['http', 'https']
+    );
+
+    /** Whether the chosen type is a dotCMS receiver. */
+    protected readonly $isDynamic = computed(
+        () => this.$protocol() === 'http' || this.$protocol() === 'https'
+    );
+
+    // Get Token sub-form
+    protected readonly $getTokenOpen = signal(false);
+    protected readonly $login = signal('');
+    protected readonly $password = signal('');
+    protected readonly $expirationDays = signal(365);
+    protected readonly $requestingToken = signal(false);
+    protected readonly $getTokenError = signal<string | null>(null);
 
     ngOnInit(): void {
         const initial = this.$initial();
@@ -57,38 +105,148 @@ export class DotEndpointFormComponent implements OnInit {
             this.$address.set(initial.address);
             this.$port.set(initial.port);
             this.$enabled.set(initial.enabled);
-        } else {
-            this.$port.set('');
+            this.$properties.set(initial.properties ?? '');
         }
     }
 
     /**
-     * The current value of a required field.
+     * Switches the endpoint type: a dotCMS receiver gets its default port unless one was typed, a
+     * static type gets its configuration template.
      *
-     * @param field the field
-     * @returns its value
+     * @param protocol the new type
      */
-    protected valueOf(field: DotEndpointRequiredField): string {
-        return { name: this.$name, address: this.$address, port: this.$port }[field]();
+    pickProtocol(protocol: DotEndpointProtocol): void {
+        this.$protocol.set(protocol);
+        this.$missing.set([]);
+        if (protocol === 'http' || protocol === 'https') {
+            if (Object.values(DEFAULT_PORTS).includes(this.$port()) || !this.$port().trim()) {
+                this.$port.set(DEFAULT_PORTS[protocol]);
+            }
+        } else {
+            this.$properties.set(PROPERTY_TEMPLATES[protocol]);
+        }
     }
 
     /** Checks the required fields and hands the values to the dialog. */
     save(): void {
-        const missing = this.requiredFields.filter((field) => !this.valueOf(field).trim());
+        const missing = this.#missingFields();
         this.$missing.set(missing);
         if (missing.length > 0) {
             return;
         }
 
-        const token = this.$token().trim();
+        if (this.$isDynamic()) {
+            const token = this.$token().trim();
+            this.$saved.emit({
+                name: this.$name().trim(),
+                protocol: this.$protocol(),
+                address: this.$address().trim(),
+                port: this.$port().trim(),
+                enabled: this.$enabled(),
+                token: token || null,
+                properties: null
+            });
+
+            return;
+        }
+
         this.$saved.emit({
             name: this.$name().trim(),
             protocol: this.$protocol(),
-            address: this.$address().trim(),
-            port: this.$port().trim(),
+            address: STATIC_ADDRESS,
+            port: DEFAULT_PORTS.http,
             enabled: this.$enabled(),
-            token: token || null,
-            properties: null
+            token: null,
+            properties: this.$properties().trim()
         });
     }
+
+    /** Opens the Get Token form. */
+    openGetToken(): void {
+        this.$getTokenError.set(null);
+        this.$getTokenOpen.set(true);
+    }
+
+    /** Closes the Get Token form, forgetting the password. */
+    closeGetToken(): void {
+        this.$password.set('');
+        this.$getTokenOpen.set(false);
+    }
+
+    /**
+     * Requests a token from the receiving server for the address and port in the form. On success
+     * it fills the token field; either way the password is cleared at once (FR-021).
+     */
+    requestToken(): void {
+        const protocol = this.$protocol() === 'https' ? 'https' : 'http';
+        const request = {
+            protocol,
+            host: this.$address().trim(),
+            port: this.$port().trim(),
+            login: this.$login().trim(),
+            password: this.$password(),
+            expirationDays: this.$expirationDays()
+        } as const;
+        this.$password.set('');
+        this.$getTokenError.set(null);
+        this.$requestingToken.set(true);
+
+        this.#service
+            .requestRemoteToken(request)
+            .pipe(take(1))
+            .subscribe({
+                next: (token) => {
+                    this.$requestingToken.set(false);
+                    this.$token.set(token);
+                    this.$getTokenOpen.set(false);
+                },
+                error: (error: unknown) => {
+                    this.$requestingToken.set(false);
+                    this.$getTokenError.set(messageOf(error));
+                }
+            });
+    }
+
+    /** The required fields that are empty for the chosen type. */
+    #missingFields(): DotEndpointField[] {
+        const missing: DotEndpointField[] = [];
+        if (!this.$name().trim()) {
+            missing.push('name');
+        }
+        if (!this.$isDynamic()) {
+            if (!this.$properties().trim()) {
+                missing.push('properties');
+            }
+
+            return missing;
+        }
+        if (!this.$address().trim()) {
+            missing.push('address');
+        }
+        if (!this.$port().trim()) {
+            missing.push('port');
+        }
+        // A new receiver needs a key (#38702); when editing, an empty field keeps the stored one.
+        if (!this.$initial() && !this.$token().trim()) {
+            missing.push('token');
+        }
+
+        return missing;
+    }
+}
+
+/**
+ * The message to show for a failed token request: the server's own message when it sent one.
+ *
+ * @param error what the request failed with
+ * @returns the message
+ */
+function messageOf(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+        const body = error.error as { message?: string; errors?: { message?: string }[] } | null;
+
+        return body?.message ?? body?.errors?.[0]?.message ?? error.message;
+    }
+
+    return error instanceof Error ? error.message : String(error);
 }

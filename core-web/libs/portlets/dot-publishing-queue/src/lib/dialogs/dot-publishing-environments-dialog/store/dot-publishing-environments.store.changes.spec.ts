@@ -88,7 +88,10 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
-            mockProvider(DotLicenseService, { isProfessional: vi.fn(() => of(true)) })
+            mockProvider(DotLicenseService, {
+                isProfessional: vi.fn(() => of(true)),
+                isPlatform: vi.fn(() => of(false))
+            })
         ]
     });
 
