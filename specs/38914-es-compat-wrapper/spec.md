@@ -1,0 +1,319 @@
+# Feature Specification: Keep `$estool.esSearch` / `esRaw` working after Phase 3 through a compatibility wrapper
+
+**Feature Branch**: `issue-38914-es-compat-wrapper`
+
+**Created**: 2026-12-08
+
+**Status**: Draft
+
+**Type**: New Feature
+
+**Input**: GitHub issue dotCMS/core#38914 — "ES→OS: keep $estool.esSearch / esRaw working after Phase 3 through a compatibility wrapper". Also closes #38766 (capture the values the neutral response does not carry yet), delivered in the same PR by decision of 2026-12-08.
+
+## Context
+
+Velocity templates, containers and widgets written by customers call `$estool.esSearch(...)` and
+`$estool.esRaw(...)`. Both return Elasticsearch types. In Phase 3 of the OpenSearch migration
+Elasticsearch is gone, so today both calls fail the page render, or return nothing when support has
+turned on the opt-in flag that makes them return `null`. The only way out is for each customer to
+rewrite their Velocity, which turns an image update into a project for every customer and for the
+cloud team.
+
+Velocity looks members up by name, not by type: `$r.hits.totalHits` works on any object that has a
+`hits` member whose value has a `totalHits` member. This feature keeps both calls working after
+Phase 3 by returning objects with the **same member names**, filled from the vendor-neutral search
+that already runs on both engines. Existing templates keep rendering, with no action from the
+customer or from support.
+
+Some values Elasticsearch returned are not kept by the neutral response today (for example
+`maxScore`, shard counts, a hit's `version`, metric aggregation values). This feature also captures
+them, on both engines, so the wrapper can serve them. Capturing them later would be costlier: the
+read-only audit (#37520) runs on a customer's instance after they upgrade, and a value found missing
+there would need a new release before that customer could move to Phase 3.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Existing templates keep rendering after the switch to OpenSearch (Priority: P1)
+
+A customer has pages whose Velocity calls `$estool.esSearch(...)` or `$estool.esRaw(...)` and reads
+the usual members: iterates the results, reads `$item.map.title`, prints the total, the hits and
+their scores, reads terms aggregations. Their instance moves to Phase 3. The pages render the same
+output they rendered on Elasticsearch, and nobody had to edit a template.
+
+**Why this priority**: this is the whole point of the feature. Without it, Phase 3 breaks every page
+that uses the old calls, and the migration cannot be rolled out as a routine image update.
+
+**Independent Test**: render a fixture template that uses every covered member on an instance in
+Phase 0 (Elasticsearch), capture the output, move the instance to Phase 3 and render it again. The
+two outputs are identical.
+
+**Acceptance Scenarios**:
+
+1. **Given** an instance in Phase 3 and a template that calls `$estool.esSearch(query)` and iterates
+   the result reading `$item.map.fieldName`, **When** the page renders, **Then** it lists the same
+   contents, in the same order, with the same field values it listed on Elasticsearch.
+2. **Given** an instance in Phase 3 and a template that reads `$r.hits.totalHits`, `$r.took`,
+   `$r.hits.hits`, and `id`, `index`, `score`, `sourceAsMap` on each hit from `$estool.esRaw(query)`,
+   **When** the page renders, **Then** each value prints as it printed on Elasticsearch (for
+   example `12 hits`, `15ms`).
+3. **Given** an instance in Phase 3 and a template that walks a terms aggregation
+   (`$r.aggregations.byType.buckets`, `key`, `docCount`, nested aggregations), a top-hits
+   aggregation, or reads a metric value (`$r.aggregations.avgPrice.value`), **When** the page
+   renders, **Then** it shows the same buckets, hits, counts and values.
+4. **Given** an instance in Phase 3 and a template that reads `$r.hits.maxScore`, `$r.timedOut`,
+   `$r.totalShards`, or `version` / `explanation` / `innerHits` on a hit (when the query asked for
+   them), **When** the page renders, **Then** each prints as it printed on Elasticsearch.
+5. **Given** an instance in Phase 3, **When** a template calls `$estool.esSearch` or `$estool.esRaw`,
+   **Then** the render never fails because of the call and never receives `null` instead of results.
+
+---
+
+### User Story 2 - Try the wrapper before switching engines (Priority: P2)
+
+Support, QA or a customer wants to confirm their pages will render the same in Phase 3 before
+moving there. They turn on a flag while the instance is still on Elasticsearch (Phases 0–2); the old
+calls start returning the compatibility objects, and they compare their pages.
+
+**Why this priority**: it removes the surprise from the switch. Without it, the first time the
+wrapper runs on a customer's real templates is the moment they can no longer go back cheaply.
+
+**Independent Test**: on an instance in Phase 1, render a fixture page with the flag off and with
+it on; the outputs are identical, and with the flag on the call is served by the compatibility
+objects (observable in the log or a test seam).
+
+**Acceptance Scenarios**:
+
+1. **Given** an instance in Phase 0, 1 or 2 with the flag off (the default), **When** a template
+   calls `$estool.esSearch` / `$estool.esRaw`, **Then** behavior is exactly today's: the real
+   Elasticsearch types are returned.
+2. **Given** an instance in Phase 0, 1 or 2 with the flag on, **When** a template calls them,
+   **Then** they return the compatibility objects, filled by the neutral search.
+3. **Given** an instance in Phase 3, **When** the flag is on or off, **Then** the compatibility
+   objects are returned: in Phase 3 the wrapper is the only path, whatever the flag says.
+
+---
+
+### User Story 3 - Find out which templates read something the wrapper does not serve (Priority: P3)
+
+A template reads a member the wrapper cannot serve (for example `$r.hits.sortFields`, which the
+OpenSearch client does not return). The page still renders, without that value. An operator reading the
+logs sees a warning that names the member, so the template can be found and fixed.
+
+**Why this priority**: the gap is small and rare, but without a signal it fails silently: the page
+renders with a value missing and nobody knows why.
+
+**Independent Test**: render a template that reads an uncovered member through the wrapper; the
+page renders, and the log contains one warning naming that member. Rendering it many times in a
+row does not produce one warning per render.
+
+**Acceptance Scenarios**:
+
+1. **Given** a template that reads a member the wrapper does not serve, **When** the page renders,
+   **Then** the render completes and that expression renders empty, as Velocity does for any
+   unknown member.
+2. **Given** the same template rendered repeatedly, **When** the log is read, **Then** the warning
+   names the member, and it is rate-limited instead of logged once per render.
+
+---
+
+### Edge Cases
+
+- **A template that prints the whole result** (`$r`, `$r.toString()`) expecting Elasticsearch's
+  JSON: the wrapper cannot reproduce Elasticsearch's exact JSON envelope. That use is outside what
+  the wrapper covers (see "Not covered") and is what the read-only audit (#37520) reports.
+- **An aggregation whose shape is not captured** (range, filters, geo and pipeline aggregations):
+  not covered; the expression renders empty and the warning names it.
+- **Values that exist only when the query asks for them** (`explanation` needs `explain`, `version`
+  needs `version`, `innerHits` needs a nested or collapse query): when the query did not ask, they
+  render as they did on Elasticsearch for the same query (empty or the engine's "not set" value).
+- **`maxScore` with no scored hits**: Elasticsearch printed `NaN`; OpenSearch returns nothing. The
+  wrapper prints `NaN` in that case, as before.
+- **Code that depends on the real type** (`$r.class`, passing a hit to a Java method or view tool
+  that expects the Elasticsearch class): cannot be covered by design.
+- **A query the neutral search rejects** (syntax OpenSearch does not accept): the old call fails
+  the same way the new `$estool.search` / `raw` fail on that query today; the wrapper does not hide
+  query errors.
+- **Query normalization**: the old calls and the neutral calls must treat the query text the same
+  way (the neutral calls lowercase it), so the same query matches the same documents. If the old
+  call did not normalize in the same way, the difference is documented and tested, not left implicit.
+- **Permissions and live/working mode**: the wrapper path runs with the same user, live/working
+  mode and front-end role handling as the old call, so a visitor never sees content the old call
+  would have hidden.
+- **Results with no hits**: totals print `0 hits`, iteration produces nothing, aggregations are
+  empty; nothing renders `null` or a stack trace.
+- **A content item that exists in the index but can no longer be loaded** (deleted between search
+  and load): handled the same way the neutral `$estool.search` handles it today.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Behavior by phase**
+
+- **FR-001**: In Phase 3, `$estool.esSearch(query)` and `$estool.esRaw(query)` MUST return
+  compatibility objects built from the neutral search, instead of failing the render or returning
+  `null`.
+- **FR-002**: In Phases 0–2 with the flag off, both calls MUST behave exactly as today, returning
+  the real Elasticsearch types.
+- **FR-003**: A feature flag, default **off**, MUST make Phases 0–2 return the compatibility objects
+  too. In Phase 3 the flag MUST have no effect: the compatibility objects are always returned. The
+  flag follows the repository's feature-flag convention (declared in the flag registry, `FEATURE_FLAG_`
+  prefix, default stated where it is declared).
+- **FR-004**: The wrapper path MUST use the same user, live/working mode and front-end-role handling
+  as the old call, and MUST apply the same query handling as the neutral `$estool.search` /
+  `$estool.raw`.
+
+**What the wrapper serves (covered members)**
+
+- **FR-005**: The result of `esSearch` MUST behave as a list of **contentlets**, as it does today:
+  iteration, `size`, `get(n)`, `isEmpty`, `contains`, `subList`, `getFirst`/`getLast` and the other
+  read-only list methods, so `$item.map.fieldName` and every other contentlet member keep resolving.
+- **FR-006**: The result of `esSearch` MUST serve `totalResults`, `count`, `hits`, `aggregations`,
+  `suggestions`, `response`, `contentlets`, `query`, `rewrittenQuery`, `queryTook`, `populationTook`
+  and `scrollId` under those names.
+- **FR-007**: The response (`esSearch(...).response` and the result of `esRaw`) MUST serve `hits`,
+  `took`, `aggregations`, `suggest`, `scrollId`, `timedOut`, `terminatedEarly`, `totalShards`,
+  `successfulShards`, `skippedShards`, `failedShards` and `shardFailures`.
+- **FR-008**: `hits` MUST serve `totalHits`, `maxScore`, `hits` (the list), `getAt(n)` and
+  iteration. `totalHits` MUST print as it does today (for example `12 hits`) and serve its value.
+  `maxScore` MUST print `NaN` when there is no score, as Elasticsearch did.
+- **FR-009**: Each hit MUST serve `id`, `index`, `score`, `sourceAsMap`, `sourceAsString` (the
+  source as JSON), `sortValues`, `fields`, `highlightFields` (fragments as text), `version`,
+  `seqNo`, `primaryTerm`, `explanation`, `innerHits` (each served as hits, with these same members)
+  and `matchedQueries`.
+- **FR-010**: `took` MUST print the way Elasticsearch's time value prints (`12ms`, `1.5s`) and serve
+  its usual readers (`millis`, `seconds`, `minutes`, and the `get…` forms).
+- **FR-011**: Aggregations MUST serve, reusing the neutral aggregation types that already keep
+  `$results.aggregations` compatible (#36026): for terms and histogram aggregations, `buckets` and,
+  per bucket, `key`, `keyAsString`, `keyAsNumber`, `docCount` and nested aggregations; for top-hits
+  aggregations, `hits` with the members of FR-008 and FR-009; for metric aggregations (avg, sum,
+  min, max, cardinality, value count), `value` and `valueAsString`.
+- **FR-011a**: Suggestions MUST be served with the old navigation: by suggestion name, then its
+  entries (`text`, `offset`, `length`), then each entry's options (`text`, `score`, `highlighted`,
+  `freq` where the engine returns it).
+
+**Capturing the values the neutral response does not keep yet (closes #38766)**
+
+- **FR-012**: The neutral search response MUST capture, from both engines, every value FR-007 to
+  FR-011a needs that it does not keep today: `timedOut`, `terminatedEarly`, shard counts and shard
+  failures; `maxScore` on the hit list; per hit `version`, `seqNo`, `primaryTerm`, `explanation`,
+  `innerHits` and `matchedQueries`; metric aggregation values. A value the engine did not return
+  (because the query did not ask for it) is captured as absent, not as a default that prints
+  differently.
+- **FR-013**: The capture MUST be additive and invisible outside Velocity:
+  - nothing already on the neutral types is renamed or changes type, and existing ways of building
+    them keep working, so plugins compiled against them keep compiling and running;
+  - every new member is readable from Velocity by its plain name (JavaBean getters, including on new
+    nested types);
+  - the JSON returned by the raw search REST endpoint is byte-identical before and after this
+    change; new members are hidden from it at the type level, so `$json.generate` in Velocity still
+    sees them.
+- **FR-013a**: The member list of FR-005 to FR-011a is the **coverage contract**. The read-only audit
+  (#37520), when it resumes, classifies against this list.
+
+**What happens with members the wrapper does not serve**
+
+- **FR-014**: Reading a member the wrapper does not serve MUST NOT fail the render. The expression
+  renders empty and a rate-limited warning names the member read (once per member per interval,
+  not once per render).
+- **FR-015**: The warning MUST NOT include query text, field values, or user data: only the member
+  name and the fact that it came from `$estool.esSearch` / `esRaw`.
+
+**Independence from Elasticsearch**
+
+- **FR-016**: The compatibility objects MUST NOT extend, implement or import any Elasticsearch class,
+  so the Elasticsearch client can be removed later without touching them.
+
+**Retiring the Phase 3 failure path**
+
+- **FR-017**: The Phase 3 failure of `$estool.esSearch` / `esRaw`, and the opt-in flag that makes
+  them return `null` there, MUST be removed or made unreachable for the Velocity tool. Configuring
+  the old flag on an upgraded instance MUST NOT break startup or rendering.
+- **FR-018**: The deprecation notes on `esSearch` / `esRaw` MUST stop announcing removal and stop
+  describing Phase 3 failure. They MUST say that existing templates keep working and that
+  `$estool.search` / `$estool.raw` remain the recommended calls for new code.
+
+**Documentation**
+
+- **FR-019**: The search API migration guide and the OpenSearch migration runbook MUST state that
+  existing templates keep working in Phase 3, list what the wrapper does not cover, and point at
+  the read-only audit (#37520) for finding those uses.
+
+### Not covered (by design)
+
+- Elasticsearch internals no template uses: `writeTo`, `toXContent`, `remoteAddress`, `docId`,
+  `getInternalResponse`, `shard`, `nestedIdentity`, `clusterAlias`, `sourceRef`.
+- Response diagnostics: `status`, `clusters`, profile results, `numReducePhases`, `pointInTimeId`.
+- `sortFields`, `collapseField`, `collapseValues`: the OpenSearch client (3.3.0) does not return
+  them on the hit list, so there is nothing to capture in Phase 3.
+- `toString()` of the response as Elasticsearch's exact JSON.
+- Aggregations whose shape is not captured: range, filters, geo and pipeline aggregations.
+- Anything that depends on the real Elasticsearch type (`$r.class`, `instanceof`, Java methods that
+  take the Elasticsearch class).
+- Java callers (plugins, OSGi bundles) of the Java API behind the tool: they depend on the types at
+  compile time, which no wrapper can fix. They stay as they are; the plugin audit is #37466.
+
+### Key Entities
+
+- **Compatibility result**: what `esSearch` returns through the wrapper. A list of contentlets plus
+  the result-level members (totals, hits, aggregations, timings, query).
+- **Compatibility response**: what `esRaw` returns through the wrapper, and what
+  `esSearch(...).response` returns. Hits, timing, aggregations.
+- **Compatibility hits / hit**: the hit list and each hit, with the members listed in FR-008 and
+  FR-009.
+- **Time value**: `took`, printed and read as Elasticsearch's time value.
+- **Captured values**: what the neutral response gains (FR-012): run status and shard counts,
+  `maxScore`, per-hit metadata, metric aggregation values, each either present or absent.
+- **Coverage contract**: the member list of FR-005 to FR-011a, each marked covered or not covered.
+  Shared with #37520 (what to report).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: A fixture template exercising every covered member renders byte-identical output on
+  Elasticsearch (Phase 0) and through the wrapper (Phase 3).
+- **SC-002**: In Phase 3, zero renders fail and zero calls return `null` because of
+  `$estool.esSearch` / `esRaw`.
+- **SC-003**: With the flag off, Phases 0–2 render exactly as before this change (the existing tests
+  of the tool keep passing unchanged).
+- **SC-004**: Rendering a template that reads an uncovered member 1,000 times in a row produces at
+  most one warning for that member per rate-limit interval, and every render completes.
+- **SC-005**: The compatibility objects compile and run with the Elasticsearch client absent from
+  their imports (verifiable by inspecting their imports).
+- **SC-006a**: The raw search REST endpoint returns byte-identical JSON for the same query before
+  and after this change, on both engines.
+- **SC-006**: A page that uses the old calls renders in Phase 3 in comparable time to the same page
+  using `$estool.search` / `raw` (no more than 10% slower on the fixture).
+
+## Legacy Considerations *(dotCMS-specific — mandatory)*
+
+- **Existing behavior touched**: the Velocity search tool (`$estool`) and its two deprecated calls,
+  part of the long-lived template surface that customers have written against for years. The
+  neutral calls (`search`, `raw`) keep their behavior; the neutral response types they return gain
+  members (FR-012), additively.
+- **Backward-compatibility expectations**: existing templates MUST keep working unchanged; that is
+  the purpose. With the flag off, Phases 0–2 are unchanged. The opt-in "return null in Phase 3" flag
+  becomes obsolete; leaving it configured must be harmless. No schema change, no index mapping
+  change, no REST or GraphQL contract change (FR-013 keeps the raw search JSON identical). Plugins
+  built against the neutral types keep compiling and running. The deprecation stays (new code should use `search` /
+  `raw`), but removal is no longer scheduled.
+- **Known related decisions**: #36026 chose full backward compatibility for `$results.aggregations`
+  over a documented breaking change; this feature extends the same decision to the rest of the
+  result. #37520 is narrowed to a read-only audit that reports the uses this wrapper does not cover.
+  #38766 (capture the missing values) is delivered here, in the same PR (FR-012). The plan will consult `dotCMS/platform-adrs`.
+
+## Assumptions
+
+- The neutral search (`SearchAPI.search` / `searchRaw`) already returns, on both engines, the hits,
+  totals, timing, sort values, fields, highlight fragments and aggregation tree this spec calls
+  covered; this was checked against the neutral response types on `main` on 2026-12-08.
+- Velocity resolves members by name through getters, `is…` methods, map keys and plain methods, so
+  same-named members are enough; no template syntax changes.
+- The rate-limited warning uses the logging facility the tool already uses for the Phase 3 warning.
+- The OpenSearch client in use (3.3.0) returns `timedOut`, `terminatedEarly`, shard statistics,
+  `maxScore`, and per hit `version`, `seqNo`, `primaryTerm`, `explanation`, `innerHits` and
+  `matchedQueries`; it does not return `sortFields` or collapse values (checked against the client
+  jar on 2026-12-08). Histogram aggregations already fill buckets on both engines; range does not.
+- The read-only audit (#37520) is parked; this feature does not depend on it. When it resumes, its
+  classification follows the coverage contract defined here.
