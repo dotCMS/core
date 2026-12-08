@@ -34,6 +34,44 @@ All changes add to the API. No existing field or endpoint is renamed or removed.
 
 Both new endpoints return sub-actions in the same shape as `GET /actions/{actionId}/actionlets`.
 
+The reorder takes the whole list in one request, so the new order is saved at once or not at all. The
+existing reorders in this resource move one item per call and cannot do that. The shape follows
+`PUT /v1/layouts/_reorder`.
+
+### Security per endpoint
+
+Access levels:
+
+- **Logged-in user**: any authenticated user, front-end or backend. No user → 401.
+- **Backend user**: a logged-in user with backend access. Anyone else → 401.
+- **Workflow Schemes access**: an enterprise license, and roles that give access to the Workflow
+  Schemes portlet. Without it → 403.
+
+| Endpoint | Who can call it | Needs Workflow Schemes access | Fields only for users with Workflow Schemes access | Errors |
+|---|---|---|---|---|
+| `GET /api/v1/workflow/actions/{actionId}` | Logged-in user | No | `whoCanUse` | 401 · 403 · 404 unknown action |
+| `GET /api/v1/workflow/actions/{actionId}/actionlets` | Logged-in user | No | each sub-action's `parameters` | 401 · 403 · 404 unknown action |
+| `GET /api/v1/workflow/actionlets` | Logged-in user | No | — | 401 |
+| `PUT /api/v1/workflow/actionlets/{actionletId}` (new) | Backend user | Yes | — | 401 · 403 · 404 unknown sub-action · 400 bad body or invalid value · 500 save failed |
+| `PUT /api/v1/workflow/actions/{actionId}/actionlets/_reorder` (new) | Backend user | Yes | — | 401 · 403 · 404 unknown action · 400 bad body or bad list |
+| `POST /api/v1/workflow/actions` | Logged-in user | Yes | — | 401 · 403 · 400 missing `whoCanUse` |
+| `PUT /api/v1/workflow/actions/{actionId}` | Logged-in user | Yes | — | 401 · 403 · 404 unknown action · 400 missing `whoCanUse` |
+| `POST /api/v1/workflow/actions/separator` | Logged-in user | Yes | — | 401 · 403 |
+| `GET /api/v1/workflow/contentlet/{inode}/actions` | Logged-in user who can read the content | No | — | 401 · 403 no read permission · 404 unknown content |
+| `POST /api/v1/page/actions` | Backend user | No | — | 401 |
+
+Rules:
+
+- A field limited to users with Workflow Schemes access is left out of the response (the key is
+  absent) for everyone else.
+- `whoCanUse` is returned only by `GET /actions/{actionId}`.
+- Reading an action outside the System Workflow needs an enterprise license; without one the two
+  action GETs return 403.
+- `GET /contentlet/{inode}/actions` lists only the actions the user is allowed to use.
+- On the two new endpoints the 403 comes before any 404 or any check against stored data, so IDs
+  cannot be probed.
+- Every endpoint that returns an action returns the real `hasOnlyBatchActionlet`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 — Edit an action without losing its roles (Priority: P1)
@@ -86,8 +124,9 @@ The new value is there, and the ID and position did not change.
    dropdowns list their options in `multiValues`.
 4. **Given** a sub-action, **When** its settings are updated, **Then** the new values are saved, and
    its ID and position are unchanged. The response is the updated sub-action.
-5. **Given** an update that leaves a setting out, **When** it is sent, **Then** that setting is saved
-   as blank and reads back as `null`.
+5. **Given** an update that leaves a setting out, **When** it is sent, **Then** that setting is cleared:
+   saved as blank, read back as `null`. (A setting never saved reads back as its default, per
+   scenario 2.)
 6. **Given** a setting that only accepts emails or user IDs, **When** an update sends an invalid value
    for it, **Then** the response is 400 and nothing is saved.
 7. **Given** an unknown sub-action ID, **When** an update is sent, **Then** the response is 404.
@@ -132,12 +171,12 @@ configuration.
 
 1. **Given** a backend user without Workflow Schemes access, **When** they call either new write
    endpoint, **Then** the response is 403 and nothing changes. This holds even when nothing would be
-   written: a sub-action whose type has no settings, or an empty reorder. The 403 comes before any 400
-   or 404, so IDs cannot be probed.
+   written: a sub-action whose type has no settings, or an empty reorder. The 403 comes before any 404
+   or any check against stored data, so IDs cannot be probed.
 2. **Given** that user, **When** they read an action or its sub-actions, **Then** the response is
    returned as today, with the `whoCanUse` and sub-action `parameters` keys absent.
-3. **Given** a request with no authenticated backend user, **When** it calls a new endpoint, **Then**
-   the response is 401.
+3. **Given** a request with no logged-in user, or a logged-in user who is not a backend user, **When**
+   it calls a new endpoint, **Then** the response is 401.
 
 ---
 
@@ -173,8 +212,9 @@ configuration.
   sub-action) MUST include `type` with one of `"text"`, `"checkbox"`, `"dropdown"`. Dropdowns keep
   their options in the existing `multiValues`.
 - **FR-006**: `PUT /actionlets/{actionletId}` MUST take `{"parameters": {key: value}}`, update the
-  sub-action's settings, keep its ID and position, and return the updated sub-action. A setting left
-  out MUST be saved as blank and read back as `null`.
+  sub-action's settings, keep its ID and position, and return the updated sub-action. The body
+  replaces all settings: the client sends every setting, and a setting left out MUST be cleared (saved
+  as blank, read back as `null`).
 - **FR-007**: `PUT /actionlets/{actionletId}` MUST return 404 for an unknown sub-action ID, 400 when a
   setting value fails the setting's own validation (emails, user IDs), and 500 when the settings
   cannot be saved. A rejected or failed update MUST leave the saved settings unchanged.
@@ -192,10 +232,15 @@ configuration.
 
 - **FR-011**: Both new write endpoints MUST require a backend user with Workflow Schemes access and
   MUST return 403 otherwise, even when nothing would be written (a sub-action whose type has no
-  settings, or an empty reorder). The access check MUST run before any 400 or 404.
+  settings, or an empty reorder). The access check MUST run before any 404 and before any check
+  against stored data (unknown or foreign IDs in a reorder). A malformed body MAY be rejected with 400
+  first, since that reveals nothing about stored data.
 - **FR-012**: `whoCanUse` and sub-action `parameters` MUST be returned only to users with Workflow
   Schemes access. Other users MUST get the same responses as today, with those keys absent.
-- **FR-013**: Both new endpoints MUST return 401 to requests with no authenticated backend user.
+- **FR-013**: Both new endpoints MUST return 401 to requests with no logged-in user or a user who is not
+  a backend user.
+- **FR-018**: Each endpoint MUST follow the access, visibility and error rules in "Security per
+  endpoint".
 
 **Compatibility**
 
