@@ -11,12 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * CDI-based health check for Elasticsearch availability.
- * This check is marked as ReadinessCheck only since search issues should not
- * trigger pod restarts, just remove the instance from load balancing.
- * 
- * Extends HealthCheckBase to get DEGRADED_SAFE mode logic and tolerance integration.
- * This performs real connectivity tests to verify Elasticsearch is responding.
+ * Reports Search availability without failing readiness or liveness.
  */
 @ApplicationScoped
 public class ElasticsearchHealthCheck extends HealthCheckBase {
@@ -67,9 +62,14 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
         return "elasticsearch";
     }
     
+    /**
+     * Keeps Search failures visible without draining pods. An explicit disable still skips the check.
+     */
     @Override
-    protected HealthCheckMode getDefaultMode() {
-        return HealthCheckMode.MONITOR_MODE;
+    protected HealthCheckMode getMode() {
+        return super.getMode() == HealthCheckMode.DISABLED
+                ? HealthCheckMode.DISABLED
+                : HealthCheckMode.MONITOR_MODE;
     }
     
     @Override
@@ -86,7 +86,7 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
     }
     
     /**
-     * Important for readiness - search functionality is critical for content operations
+     * Reports Search degradation on readiness without failing the probe.
      */
     @Override
     public boolean isReadinessCheck() {

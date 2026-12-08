@@ -103,7 +103,7 @@ health.check.interval-seconds=30
 # Per-check settings (health.check.{check-name}.{property})
 health.check.database.mode=PRODUCTION
 health.check.database.timeout.seconds=2
-health.check.elasticsearch.mode=PRODUCTION
+health.check.elasticsearch.mode=MONITOR_MODE
 ```
 
 ### Environment Variables
@@ -189,7 +189,9 @@ public class DatabaseHealthCheck implements HealthCheck {
 
 ### Elasticsearch Health Check
 
-Readiness uses the active Search backend's cluster health summary, not node statistics. The client defaults to 750 ms for connection, pool acquisition, and response timeouts (`CLUSTER_SEARCH_HEALTH_TIMEOUT_MILLIS`). Retries and migration fallback can take longer.
+The Search check uses the active backend's cluster health summary, not node statistics. Failures are reported as `DEGRADED` and do not fail pod probes, even if `health.check.elasticsearch.mode` is set to `PRODUCTION`. `DISABLED` skips the check.
+
+The client defaults to 750 ms for connection, pool acquisition, and response timeouts (`CLUSTER_SEARCH_HEALTH_TIMEOUT_MILLIS`). Retries and migration fallback can take longer.
 
 ```java
 @ApplicationScoped
