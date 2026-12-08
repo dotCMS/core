@@ -639,7 +639,9 @@ describe('DotRelationshipFieldComponent', () => {
                         request: {
                             mode: 'edit',
                             inode: 'related-inode',
-                            title: 'Related content'
+                            title: 'Related content',
+                            // Lets a side panel stack a legacy-editor item (#38664).
+                            contentType: RELATED.contentType
                         },
                         source: 'relationship',
                         onSaved: expect.any(Function)

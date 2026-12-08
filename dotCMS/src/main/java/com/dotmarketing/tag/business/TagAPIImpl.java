@@ -68,16 +68,56 @@ public class TagAPIImpl implements TagAPI {
     @CloseDBIfOpened
     @Override
     public List<Tag> getFilteredTags ( String tagName, String hostFilter, boolean globalTagsFilter, String sort, int start, int count ) {
-        return tagFactory.getFilteredTags(tagName, hostFilter, globalTagsFilter, true, sort, start, count);
+        return getFilteredTags(tagName, hostFilter, globalTagsFilter, false, sort, start, count);
+    }
+
+    /**
+     * Gets one page of the tags whose name contains the given text, keeping persona tags only
+     * when asked to.
+     *
+     * @param tagName          text the tag name must contain; empty for any name
+     * @param hostFilter       ID of the site whose tags are wanted; empty for every site
+     * @param globalTagsFilter whether to add the global tags (those on the System Host)
+     * @param includePersonas  whether to keep the tags that belong to a Persona
+     * @param sort             tag field to sort by, with a leading {@code -} for descending order
+     * @param start            index of the first tag to return
+     * @param count            the most tags to return, or {@code -1} for all of them
+     * @return the matching tags
+     */
+    @CloseDBIfOpened
+    @Override
+    public List<Tag> getFilteredTags(final String tagName, final String hostFilter,
+            final boolean globalTagsFilter, final boolean includePersonas, final String sort,
+            final int start, final int count) {
+        return tagFactory.getFilteredTags(tagName, hostFilter, globalTagsFilter, !includePersonas,
+                sort, start, count);
     }
 
     @CloseDBIfOpened
     @Override
     public long getFilteredTagsCount(String tagName, String hostFilter, boolean globalTagsFilter) throws DotDataException {
+        return getFilteredTagsCount(tagName, hostFilter, globalTagsFilter, false);
+    }
+
+    /**
+     * Counts the tags that {@link #getFilteredTags(String, String, boolean, boolean, String, int, int)}
+     * would return across all pages.
+     *
+     * @param tagName          text the tag name must contain; empty for any name
+     * @param hostFilter       ID of the site whose tags are wanted; empty for every site
+     * @param globalTagsFilter whether to add the global tags (those on the System Host)
+     * @param includePersonas  whether to count the tags that belong to a Persona
+     * @return the number of matching tags
+     * @throws DotDataException if the tags cannot be read
+     */
+    @CloseDBIfOpened
+    @Override
+    public long getFilteredTagsCount(final String tagName, final String hostFilter,
+            final boolean globalTagsFilter, final boolean includePersonas) throws DotDataException {
         Logger.debug(this, () -> String.format(
-            "Getting filtered tags count - tagName: '%s', hostFilter: '%s', globalTagsFilter: %s", 
-            tagName, hostFilter, globalTagsFilter));
-        return tagFactory.getFilteredTagsCount(tagName, hostFilter, globalTagsFilter, true);
+            "Getting filtered tags count - tagName: '%s', hostFilter: '%s', globalTagsFilter: %s, includePersonas: %s",
+            tagName, hostFilter, globalTagsFilter, includePersonas));
+        return tagFactory.getFilteredTagsCount(tagName, hostFilter, globalTagsFilter, !includePersonas);
     }
 
     @Override

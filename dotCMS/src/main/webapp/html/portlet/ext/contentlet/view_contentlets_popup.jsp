@@ -26,7 +26,6 @@
 <script type='text/javascript' src='/dwr/interface/ContentletAjax.js'></script>
 <script type='text/javascript' src='/dwr/engine.js'></script>
 <script type='text/javascript' src='/dwr/util.js'></script>
-<script type='text/javascript' src='/dwr/interface/TagAjax.js'></script>
 <%-- jsp:include page="/html/portlet/ext/folders/view_folders_js.jsp" / --%>
 
 <script language="Javascript">

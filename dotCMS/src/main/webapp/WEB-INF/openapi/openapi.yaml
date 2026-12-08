@@ -24960,7 +24960,8 @@ paths:
         \ both sides (e.g., \"market\" matches \"Marketing\", \"marketplace\", \"\
         supermarket\"). When using the filter, results are ordered by match length\
         \ (shortest first) to prioritize exact matches. The site parameter accepts\
-        \ either a site ID or site name for filtering by specific sites."
+        \ either a site ID or site name for filtering by specific sites. Tags that\
+        \ belong to a Persona are left out unless includePersonas is true."
       operationId: listTags
       parameters:
       - description: Tag name filter (LIKE search)
@@ -24982,6 +24983,13 @@ paths:
         name: site
         schema:
           type: string
+      - description: Include the tags that belong to a Persona (left out by default)
+        example: false
+        in: query
+        name: includePersonas
+        schema:
+          type: boolean
+          default: false
       - description: Page number
         example: 1
         in: query
