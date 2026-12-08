@@ -45,7 +45,8 @@ that uses the old calls, and the migration cannot be rolled out as a routine ima
 
 **Independent Test**: render a fixture template that uses every covered member on an instance in
 Phase 0 (Elasticsearch), capture the output, move the instance to Phase 3 and render it again. The
-two outputs are identical.
+two outputs are identical, except for relevance scores (`score`, `maxScore`): each engine computes
+them its own way, so for those the bar is the same documents in the same relative order.
 
 **Acceptance Scenarios**:
 
@@ -55,15 +56,21 @@ two outputs are identical.
 2. **Given** an instance in Phase 3 and a template that reads `$r.hits.totalHits`, `$r.took`,
    `$r.hits.hits`, and `id`, `index`, `score`, `sourceAsMap` on each hit from `$estool.esRaw(query)`,
    **When** the page renders, **Then** each value prints as it printed on Elasticsearch (for
-   example `12 hits`, `15ms`).
+   example `12 hits`, `15ms`); `score` prints in the same format, with the value OpenSearch
+   computed.
 3. **Given** an instance in Phase 3 and a template that walks a terms aggregation
    (`$r.aggregations.byType.buckets`, `key`, `docCount`, nested aggregations), a top-hits
    aggregation, or reads a metric value (`$r.aggregations.avgPrice.value`), **When** the page
    renders, **Then** it shows the same buckets, hits, counts and values.
 4. **Given** an instance in Phase 3 and a template that reads `$r.hits.maxScore`, `$r.timedOut`,
    `$r.totalShards`, or `version` / `explanation` / `innerHits` on a hit (when the query asked for
-   them), **When** the page renders, **Then** each prints as it printed on Elasticsearch.
-5. **Given** an instance in Phase 3, **When** a template calls `$estool.esSearch` or `$estool.esRaw`,
+   them), **When** the page renders, **Then** each prints as it printed on Elasticsearch
+   (`maxScore` with the value OpenSearch computed, or `NaN` when there is no score).
+5. **Given** an instance in Phase 3, a front-end user without permission on some contents, and a
+   template that calls `$estool.esSearch(query)` in live mode, **When** the page renders for that
+   user, **Then** it lists exactly the contents the old call listed for the same user, and none of
+   the contents the old call hid (no unpublished versions, nothing the user cannot read).
+6. **Given** an instance in Phase 3, **When** a template calls `$estool.esSearch` or `$estool.esRaw`,
    **Then** the render never fails because of the call and never receives `null` instead of results.
 
 ---
@@ -153,7 +160,11 @@ row does not produce one warning per render.
   needs `version`, `innerHits` needs a nested or collapse query): when the query did not ask, they
   render as they did on Elasticsearch for the same query (empty or the engine's "not set" value).
 - **`maxScore` with no scored hits**: Elasticsearch printed `NaN`; OpenSearch returns nothing. The
-  wrapper prints `NaN` in that case, as before.
+  neutral response keeps it absent; the wrapper prints `NaN` in that case, as before.
+- **Relevance scores differ between engines**: `score` and `maxScore` are computed by each engine
+  (and depend on how documents are spread across shards), so the same query on the same data can
+  give slightly different numbers on Elasticsearch and OpenSearch. The wrapper serves the value
+  OpenSearch computed; it does not try to reproduce Elasticsearch's number.
 - **Code that depends on the real type** (`$r.class`, passing a hit to a Java method or view tool
   that expects the Elasticsearch class): cannot be covered by design.
 - **A query the neutral search rejects** (syntax OpenSearch does not accept): the old call fails
@@ -206,7 +217,9 @@ row does not produce one warning per render.
   `successfulShards`, `skippedShards`, `failedShards` and `shardFailures`.
 - **FR-008**: `hits` MUST serve `totalHits`, `maxScore`, `hits` (the list), `getAt(n)` and
   iteration. `totalHits` MUST print as it does today (for example `12 hits`) and serve its value.
-  `maxScore` MUST print `NaN` when there is no score, as Elasticsearch did.
+  `maxScore` MUST print `NaN` when there is no score, as Elasticsearch did. The `NaN` is produced by
+  the wrapper when it renders an absent value; the neutral response keeps it absent (FR-012), so the
+  raw search JSON does not change (FR-013).
 - **FR-009**: Each hit MUST serve `id`, `index`, `score`, `sourceAsMap`, `sourceAsString` (the
   source as JSON), `sortValues`, `fields`, `highlightFields` (fragments as text), `version`,
   `seqNo`, `primaryTerm`, `explanation`, `innerHits` (each served as hits, with these same members)
@@ -229,7 +242,8 @@ row does not produce one warning per render.
   failures; `maxScore` on the hit list; per hit `version`, `seqNo`, `primaryTerm`, `explanation`,
   `innerHits` and `matchedQueries`; metric aggregation values. A value the engine did not return
   (because the query did not ask for it) is captured as absent, not as a default that prints
-  differently.
+  differently. Defaults Elasticsearch printed for an absent value (such as `NaN` for `maxScore`)
+  belong to the wrapper, never to the captured value.
 - **FR-013**: The capture MUST be additive and invisible outside Velocity:
   - nothing already on the neutral types is renamed or changes type, and existing ways of building
     them keep working, so plugins compiled against them keep compiling and running;
@@ -302,7 +316,10 @@ row does not produce one warning per render.
 ### Measurable Outcomes
 
 - **SC-001**: A fixture template exercising every covered member renders byte-identical output on
-  Elasticsearch (Phase 0) and through the wrapper (Phase 3).
+  Elasticsearch (Phase 0) and through the wrapper (Phase 3) for every member that does not depend on
+  the engine's scoring (ids, totals, field values, aggregation buckets and values, the format of
+  `took`). For `score` and `maxScore`, the same documents appear in the same relative order and the
+  values print in the same format.
 - **SC-002**: In Phase 3, zero renders fail and zero calls return `null` because of
   `$estool.esSearch` / `esRaw`.
 - **SC-003**: With the flag off, Phases 0–2 render exactly as before this change (the existing tests
@@ -311,10 +328,12 @@ row does not produce one warning per render.
   most one warning for that member per rate-limit interval, and every render completes.
 - **SC-005**: The compatibility objects compile and run with the Elasticsearch client absent from
   their imports (verifiable by inspecting their imports).
-- **SC-006a**: The raw search REST endpoint returns byte-identical JSON for the same query before
+- **SC-006**: The raw search REST endpoint returns byte-identical JSON for the same query before
   and after this change, on both engines.
-- **SC-006**: A page that uses the old calls renders in Phase 3 in comparable time to the same page
+- **SC-007**: A page that uses the old calls renders in Phase 3 in comparable time to the same page
   using `$estool.search` / `raw` (no more than 10% slower on the fixture).
+- **SC-008**: For a front-end user with limited permissions, in live mode, the wrapper returns
+  exactly the same set of contents the old call returned on Elasticsearch for that user.
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
