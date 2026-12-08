@@ -29,6 +29,7 @@ describe('DotPublishingEnvironmentsStore', () => {
         providers: [
             mockProvider(DotPublishingEnvironmentsService, {
                 getEnvironments,
+                getEndpointStatus: vi.fn(() => of([])),
                 integrityStatus: vi.fn(() => of({ status: 'nopresent', message: '' }))
             }),
             mockProvider(DotLicenseService, { isProfessional, isPlatform: vi.fn(() => of(false)) })

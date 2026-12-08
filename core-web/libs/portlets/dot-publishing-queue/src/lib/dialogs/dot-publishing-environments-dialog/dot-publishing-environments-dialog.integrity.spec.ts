@@ -92,6 +92,10 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
         select: vi.fn(),
         canCheckIntegrity: vi.fn(() => canCheck()),
         canDeletePushHistory: vi.fn(() => canDeleteHistory()),
+        // The store reports an endpoint under an integrity check as Checking….
+        endpointStatus: vi.fn((_env: string, id: string) =>
+            integrity()[id]?.state === 'checking' ? { kind: 'checking' } : { kind: 'none' }
+        ),
         checkIntegrity: vi.fn(),
         deletePushHistory: vi.fn(),
         fixConflicts: vi.fn(),

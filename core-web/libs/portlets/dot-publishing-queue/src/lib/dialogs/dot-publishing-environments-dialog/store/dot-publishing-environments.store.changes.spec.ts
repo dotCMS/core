@@ -76,6 +76,7 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
 
     const service = {
         getEnvironments: vi.fn(),
+        getEndpointStatus: vi.fn(() => of([])),
         createEnvironment: vi.fn(),
         updateEnvironment: vi.fn(),
         deleteEnvironment: vi.fn(),

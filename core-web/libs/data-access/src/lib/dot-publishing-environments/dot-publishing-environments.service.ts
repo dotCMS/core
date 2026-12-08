@@ -7,6 +7,7 @@ import { map } from 'rxjs/operators';
 
 import {
     DotCMSResponse,
+    DotEndpointStatus,
     DotEndpointValues,
     DotEnvironmentValues,
     DotIntegrityConflicts,
@@ -59,6 +60,21 @@ export class DotPublishingEnvironmentsService {
     getEnvironments(): Observable<DotPublishingEnvironmentsListing> {
         return this.#http
             .get<DotCMSResponse<DotPublishingEnvironmentsListing>>('/api/v1/environments')
+            .pipe(map((response) => response.entity));
+    }
+
+    /**
+     * Whether this server can push to each endpoint of a saved environment. The server checks the
+     * receivers at once and reuses a result for a short while, so asking again soon is cheap.
+     *
+     * @param environmentId the environment id
+     * @returns the status of each endpoint
+     */
+    getEndpointStatus(environmentId: string): Observable<DotEndpointStatus[]> {
+        return this.#http
+            .get<
+                DotCMSResponse<DotEndpointStatus[]>
+            >(`/api/v1/environments/${environmentId}/endpoints/_status`)
             .pipe(map((response) => response.entity));
     }
 

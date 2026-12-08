@@ -100,6 +100,7 @@ describe('DotPublishingEnvironmentsDialogComponent', () => {
         conflictMessage: signal(null),
         canCheckIntegrity: vi.fn(() => false),
         canDeletePushHistory: vi.fn(() => false),
+        endpointStatus: vi.fn(() => ({ kind: 'none' })),
         load: vi.fn(),
         select: vi.fn((id: string) => selectedId.set(id))
     };

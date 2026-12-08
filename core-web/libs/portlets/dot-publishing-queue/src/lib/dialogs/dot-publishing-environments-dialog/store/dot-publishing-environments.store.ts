@@ -8,6 +8,7 @@ import { catchError, concatMap, map, switchMap, take, takeWhile, toArray } from 
 
 import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import {
+    DotEndpointStatus,
     DotIntegrityFixSide,
     DotIntegrityType,
     DotPublishingEnvironment
@@ -15,6 +16,7 @@ import {
 
 import {
     DotChangeFailure,
+    DotEndpointStatusDisplay,
     DotEndpointValues,
     DotEnvironmentsBanner,
     DotIntegrityState,
@@ -57,6 +59,10 @@ export interface DotPublishingEnvironmentsState {
     conflicts: DotOpenConflicts | null;
     /** Outcome of the last fix or discard in the Integrity results dialog. */
     conflictMessage: { kind: 'success' | 'error'; message: string } | null;
+    /** The last status the server reported for each endpoint, by endpoint id. */
+    statuses: Record<string, DotEndpointStatus>;
+    /** The environment whose endpoint status is being asked for, if any. */
+    statusFor: string | null;
 }
 
 const initialState: DotPublishingEnvironmentsState = {
@@ -73,7 +79,9 @@ const initialState: DotPublishingEnvironmentsState = {
     integrity: {},
     banner: null,
     conflicts: null,
-    conflictMessage: null
+    conflictMessage: null,
+    statuses: {},
+    statusFor: null
 };
 
 /** How often a running integrity check is followed, as the legacy tab follows it. */
@@ -446,7 +454,12 @@ export const DotPublishingEnvironmentsStore = signalStore(
         const license = inject(DotLicenseService);
         /** Integrity checks being followed, by endpoint id. */
         const polls = new Map<string, Subscription>();
-        inject(DestroyRef).onDestroy(() => polls.forEach((poll) => poll.unsubscribe()));
+        /** The status request in flight; only the selected environment's answer is kept. */
+        let statusRequest: Subscription | null = null;
+        inject(DestroyRef).onDestroy(() => {
+            polls.forEach((poll) => poll.unsubscribe());
+            statusRequest?.unsubscribe();
+        });
         let nextTempId = 0;
 
         /** A new id for something created in the dialog. */
@@ -637,6 +650,46 @@ export const DotPublishingEnvironmentsStore = signalStore(
         }
 
         /**
+         * Asks for the status of the endpoints of a saved environment. An answer that arrives
+         * after another environment was selected is dropped.
+         *
+         * @param environmentId the environment, or `null` when none is selected
+         */
+        function requestStatus(environmentId: string | null): void {
+            statusRequest?.unsubscribe();
+            statusRequest = null;
+            if (!environmentId || environmentId.startsWith(TEMP_ID_PREFIX)) {
+                patchState(store, { statusFor: null });
+
+                return;
+            }
+            patchState(store, { statusFor: environmentId });
+            statusRequest = service
+                .getEndpointStatus(environmentId)
+                .pipe(take(1))
+                .subscribe({
+                    next: (statuses) => {
+                        if (store.selectedId() !== environmentId) {
+                            return;
+                        }
+                        patchState(store, {
+                            statusFor: null,
+                            statuses: {
+                                ...store.statuses(),
+                                ...Object.fromEntries(statuses.map((s) => [s.endpointId, s]))
+                            }
+                        });
+                    },
+                    // The column shows "—" for endpoints without a status.
+                    error: () => {
+                        if (store.statusFor() === environmentId) {
+                            patchState(store, { statusFor: null });
+                        }
+                    }
+                });
+        }
+
+        /**
          * Finds the integrity checks already running when the dialog opens and follows them: the
          * server keeps them in the login session, so only checks started in this login are found.
          */
@@ -772,6 +825,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             canRequestToken: listing.canRequestToken,
                             selectedId: listing.environments[0]?.id ?? null
                         });
+                        requestStatus(store.selectedId());
                         resumeIntegrityChecks();
                     });
             },
@@ -783,11 +837,15 @@ export const DotPublishingEnvironmentsStore = signalStore(
              */
             select(id: string): void {
                 const banner = store.banner();
+                const changed = id !== store.selectedId();
                 patchState(store, {
                     selectedId: id,
                     // A banner belongs to the environment it was raised for.
                     banner: banner && banner.environmentId !== id ? null : banner
                 });
+                if (changed) {
+                    requestStatus(id);
+                }
             },
 
             /**
@@ -802,6 +860,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                     environments: [...store.environments(), { id, ...values, endpoints: [] }],
                     selectedId: id
                 });
+                requestStatus(id);
 
                 return id;
             },
@@ -824,13 +883,14 @@ export const DotPublishingEnvironmentsStore = signalStore(
              */
             deleteEnvironment(id: string): void {
                 const environments = store.environments().filter((env) => env.id !== id);
+                const wasSelected = store.selectedId() === id;
                 patchState(store, {
                     environments,
-                    selectedId:
-                        store.selectedId() === id
-                            ? (environments[0]?.id ?? null)
-                            : store.selectedId()
+                    selectedId: wasSelected ? (environments[0]?.id ?? null) : store.selectedId()
                 });
+                if (wasSelected) {
+                    requestStatus(store.selectedId());
+                }
             },
 
             /**
@@ -890,6 +950,51 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 }
 
                 updateWorkingEndpoint(environmentId, id, (ep) => ({ ...ep, deleted: true }));
+            },
+
+            /**
+             * What the Status column shows for an endpoint (FR-035). A new endpoint, or one whose
+             * type, address, port or key changed, is Unsaved: what the server would check is not
+             * what the row shows. An integrity check in progress shows as Checking… too.
+             *
+             * @param environmentId the environment
+             * @param endpointId    the endpoint
+             * @returns what to show
+             */
+            endpointStatus(environmentId: string, endpointId: string): DotEndpointStatusDisplay {
+                if (store.integrity()[endpointId]?.state === 'checking') {
+                    return { kind: 'checking' };
+                }
+                const working = store
+                    .environments()
+                    .find((env) => env.id === environmentId)
+                    ?.endpoints.find((ep) => ep.id === endpointId);
+                const saved = store
+                    .saved()
+                    .find((env) => env.id === environmentId)
+                    ?.endpoints.find((ep) => ep.id === endpointId);
+                if (
+                    !working ||
+                    !saved ||
+                    working.protocol !== saved.protocol ||
+                    working.address !== saved.address ||
+                    working.port !== saved.port ||
+                    !!working.token
+                ) {
+                    return { kind: 'unsaved' };
+                }
+                if (store.statusFor() === environmentId) {
+                    return { kind: 'checking' };
+                }
+                const reported = store.statuses()[endpointId];
+                if (reported?.status === 'SUCCESS') {
+                    return { kind: 'success' };
+                }
+                if (reported?.status === 'FAILED' && reported.reason) {
+                    return { kind: 'failed', reason: reported.reason };
+                }
+
+                return { kind: 'none' };
             },
 
             /**
@@ -1102,6 +1207,10 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             failures,
                             selectedId: ids.get(store.selectedId() ?? '') ?? store.selectedId()
                         });
+                        if (failed.length < outcomes.length) {
+                            // The server dropped the status of what was saved; ask again.
+                            requestStatus(store.selectedId());
+                        }
 
                         const unknown = failed.filter(
                             ({ failure }) => failure?.reason === 'unknown'

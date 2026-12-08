@@ -11080,6 +11080,44 @@ paths:
       summary: Updates an endpoint
       tags:
       - Environment
+  /v1/environments/{environmentId}/endpoints/_status:
+    get:
+      description: "Asks each dotCMS receiver of the environment, at the same time,\
+        \ whether it accepts the endpoint's key, with a read that changes nothing\
+        \ on the receiver. Results are kept for PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS\
+        \ (default 30) and each check waits at most PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS\
+        \ (default 5000). Static endpoints report NOT_APPLICABLE. For CMS Admins and\
+        \ users with the Configuration tool; requires a Professional license."
+      operationId: endpointStatus
+      parameters:
+      - description: Environment id
+        in: path
+        name: environmentId
+        required: true
+        schema:
+          type: string
+      - description: Ask every receiver again instead of reusing a recent result
+        in: query
+        name: refresh
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityEndpointStatusView"
+          description: The status of each endpoint.
+        "401":
+          description: No authenticated backend user.
+        "403":
+          description: "The user is neither a CMS Admin nor has the Configuration\
+            \ tool, or the license is below Professional."
+        "404":
+          description: The environment does not exist.
+      summary: Checks whether the endpoints of an environment can receive pushes
+      tags:
+      - Publishing Environments
   /v1/esindex:
     get:
       operationId: getIndexStatus
@@ -30474,6 +30512,34 @@ components:
       - name
       - port
       - protocol
+    EndpointStatusView:
+      type: object
+      properties:
+        checkedAt:
+          type: string
+          description: ISO-8601 time the receiver was asked; null when it was not
+        endpointId:
+          type: string
+          description: Endpoint id
+        reason:
+          type: string
+          description: Why the check failed; null unless status is FAILED
+          enum:
+          - UNREACHABLE
+          - TOKEN_INVALID
+          - TOKEN_EXPIRED
+          - NO_KEY
+        status:
+          type: string
+          description: Outcome of the check
+          enum:
+          - SUCCESS
+          - FAILED
+          - NOT_AVAILABLE
+          - NOT_APPLICABLE
+      required:
+      - endpointId
+      - status
     Environment:
       type: object
       properties:
@@ -36811,6 +36877,31 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/EmptyPageView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityEndpointStatusView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/EndpointStatusView"
         errors:
           type: array
           items:

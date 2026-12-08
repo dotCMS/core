@@ -1,4 +1,5 @@
 import {
+    DotEndpointStatusReason,
     DotIntegrityConflicts,
     DotIntegrityType,
     DotPublishingEndpoint,
@@ -82,3 +83,15 @@ export interface DotOpenConflicts {
     endpointId: string;
     results: Partial<Record<DotIntegrityType, DotIntegrityConflicts>>;
 }
+
+/**
+ * What the Status column shows for an endpoint (FR-035): a check running (a status check or an
+ * integrity check), its outcome, "—" when there is nothing to report, or Unsaved when the endpoint
+ * is new or its address, port or key changed since it was saved.
+ */
+export type DotEndpointStatusDisplay =
+    | { kind: 'checking' }
+    | { kind: 'success' }
+    | { kind: 'failed'; reason: DotEndpointStatusReason }
+    | { kind: 'none' }
+    | { kind: 'unsaved' };

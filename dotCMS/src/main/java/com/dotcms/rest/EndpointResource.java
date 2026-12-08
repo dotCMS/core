@@ -5,6 +5,7 @@ import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
 import com.dotcms.publisher.environment.bean.Environment;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.v1.environment.EndpointSecretProperties;
+import com.dotcms.rest.api.v1.environment.EndpointStatusService;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
@@ -359,6 +360,20 @@ public class EndpointResource {
 				" does not have permissions to update an endpoint");
 	} // update.
 
+	/**
+	 * Saves an endpoint's new values. A blank token keeps the stored key, and masked AWS S3
+	 * credentials are restored from the stored ones. The endpoint's kept status is dropped, since
+	 * its address or key may have changed.
+	 *
+	 * @param httpServletRequest the HTTP request
+	 * @param id                 the endpoint id
+	 * @param endpointForm       the new values
+	 * @param modUser            the user saving it
+	 * @return the saved endpoint
+	 * @throws DotDataException                      if the endpoint cannot be read or saved
+	 * @throws DotSecurityException                  if the user may not save it
+	 * @throws PublishingEndPointValidationException if the values are not valid
+	 */
 	private ResponseEntityEndpointView updateEndpoint(final HttpServletRequest httpServletRequest,
 														 final String id,
 														 final EndpointForm endpointForm,
@@ -393,6 +408,8 @@ public class EndpointResource {
 
 		//Update the endpoint.
 		publishingEndPointAPI.updateEndPoint(endpoint);
+		// The address or key may have changed, so a kept status no longer says anything.
+		EndpointStatusService.getInstance().invalidate(endpoint.getId());
 
 		return new ResponseEntityEndpointView(endpoint);
 	}
@@ -507,6 +524,14 @@ public class EndpointResource {
 				" does not have permissions to delete an endpoint");
 	} // delete	.
 
+	/**
+	 * Deletes an endpoint and drops its kept status, then removes its environment from the session
+	 * when it has no endpoints left.
+	 *
+	 * @param request the HTTP request
+	 * @param id      the endpoint id
+	 * @throws DotDataException if the endpoint does not exist or cannot be deleted
+	 */
 	private void deleteEndpoint(final HttpServletRequest request, final String id) throws DotDataException {
 
 		final PublishingEndPointAPI publisherEndPointAPI = APILocator.getPublisherEndPointAPI();
@@ -524,6 +549,7 @@ public class EndpointResource {
 
 		//Delete the end point
 		publisherEndPointAPI.deleteEndPointById(id);
+		EndpointStatusService.getInstance().invalidate(id);
 
 		// if the environment is now empty, lets remove it from session
 		if(publisherEndPointAPI.findSendingEndPointsByEnvironment(environmentId).isEmpty()) {

@@ -380,16 +380,54 @@
                                             <td
                                                 class="py-2 text-sm"
                                                 data-testid="pe-endpoint-status">
-                                                @if (
-                                                    store.integrity()[endpoint.id]?.state ===
-                                                    'checking'
-                                                ) {
-                                                    {{
-                                                        'publishing-environments.status.checking'
-                                                            | dm
-                                                    }}
-                                                } @else {
-                                                    —
+                                                @let status =
+                                                    store.endpointStatus(
+                                                        environment.id,
+                                                        endpoint.id
+                                                    );
+                                                @switch (status.kind) {
+                                                    @case ('checking') {
+                                                        {{
+                                                            'publishing-environments.status.checking'
+                                                                | dm
+                                                        }}
+                                                    }
+                                                    @case ('success') {
+                                                        <span class="text-green-700">
+                                                            {{
+                                                                'publishing-environments.status.success'
+                                                                    | dm
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('failed') {
+                                                        @if (status.kind === 'failed') {
+                                                            <span
+                                                                class="text-red-700 underline decoration-dotted"
+                                                                tabindex="0"
+                                                                [pTooltip]="
+                                                                    'publishing-environments.status.reason.' +
+                                                                        status.reason | dm
+                                                                "
+                                                                data-testid="pe-endpoint-status-failed">
+                                                                {{
+                                                                    'publishing-environments.status.failed'
+                                                                        | dm
+                                                                }}
+                                                            </span>
+                                                        }
+                                                    }
+                                                    @case ('unsaved') {
+                                                        <span class="text-gray-500">
+                                                            {{
+                                                                'publishing-environments.status.unsaved'
+                                                                    | dm
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @default {
+                                                        —
+                                                    }
                                                 }
                                             </td>
                                             <td class="py-2">

@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 
 import {
+    DotEndpointStatus,
     DotEndpointValues,
     DotEnvironmentValues,
     DotPublishingEnvironmentsListing
@@ -52,6 +53,29 @@ describe('DotPublishingEnvironmentsService', () => {
             req.flush({ entity: listing });
 
             expect(result).toEqual(listing);
+        });
+    });
+
+    describe('getEndpointStatus', () => {
+        it("reads the status of an environment's endpoints", () => {
+            const statuses: DotEndpointStatus[] = [
+                {
+                    endpointId: 'ep-1',
+                    status: 'SUCCESS',
+                    reason: null,
+                    checkedAt: '2026-12-08T15:04:05Z'
+                },
+                { endpointId: 'ep-2', status: 'NOT_APPLICABLE', reason: null, checkedAt: null }
+            ];
+            let result: DotEndpointStatus[] | undefined;
+
+            spectator.service.getEndpointStatus('env-1').subscribe((value) => (result = value));
+
+            const req = httpMock.expectOne('/api/v1/environments/env-1/endpoints/_status');
+            expect(req.request.method).toBe('GET');
+            req.flush({ entity: statuses });
+
+            expect(result).toEqual(statuses);
         });
     });
 

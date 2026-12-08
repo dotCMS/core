@@ -65,6 +65,7 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
 
     const service = {
         getEnvironments: vi.fn(),
+        getEndpointStatus: vi.fn(() => of([])),
         createEnvironment: vi.fn(),
         updateEnvironment: vi.fn(),
         deleteEnvironment: vi.fn(),

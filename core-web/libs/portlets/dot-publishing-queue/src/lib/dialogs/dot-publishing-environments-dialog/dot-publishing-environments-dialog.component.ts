@@ -6,6 +6,7 @@ import { DynamicDialogRef } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TagModule } from 'primeng/tag';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
+import { TooltipModule } from 'primeng/tooltip';
 
 import { DotMessageService } from '@dotcms/data-access';
 import {
@@ -57,6 +58,7 @@ interface DotConfirmState {
         SkeletonModule,
         TagModule,
         ToggleSwitchModule,
+        TooltipModule,
         DotMessagePipe,
         DotEnvironmentFormComponent,
         DotEndpointFormComponent

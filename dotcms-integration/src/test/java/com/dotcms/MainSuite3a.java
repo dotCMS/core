@@ -156,6 +156,7 @@ import org.junit.runners.Suite;
         RoleResourceIntegrationTest.class,
     com.dotcms.rest.api.v1.index.ESIndexResourceSiteSearchIntegrationTest.class,
     com.dotmarketing.portlets.workflows.action.EditWorkflowTaskActionTest.class,
+    com.dotcms.rest.api.v1.environment.EndpointStatusResourceTest.class,
     com.dotcms.auth.FailedLoginRecordingTest.class,
     com.dotmarketing.common.reindex.FailedReindexRecordsTest.class,
         FileAssetContainerPermissionInheritanceTest.class,

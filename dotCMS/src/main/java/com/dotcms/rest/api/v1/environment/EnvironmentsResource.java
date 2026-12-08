@@ -12,6 +12,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
+import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -19,6 +20,7 @@ import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -28,7 +30,9 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.GET;
 import javax.ws.rs.Path;
+import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
+import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import java.util.Comparator;
@@ -118,6 +122,62 @@ public class EnvironmentsResource {
                 .canRequestToken(user.isAdmin() && Config.getBooleanProperty(PROXY_TOKEN_REQUESTS, true))
                 .environments(environments)
                 .build());
+    }
+
+    /**
+     * Checks whether this server can push to each endpoint of an environment: whether the receiver
+     * answers and accepts the endpoint's key. Static endpoints are not checked. A recent result is
+     * reused unless {@code refresh} is set, because the receiver logs every key it refuses. Keys are
+     * never returned.
+     *
+     * @param request       the HTTP request
+     * @param response      the HTTP response
+     * @param environmentId the environment id
+     * @param refresh       {@code true} to ask every receiver again
+     * @return the status of each endpoint this server sends to, in the listing's order
+     * @throws DotDataException if the environment or its endpoints cannot be read
+     */
+    @Operation(summary = "Checks whether the endpoints of an environment can receive pushes",
+            description = "Asks each dotCMS receiver of the environment, at the same time, whether it accepts the " +
+                    "endpoint's key, with a read that changes nothing on the receiver. Results are kept for " +
+                    "PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS (default 30) and each check waits at most " +
+                    "PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS (default 5000). Static endpoints report NOT_APPLICABLE. " +
+                    "For CMS Admins and users with the Configuration tool; requires a Professional license.",
+            responses = {
+                    @ApiResponse(responseCode = "200",
+                            content = @Content(mediaType = "application/json",
+                                    schema = @Schema(implementation = ResponseEntityEndpointStatusView.class)),
+                            description = "The status of each endpoint."),
+                    @ApiResponse(responseCode = "401", description = "No authenticated backend user."),
+                    @ApiResponse(responseCode = "403",
+                            description = "The user is neither a CMS Admin nor has the Configuration tool, or the license is below Professional."),
+                    @ApiResponse(responseCode = "404", description = "The environment does not exist.")
+            })
+    @GET
+    @Path("/{environmentId}/endpoints/_status")
+    @NoCache
+    @Produces(MediaType.APPLICATION_JSON)
+    public ResponseEntityEndpointStatusView endpointStatus(
+            @Context final HttpServletRequest request,
+            @Context final HttpServletResponse response,
+            @Parameter(description = "Environment id", required = true)
+            @PathParam("environmentId") final String environmentId,
+            @Parameter(description = "Ask every receiver again instead of reusing a recent result")
+            @QueryParam("refresh") final boolean refresh) throws DotDataException {
+
+        final InitDataObject initData = new WebResource.InitBuilder(webResource)
+                .requiredBackendUser(true)
+                .requiredFrontendUser(false)
+                .requestAndResponse(request, response)
+                .rejectWhenNoUser(true)
+                .init();
+        checkManageAccess(initData.getUser());
+
+        if (APILocator.getEnvironmentAPI().findEnvironmentById(environmentId) == null) {
+            throw new DoesNotExistException("Environment " + environmentId + " does not exist");
+        }
+        return new ResponseEntityEndpointStatusView(EndpointStatusService.getInstance().statusOf(
+                APILocator.getPublisherEndPointAPI().findSendingEndPointsByEnvironment(environmentId), refresh));
     }
 
     /**

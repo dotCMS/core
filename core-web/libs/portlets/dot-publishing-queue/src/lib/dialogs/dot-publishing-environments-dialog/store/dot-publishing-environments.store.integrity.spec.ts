@@ -53,6 +53,7 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
 
     const service = {
         getEnvironments: vi.fn(),
+        getEndpointStatus: vi.fn(() => of([])),
         deletePushHistory: vi.fn(),
         checkIntegrity: vi.fn(),
         integrityStatus: vi.fn(),
