@@ -1,10 +1,13 @@
 import { Subject } from 'rxjs';
 
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { DynamicDialogConfig } from 'primeng/dynamicdialog';
 
-import { DotContentletEditUrlService } from '@dotcms/data-access';
+import { exhaustMap, map } from 'rxjs/operators';
+
+import { DotContentEditorChoice, DotContentletEditUrlService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 
 import {
@@ -55,6 +58,8 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly #left$ = new Subject<void>();
     readonly #lockChanged$ = new Subject<DotCMSContentlet>();
     readonly #openContent$ = new Subject<DotOpenContentEvent>();
+    /** Relationship edits waiting for their content type's editor (see {@link openContent}). */
+    readonly #relatedEdits$ = new Subject<DotOpenContentEvent>();
 
     /** Set once the edited content is deleted; later save reports would point at content that is gone. */
     #contentDeleted = false;
@@ -85,6 +90,21 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly trail = computed<DotRelatedContentCrumb[]>(() =>
         toRelatedContentCrumbs(this.#trailInodes(), this.#relatedNav.titleCache())
     );
+
+    constructor() {
+        // One lookup at a time: a click while one is pending is ignored, so a double click never
+        // stacks two panels or navigates twice. A failed lookup resolves to 'legacy', which stacks.
+        this.#relatedEdits$
+            .pipe(
+                exhaustMap((event) =>
+                    this.#editUrl
+                        .resolveEditor(event.request.contentType as string)
+                        .pipe(map((choice) => ({ event, choice })))
+                ),
+                takeUntilDestroyed()
+            )
+            .subscribe(({ event, choice }) => this.#openRelated(event, choice));
+    }
 
     /**
      * The content to open, read from the request the side panel puts on the dialog config
@@ -236,35 +256,49 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
      * when this one is (#38303, FR-044).
      */
     openContent({ request, source, from, onSaved }: DotOpenContentEvent): void {
-        const { inode, contentType } = request;
-
-        if (source === 'relationship' && request.mode === 'edit' && inode && contentType) {
-            // Emits once and completes; a failed lookup resolves to 'legacy', which stacks.
-            this.#editUrl.resolveEditor(contentType).subscribe(({ editor }) => {
-                const target = { inode, title: request.title ?? '' };
-
-                if (editor !== 'new') {
-                    this.#openContent$.next({
-                        request: from
-                            ? { ...request, relatedTrail: this.#trailTo(from, target) }
-                            : request,
-                        onSaved
-                    });
-
-                    return;
-                }
-
-                if (from) {
-                    this.goToRelatedContent(from, target);
-                } else {
-                    this.goToCrumb(target.inode, [target.inode]);
-                }
-            });
+        if (
+            source === 'relationship' &&
+            request.mode === 'edit' &&
+            request.inode &&
+            request.contentType
+        ) {
+            this.#relatedEdits$.next({ request, from, onSaved });
 
             return;
         }
 
         this.#openContent$.next({ request, onSaved });
+    }
+
+    /**
+     * Opens related content once its editor is known: in place when it uses the new editor, the
+     * only one this panel holds; stacked otherwise, with the breadcrumb and the choice, so the
+     * opener does not look the type up again.
+     *
+     * @param event What the Relationship field asked for.
+     * @param choice The editor the content type uses.
+     */
+    #openRelated(
+        { request, from, onSaved }: DotOpenContentEvent,
+        choice: DotContentEditorChoice
+    ): void {
+        const target = { inode: request.inode as string, title: request.title ?? '' };
+
+        if (choice.editor !== 'new') {
+            this.#openContent$.next({
+                request: from ? { ...request, relatedTrail: this.#trailTo(from, target) } : request,
+                onSaved,
+                resolved: choice
+            });
+
+            return;
+        }
+
+        if (from) {
+            this.goToRelatedContent(from, target);
+        } else {
+            this.goToCrumb(target.inode, [target.inode]);
+        }
     }
 
     /**
@@ -290,6 +324,7 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         this.#left$.complete();
         this.#lockChanged$.complete();
         this.#openContent$.complete();
+        this.#relatedEdits$.complete();
         this.#languageChanged$.complete();
         this.#urlLanguage$.complete();
     }

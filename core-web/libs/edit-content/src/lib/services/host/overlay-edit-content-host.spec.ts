@@ -1,5 +1,5 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { DynamicDialogConfig } from 'primeng/dynamicdialog';
@@ -447,7 +447,9 @@ describe('OverlayEditContentHost', () => {
                             { inode: 'inode-b', title: 'B' }
                         ]
                     },
-                    onSaved
+                    onSaved,
+                    // The choice rides along, so the opener does not look the type up again.
+                    resolved: { editor: 'legacy', contentType: null }
                 });
                 expect(relatedNav.appendToTrail).toHaveBeenCalledWith(
                     [],
@@ -472,6 +474,57 @@ describe('OverlayEditContentHost', () => {
                 openContent(host, { request, source: 'relationship', onSaved: vi.fn() });
 
                 expect(stackedOnce(events).request).toEqual(request);
+            });
+
+            it('ignores a second click while the first lookup is pending', () => {
+                const pending = new Subject<{ editor: 'legacy'; contentType: null }>();
+                resolveEditor().mockReturnValue(pending);
+                const events = stacked();
+                const click = () =>
+                    openContent(host, {
+                        request: {
+                            mode: 'edit',
+                            inode: 'inode-b',
+                            title: 'B',
+                            contentType: 'Banner'
+                        },
+                        source: 'relationship',
+                        from: { inode: 'inode-a', title: 'A' },
+                        onSaved: vi.fn()
+                    });
+
+                click();
+                click();
+                pending.next({ editor: 'legacy', contentType: null });
+                pending.complete();
+
+                expect(resolveEditor()).toHaveBeenCalledTimes(1);
+                expect(stackedOnce(events).request.inode).toBe('inode-b');
+            });
+
+            it('navigates once in place on a double click of a new-editor item', () => {
+                const pending = new Subject<{ editor: 'new'; contentType: null }>();
+                resolveEditor().mockReturnValue(pending);
+                const goToRelatedContent = vi.spyOn(host, 'goToRelatedContent');
+                const click = () =>
+                    openContent(host, {
+                        request: {
+                            mode: 'edit',
+                            inode: 'inode-b',
+                            title: 'B',
+                            contentType: 'Blog'
+                        },
+                        source: 'relationship',
+                        from: { inode: 'inode-a', title: 'A' },
+                        onSaved: vi.fn()
+                    });
+
+                click();
+                click();
+                pending.next({ editor: 'new', contentType: null });
+                pending.complete();
+
+                expect(goToRelatedContent).toHaveBeenCalledTimes(1);
             });
 
             it('stacks it without a lookup when the field names no content type', () => {
