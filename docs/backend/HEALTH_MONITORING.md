@@ -188,6 +188,9 @@ public class DatabaseHealthCheck implements HealthCheck {
 ```
 
 ### Elasticsearch Health Check
+
+Readiness uses the active Search backend's cluster health summary, not node statistics. The client defaults to 750 ms for connection, pool acquisition, and response timeouts (`CLUSTER_SEARCH_HEALTH_TIMEOUT_MILLIS`). Retries and migration fallback can take longer.
+
 ```java
 @ApplicationScoped
 public class ElasticsearchHealthCheck implements HealthCheck {
@@ -204,13 +207,13 @@ public class ElasticsearchHealthCheck implements HealthCheck {
             // com.dotcms.health.checks.cdi.ElasticsearchHealthCheck for the
             // full version (it extends HealthCheckBase for timing/tolerance)
             var esAPI = APILocator.getESIndexAPI();
-            var clusterStats = esAPI.getClusterStats();
-            
-            if (clusterStats == null) {
+            var clusterHealth = esAPI.getClusterHealthSummary();
+
+            if (clusterHealth == null || clusterHealth.timedOut()) {
                 return HealthCheckResult.builder()
                     .name(getName())
                     .status(HealthStatus.DOWN)
-                    .message("Elasticsearch cluster is RED")
+                    .message("Search cluster health request did not complete")
                     .build();
             }
             

@@ -43,22 +43,17 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
     }
     
     /**
-     * Tests actual Elasticsearch connectivity by performing a cluster health check.
-     * This makes a real network call to verify Elasticsearch is responding.
+     * Checks the active search backend without collecting stats from every node.
      */
     private boolean testElasticsearchConnectivity() {
         try {
-            // Get the ES API
-            var esAPI = APILocator.getESIndexAPI();
-            if (esAPI == null) {
+            final var indexAPI = APILocator.getESIndexAPI();
+            if (indexAPI == null) {
                 return false;
             }
-            
-            // Perform a basic cluster health check - this makes a real network call
-            var clusterStats = esAPI.getClusterStats();
-            
-            // If we get here without exception, Elasticsearch is responding
-            return clusterStats != null;
+
+            final var health = indexAPI.getClusterHealthSummary();
+            return health != null && !health.timedOut();
             
         } catch (Exception e) {
             // Any exception means Elasticsearch is not responding properly
