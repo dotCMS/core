@@ -24,11 +24,15 @@ declare global {
  * page reconnects. Every load starts unmuted, so a reload brings the events back on its own.
  */
 export class EventsConnection {
-    constructor(private readonly page: Page) {}
+    readonly #page: Page;
+
+    constructor(page: Page) {
+        this.#page = page;
+    }
 
     /** Wraps the page's WebSocket. Must run before the page loads. */
     async install() {
-        await this.page.addInitScript((eventsPath: string) => {
+        await this.#page.addInitScript((eventsPath: string) => {
             const control: EventsControl = { muted: false, sockets: [] };
             const Native = window.WebSocket;
 
@@ -66,7 +70,7 @@ export class EventsConnection {
 
     /** From now until the next load, or `unmute`, no pushed event reaches the page. */
     async mute() {
-        await this.page.evaluate(() => {
+        await this.#page.evaluate(() => {
             const control = window.__driveEvents;
 
             if (!control) {
@@ -82,7 +86,7 @@ export class EventsConnection {
      * reconnects, as it would after a network blip.
      */
     async unmuteAndDrop() {
-        await this.page.evaluate(() => {
+        await this.#page.evaluate(() => {
             const control = window.__driveEvents;
 
             if (!control) {

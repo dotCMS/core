@@ -1,4 +1,4 @@
-import { createComponentFactory, mockProvider, Spectator } from '@openng/spectator/vitest';
+import { byTestId, createComponentFactory, mockProvider, Spectator } from '@openng/spectator/vitest';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -32,8 +32,11 @@ describe('DotAddToBundleComponent', () => {
         detectChanges: false
     });
 
+    // `root`: the dialog renders its content and footer in an overlay outside the host.
     const bundleInput = (): HTMLInputElement =>
-        document.querySelector('#addBundleDropdown input') as HTMLInputElement;
+        spectator.query<HTMLInputElement>(byTestId('add-bundle-input'), {
+            root: true
+        }) as HTMLInputElement;
 
     const open = async (): Promise<void> => {
         spectator = createComponent({ props: { assetIdentifier: 'asset-1' } });
@@ -78,9 +81,7 @@ describe('DotAddToBundleComponent', () => {
 
             spectator.typeInElement('Release 3', bundleInput());
             spectator.detectChanges();
-            const add = document.querySelector<HTMLButtonElement>(
-                '[data-testid="dotDialogAcceptAction"] button'
-            );
+            const add = spectator.query(byTestId('dotDialogAcceptAction'), { root: true });
             expect(add).toBeTruthy();
             spectator.click(add ?? undefined);
 
