@@ -321,6 +321,27 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
             });
         });
 
+        // #38884 AC7: a failed settings request never blocks the author.
+        it('should say the default editor is in use, and stay usable, when its settings fail to load', () => {
+            render(true, null);
+            expect(spectator.query(byTestId('field-load-error'))).toBeNull();
+
+            spectator
+                .inject(HttpTestingController)
+                .match(`${CONFIG_PATH}/tinymceprops`)
+                .forEach((request) =>
+                    request.flush(null, { status: 500, statusText: 'Server Error' })
+                );
+            spectator.detectChanges();
+            initEditor();
+
+            expect(spectator.query(byTestId('field-load-error'))).toHaveText(
+                'dot.edit.content.field.loading.wysiwyg.error'
+            );
+            expectFieldLoading(spectator, { busy: false, overlay: true });
+            expect(spectator.query(Select)?.disabled()).toBe(false);
+        });
+
         it('should look like today when the editor is ready and the form is disabled', () => {
             render(false, null);
             initEditor();

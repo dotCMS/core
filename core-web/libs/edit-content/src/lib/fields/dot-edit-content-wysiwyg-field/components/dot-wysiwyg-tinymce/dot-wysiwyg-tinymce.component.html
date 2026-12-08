@@ -19,11 +19,15 @@
             [class.h-full]="isLoading"
             [attr.inert]="isLoading ? '' : null"
             data-testid="wysiwyg-editor-frame">
-            <editor
-                [formControlName]="field.variable"
-                [init]="$editorConfig()"
-                (onInit)="handleEditorInit($event)"
-                data-testid="wysiwyg-editor" />
+            <!-- Keyed by attempt: a timed-out init starts over with a new editor (see
+                 `$editorAttempt`); nothing else re-creates it. -->
+            @for (attempt of [$editorAttempt()]; track attempt) {
+                <editor
+                    [formControlName]="field.variable"
+                    [init]="$editorConfig()"
+                    (onInit)="handleEditorInit($event)"
+                    data-testid="wysiwyg-editor" />
+            }
         </div>
     }
 

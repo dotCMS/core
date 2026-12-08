@@ -1,4 +1,5 @@
 import { EditorComponent, TINYMCE_SCRIPT_SRC } from '@tinymce/tinymce-angular';
+import { of } from 'rxjs';
 import { Editor, RawEditorOptions } from 'tinymce';
 
 import {
@@ -20,7 +21,7 @@ import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 import { DialogService } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { defaultIfEmpty } from 'rxjs/operators';
+import { catchError, defaultIfEmpty, map } from 'rxjs/operators';
 
 import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -34,7 +35,7 @@ import {
 } from '../../../../utils/field-interaction.util';
 import { getFieldVariablesParsed, stringToJson } from '../../../../utils/functions.util';
 import { DotFieldLoadingOverlayComponent } from '../../../dot-card-field/components/dot-field-loading-overlay/dot-field-loading-overlay.component';
-import { DotFieldLoadable } from '../../../shared/field-loading.util';
+import { DotFieldLoadable, FIELD_LOAD_TIMEOUT_MS } from '../../../shared/field-loading.util';
 import {
     DEFAULT_TINYMCE_CONFIG,
     TINYMCE_DEFAULT_HEIGHT
@@ -59,10 +60,20 @@ const PREVIEW_TOOLBAR_GROUPS: number[][] = [
 const PREVIEW_MENUBAR_WIDTHS = [26, 26, 32, 38, 46, 36, 34, 30];
 
 /**
- * How long (ms) the editor gets to initialise before the field stops loading anyway: if TinyMCE's
- * script fails or `tinymce.init` throws on a bad `get.vtl` option, `onInit` never fires.
+ * How long (ms) the editor gets to initialise before the field stops loading anyway and starts a
+ * default editor instead: if TinyMCE's script fails or `tinymce.init` throws on a bad `get.vtl`
+ * option, `onInit` never fires.
  */
-export const EDITOR_INIT_TIMEOUT_MS = 10_000;
+export const EDITOR_INIT_TIMEOUT_MS = FIELD_LOAD_TIMEOUT_MS;
+
+/** Shown under the field when its custom configuration was not loaded or broke the editor. */
+export const WYSIWYG_LOAD_ERROR = 'dot.edit.content.field.loading.wysiwyg.error';
+
+/** The system-wide config request, once settled; `failed` when it errored (not a 404). */
+interface WideConfigAnswer {
+    config: RawEditorOptions | null;
+    failed: boolean;
+}
 
 /** TinyMCE's default `min_height`, in px (silver theme). */
 const TINYMCE_DEFAULT_MIN_HEIGHT = 100;
@@ -178,13 +189,43 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
     });
 
     /**
-     * System-wide TinyMCE configuration served by `/api/vtl/tinymceprops` (`get.vtl`).
-     * `undefined` while the request is in flight; `null` when it failed (no `get.vtl`,
-     * no scripting permission, server error), which the service maps for us, and also when
-     * the request completes without a value (cancelled), so the editor never waits forever.
+     * The `/api/vtl/tinymceprops` request (`get.vtl`): `undefined` while in flight. A failure
+     * (anything but the 404 of an instance with no `get.vtl`) settles it with no config, so the
+     * editor still opens; a request that completes without a value (cancelled) does too.
      */
-    $wideConfig = toSignal<RawEditorOptions | null>(
-        this.#dotWysiwygTinymceService.getProps().pipe(defaultIfEmpty(null))
+    readonly #wideConfigAnswer = toSignal<WideConfigAnswer>(
+        this.#dotWysiwygTinymceService.getProps().pipe(
+            map((config): WideConfigAnswer => ({ config, failed: false })),
+            catchError(() => of<WideConfigAnswer>({ config: null, failed: true })),
+            defaultIfEmpty<WideConfigAnswer, WideConfigAnswer>({ config: null, failed: false })
+        )
+    );
+
+    /**
+     * System-wide TinyMCE configuration served by `/api/vtl/tinymceprops` (`get.vtl`).
+     * `undefined` while the request is in flight; `null` when there is none or it failed.
+     */
+    $wideConfig = computed(() => {
+        const answer = this.#wideConfigAnswer();
+
+        return answer === undefined ? undefined : answer.config;
+    });
+
+    /**
+     * Whether the editor did not initialise in time. The field then stops loading and replaces it
+     * with one built from the default config, since the custom one is the likely cause.
+     */
+    readonly #$initTimedOut = signal(false);
+
+    /**
+     * The editor attempt the template renders: `<editor>` reads `init` once, so starting over
+     * with the default config means a new `<editor>`, which a new attempt keys.
+     */
+    protected readonly $editorAttempt = computed(() => (this.#$initTimedOut() ? 1 : 0));
+
+    /** Why the custom configuration is not in use, as a message key; `null` while it is. */
+    readonly $loadError = computed(() =>
+        this.#wideConfigAnswer()?.failed || this.#$initTimedOut() ? WYSIWYG_LOAD_ERROR : null
     );
 
     /**
@@ -226,14 +267,16 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
      * up the editor with initial plugins using the `dotWysiwygPluginService`.
      */
     $editorConfig = computed<RawEditorOptions>(() => {
+        // After a timed-out init, the custom configs are left out: they are the likely cause.
+        const useCustomConfig = !this.#$initTimedOut();
         const config: RawEditorOptions = {
             ...DEFAULT_TINYMCE_CONFIG,
             // Browse buttons in the image and link dialogs. Before the configs below so they can
             // still narrow `file_picker_types`; the callback itself is a function, which no JSON
             // config can express or override.
             ...this.#dotWysiwygPluginService.filePickerOptions(),
-            ...(this.$wideConfig() || {}),
-            ...this.$customPropsContentField(),
+            ...(useCustomConfig ? this.$wideConfig() || {} : {}),
+            ...(useCustomConfig ? this.$customPropsContentField() : {}),
             // TinyMCE renders into an iframe, which no label outside can name. Two surfaces need
             // the field's name: `iframe_aria_text` labels the body inside the iframe, which is what
             // a screen reader announces once inside the editing area, and `iframe_attrs.title`
@@ -286,7 +329,10 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
         this.previewHtml = asString(value) ?? '';
     }
 
-    /** Starts the fallback that ends loading if `onInit` never fires. */
+    /**
+     * Starts the fallback for an `onInit` that never fires: the field stops loading, says the
+     * custom configuration is not in use, and starts a default editor in place of the stuck one.
+     */
     #startInitTimeout(): void {
         if (this.#editorReady() || this.#initTimeoutId !== null) {
             return;
@@ -294,9 +340,7 @@ export class DotWysiwygTinymceComponent implements OnInit, OnDestroy, DotFieldLo
 
         this.#initTimeoutId = setTimeout(() => {
             this.#initTimeoutId = null;
-            console.warn(
-                `[DotWysiwygTinymceComponent] TinyMCE did not initialise within ${EDITOR_INIT_TIMEOUT_MS} ms; the field stops loading without it.`
-            );
+            this.#$initTimedOut.set(true);
             this.#editorReady.set(true);
         }, EDITOR_INIT_TIMEOUT_MS);
     }

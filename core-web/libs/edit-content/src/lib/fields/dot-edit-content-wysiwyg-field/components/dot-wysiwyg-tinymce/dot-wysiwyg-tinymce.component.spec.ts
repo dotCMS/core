@@ -4,7 +4,7 @@ import { of, Subject } from 'rxjs';
 import { Editor, RawEditorOptions } from 'tinymce';
 import { vi } from 'vitest';
 
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, Provider } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
@@ -19,7 +19,8 @@ import { createFakeWYSIWYGField } from '@dotcms/utils-testing';
 import {
     DotTinymceEditor,
     DotWysiwygTinymceComponent,
-    EDITOR_INIT_TIMEOUT_MS
+    EDITOR_INIT_TIMEOUT_MS,
+    WYSIWYG_LOAD_ERROR
 } from './dot-wysiwyg-tinymce.component';
 import { DotWysiwygTinymceService } from './service/dot-wysiwyg-tinymce.service';
 
@@ -190,11 +191,25 @@ describe('DotWysiwygTinymceComponent', () => {
             );
         });
 
-        it('should still open the editor, with the basic config, when the request fails', () => {
+        it('should open the editor with the basic config and no error when there is no get.vtl', () => {
             render();
 
-            // The service maps a 404 (no get.vtl), 403 or 5xx to `null`.
+            // The service maps the 404 of an instance without get.vtl to `null`.
             respond(null);
+
+            expect(spectator.query(EditorComponent)?.init).toEqual(
+                expect.objectContaining(DEFAULT_TINYMCE_CONFIG)
+            );
+            expect(spectator.component.$loadError()).toBeNull();
+        });
+
+        it('should still open the editor, with the basic config, when the request fails (#38884 AC7)', () => {
+            render();
+
+            props$.error(new HttpErrorResponse({ status: 500 }));
+            spectator.detectChanges();
+
+            expect(spectator.component.$loadError()).toBe(WYSIWYG_LOAD_ERROR);
 
             const init = spectator.query(EditorComponent)?.init;
 
@@ -397,45 +412,55 @@ describe('DotWysiwygTinymceComponent', () => {
             expect(editor.execCommand).toHaveBeenCalledTimes(1);
         });
 
-        it('should stop loading without the editor when it never initialises (#38884)', () => {
+        it('should stop loading and start a default editor when it never initialises (#38884 AC7)', () => {
             vi.useFakeTimers();
-            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
             try {
                 renderStored();
-                respond(mockSystemWideConfig);
+                respond({ ...mockSystemWideConfig, toolbar1: 'broken' });
+                const stuckEditor = spectator.query(EditorComponent);
 
                 vi.advanceTimersByTime(EDITOR_INIT_TIMEOUT_MS - 1);
                 spectator.detectChanges();
 
                 expect(preview()).toBeTruthy();
                 expect(overlays()).toHaveLength(1);
+                expect(spectator.component.$loadError()).toBeNull();
 
                 vi.advanceTimersByTime(1);
                 spectator.detectChanges();
 
+                const fallbackEditor = spectator.query(EditorComponent);
+
                 expect(preview()).toBeNull();
                 expect(overlays()).toHaveLength(0);
                 expect(editorFrame()?.hasAttribute('inert')).toBe(false);
-                expect(warn).toHaveBeenCalledTimes(1);
+                expect(spectator.component.$loadError()).toBe(WYSIWYG_LOAD_ERROR);
+                // A new editor, built without the custom config that likely broke the first one.
+                expect(editors()).toHaveLength(1);
+                expect(fallbackEditor).not.toBe(stuckEditor);
+                expect(fallbackEditor?.init).toEqual(
+                    expect.objectContaining(DEFAULT_TINYMCE_CONFIG)
+                );
+                expect(fallbackEditor?.init).not.toHaveProperty('toolbar1', 'broken');
             } finally {
-                warn.mockRestore();
                 vi.useRealTimers();
             }
         });
 
         it('should not fall back once the editor has initialised', () => {
             vi.useFakeTimers();
-            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
             try {
                 renderStored();
                 respond(mockSystemWideConfig);
                 editorReady();
+                const editor = spectator.query(EditorComponent);
 
                 vi.advanceTimersByTime(EDITOR_INIT_TIMEOUT_MS);
+                spectator.detectChanges();
 
-                expect(warn).not.toHaveBeenCalled();
+                expect(spectator.component.$loadError()).toBeNull();
+                expect(spectator.query(EditorComponent)).toBe(editor);
             } finally {
-                warn.mockRestore();
                 vi.useRealTimers();
             }
         });
