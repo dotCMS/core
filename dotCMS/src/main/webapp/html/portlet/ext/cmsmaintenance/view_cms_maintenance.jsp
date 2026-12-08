@@ -213,7 +213,8 @@ function flushIndiciesCache(){
 
 // Every delete asks first, naming the index and its document count: which index is active is
 // decided by the node that renders the page, so an index shown as inactive may still be in use.
-// documentCount is null when the count is unknown (a closed index).
+// documentCount is null when the count is unknown: a closed index, or an open one whose stats
+// could not be read.
 function deleteIndex(indexName, documentCount){
 
     const message = (documentCount === null
