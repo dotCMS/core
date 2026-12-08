@@ -30,6 +30,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -348,15 +349,32 @@ public class VelocityRequestWrapperTest extends UnitTestBase {
     }
 
     /**
-     * Template code cannot unwrap the request it is given; the Java side can.
+     * Java code given the request template code holds still unwraps it to the container's
+     * request (template code is refused the unwrap by the Velocity introspector).
      */
     @Test
-    public void templateRequest_doesNotUnwrap() {
+    public void javaCode_unwrapsTemplateRequestToContainerRequest() {
         final HttpServletRequestWrapper template =
                 (HttpServletRequestWrapper) VelocityRequestWrapper.forTemplates(mockRequest);
 
-        assertThrows(IllegalStateException.class, template::getRequest);
-        assertSame(mockRequest, VelocityRequestWrapper.wrapVelocityRequest(mockRequest).getRequest());
+        assertSame(mockRequest, template.getRequest());
+        assertTrue(template.isWrapperFor(mockRequest));
+    }
+
+    /**
+     * The request template code holds reports the URI being rendered and the custom User-Agent
+     * that the Java side set.
+     */
+    @Test
+    public void templateRequest_reportsJavaSideUriAndUserAgent() {
+        final VelocityRequestWrapper javaSide = VelocityRequestWrapper.wrapVelocityRequest(mockRequest);
+        javaSide.setRequestUri("/rendered-page");
+        javaSide.setCustomUserAgentHeader("custom-agent");
+        final HttpServletRequest template = VelocityRequestWrapper.forTemplates(javaSide);
+
+        assertEquals("/rendered-page", template.getRequestURI());
+        assertEquals("custom-agent", template.getHeader("User-Agent"));
+        assertSame(javaSide, VelocityCredentials.javaSide(template));
     }
 
     /**

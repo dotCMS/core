@@ -4,14 +4,14 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.stream.Collectors;
-import javax.servlet.ServletResponse;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpServletResponseWrapper;
 
 /**
  * The response handed to template code: the same response, except that it does not give out the
- * {@code Set-Cookie} header, does not add the session id to URLs and does not give out the
- * response behind it. Java code keeps the full response.
+ * {@code Set-Cookie} header and does not add the session id to URLs. Java code keeps the full
+ * response, and still unwraps this one to it; template code is refused that unwrap by the
+ * Velocity introspector.
  */
 public class VelocityResponseWrapper extends HttpServletResponseWrapper {
 
@@ -115,14 +115,4 @@ public class VelocityResponseWrapper extends HttpServletResponseWrapper {
         return url;
     }
 
-    /**
-     * Refused: template code cannot reach the response behind this one.
-     *
-     * @return never
-     * @throws IllegalStateException always
-     */
-    @Override
-    public ServletResponse getResponse() {
-        throw new IllegalStateException("The wrapped response is not available here");
-    }
 }

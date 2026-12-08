@@ -93,13 +93,15 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
     }
 
     /**
-     * Builds the request handed to template code, on top of the one the Java side of the
-     * render works with.
+     * Builds the request handed to template code. It wraps the same container request as the
+     * Java side's, so Java code given it still unwraps to that request, and it takes the state
+     * the Java side keeps for the render (the URI being rendered, the custom User-Agent) from
+     * the Java side's request.
      *
      * @param javaSide the Java side's request
      */
     private VelocityRequestWrapper(final VelocityRequestWrapper javaSide) {
-        super(javaSide);
+        super((HttpServletRequest) javaSide.getRequest());
         this.javaSide = javaSide;
     }
 
@@ -218,21 +220,6 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
     }
 
     /**
-     * Returns the wrapped request; refused for template code, which cannot reach the one behind
-     * it.
-     *
-     * @return the wrapped request
-     * @throws IllegalStateException for template code's request
-     */
-    @Override
-    public ServletRequest getRequest() {
-        if (isForTemplates()) {
-            throw new IllegalStateException("The wrapped request is not available here");
-        }
-        return super.getRequest();
-    }
-
-    /**
      * Returns a request header as an int; for template code, {@code -1} for the headers that
      * carry a session or a token, as for a header the request does not have.
      *
@@ -305,8 +292,10 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
      */
     @Override
     public String getRequestURI() {
-        final String uri = this.dotCMSUri != null ? this.dotCMSUri : super.getRequestURI();
-        return isForTemplates() ? VelocityCredentials.withoutSessionIdParameter(uri) : uri;
+        if (isForTemplates()) {
+            return VelocityCredentials.withoutSessionIdParameter(this.javaSide.getRequestURI());
+        }
+        return this.dotCMSUri != null ? this.dotCMSUri : super.getRequestURI();
     }
 
     /**
@@ -416,15 +405,41 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
         // do nothing
     }
 
+    /**
+     * Returns the User-Agent this render reports in place of the client's, or {@code null}.
+     * Template code's request reports the Java side's.
+     *
+     * @return the custom User-Agent, or {@code null}
+     */
     public String getCustomUserAgentHeader() {
-        return customUserAgentHeader;
+        return isForTemplates() ? this.javaSide.getCustomUserAgentHeader() : customUserAgentHeader;
     }
 
+    /**
+     * Sets the User-Agent this render reports in place of the client's; on template code's
+     * request, it is set on the Java side's, as before.
+     *
+     * @param customUserAgentHeader the User-Agent to report
+     */
     public void setCustomUserAgentHeader(String customUserAgentHeader) {
+        if (isForTemplates()) {
+            this.javaSide.setCustomUserAgentHeader(customUserAgentHeader);
+            return;
+        }
         this.customUserAgentHeader = customUserAgentHeader;
     }
 
+    /**
+     * Sets the URI this render reports; on template code's request, it is set on the Java
+     * side's, as before.
+     *
+     * @param uri the URI to report
+     */
     public void setRequestUri(String uri) {
+        if (isForTemplates()) {
+            this.javaSide.setRequestUri(uri);
+            return;
+        }
         this.dotCMSUri = uri;
 
 
@@ -433,8 +448,10 @@ public class VelocityRequestWrapper extends javax.servlet.http.HttpServletReques
     /**
      * Returns the request handed to template code: the same request, except that it does not
      * give out the session id, the headers and cookies that carry a session or a token (see
-     * {@link VelocityCredentials}), nor the request behind it. Java code keeps the full request
-     * from {@link #wrapVelocityRequest(HttpServletRequest)}.
+     * {@link VelocityCredentials}). Java code keeps the full request from
+     * {@link #wrapVelocityRequest(HttpServletRequest)}, and Java code given this one still unwraps
+     * it to the container's request; template code is refused that unwrap by the Velocity
+     * introspector.
      *
      * @param request the request being rendered
      * @return template code's request

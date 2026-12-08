@@ -3,7 +3,7 @@ package com.dotcms.rendering.velocity.viewtools;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -23,7 +23,8 @@ import org.junit.jupiter.api.Test;
 class VelocityResponseWrapperTest {
 
     /**
-     * Set-Cookie is absent from every header method; other headers keep their values.
+     * Set-Cookie is absent from every header method; other headers keep their values; Java code
+     * still unwraps the response to the one behind it.
      */
     @Test
     void templateResponse_hidesSetCookie() {
@@ -42,7 +43,7 @@ class VelocityResponseWrapperTest {
         assertEquals(Collections.emptyList(), List.copyOf(template.getHeaders("Set-Cookie")));
         assertEquals(List.of("value"), List.copyOf(template.getHeaders("Content-Type")));
         assertEquals(List.of("Content-Type"), List.copyOf(template.getHeaderNames()));
-        assertThrows(IllegalStateException.class, ((HttpServletResponseWrapper) template)::getResponse);
+        assertSame(response, ((HttpServletResponseWrapper) template).getResponse());
     }
 
     /**
