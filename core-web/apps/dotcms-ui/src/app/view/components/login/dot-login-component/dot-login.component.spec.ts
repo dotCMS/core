@@ -34,6 +34,7 @@ const mockLoginInfo: DotLoginInformation = {
     i18nMessagesMap: {
         ...mockLoginFormResponse.i18nMessagesMap,
         emailAddressLabel: 'Email Address',
+        emailPlaceholder: 'name@dotcms.com',
         'angular.login.component.community.licence.message':
             ' - <a href="https://dotcms.com/features" target="_blank">upgrade</a>'
     }
@@ -132,6 +133,13 @@ describe('DotLoginComponent', () => {
             );
             expect(licenseInformation?.innerHTML).toEqual(
                 ' - <a href="https://dotcms.com/features" target="_blank">upgrade</a>'
+            );
+        });
+
+        it('should hint the company email domain in the user name field', () => {
+            expect(spectator.query(byTestId('userNameInput'))).toHaveAttribute(
+                'placeholder',
+                'name@dotcms.com'
             );
         });
 
