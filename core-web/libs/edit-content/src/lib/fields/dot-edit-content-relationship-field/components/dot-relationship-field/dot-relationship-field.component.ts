@@ -290,7 +290,7 @@ export class DotRelationshipFieldComponent
      */
     $canNavigate = computed(() => !this.$isDisabled());
 
-    /** Whether the stored related items are still loading. */
+    /** Whether the stored related items are loading for the first time; re-inits keep the rows. */
     override readonly $isLoading = this.store.isLoading;
 
     /** Placeholder rows shown while loading; only their count and title widths matter. */

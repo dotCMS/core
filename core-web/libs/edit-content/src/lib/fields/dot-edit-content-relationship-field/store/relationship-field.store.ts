@@ -107,7 +107,10 @@ export const RelationshipFieldStore = signalStore(
          * Below that there is nothing to expand and nothing to collapse.
          */
         $canToggleAll: computed(() => state.data().length > RELATED_PAGE_SIZE),
-        /** Whether the stored related items are still loading; ends on error too. */
+        /**
+         * Whether the stored related items are loading for the first time; ends on error too.
+         * Later re-inits keep the status they had, so this stays false for them.
+         */
         isLoading: computed(() => state.status() === ComponentStatus.LOADING),
         /**
          * Checks if the create new content button is disabled based on the selection mode and the number of items.
@@ -187,9 +190,20 @@ export const RelationshipFieldStore = signalStore(
 
                         return { ...params, existingData, storedItems };
                     }),
-                    // LOADING only when there are related items to show (stored or carried into a
-                    // translation); otherwise the requests only fill in columns and the dialog.
+                    // Only the first load (nothing has settled yet) resets the state and shows
+                    // LOADING. A re-init after a save, a workflow action or a reload keeps the
+                    // current rows until the new ones arrive, so the table doesn't flash
+                    // skeletons and the value isn't blanked under the form. LOADING only when
+                    // there are related items to show (stored or carried into a translation).
                     tap(({ storedItems }) => {
+                        const status = store.status();
+                        const hasSettled =
+                            status === ComponentStatus.LOADED || status === ComponentStatus.ERROR;
+
+                        if (hasSettled) {
+                            return;
+                        }
+
                         patchState(store, {
                             ...initialState,
                             status: storedItems.length

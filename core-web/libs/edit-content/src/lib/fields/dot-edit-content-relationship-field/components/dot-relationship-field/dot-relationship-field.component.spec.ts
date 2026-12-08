@@ -4,16 +4,16 @@ import {
     mockProvider,
     Spectator
 } from '@openng/spectator/vitest';
-import { EMPTY } from 'rxjs';
+import { EMPTY, Subject } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { AbstractControl, NgControl } from '@angular/forms';
+import { AbstractControl, FormControl, NgControl } from '@angular/forms';
 
 import { DialogService } from 'primeng/dynamicdialog';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 import { DotSidePanelService } from '@dotcms/ui';
 import {
@@ -25,10 +25,12 @@ import {
 import { DotRelationshipFieldComponent } from './dot-relationship-field.component';
 
 import { DotOpenContentEvent } from '../../../../models/dot-open-content-event.model';
+import { DotEditContentService } from '../../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
 import { TableColumn } from '../../models/relationship.models';
+import { RelationshipFieldService } from '../../store/relationship-field.service';
 import { RelationshipFieldStore } from '../../store/relationship-field.store';
 
 // Renders as "English (en)" via LanguagePipe, matching the chip-text assertions.
@@ -422,6 +424,131 @@ describe('DotRelationshipFieldComponent', () => {
             expectFieldLoading(spectator, { ...SKELETON, busy: false });
             expect(addButton()?.disabled).toBe(true);
             expect(spectator.query(byTestId('relationship-drag-handle'))).toBeNull();
+        });
+
+        // With the real store: a save, a workflow action or a reload hands down a new version of
+        // the content and the field re-initialises from it. Only the first load shows skeletons.
+        describe('first load only, with the real store', () => {
+            const FIRST = buildItem({ inode: 'rel-1', identifier: 'rel-1', title: 'First' });
+            const SECOND = buildItem({ inode: 'rel-2', identifier: 'rel-2', title: 'Second' });
+            const parentWith = (inode: string, items: DotCMSContentlet[]) =>
+                ({
+                    ...buildItem({ inode, identifier: 'parent' }),
+                    [FIELD_MOCK.variable]: items
+                }) as DotCMSContentlet;
+
+            /** One pending answer per `prepareField` call, answered by the test. */
+            let answers: Subject<unknown>[];
+            let control: FormControl<string | null>;
+            let written: string[];
+
+            const answer = (data: DotCMSContentlet[]) => {
+                answers.at(-1)?.next({
+                    contentType: null,
+                    isNewEditorEnabled: true,
+                    relationships: { cardinality: 0, isParentField: true },
+                    selectionMode: 'multiple',
+                    columns: [TITLE_COLUMN],
+                    data
+                });
+                spectator.detectChanges();
+            };
+            const rowTitles = () =>
+                spectator
+                    .queryAll(byTestId('relationship-navigate-link'))
+                    .map((link) => link.textContent?.trim());
+
+            beforeEach(() => {
+                answers = [];
+                written = [];
+                control = new FormControl<string | null>(null);
+                ngControlStub = { control };
+                sidePanels = { open: vi.fn(() => ({ close: vi.fn() })) };
+                spectator = createComponent({
+                    providers: [
+                        { provide: RelationshipFieldStore, useClass: RelationshipFieldStore },
+                        mockProvider(RelationshipFieldService, {
+                            prepareField: vi.fn(() => {
+                                const pending = new Subject<unknown>();
+                                answers.push(pending);
+
+                                return pending.asObservable();
+                            })
+                        }),
+                        mockProvider(DotHttpErrorManagerService),
+                        mockProvider(DotEditContentService)
+                    ],
+                    detectChanges: false
+                });
+                // What `formControlName` wires up: a view change writes the value and dirties it.
+                spectator.component.registerOnChange((value: string) => {
+                    written.push(value);
+                    control.setValue(value);
+                    control.markAsDirty();
+                });
+                spectator.component.registerOnTouched(vi.fn());
+                spectator.setInput({
+                    field: FIELD_MOCK,
+                    contentlet: parentWith('v1', [FIRST]),
+                    hasError: false,
+                    isRequired: false
+                });
+                spectator.detectChanges();
+            });
+
+            it('should show the skeleton rows on the first load, then the related items', () => {
+                expectFieldLoading(spectator, { ...SKELETON, busy: true });
+
+                answer([FIRST]);
+
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
+                expect(rowTitles()).toEqual(['First']);
+            });
+
+            it('should keep the rows, without skeletons, while a later re-init refreshes them', () => {
+                answer([FIRST]);
+
+                spectator.setInput('contentlet', parentWith('v2', [FIRST, SECOND]));
+                spectator.detectChanges();
+
+                expect(answers).toHaveLength(2);
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
+                expect(spectator.component.$isLoading()).toBe(false);
+                expect(rowTitles()).toEqual(['First']);
+
+                answer([FIRST, SECOND]);
+
+                expect(rowTitles()).toEqual(['First', 'Second']);
+            });
+
+            it('should never blank the value or dirty the control across a re-init', () => {
+                answer([FIRST]);
+                const afterFirstLoad = [...written];
+
+                spectator.setInput('contentlet', parentWith('v2', [FIRST, SECOND]));
+                spectator.detectChanges();
+
+                expect(written).toEqual(afterFirstLoad);
+                expect(control.value).toBe('rel-1');
+                expect(control.pristine).toBe(true);
+
+                answer([FIRST, SECOND]);
+
+                expect(control.value).toBe('rel-1,rel-2');
+                expect(control.pristine).toBe(true);
+            });
+
+            it('should end the first load when it fails, and not show skeletons after it', () => {
+                answers.at(-1)?.error(new Error('boom'));
+                spectator.detectChanges();
+
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
+
+                spectator.setInput('contentlet', parentWith('v2', [FIRST]));
+                spectator.detectChanges();
+
+                expectFieldLoading(spectator, { ...SKELETON, busy: false });
+            });
         });
     });
 

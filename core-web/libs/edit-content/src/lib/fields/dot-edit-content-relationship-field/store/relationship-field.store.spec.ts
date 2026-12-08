@@ -317,6 +317,33 @@ describe('RelationshipFieldStore', () => {
             expect(store.status()).toBe(ComponentStatus.ERROR);
         });
 
+        it('should keep the loaded items, without loading, while a later re-init refreshes them', () => {
+            store.initialize({ field, contentlet: withStoredItems });
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+
+            const contentType$ = new Subject<DotCMSContentType>();
+            spectator
+                .inject(DotContentTypeService)
+                .getContentType.mockReturnValueOnce(contentType$.asObservable());
+
+            store.initialize({
+                field,
+                contentlet: {
+                    ...withStoredItems,
+                    inode: 'saved',
+                    relationship_field: [mockData[0]]
+                }
+            });
+
+            expect(store.isLoading()).toBe(false);
+            expect(store.data()).toEqual(mockData);
+
+            contentType$.next(createFakeContentType(mockContentType));
+
+            expect(store.data()).toEqual([mockData[0]]);
+            expect(store.lastChangeSource()).toBe('load');
+        });
+
         it('should not load for new content, which has no related items yet', () => {
             spectator
                 .inject(DotContentTypeService)
