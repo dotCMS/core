@@ -26,6 +26,7 @@ import {
 } from '@dotcms/ui';
 import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-dialog/dot-download-bundle-dialog.service';
 
+import { DotPublishingPushedByComponent } from '../components/dot-publishing-pushed-by/dot-publishing-pushed-by.component';
 import { DotPublishingStatusChipComponent } from '../components/dot-publishing-status-chip/dot-publishing-status-chip.component';
 import { DotPublishingQueueStore, PublishingQueueRow } from '../store/dot-publishing-queue.store';
 
@@ -68,6 +69,7 @@ const ACTIVE_STATUSES = new Set<PublishAuditStatus>([
         DotEmptyContainerComponent,
         DotMessagePipe,
         DotPublishingStatusChipComponent,
+        DotPublishingPushedByComponent,
         DotRelativeDatePipe
     ],
     providers: [ConfirmationService, DotClipboardUtil],

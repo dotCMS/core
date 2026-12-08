@@ -57,6 +57,10 @@ const detailFixture = (
     },
     numTries: 1,
     scheduledPublishDate: null,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null,
     ...overrides
 });
 
@@ -81,7 +85,15 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
                 getBundleDownloadUrl: vi.fn((id: string) => `/api/bundle/_download/${id}`),
                 getBundleManifestUrl: vi.fn((id: string) => `/api/bundle/${id}/manifest`)
             }),
-            { provide: DotMessageService, useValue: new MockDotMessageService({}) }
+            {
+                provide: DotMessageService,
+                useValue: new MockDotMessageService({
+                    'publishing-queue.detail.pushed-by': 'Pushed by',
+                    'publishing-queue.direction.SENT': 'Sent',
+                    'publishing-queue.direction.RECEIVED': 'Received',
+                    'publishing-queue.pushed-by.from': 'from {0}'
+                })
+            }
         ]
     });
 
@@ -306,6 +318,38 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.query('[data-key="scheduledFor"]')).toBeFalsy();
+        });
+    });
+
+    describe('Pushed by row (FR-044)', () => {
+        const pushedBy = () => spectator.query(byTestId('pq-detail-pushed-by'));
+
+        it('shows who pushed the bundle and that it was sent', () => {
+            detail.set(detailFixture({ pushedBy: 'Jane Pusher', direction: 'SENT' }));
+            detailStatus.set('loaded');
+            spectator.detectChanges();
+
+            expect(pushedBy()).toContainText('Jane Pusher');
+            expect(pushedBy()).toContainText('Sent');
+        });
+
+        it('shows the server a received bundle came from', () => {
+            detail.set(detailFixture({ direction: 'RECEIVED', originHost: 'sender.example.com' }));
+            detailStatus.set('loaded');
+            spectator.detectChanges();
+
+            expect(pushedBy()).toContainText('Received');
+            expect(pushedBy()).toContainText('from sender.example.com');
+        });
+
+        it('falls back to the creator, and shows no direction when it is unknown', () => {
+            detail.set(detailFixture({ createdBy: 'Joe Maker' }));
+            detailStatus.set('loaded');
+            spectator.detectChanges();
+
+            expect(pushedBy()).toContainText('Joe Maker');
+            expect(pushedBy()).not.toContainText('Sent');
+            expect(pushedBy()).not.toContainText('Received');
         });
     });
 

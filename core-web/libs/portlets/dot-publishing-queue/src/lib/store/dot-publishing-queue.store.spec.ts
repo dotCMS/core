@@ -36,6 +36,10 @@ const buildJob = (overrides: Partial<PublishingJobView> = {}): PublishingJobView
     createDate: '2026-06-08T10:00:00Z',
     statusUpdated: null,
     numTries: 0,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null,
     ...overrides
 });
 
@@ -84,7 +88,11 @@ const MOCK_DETAIL: PublishingJobDetailView = {
         statusUpdated: null
     },
     numTries: 1,
-    scheduledPublishDate: null
+    scheduledPublishDate: null,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null
 };
 
 describe('DotPublishingQueueStore', () => {
@@ -309,6 +317,22 @@ describe('DotPublishingQueueStore', () => {
             store.loadNewBundles();
 
             expect(store.newBundles().map((row) => row.assetCount)).toEqual([2, 0]);
+        });
+
+        it('carries who created each unsent bundle (FR-044)', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                of({
+                    ...UNSENT_BUNDLES_RESPONSE,
+                    items: [
+                        { id: 'draft-1', name: 'Mine', createdBy: 'Admin User' },
+                        { id: 'draft-2', name: 'Unknown creator' }
+                    ]
+                })
+            );
+
+            store.loadNewBundles();
+
+            expect(store.newBundles().map((row) => row.createdBy)).toEqual(['Admin User', null]);
         });
 
         it('marks the item count unknown when the server leaves it out', () => {

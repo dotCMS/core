@@ -162,7 +162,7 @@ public class PublishingRetryHelper {
 
         if (bundleStaticFile.exists()) {
             // Handle static publishing (AWS S3 or static file system)
-            return retryStaticBundle(trimmedBundleId, auditHistory, status, deliveryStrategy);
+            return retryStaticBundle(trimmedBundleId, auditHistory, status, deliveryStrategy, user);
         } else {
             // Handle push publishing
             return retryPushBundle(trimmedBundleId, forcePush, deliveryStrategy,
@@ -197,13 +197,25 @@ public class PublishingRetryHelper {
     }
 
     /**
-     * Retry a static publishing bundle (AWS S3 or static file system).
+     * Retries a static publishing bundle (AWS S3 or static file system) and records the retrying
+     * user as who pushed it, once its configuration has been read and before it is sent again.
+     *
+     * @param bundleId         the bundle
+     * @param auditHistory     its publishing history, whose tries are reset
+     * @param status           its current status
+     * @param deliveryStrategy how to deliver it
+     * @param user             the user retrying it
+     * @return what was retried
+     * @throws DotPublisherException  if it has no sending endpoints or cannot be published
+     * @throws DotDataException       if the bundle or its environments cannot be read
+     * @throws DotPublishingException if the static publisher fails
      */
     private RetryResultDTO retryStaticBundle(
             final String bundleId,
             final PublishAuditHistory auditHistory,
             final PublishAuditStatus status,
-            final DeliveryStrategy deliveryStrategy)
+            final DeliveryStrategy deliveryStrategy,
+            final User user)
             throws DotPublisherException, DotDataException, DotPublishingException {
 
         final PublisherConfig basicConfig = new PublisherConfig();
@@ -218,6 +230,8 @@ public class PublishingRetryHelper {
         final PublisherConfig configStatic = new PublisherConfig();
         configStatic.setId(bundleId);
         configStatic.setOperation(readConfig.getOperation());
+
+        recordPusher(bundleId, user);
 
         // Reset number of tries
         auditHistory.setNumTries(0);
@@ -269,7 +283,34 @@ public class PublishingRetryHelper {
     }
 
     /**
-     * Retry a push publishing bundle.
+     * Records the user retrying a bundle as who pushed it.
+     *
+     * @param bundleId the bundle
+     * @param user     the user retrying it
+     * @throws DotDataException if the bundle cannot be read or saved
+     */
+    private void recordPusher(final String bundleId, final User user) throws DotDataException {
+        final Bundle bundle = bundleAPI.getBundleById(bundleId);
+        if (bundle != null) {
+            bundle.setPushedBy(user.getUserId());
+            bundleAPI.updateBundle(bundle);
+        }
+    }
+
+    /**
+     * Retries a push publishing bundle and records the retrying user as who pushed it.
+     *
+     * @param bundleId         the bundle
+     * @param forcePush        whether to force the push (always forced for a successful bundle)
+     * @param deliveryStrategy how to deliver it
+     * @param auditHistory     its publishing history, whose tries are reset
+     * @param status           its current status
+     * @param user             the user retrying it
+     * @param request          the HTTP request, used to tell a sent bundle from a received one
+     * @param basicConfig      the bundle's base configuration
+     * @return what was retried
+     * @throws DotPublisherException if the bundle cannot be retried
+     * @throws DotDataException      if the bundle cannot be read or saved
      */
     private RetryResultDTO retryPushBundle(
             final String bundleId,
@@ -327,8 +368,9 @@ public class PublishingRetryHelper {
             effectiveForcePush = forcePush;
         }
 
-        // Update the bundle
+        // Update the bundle; whoever retries it is now who pushed it
         bundle.setForcePush(effectiveForcePush);
+        bundle.setPushedBy(user.getUserId());
         bundleAPI.updateBundle(bundle);
 
         // Reset number of tries

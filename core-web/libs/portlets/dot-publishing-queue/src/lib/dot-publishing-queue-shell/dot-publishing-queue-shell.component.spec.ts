@@ -157,7 +157,11 @@ describe('DotPublishingQueueShellComponent', () => {
                     environmentCount: 1,
                     createDate: '2026-01-01T00:00:00Z',
                     statusUpdated: null,
-                    numTries: 0
+                    numTries: 0,
+                    pushedBy: null,
+                    createdBy: null,
+                    direction: null,
+                    originHost: null
                 };
                 const service = spectator.inject(DotPublishingQueueService);
                 vi.mocked(service.listPublishingJobs).mockReturnValue(

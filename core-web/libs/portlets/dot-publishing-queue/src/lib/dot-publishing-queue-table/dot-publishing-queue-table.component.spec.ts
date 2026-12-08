@@ -44,6 +44,10 @@ const row = (
     createDate: '2026-06-08T10:00:00Z',
     statusUpdated: null,
     numTries: 1,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null,
     isNew: false
 });
 
@@ -60,6 +64,10 @@ const newRow = (bundleId: string): PublishingQueueRow => ({
     createDate: '',
     statusUpdated: null,
     numTries: 0,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null,
     isNew: true
 });
 
@@ -122,7 +130,11 @@ describe('DotPublishingQueueTableComponent', () => {
                     'publishing-queue.asset-list.items-count.plural': '{0} items',
                     'publishing-queue.column.items.view': 'View items',
                     'publishing-queue.row.set-up': 'Set up',
-                    'publishing-queue.status.NEW': 'New'
+                    'publishing-queue.status.NEW': 'New',
+                    'publishing-queue.column.pushed-by': 'Pushed by',
+                    'publishing-queue.direction.SENT': 'Sent',
+                    'publishing-queue.direction.RECEIVED': 'Received',
+                    'publishing-queue.pushed-by.from': 'from {0}'
                 })
             },
             mockProvider(DotGlobalMessageService, { error: vi.fn() }),
@@ -232,6 +244,71 @@ describe('DotPublishingQueueTableComponent', () => {
             expect(spectator.query(byTestId('pq-bundles-items'))?.textContent?.trim()).toBe(
                 '0 items'
             );
+        });
+    });
+
+    describe('Pushed by column (FR-044, FR-045)', () => {
+        const cell = () => spectator.query(byTestId('pq-bundles-pushed-by'));
+        const tag = () => spectator.query(byTestId('pq-bundles-direction'));
+
+        it('has a Pushed by header', () => {
+            expect(spectator.query(byTestId('pq-bundles-col-pushed-by'))).toContainText(
+                'Pushed by'
+            );
+        });
+
+        it('shows who pushed a sent bundle, tagged Sent', () => {
+            tableRows.set([
+                { ...row('b1'), pushedBy: 'Jane Pusher', createdBy: 'Joe Maker', direction: 'SENT' }
+            ]);
+            spectator.detectChanges();
+
+            expect(cell()).toContainText('Jane Pusher');
+            expect(cell()).not.toContainText('Joe Maker');
+            expect(tag()).toContainText('Sent');
+        });
+
+        it('shows the creator when who pushed was not recorded', () => {
+            tableRows.set([{ ...row('b1'), createdBy: 'Joe Maker', direction: 'SENT' }]);
+            spectator.detectChanges();
+
+            expect(cell()).toContainText('Joe Maker');
+            expect(tag()).toContainText('Sent');
+        });
+
+        it('shows a bundle received from another server, tagged Received, with its host', () => {
+            tableRows.set([
+                { ...row('b1'), direction: 'RECEIVED', originHost: 'sender.example.com' }
+            ]);
+            spectator.detectChanges();
+
+            expect(tag()).toContainText('Received');
+            expect(cell()).toContainText('from sender.example.com');
+        });
+
+        it('shows who uploaded a bundle by hand, tagged Received, with no host', () => {
+            tableRows.set([{ ...row('b1'), direction: 'RECEIVED', createdBy: 'Ann Uploader' }]);
+            spectator.detectChanges();
+
+            expect(cell()).toContainText('Ann Uploader');
+            expect(tag()).toContainText('Received');
+            expect(cell()).not.toContainText('from');
+        });
+
+        it('shows the creator of a New bundle, with no tag', () => {
+            tableRows.set([{ ...newRow('d1'), createdBy: 'Joe Maker' }]);
+            spectator.detectChanges();
+
+            expect(cell()).toContainText('Joe Maker');
+            expect(tag()).toBeFalsy();
+        });
+
+        it('shows no tag when the direction is unknown, and — when nobody is known', () => {
+            tableRows.set([row('b1')]);
+            spectator.detectChanges();
+
+            expect(tag()).toBeFalsy();
+            expect(cell()?.textContent?.trim()).toBe('—');
         });
     });
 

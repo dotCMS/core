@@ -281,7 +281,7 @@ public abstract class PublisherAPI {
 	/**
 	 * Returns a paginated page of the "scheduled" tier (see {@link #countScheduledBundleIds(String)}),
 	 * one row per bundle ordered by publish date ascending. Each row map contains the keys:
-	 * {@code bundle_id}, {@code bundle_name}, {@code filter_key}, {@code publish_date},
+	 * {@code bundle_id}, {@code bundle_name}, {@code filter_key}, {@code owner}, {@code pushed_by}, {@code publish_date},
 	 * {@code entered_date}, {@code asset_count} and {@code environment_count}.
 	 *
 	 * @param limit  max rows for the page

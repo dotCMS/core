@@ -721,6 +721,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 					"SELECT pq.bundle_id AS bundle_id, " +
 					"MAX(pb.name) AS bundle_name, " +
 					"MAX(pb.filter_key) AS filter_key, " +
+					"MAX(pb.owner) AS owner, " +
+					"MAX(pb.pushed_by) AS pushed_by, " +
 					// publishing_queue.publish_date is the authoritative scheduled time: it is what
 					// publishBundleAssets() sets and what PublisherQueueJob reads. publishing_bundle's
 					// publish_date can be stale/null, so the queue value must win.
@@ -1167,6 +1169,16 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}
 	}
 
+	/**
+	 * Queues a bundle's assets for publishing and creates a second bundle that expires them at the
+	 * expire date. Both are recorded as pushed by the given user.
+	 *
+	 * @param bundleId    the bundle
+	 * @param publishDate when to publish
+	 * @param expireDate  when to expire
+	 * @param user        the user pushing it
+	 * @throws DotPublisherException if the queue cannot be updated
+	 */
 	@WrapInTransaction
 	@Override
 	public void publishAndExpireBundleAssets(final String bundleId, final Date publishDate,
@@ -1192,6 +1204,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 			List<Environment> envsToSendTo = APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId);
 
 			Bundle deleteBundle = new Bundle(publishBundle.getName(), publishDate, expireDate, user.getUserId(), publishBundle.isForcePush(),publishBundle.getFilterKey());
+			// The expiry half is pushed by the same user as the publish half.
+			deleteBundle.setPushedBy(user.getUserId());
 	    	APILocator.getBundleAPI().saveBundle(deleteBundle, envsToSendTo);
 
 	        addContentsToUnpublish( ids, deleteBundle.getId(), expireDate, user );

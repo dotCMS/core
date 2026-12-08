@@ -174,4 +174,47 @@ public interface AbstractPublishingJobView {
     @Nullable
     Instant scheduledPublishDate();
 
+    /**
+     * Full name of the user who last pushed or retried the bundle. Null when it was not recorded
+     * (a bundle pushed before this was recorded, or a received one) or the user no longer exists.
+     *
+     * @return the pusher's name, or null
+     */
+    @Schema(description = "Full name of who last pushed or retried the bundle; null when not recorded "
+            + "or the user no longer exists", example = "Jane Doe")
+    @Nullable
+    String pushedBy();
+
+    /**
+     * Full name of who created the bundle; for a bundle uploaded by hand, of who uploaded it. Null
+     * for a bundle received from another server, or when the user no longer exists.
+     *
+     * @return the creator's name, or null
+     */
+    @Schema(description = "Full name of who created the bundle, or of who uploaded it by hand; null for a "
+            + "bundle received from another server or when the user no longer exists", example = "John Doe")
+    @Nullable
+    String createdBy();
+
+    /**
+     * Whether this server sent the bundle or received it. Null when its publishing history cannot
+     * be read, rather than a guess.
+     *
+     * @return the direction, or null
+     */
+    @Schema(description = "SENT when this server sent the bundle, RECEIVED when it was received from another "
+            + "server or uploaded by hand; null when the publishing history cannot be read")
+    @Nullable
+    PublishingDirection direction();
+
+    /**
+     * Host a received bundle came from. Null for sent bundles and for bundles uploaded by hand.
+     *
+     * @return the sender's host, or null
+     */
+    @Schema(description = "Host a received bundle came from; null for sent bundles and bundles uploaded by hand",
+            example = "staging.example.com")
+    @Nullable
+    String originHost();
+
 }

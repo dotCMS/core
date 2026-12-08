@@ -64,6 +64,11 @@
                                         '—'
                                 }}
                             }
+                            @case ('pushedBy') {
+                                <dot-publishing-pushed-by
+                                    [origin]="detail"
+                                    data-testid="pq-detail-pushed-by" />
+                            }
                             @case ('filter') {
                                 {{ detail.filterName || detail.filterKey || '—' }}
                             }

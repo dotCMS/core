@@ -35249,6 +35249,20 @@ components:
           type: string
           description: Human-readable bundle name
           example: bundle-testName
+        createdBy:
+          type: string
+          description: "Full name of who created the bundle, or of who uploaded it\
+            \ by hand; null for a bundle received from another server or when the\
+            \ user no longer exists"
+          example: John Doe
+        direction:
+          type: string
+          description: "SENT when this server sent the bundle, RECEIVED when it was\
+            \ received from another server or uploaded by hand; null when the publishing\
+            \ history cannot be read"
+          enum:
+          - SENT
+          - RECEIVED
         environments:
           type: array
           description: Environments with their endpoints and status details
@@ -35275,6 +35289,16 @@ components:
           format: int32
           description: Number of publish attempts
           example: 1
+        originHost:
+          type: string
+          description: Host a received bundle came from; null for sent bundles and
+            bundles uploaded by hand
+          example: staging.example.com
+        pushedBy:
+          type: string
+          description: Full name of who last pushed or retried the bundle; null when
+            not recorded or the user no longer exists
+          example: Jane Doe
         scheduledPublishDate:
           type: string
           format: date-time
@@ -35347,6 +35371,20 @@ components:
           format: date-time
           description: Bundle creation timestamp in ISO 8601 format
           example: 2026-01-15T10:29:55Z
+        createdBy:
+          type: string
+          description: "Full name of who created the bundle, or of who uploaded it\
+            \ by hand; null for a bundle received from another server or when the\
+            \ user no longer exists"
+          example: John Doe
+        direction:
+          type: string
+          description: "SENT when this server sent the bundle, RECEIVED when it was\
+            \ received from another server or uploaded by hand; null when the publishing\
+            \ history cannot be read"
+          enum:
+          - SENT
+          - RECEIVED
         environmentCount:
           type: integer
           format: int32
@@ -35365,6 +35403,16 @@ components:
           format: int32
           description: Number of publish attempts
           example: 1
+        originHost:
+          type: string
+          description: Host a received bundle came from; null for sent bundles and
+            bundles uploaded by hand
+          example: staging.example.com
+        pushedBy:
+          type: string
+          description: Full name of who last pushed or retried the bundle; null when
+            not recorded or the user no longer exists
+          example: Jane Doe
         scheduledPublishDate:
           type: string
           format: date-time

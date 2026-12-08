@@ -24,6 +24,13 @@ public class BundleFactoryImpl extends BundleFactory {
   
   
   
+	/**
+	 * Inserts a bundle, with who pushed it when that is already known, and links it to its
+	 * environments. A bundle without an id gets a new time-ordered one.
+	 *
+	 * @param bundle the bundle
+	 * @throws DotDataException if it cannot be saved
+	 */
 	@Override
 	public void saveBundle(Bundle bundle) throws DotDataException {
 		DotConnect dc = new DotConnect();
@@ -39,6 +46,7 @@ public class BundleFactoryImpl extends BundleFactory {
 		dc.addParam(bundle.getOwner());
 		dc.addParam(bundle.isForcePush());
 		dc.addParam(bundle.getFilterKey());
+		dc.addParam(bundle.getPushedBy());
 		dc.loadResult();
 	}
 
@@ -284,6 +292,13 @@ public class BundleFactoryImpl extends BundleFactory {
 
 	}
 
+	/**
+	 * Updates a bundle's name, dates, force-push flag and filter. Who pushed it is only replaced
+	 * when the bundle carries a pusher, so a caller that does not know it never erases it.
+	 *
+	 * @param bundle the bundle
+	 * @throws DotDataException if it cannot be saved
+	 */
 	@Override
 	public void updateBundle(Bundle bundle) throws DotDataException {
 		if(!UtilMethods.isSet(bundle) || !UtilMethods.isSet(bundle.getId())) {
@@ -297,6 +312,7 @@ public class BundleFactoryImpl extends BundleFactory {
 		dc.addParam(bundle.getExpireDate());
 		dc.addParam(bundle.isForcePush());
 		dc.addParam(bundle.getFilterKey());
+		dc.addParam(bundle.getPushedBy());
 		dc.addParam(bundle.getId());
 
 		dc.loadResult();

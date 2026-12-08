@@ -1,0 +1,14 @@
+@let origin = $origin();
+@if (origin.direction) {
+    <p-tag
+        [value]="'publishing-queue.direction.' + origin.direction | dm"
+        [severity]="origin.direction === 'RECEIVED' ? 'info' : 'secondary'"
+        data-testid="pq-bundles-direction" />
+}
+<span class="truncate">
+    @if (origin.direction === 'RECEIVED' && origin.originHost) {
+        {{ 'publishing-queue.pushed-by.from' | dm: [origin.originHost] }}
+    } @else {
+        {{ origin.pushedBy || origin.createdBy || '—' }}
+    }
+</span>

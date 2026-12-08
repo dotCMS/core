@@ -786,12 +786,413 @@
     {
       "name": "Push to self",
       "description": "US8: a bundle pushed to this server shows SENT and RECEIVED rows.",
-      "item": []
+      "item": [
+        {
+          "name": "Who is pushing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const me = pm.response.json();",
+                  "pm.collectionVariables.set('pePusherName', [me.givenName, me.surname].filter(Boolean).join(' '));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/users/current",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "current"
+              ]
+            }
+          }
+        },
+        {
+          "name": "A push filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const filters = pm.response.json().entity;",
+                  "const filter = filters.find(f => f.defaultFilter) || filters[0];",
+                  "pm.test('a filter exists', () => pm.expect(filter).to.be.an('object'));",
+                  "pm.collectionVariables.set('pePushFilterKey', filter.key);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/pushpublish/filters",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pushpublish",
+                "filters"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create a folder to push",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('pePushFolderPath', '/pe-push-self-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('pePushFolderInode', pm.response.json().entity[0].inode);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/folder/createfolders/default",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "folder",
+                "createfolders",
+                "default"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "[\"{{pePushFolderPath}}\"]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Put the folder in a new bundle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('pePushBundleName', 'pe-push-self-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const entity = pm.response.json().entity;",
+                  "pm.test('one asset added', () => pm.expect(entity.total).to.eql(1));",
+                  "pm.collectionVariables.set('pePushBundleId', entity.bundleId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/bundles/assets",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bundles",
+                "assets"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bundleName\": \"{{pePushBundleName}}\",\n  \"assetIds\": [\"{{pePushFolderInode}}\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Push the bundle to this server",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('pePushDate', new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('pePushTries', 0);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/publishing/push/{{pePushBundleId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publishing",
+                "push",
+                "{{pePushBundleId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation\": \"publish\",\n  \"publishDate\": \"{{pePushDate}}\",\n  \"environments\": [\"{{peSelfEnvId}}\"],\n  \"filterKey\": \"{{pePushFilterKey}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Wait for the push to finish",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Space the polls out; newman waits for the timer before sending.",
+                  "if (Number(pm.collectionVariables.get('pePushTries') || 0) > 0) {",
+                  "    setTimeout(() => {}, 2000);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const job = pm.response.json().entity.find(j => j.bundleId === pm.collectionVariables.get('pePushBundleId'));",
+                  "const tries = Number(pm.collectionVariables.get('pePushTries') || 0) + 1;",
+                  "pm.collectionVariables.set('pePushTries', tries);",
+                  "const done = job && ['SUCCESS','SUCCESS_WITH_WARNINGS','FAILED_TO_PUBLISH','FAILED_TO_SEND_TO_ALL_GROUPS','FAILED_TO_SEND_TO_SOME_GROUPS','FAILED_TO_BUNDLE','FAILED_TO_SENT','FAILED_INTEGRITY_CHECK','INVALID_TOKEN','LICENSE_REQUIRED'].includes(job.status);",
+                  "if (!done && tries < 30) {",
+                  "    postman.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "    pm.test('the push finished within 30 tries', () => pm.expect(done).to.be.true);",
+                  "    pm.test('the push succeeded', () => pm.expect(job.status).to.eql('SUCCESS'));",
+                  "    pm.test('the sender row says it was sent', () => pm.expect(job.direction).to.eql('SENT'));",
+                  "    pm.test('the sender row names who pushed it', () => pm.expect(job.pushedBy).to.eql(pm.collectionVariables.get('pePusherName')));",
+                  "    pm.test('the sender row names who created it', () => pm.expect(job.createdBy).to.eql(pm.collectionVariables.get('pePusherName')));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/publishing?filter={{pePushBundleId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publishing"
+              ],
+              "query": [
+                {
+                  "key": "filter",
+                  "value": "{{pePushBundleId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "The details name the pusher and say it was sent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const detail = pm.response.json().entity;",
+                  "pm.test('SENT', () => pm.expect(detail.direction).to.eql('SENT'));",
+                  "pm.test('pushed by the admin', () => pm.expect(detail.pushedBy).to.eql(pm.collectionVariables.get('pePusherName')));",
+                  "pm.test('no origin host on a sent bundle', () => pm.expect(detail.originHost).to.be.oneOf([null, undefined]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/publishing/{{pePushBundleId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publishing",
+                "{{pePushBundleId}}"
+              ]
+            }
+          }
+        }
+      ]
     },
     {
       "name": "Cleanup",
       "description": "Deletes everything the collection created.",
       "item": [
+        {
+          "name": "Delete the pushed bundle",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/publishing/{{pePushBundleId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publishing",
+                "{{pePushBundleId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete the pushed folder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/folder/default",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "folder",
+                "default"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "[\"{{pePushFolderPath}}\"]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
         {
           "name": "Delete the self environment and its endpoints",
           "event": [

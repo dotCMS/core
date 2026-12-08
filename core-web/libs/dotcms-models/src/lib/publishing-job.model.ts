@@ -11,6 +11,12 @@ export interface AssetPreviewView {
 }
 
 /**
+ * Whether this server sent a bundle or received it from another server (or a manual upload).
+ * Mirrors `com.dotcms.rest.api.v1.publishing.PublishingDirection`.
+ */
+export type PublishingDirection = 'SENT' | 'RECEIVED';
+
+/**
  * Publishing job combining audit status and bundle metadata.
  * Mirrors `com.dotcms.rest.api.v1.publishing.AbstractPublishingJobView`.
  *
@@ -34,6 +40,14 @@ export interface PublishingJobView {
     createDate: string;
     statusUpdated: string | null;
     numTries: number;
+    /** Full name of who last pushed or retried the bundle; `null` when not recorded or unknown. */
+    pushedBy: string | null;
+    /** Full name of who created the bundle, or uploaded it by hand; `null` when unknown. */
+    createdBy: string | null;
+    /** Whether this server sent or received the bundle; `null` when its history cannot be read. */
+    direction: PublishingDirection | null;
+    /** Host a received bundle came from; `null` for sent and uploaded bundles. */
+    originHost: string | null;
 }
 
 /** Raw legacy `getunsendbundles` response payload. */
@@ -42,7 +56,7 @@ export interface UnsentBundlesResponse {
     label: string;
     /** `assetCount` is the number of assets queued in the bundle. It is missing
      * when the server couldn't count them (and on servers older than #38037). */
-    items: { id: string; name: string; assetCount?: number }[];
+    items: { id: string; name: string; assetCount?: number; createdBy?: string | null }[];
     numRows: number;
 }
 

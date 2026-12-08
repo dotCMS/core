@@ -32,6 +32,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -154,9 +155,22 @@ public class PublishingJobsHelper {
      * @return A fully populated PublishingJobView
      */
     public PublishingJobView toPublishingJobView(final PublishAuditStatus auditStatus) {
+        return toPublishingJobView(auditStatus, new UserNames());
+    }
+
+    /**
+     * Transforms a PublishAuditStatus into a PublishingJobView, looking user names up through the
+     * given memo so a page of rows resolves each user once.
+     *
+     * @param auditStatus The raw audit status to transform
+     * @param names       the user names already looked up for this request
+     * @return A fully populated PublishingJobView, with who pushed and created it and where it came from
+     */
+    public PublishingJobView toPublishingJobView(final PublishAuditStatus auditStatus, final UserNames names) {
         final String bundleId = auditStatus.getBundleId();
         final Bundle bundle = getBundleSafely(bundleId);
         final PublishAuditHistory history = auditStatus.getStatusPojo();
+        final Origin origin = origin(history, bundle, names);
 
         return PublishingJobView.builder()
                 .bundleId(bundleId)
@@ -170,6 +184,10 @@ public class PublishingJobsHelper {
                 .createDate(toInstant(auditStatus.getCreateDate()))
                 .statusUpdated(toInstant(auditStatus.getStatusUpdated()))
                 .numTries(history != null ? history.getNumTries() : 0)
+                .pushedBy(origin.pushedBy)
+                .createdBy(origin.createdBy)
+                .direction(origin.direction)
+                .originHost(origin.originHost)
                 .build();
     }
 
@@ -184,6 +202,18 @@ public class PublishingJobsHelper {
      * @return a PublishingJobView in SCHEDULED status
      */
     public PublishingJobView toScheduledJobView(final Map<String, Object> row) {
+        return toScheduledJobView(row, new UserNames());
+    }
+
+    /**
+     * Transforms a scheduled bundle row into a PublishingJobView, looking user names up through
+     * the given memo. A scheduled bundle is always one this server is sending.
+     *
+     * @param row   a scheduled bundle row map (see the DAO method for its keys)
+     * @param names the user names already looked up for this request
+     * @return a PublishingJobView in SCHEDULED or BUNDLE_REQUESTED status
+     */
+    public PublishingJobView toScheduledJobView(final Map<String, Object> row, final UserNames names) {
         final String filterKey = Objects.toString(row.get("filter_key"), null);
         final Instant publishDate = toInstant(DateUtil.asDate(row.get("publish_date")));
         final Instant enteredDate = toInstant(DateUtil.asDate(row.get("entered_date")));
@@ -206,6 +236,9 @@ public class PublishingJobsHelper {
                 .statusUpdated(null)
                 .numTries(0)
                 .scheduledPublishDate(due ? null : publishDate)
+                .pushedBy(names.nameOf(Objects.toString(row.get("pushed_by"), null)))
+                .createdBy(names.nameOf(Objects.toString(row.get("owner"), null)))
+                .direction(PublishingDirection.SENT)
                 .build();
     }
 
@@ -288,6 +321,105 @@ public class PublishingJobsHelper {
      */
     public boolean isInProgressStatus(final Status status) {
         return status != null && IN_PROGRESS_STATUSES.contains(status);
+    }
+
+    /**
+     * Who pushed and created a bundle, and whether this server sent or received it (FR-042 to
+     * FR-044). A receiver records a bundle's history as one group holding one endpoint, both keyed
+     * by where it came from: the sender's host, or the uploader's user id for a bundle uploaded by
+     * hand. Any other shape is a bundle this server sends, including one still being prepared,
+     * whose history has no endpoints yet. A recorded pusher settles it first: only this server's
+     * push and retry paths record one, and a receiver never does, so a bundle a server pushed to
+     * itself is still SENT although the receiving side wrote its history last. An unreadable
+     * history gives no direction rather than a guess.
+     *
+     * @param history the bundle's publishing history, or {@code null} when it cannot be read
+     * @param bundle  the bundle row, or {@code null} for a received bundle
+     * @param names   the user names already looked up for this request
+     * @return the origin
+     */
+    private Origin origin(final PublishAuditHistory history, final Bundle bundle, final UserNames names) {
+        if (bundle != null && UtilMethods.isSet(bundle.getPushedBy())) {
+            return new Origin(names.nameOf(bundle.getPushedBy()), names.nameOf(bundle.getOwner()),
+                    PublishingDirection.SENT, null);
+        }
+        final String receivedFrom = receivedFrom(history);
+        if (receivedFrom != null) {
+            final String uploader = names.nameOf(receivedFrom);
+            return new Origin(null, uploader, PublishingDirection.RECEIVED, uploader == null ? receivedFrom : null);
+        }
+        return new Origin(
+                bundle != null ? names.nameOf(bundle.getPushedBy()) : null,
+                bundle != null ? names.nameOf(bundle.getOwner()) : null,
+                history != null ? PublishingDirection.SENT : null,
+                null);
+    }
+
+    /**
+     * Where a received bundle came from, read from the shape of its history.
+     *
+     * @param history the publishing history, or {@code null}
+     * @return the sender's host or the uploader's id, or {@code null} when the bundle was not received
+     */
+    private static String receivedFrom(final PublishAuditHistory history) {
+        final Map<String, Map<String, EndpointDetail>> groups = history != null ? history.getEndpointsMap() : null;
+        if (groups == null || groups.size() != 1) {
+            return null;
+        }
+        final Map.Entry<String, Map<String, EndpointDetail>> group = groups.entrySet().iterator().next();
+        final Map<String, EndpointDetail> endpoints = group.getValue();
+        if (endpoints == null || endpoints.size() != 1) {
+            return null;
+        }
+        final String key = group.getKey();
+        return UtilMethods.isSet(key) && key.equals(endpoints.keySet().iterator().next()) ? key : null;
+    }
+
+    /** Who pushed and created a bundle and where it came from; any of them may be unknown. */
+    private static final class Origin {
+        private final String pushedBy;
+        private final String createdBy;
+        private final PublishingDirection direction;
+        private final String originHost;
+
+        private Origin(final String pushedBy, final String createdBy, final PublishingDirection direction,
+                       final String originHost) {
+            this.pushedBy = pushedBy;
+            this.createdBy = createdBy;
+            this.direction = direction;
+            this.originHost = originHost;
+        }
+    }
+
+    /**
+     * Full names of users, looked up once per request. A page of the queue names the same few
+     * users many times, and a value that is not a user id (a sender's host) is looked up once too.
+     */
+    public static final class UserNames {
+
+        private final Map<String, Optional<String>> names = new HashMap<>();
+
+        /**
+         * The full name of a user.
+         *
+         * @param userId the user id, or {@code null}
+         * @return the name, or {@code null} when the id is blank or no such user exists
+         */
+        public String nameOf(final String userId) {
+            if (!UtilMethods.isSet(userId)) {
+                return null;
+            }
+            return names.computeIfAbsent(userId, id -> {
+                try {
+                    final User user = APILocator.getUserAPI().loadUserById(id);
+                    return Optional.ofNullable(user).map(User::getFullName).filter(UtilMethods::isSet);
+                } catch (final Exception e) {
+                    Logger.debug(PublishingJobsHelper.class, () -> "No user with id " + id + ": "
+                            + e.getClass().getSimpleName());
+                    return Optional.empty();
+                }
+            }).orElse(null);
+        }
     }
 
     /**
@@ -413,6 +545,7 @@ public class PublishingJobsHelper {
         final String bundleId = auditStatus.getBundleId();
         final Bundle bundle = getBundleSafely(bundleId);
         final PublishAuditHistory history = auditStatus.getStatusPojo();
+        final Origin origin = origin(history, bundle, new UserNames());
 
         return PublishingJobDetailView.builder()
                 .bundleId(bundleId)
@@ -424,6 +557,10 @@ public class PublishingJobsHelper {
                 .environments(buildEnvironmentDetails(history))
                 .timestamps(buildTimestamps(auditStatus, history))
                 .numTries(history != null ? history.getNumTries() : 0)
+                .pushedBy(origin.pushedBy)
+                .createdBy(origin.createdBy)
+                .direction(origin.direction)
+                .originHost(origin.originHost)
                 .build();
     }
 
@@ -462,6 +599,7 @@ public class PublishingJobsHelper {
                 .map(Date::toInstant)
                 .orElse(publishDate);
         final boolean due = isDue(publishDate);
+        final UserNames names = new UserNames();
 
         return PublishingJobDetailView.builder()
                 .bundleId(bundleId)
@@ -476,6 +614,9 @@ public class PublishingJobsHelper {
                         .build())
                 .numTries(0)
                 .scheduledPublishDate(due ? null : publishDate)
+                .pushedBy(names.nameOf(bundle.getPushedBy()))
+                .createdBy(names.nameOf(bundle.getOwner()))
+                .direction(PublishingDirection.SENT)
                 .build();
     }
 

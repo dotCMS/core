@@ -30,6 +30,7 @@ import com.dotcms.publishing.manifest.ManifestUtil;
 import com.dotcms.publishing.output.TarGzipBundleOutput;
 import org.apache.commons.io.IOUtils;
 import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.api.v1.publishing.PublishingJobsHelper;
 import com.dotcms.rest.api.v1.system.permission.AssetPermissionHelper;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
@@ -191,9 +192,10 @@ public class BundleResource {
      * filtered by name. A regular user may only list their own; a CMS Administrator may list
      * anyone's.
      *
-     * <p>Each item carries {@code id}, {@code name} and {@code assetCount} — the number of
-     * assets queued in the bundle. {@code assetCount} is left out when the count can't be read,
-     * so the list itself still loads.</p>
+     * <p>Each item carries {@code id}, {@code name}, {@code assetCount} — the number of
+     * assets queued in the bundle — and {@code createdBy}, the full name of its owner.
+     * {@code assetCount} is left out when the count can't be read, so the list itself still
+     * loads; {@code createdBy} is left out when the owner no longer exists.</p>
      *
      * @param request  the HTTP request; reads the {@code name}, {@code start} and {@code count}
      *                 query parameters
@@ -277,6 +279,8 @@ public class BundleResource {
                         + e.getMessage(), e))
                 .getOrNull();
 
+        // An admin's list names many owners; each is looked up once.
+        final PublishingJobsHelper.UserNames creators = new PublishingJobsHelper.UserNames();
         for ( Bundle b : bundles ) {
 
             JSONObject jsonBundle = new JSONObject();
@@ -284,6 +288,10 @@ public class BundleResource {
             jsonBundle.put( "name", StringEscapeUtils.unescapeJava(b.getName()));
             if ( assetCounts != null ) {
                 jsonBundle.put( "assetCount", assetCounts.getOrDefault( b.getId(), 0 ) );
+            }
+            final String createdBy = creators.nameOf( b.getOwner() );
+            if ( createdBy != null ) {
+                jsonBundle.put( "createdBy", createdBy );
             }
             //Added to the response list
             jsonBundles.add( jsonBundle );

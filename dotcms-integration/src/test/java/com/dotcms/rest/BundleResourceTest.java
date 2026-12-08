@@ -495,6 +495,33 @@ public class BundleResourceTest {
         assertEquals(Integer.valueOf(0), countsById.get(emptyBundleId));
     }
 
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: a backend user with an unsent bundle
+     * When:  they list their unsent bundles
+     * Should: give each bundle's creator by full name as {@code createdBy}, for the New rows of the
+     *         Publishing Queue (#38074).
+     */
+    @Test
+    public void test_getUnsendBundles_includesCreatorName() throws Exception {
+        final User user = newBackendUser();
+        final String bundleId = insertPublishingBundle(user.getUserId(), null);
+
+        final Response resp = bundleResource.getUnsendBundles(
+                mockRequestFor(user), response, "userid/" + user.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final JSONArray items = new JSONObject(resp.getEntity().toString()).getJSONArray("items");
+        String createdBy = null;
+        for (int i = 0; i < items.length(); i++) {
+            final JSONObject item = items.getJSONObject(i);
+            if (bundleId.equals(item.getString("id"))) {
+                createdBy = item.getString("createdBy");
+            }
+        }
+        assertEquals(user.getFullName(), createdBy);
+    }
+
     @Test
     public void test_deletePushHistory_userWithoutPublishPermission_isForbidden() throws Exception {
         final User user = newBackendUser();

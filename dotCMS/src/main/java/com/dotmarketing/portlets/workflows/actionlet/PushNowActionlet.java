@@ -99,6 +99,14 @@ public class PushNowActionlet extends WorkFlowActionlet {
         return ACTIONLET_DESCRIPTION;
     }
 
+    /**
+     * Pushes the workflow's content right away to the configured environments, recording the
+     * workflow user as who pushed the bundle.
+     *
+     * @param processor the workflow processor, with the content and the user
+     * @param params    the action's settings
+     * @throws WorkflowActionFailureException if the content cannot be pushed
+     */
     @Override
     public void executeAction(final WorkflowProcessor processor, final Map<String, WorkflowActionClassParameter> params)
             throws WorkflowActionFailureException {
@@ -162,6 +170,7 @@ public class PushNowActionlet extends WorkFlowActionlet {
             
             if(pushRemove) {
                 final Bundle bundle = new Bundle(null, null, nowDate, user.getUserId());
+                bundle.setPushedBy(user.getUserId());
                 this.bundleAPI.saveBundle(bundle, finalEnvs);
                 this.publisherAPI.addContentsToUnpublish(identifiers, bundle.getId(), nowDate, user);
                 return;
@@ -176,6 +185,7 @@ public class PushNowActionlet extends WorkFlowActionlet {
             final FilterDescriptor filterDescriptor = APILocator.getPublisherAPI().getFilterDescriptorByKey(filterKey);
             final boolean forcePush = (boolean) filterDescriptor.getFilters().getOrDefault(FilterDescriptor.FORCE_PUSH_KEY,false);
             final Bundle bundle = new Bundle(null, nowDate, null, user.getUserId(), forcePush,filterDescriptor.getKey());
+            bundle.setPushedBy(user.getUserId());
             this.bundleAPI.saveBundle(bundle, finalEnvs);
             this.publisherAPI.addContentsToPublish(identifiers, bundle.getId(), nowDate, user);
         } catch (final DotPublisherException e) {

@@ -301,7 +301,7 @@ export const DotPublishingQueueStore = signalStore(
                     patchState(store, {
                         newBundles: newestFirst(
                             (response.items ?? []).map((item) =>
-                                toNewRow(item.id, item.name, item.assetCount)
+                                toNewRow(item.id, item.name, item.assetCount, item.createdBy)
                             )
                         )
                     });
@@ -746,8 +746,14 @@ export const DotPublishingQueueStore = signalStore(
  * @param bundleId   the bundle id
  * @param bundleName the bundle name
  * @param assetCount the number of queued assets, if the server sent it
+ * @param createdBy  the full name of who created it, if the server knows
  */
-function toNewRow(bundleId: string, bundleName: string, assetCount?: number): PublishingQueueRow {
+function toNewRow(
+    bundleId: string,
+    bundleName: string,
+    assetCount?: number,
+    createdBy?: string | null
+): PublishingQueueRow {
     return {
         bundleId,
         bundleName,
@@ -760,6 +766,11 @@ function toNewRow(bundleId: string, bundleName: string, assetCount?: number): Pu
         createDate: ulidTimestamp(bundleId) ?? '',
         statusUpdated: null,
         numTries: 0,
+        pushedBy: null,
+        createdBy: createdBy ?? null,
+        // An unsent bundle has been neither sent nor received.
+        direction: null,
+        originHost: null,
         isNew: true
     };
 }
