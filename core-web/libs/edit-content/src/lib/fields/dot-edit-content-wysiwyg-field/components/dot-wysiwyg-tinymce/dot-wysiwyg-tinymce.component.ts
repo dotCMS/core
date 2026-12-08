@@ -43,7 +43,7 @@ import { DotWysiwygPluginService } from '../../dot-wysiwyg-plugin/dot-wysiwyg-pl
 /** The part of TinyMCE's editor this component uses. */
 export type DotTinymceEditor = Pick<Editor, 'on' | 'getDoc' | 'execCommand' | 'remove'>;
 
-// The preview constants and the stylesheet metrics copy TinyMCE 6.8.3's default config and
+// The preview constants and the stylesheet metrics copy TinyMCE 6.8.4's default config and
 // oxide skin: re-check them when TinyMCE is upgraded.
 
 /** Toolbar-button skeleton widths (px) per group, shaped like the default `toolbar1`. */
