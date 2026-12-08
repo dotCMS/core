@@ -389,9 +389,10 @@ describe('run recovery', () => {
 
         it('should read no record during Login As', () => {
             remember('job-1', 'upload');
+            setDotStorageContext({ userId: 'u1', loginAs: true });
             build();
 
-            store.recoverRuns([], true);
+            store.recoverRuns([]);
 
             expect(readJobStatus).not.toHaveBeenCalled();
         });
@@ -456,7 +457,7 @@ describe('run recovery', () => {
             remember('job-r', 'upload');
             setDotStorageContext({ userId: 'u1', loginAs: true });
             build();
-            store.recoverRuns([], true);
+            store.recoverRuns([]);
             store.trackUploadJob('job-u', ['//demo/a/'], undefined, 'FILEASSET');
 
             reconnect();

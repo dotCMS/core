@@ -14,6 +14,7 @@ import {
     DotFolderBulkDuplicateJobParameters,
     DotJobQueueService,
     DotMessageService,
+    isDotStorageLoginAs,
     settlesBulkUpload,
     settlesFolderDelete,
     settlesFolderDuplicate,
@@ -107,9 +108,6 @@ export function withRunRecovery() {
             const jobQueueService = inject(DotJobQueueService);
             const dotMessageService = inject(DotMessageService);
             const destroyRef = inject(DestroyRef);
-
-            /** Whether Login As was active when the page loaded; records are skipped then. */
-            let loginAs = true;
 
             const isTracked = (type: DotDriveRunType, jobId: string): boolean => {
                 const tracking = {
@@ -256,8 +254,13 @@ export function withRunRecovery() {
                     .subscribe();
             };
 
+            /**
+             * The runs this author remembered. None during Login As: the shared storage then hands
+             * back the administrator's own records. Asked of the storage itself, so records are
+             * read exactly when they would be saved.
+             */
             const recordedRuns = (): { jobId: string; type: DotDriveRunType }[] =>
-                loginAs
+                isDotStorageLoginAs()
                     ? []
                     : Object.entries(readDriveRuns()).map(([jobId, { type }]) => ({ jobId, type }));
 
@@ -297,13 +300,11 @@ export function withRunRecovery() {
                  * remembered run they did not return. A run they did return is already restored
                  * as running and needs no request.
                  *
+                 * Nothing is read during Login As (see `recordedRuns`).
+                 *
                  * @param activeJobIds every job id the active reads returned, any author
-                 * @param isLoginAs whether Login As is active; records are then neither read nor
-                 * written, because the shared storage would hand back the admin's own
                  */
-                recoverRuns(activeJobIds: readonly string[], isLoginAs = false): void {
-                    loginAs = isLoginAs;
-
+                recoverRuns(activeJobIds: readonly string[]): void {
                     const active = new Set(activeJobIds);
 
                     readStatuses(recordedRuns().filter(({ jobId }) => !active.has(jobId)));

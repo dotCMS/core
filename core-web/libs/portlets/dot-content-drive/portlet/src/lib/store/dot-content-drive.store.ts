@@ -1063,10 +1063,7 @@ export const DotContentDriveStore = signalStore(
                         store.restoreImportRuns(imports.filter(isAuthors));
 
                         store.recoverRuns(
-                            [...deletes, ...duplicates, ...uploads, ...imports].map(
-                                (run) => run.id
-                            ),
-                            user?.loginAs === true
+                            [...deletes, ...duplicates, ...uploads, ...imports].map((run) => run.id)
                         );
                     });
 

@@ -1864,6 +1864,24 @@ describe('DotContentDriveStore - runs in progress on load', () => {
         expect(readJobStatus).toHaveBeenCalledWith('import-finished');
     });
 
+    it('should recover the outcomes of an author allowed to use Login As who is not using it', () => {
+        // `loginAs` on the current user says the author may log in as others (an administrator,
+        // say), not that they are doing it now.
+        currentUser$ = of({ userId: 'me', admin: true, loginAs: true } as DotCurrentUser);
+        dotStorage.set(DOT_STORAGE.contentDrive.runs, { 'import-finished': { type: 'import' } });
+        build();
+
+        expect(readJobStatus).toHaveBeenCalledWith('import-finished');
+    });
+
+    it('should read no recorded run while Login As is active', () => {
+        dotStorage.set(DOT_STORAGE.contentDrive.runs, { 'import-finished': { type: 'import' } });
+        setDotStorageContext({ userId: 'me', loginAs: true });
+        build();
+
+        expect(readJobStatus).not.toHaveBeenCalled();
+    });
+
     it("should restore the author's own CSV imports, and no one else's (#37896)", () => {
         // Same rule as uploads: only the submitter is sent the completion that ends a run.
         activeImports$ = of([
