@@ -56,6 +56,21 @@ public class ReindexEntryStateTest {
         assertEquals(5, entry(705).errorCount());
     }
 
+    /**
+     * The drift report reads priorities straight from the journal, without building an entry. For
+     * every base priority and around the parking threshold it must get the same answer as
+     * {@link ReindexEntry#isParked()} (#38752).
+     */
+    @Test
+    public void isParkedPriority_agreesWithIsParked() {
+        for (final int priority : new int[]{0, 100, 200, 300, 301, 399, 400, 401, 505, 705}) {
+            assertEquals("priority " + priority, entry(priority).isParked(),
+                    ReindexEntry.isParkedPriority(priority));
+        }
+        assertFalse(ReindexEntry.isParkedPriority(399));
+        assertTrue(ReindexEntry.isParkedPriority(ReindexQueueFactory.Priority.ERROR.dbValue()));
+    }
+
     private static ReindexEntry entry(final int priority) {
         return ReindexEntry.builder().id(1L).identToIndex("id-1").priority(priority).build();
     }

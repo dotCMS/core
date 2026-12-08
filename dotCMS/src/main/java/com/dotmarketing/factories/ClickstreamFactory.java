@@ -232,7 +232,7 @@ public class ClickstreamFactory {
 			dh.setParam(Integer.parseInt(clickstreamId));
 			clickStream = (Clickstream) dh.load();
 		} catch (NumberFormatException e) {
-			Logger.error(ClickstreamFactory.class, e.getMessage(), e);
+			Logger.warnAndDebug(ClickstreamFactory.class, "Invalid clickstream id '" + clickstreamId + "'", e);
 		} catch (DotHibernateException e) {
 			Logger.error(ClickstreamFactory.class, "getClickstream failed:" + e, e);
 		}

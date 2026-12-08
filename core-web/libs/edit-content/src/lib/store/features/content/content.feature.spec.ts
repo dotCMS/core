@@ -28,6 +28,8 @@ import {
     ComponentStatus,
     DotCMSContentlet,
     DotCMSContentletWorkflowActions,
+    DotCMSContentType,
+    DotCMSContentTypeLayoutRow,
     DotCMSWorkflowAction,
     DotCMSWorkflowStatus,
     FeaturedFlags
@@ -39,11 +41,12 @@ import {
 
 import { withContent } from './content.feature';
 
+import { RememberedTab } from '../../../models/dot-edit-content.model';
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { MOCK_WORKFLOW_DATA, MOCK_WORKFLOW_STATUS } from '../../../utils/edit-content.mock';
-import { CONTENT_TYPE_MOCK } from '../../../utils/mocks';
+import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import {
     parseCurrentActions,
     parseWorkflows,
@@ -265,29 +268,6 @@ describe('ContentFeature', () => {
             tick();
 
             expect(store.hasError()).toBe(true);
-        }));
-
-        it('should return correct formData', fakeAsync(() => {
-            const mockContentlet = {
-                inode: '123',
-                contentType: 'testContentType'
-            } as DotCMSContentlet;
-
-            dotEditContentService.getContentById.mockReturnValue(of(mockContentlet));
-            contentTypeService.getContentTypeWithRender.mockReturnValue(of(CONTENT_TYPE_MOCK));
-            workflowActionService.getByInode.mockReturnValue(of([]));
-            workflowActionService.getWorkFlowActions.mockReturnValue(
-                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
-            );
-            workflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
-
-            store.initializeExistingContent('123');
-            tick();
-
-            expect(store.formData()).toEqual({
-                contentlet: mockContentlet,
-                contentType: CONTENT_TYPE_MOCK
-            });
         }));
 
         it('should return isEnabledNewContentEditor based on content type metadata', fakeAsync(() => {
@@ -708,6 +688,173 @@ describe('ContentFeature', () => {
                 expect(store.currentSchemeId()).toBe(SYSTEM_ACTIONS.scheme.id);
             }));
         });
+    });
+
+    // #38858 defect 6: the tab is remembered for the contentlet just closed only. Any other
+    // contentlet, new content, or a remembered tab the content type no longer has opens tab 0.
+    describe('the remembered tab', () => {
+        const tabDivider = (name: string): DotCMSContentTypeLayoutRow => ({
+            ...TAB_DIVIDER_MOCK,
+            divider: { ...TAB_DIVIDER_MOCK.divider, id: `tab-${name}`, name }
+        });
+        // Tabs: Content (0), SEO (1), Advanced (2), Extra (3).
+        const FOUR_TABS_TYPE: DotCMSContentType = {
+            ...CONTENT_TYPE_MOCK,
+            layout: [
+                TAB_SINGLE_ROW_MOCK,
+                tabDivider('SEO'),
+                tabDivider('Advanced'),
+                tabDivider('Extra')
+            ]
+        };
+        // The same type after an admin removed the "Extra" tab.
+        const THREE_TABS_TYPE: DotCMSContentType = {
+            ...FOUR_TABS_TYPE,
+            layout: FOUR_TABS_TYPE.layout.slice(0, 3)
+        };
+
+        const loadItem = (identifier: string, contentType = FOUR_TABS_TYPE) => {
+            dotEditContentService.getContentById.mockReturnValue(
+                of({
+                    inode: `inode-${identifier}`,
+                    identifier,
+                    title: identifier
+                } as DotCMSContentlet)
+            );
+            contentTypeService.getContentTypeWithRender.mockReturnValue(of(contentType));
+            store.initializeExistingContent({ inode: `inode-${identifier}` });
+            tick();
+        };
+
+        /** What sessionStorage holds when the editor reopens: a fresh store, `lastTab` saved. */
+        const reopenWith = (lastTab: RememberedTab | null) =>
+            patchState(store, {
+                contentlet: null,
+                activeTab: 0,
+                uiState: { ...store.uiState(), lastTab }
+            });
+
+        beforeEach(() => {
+            workflowActionService.getByInode.mockReturnValue(of([]));
+            workflowActionService.getWorkFlowActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            workflowActionService.getDefaultActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+            workflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+        });
+
+        it('(a) reopens the contentlet just closed on the tab it was closed on', fakeAsync(() => {
+            reopenWith({ identifier: 'first-blog', title: 'Extra', index: 3 });
+
+            loadItem('first-blog');
+
+            expect(store.activeTab()).toBe(3);
+            expect(store.uiState().lastTab).toEqual({
+                identifier: 'first-blog',
+                title: 'Extra',
+                index: 3
+            });
+        }));
+
+        it('(a) follows the remembered tab by title when the tabs were reordered', fakeAsync(() => {
+            reopenWith({ identifier: 'first-blog', title: 'Advanced', index: 1 });
+
+            loadItem('first-blog');
+
+            expect(store.activeTab()).toBe(2);
+            expect(store.uiState().lastTab).toEqual({
+                identifier: 'first-blog',
+                title: 'Advanced',
+                index: 2
+            });
+        }));
+
+        it('(b) opens any other contentlet on the first tab', fakeAsync(() => {
+            reopenWith({ identifier: 'first-blog', title: 'Extra', index: 3 });
+
+            loadItem('second-blog');
+
+            expect(store.activeTab()).toBe(0);
+            expect(store.uiState().lastTab).toEqual({
+                identifier: 'second-blog',
+                title: 'Content',
+                index: 0
+            });
+        }));
+
+        it('(c) A on tab 3, then B opened and closed, then A: opens A on the first tab', fakeAsync(() => {
+            reopenWith({ identifier: 'item-a', title: 'Extra', index: 3 });
+            loadItem('item-a');
+            expect(store.activeTab()).toBe(3);
+
+            reopenWith(store.uiState().lastTab);
+            loadItem('item-b');
+            expect(store.activeTab()).toBe(0);
+
+            reopenWith(store.uiState().lastTab);
+            loadItem('item-a');
+
+            expect(store.activeTab()).toBe(0);
+        }));
+
+        it('(d) opens the first tab and forgets a remembered tab the content type no longer has', fakeAsync(() => {
+            reopenWith({ identifier: 'first-blog', title: 'Extra', index: 3 });
+
+            loadItem('first-blog', THREE_TABS_TYPE);
+
+            expect(store.activeTab()).toBe(0);
+            expect(store.uiState().lastTab).toEqual({
+                identifier: 'first-blog',
+                title: 'Content',
+                index: 0
+            });
+        }));
+
+        it('keeps the tab when the same item reloads in place (a save or a Move)', fakeAsync(() => {
+            loadItem('first-blog');
+            patchState(store, { activeTab: 2 });
+
+            loadItem('first-blog');
+
+            expect(store.activeTab()).toBe(2);
+            expect(store.uiState().lastTab).toEqual({
+                identifier: 'first-blog',
+                title: 'Advanced',
+                index: 2
+            });
+        }));
+
+        it('keeps the tab moved on new content when its first save reloads it', fakeAsync(() => {
+            // The save patches the new identifier into the store before the reload lands.
+            patchState(store, {
+                contentlet: { inode: 'saved', identifier: 'new-item' } as DotCMSContentlet,
+                activeTab: 1,
+                uiState: { ...store.uiState(), lastTab: null }
+            });
+
+            loadItem('new-item');
+
+            expect(store.activeTab()).toBe(1);
+            expect(store.uiState().lastTab).toEqual({
+                identifier: 'new-item',
+                title: 'SEO',
+                index: 1
+            });
+        }));
+
+        it('(e) opens new content on the first tab and forgets the remembered tab', fakeAsync(() => {
+            reopenWith({ identifier: 'first-blog', title: 'Extra', index: 3 });
+            patchState(store, { activeTab: 3 });
+            contentTypeService.getContentTypeWithRender.mockReturnValue(of(FOUR_TABS_TYPE));
+
+            store.initializeNewContent('testContentType');
+            tick();
+
+            expect(store.activeTab()).toBe(0);
+            expect(store.uiState().lastTab).toBe(null);
+        }));
     });
 
     describe('disableNewContentEditor', () => {

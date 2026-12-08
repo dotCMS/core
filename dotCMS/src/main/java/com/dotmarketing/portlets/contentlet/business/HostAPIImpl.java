@@ -647,7 +647,7 @@ public class HostAPIImpl implements HostAPI, Flushable<Host> {
         } catch (final DotSecurityException e) {
             final String errorMsg = String.format("An error occurred when User '%s' tried to delete Site '%s': %s",
                     deletingUser.getUserId(), site, e.getMessage());
-            Logger.error(this, errorMsg, e);
+            Logger.warnAndDebug(this.getClass(), errorMsg, e);
             throw new DotRuntimeException(errorMsg, e);
         }
 

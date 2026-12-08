@@ -54,10 +54,7 @@ const SYSTEM_LANGUAGES = [
 
 const withTest = () =>
     signalStoreFeature(
-        withState({
-            ...initialRootState,
-            formValues: {}
-        }),
+        withState(initialRootState),
         withMethods((store) => ({
             updateContent: (content) => {
                 patchState(store, { contentlet: content });
@@ -158,6 +155,8 @@ describe('LocalesFeature', () => {
         expect(dotLanguagesService.getDefault).toHaveBeenCalledTimes(1);
         expect(store.localesStatus().status).toEqual(ComponentStatus.LOADED);
         expect(store.locales()).toEqual(MOCK_LANGUAGES);
+        // #38858 typing: "no error" is null, as in every other status slice, not ''.
+        expect(store.localesStatus().error).toBeNull();
     }));
 
     it('should load system locales when there is no contentlet', fakeAsync(() => {
@@ -171,6 +170,7 @@ describe('LocalesFeature', () => {
         expect(store.locales()).toEqual(SYSTEM_LANGUAGES);
         expect(store.systemDefaultLocale()).toEqual(SYSTEM_LANGUAGES[1]);
         expect(store.currentLocale()).toEqual(SYSTEM_LANGUAGES[1]);
+        expect(store.localesStatus().error).toBeNull();
     }));
 
     // A create opened from Content Drive starts in the language its list is filtered by, so the new
@@ -259,7 +259,6 @@ describe('LocalesFeature', () => {
             expect(store.currentLocale()).toEqual(MOCK_LANGUAGES[2]);
             expect(store.initialContentletState()).toEqual('copy');
             expect(store.contentlet()).toEqual(expectedContentlet);
-            expect(store.formValues()).toEqual(null);
             expect(store.lastTask()).toEqual(null);
             expect(store.isManualTranslation()).toBe(false);
         }));
@@ -304,6 +303,25 @@ describe('LocalesFeature', () => {
             expect(store.initialContentletState()).toEqual('copy');
             expect(store.currentSchemeId()).toBe(blogsId);
         }));
+
+        // #38858 defect 6: a new translation starts on the first tab, whichever tab was shown.
+        it.each(['populate', 'manual'])(
+            'should open the first tab for a %s copy to an untranslated locale',
+            fakeAsync((copyType: string) => {
+                vi.spyOn(dialogService, 'open').mockReturnValue({
+                    onClose: of(copyType)
+                } as DynamicDialogRef);
+                patchState(store as unknown as WritableStateSource<object>, {
+                    activeTab: 2
+                });
+
+                spectator.flushEffects();
+                store.switchLocale(MOCK_LANGUAGES[2]);
+                tick();
+
+                expect(store.activeTab()).toBe(0);
+            })
+        );
 
         it('should open dialog, update state for untranslated locale doing manual copy', fakeAsync(() => {
             vi.spyOn(dialogService, 'open').mockReturnValue({

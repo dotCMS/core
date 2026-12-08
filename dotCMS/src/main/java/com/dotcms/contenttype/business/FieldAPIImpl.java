@@ -528,7 +528,7 @@ public class FieldAPIImpl implements FieldAPI {
             }
 
         } catch (DotSecurityException e) {
-            Logger.error(this, "Error saving relationship for field: " + field.variable(), e);
+            Logger.warnAndDebug(this.getClass(), "Error saving relationship for field: " + field.variable(), e);
             throw e;
         } catch (Exception e) {
             //we need to capture any error found during relationship creation

@@ -88,6 +88,7 @@ export * from './lib/dot-temp-file.model';
 export * from './lib/dot-template.model';
 export * from './lib/dot-theme.model';
 export * from './lib/dot-tree-node.model';
+export * from './lib/dot-uve-palette.model';
 export * from './lib/dot-vanity-url.model';
 export * from './lib/dot-what-changed.model';
 export * from './lib/dot-wizard.model';

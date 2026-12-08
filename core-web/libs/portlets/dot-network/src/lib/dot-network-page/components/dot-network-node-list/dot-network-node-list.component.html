@@ -12,7 +12,7 @@
     (onChange)="onChange($event.value)"
     [pt]="listboxPt"
     scrollHeight="100%"
-    ariaLabelledBy="network-nodes-heading"
+    [ariaLabel]="'network.nodes' | dm"
     data-testid="network-node-listbox">
     <ng-template #item let-node>
         @let tag = statusTags[node.status];
@@ -22,17 +22,16 @@
                 <span class="font-semibold" data-testid="network-node-id">
                     {{ node.displayServerId }}
                 </span>
-                @if (node.serverId === currentServerId()) {
-                    <p-tag
-                        severity="info"
-                        [value]="'network.node.this-node' | dm"
-                        data-testid="network-node-current" />
-                }
                 <p-tag
-                    class="ml-auto"
                     [severity]="tag.severity"
                     [value]="tag.labelKey | dm"
                     data-testid="network-node-status" />
+                @if (node.serverId === currentServerId()) {
+                    <p-tag
+                        severity="info"
+                        [value]="'network.node.current' | dm"
+                        data-testid="network-node-current" />
+                }
             </div>
             <span
                 class="truncate text-sm text-gray-500"
