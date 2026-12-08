@@ -481,6 +481,46 @@ describe('run recovery', () => {
             expect(store.actionExecutionResults()).toHaveLength(1);
         });
 
+        it('should leave no record of an upload its event settled while its status read was out', () => {
+            const statusRead = new Subject<Answer>();
+            readJobStatus.mockImplementationOnce(() => statusRead.asObservable());
+            build();
+            store.trackUploadJob('job-u', ['//demo/a/'], undefined, 'FILEASSET');
+            reconnect();
+
+            store.reportUploadCompleted('Upload', {
+                jobId: 'job-u',
+                state: 'SUCCESS',
+                total: 1,
+                processed: 1,
+                successCount: 1,
+                failedCount: 0,
+                skippedCount: 0,
+                results: []
+            });
+            statusRead.next(
+                finished({
+                    id: 'job-u',
+                    state: 'SUCCESS',
+                    parameters: { userId: 'u1', baseType: 'FILEASSET', stagedFiles: [{}] },
+                    result: {
+                        metadata: {
+                            total: 1,
+                            processed: 1,
+                            successCount: 1,
+                            failedCount: 0,
+                            skippedCount: 0,
+                            results: []
+                        }
+                    }
+                })
+            );
+
+            expect(store.actionExecutionResults()).toHaveLength(1);
+            expect(store.uploadJobs()).toEqual({});
+            expect(records()).toEqual({});
+        });
+
         it('should report a repeated completion event once', () => {
             build();
             store.startImportRun('job-i', 'posts.csv');

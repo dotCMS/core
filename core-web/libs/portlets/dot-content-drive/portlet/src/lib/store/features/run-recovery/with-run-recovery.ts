@@ -120,8 +120,16 @@ export function withRunRecovery() {
                 return Object.hasOwn(tracking, jobId);
             };
 
-            /** Upload, as the upload's own completion handler is labelled. */
+            /**
+             * Reports a finished upload, labelled as the upload's own completion handler labels it.
+             * Skips one its event already reported while this read was out: tracking it again
+             * would record it again, and nothing would forget that record.
+             */
             const settleUpload = (job: DotJob<DotBulkUploadJobParameters>): void => {
+                if (store.settledUploadJobs().includes(job.id)) {
+                    return;
+                }
+
                 if (!isTracked('upload', job.id)) {
                     store.trackUploadJob(job.id, [], undefined, job.parameters?.baseType);
                 }
