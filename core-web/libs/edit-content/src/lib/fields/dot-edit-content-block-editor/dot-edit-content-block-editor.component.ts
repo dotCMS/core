@@ -113,10 +113,16 @@ export class DotEditContentBlockEditorComponent extends BaseWrapperField {
      * The author asked to edit a contentlet embedded in the block editor. Either editor only asks;
      * the editor's host opens it (#38303, R8), stacked over this content so nothing here is lost.
      *
+     * Ignored while the field loads: the editor is inert then, so only a script could ask.
+     *
      * @param event The embedded contentlet: the new editor sends its full edit event, the old one
      * only these two keys.
      */
     onContentletEdit({ inode, contentType }: { inode: string; contentType: string }): void {
+        if (this.$isLoading()) {
+            return;
+        }
+
         this.#host.openContent({
             request: { mode: 'edit', inode, contentType },
             source: 'block-editor'

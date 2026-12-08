@@ -433,6 +433,26 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
             expect(control?.enabled).toBe(true);
         });
 
+        // AC3: nothing the editor asks for opens while it loads, and the same request opens once
+        // it has loaded.
+        it('should not open embedded content while the flag is pending, and open it once ready', () => {
+            render();
+            const edit = { inode: 'embedded-inode', contentType: 'Blog' };
+
+            spectator.debugElement
+                .query(By.css('dot-block-editor'))
+                .triggerEventHandler('contentletEdit', edit);
+
+            expect(host.openContent).not.toHaveBeenCalled();
+
+            answer(true);
+            spectator.debugElement
+                .query(By.css('dot-block-editor'))
+                .triggerEventHandler('contentletEdit', edit);
+
+            expect(host.openContent).toHaveBeenCalledTimes(1);
+        });
+
         it('should keep the same editor and drop the overlay when the flag answers true', () => {
             render();
             const editor = spectator.query('dot-block-editor');
