@@ -16,10 +16,7 @@ import {
     FieldInteractionDetail
 } from '../../../../models/dot-edit-content-form.interface';
 import { FIELD_AUTHOR_EVENT_FILTER } from '../../../../utils/field-interaction.util';
-import {
-    CUSTOM_FIELD_LOAD_ERROR,
-    FIELD_LOAD_TIMEOUT_MS
-} from '../../../shared/field-loading.util';
+import { CUSTOM_FIELD_LOAD_ERROR, FIELD_LOAD_TIMEOUT_MS } from '../../../shared/field-loading.util';
 
 const MOCK_CONTENT_TYPE_NAME = 'test';
 const MOCK_INODE = 'test-inode';
