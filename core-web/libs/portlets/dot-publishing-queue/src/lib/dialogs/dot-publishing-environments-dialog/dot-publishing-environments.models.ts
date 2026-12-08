@@ -34,6 +34,16 @@ export interface DotPendingChange {
     environmentId?: string;
 }
 
+/**
+ * Why a change did not save: the server refused it, it waits on a change that was refused (an
+ * endpoint of an environment that could not be created), or its outcome is unknown because the
+ * connection was lost (FR-027 to FR-029).
+ */
+export type DotChangeFailure =
+    | { reason: 'error'; message: string }
+    | { reason: 'waiting'; on: string }
+    | { reason: 'unknown' };
+
 /** How the last Save went. */
 export interface DotSaveResult {
     saved: number;

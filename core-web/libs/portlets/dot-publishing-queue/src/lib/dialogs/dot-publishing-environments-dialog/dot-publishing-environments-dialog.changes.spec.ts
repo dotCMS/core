@@ -16,6 +16,7 @@ import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
 import {
+    DotChangeFailure,
     DotPendingState,
     DotSaveResult,
     DotWorkingEnvironment
@@ -31,7 +32,11 @@ const MESSAGES = {
     'publishing-environments.form.required': 'This field is required.',
     'publishing-environments.confirm.delete-endpoint': 'Delete endpoint {0}?',
     'publishing-environments.confirm.delete-environment': 'Delete environment {0}?',
-    'publishing-environments.discard.title': 'Discard unsaved changes?'
+    'publishing-environments.discard.title': 'Discard unsaved changes?',
+    'publishing-environments.save-result': '{0} saved, {1} failed',
+    'publishing-environments.failure.waiting': 'Waiting for its environment to be saved',
+    'publishing-environments.failure.unknown':
+        'Not known whether this was saved. Review it and save again.'
 };
 
 const PROD: DotWorkingEnvironment = {
@@ -73,6 +78,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
     const hasPendingChanges = signal(false);
     const pendingStates = signal<Record<string, DotPendingState>>({});
     const saveResult = signal<DotSaveResult | null>(null);
+    const failures = signal<Record<string, DotChangeFailure>>({});
     const storeStub = {
         status,
         errorMessage: signal<string | null>(null),
@@ -82,6 +88,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         platform: signal(false),
         saving: signal(false),
         saveResult,
+        failures,
         hasPendingChanges,
         pendingStates,
         pendingChanges: computed(() => []),
@@ -119,6 +126,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         hasPendingChanges.set(false);
         pendingStates.set({});
         saveResult.set(null);
+        failures.set({});
         Object.values(storeStub).forEach((value) => {
             if (typeof value === 'function' && 'mockClear' in value) {
                 (value as ReturnType<typeof vi.fn>).mockClear();
@@ -304,6 +312,49 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             spectator.detectChanges();
 
             expect(dialogRef.close).toHaveBeenCalled();
+        });
+    });
+
+    describe('a Save that partly fails (US6)', () => {
+        it('reports how many changes were saved and failed, and stays open', () => {
+            saveResult.set({ saved: 2, failed: 1 });
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-save-banner'))).toContainText('2 saved, 1 failed');
+            expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+
+        it("shows the server's message on the change it refused", () => {
+            pendingStates.set({ 'ep-a': 'updated' });
+            failures.set({ 'ep-a': { reason: 'error', message: 'Endpoint name already exists' } });
+            spectator.detectChanges();
+
+            expect(
+                spectator
+                    .query(byTestId('pe-endpoint-row'))
+                    ?.querySelector('[data-testid="pe-change-failure"]')
+            ).toHaveText('Endpoint name already exists');
+        });
+
+        it('says when a change waits on an environment that was not created', () => {
+            pendingStates.set({ 'ep-a': 'created' });
+            failures.set({ 'ep-a': { reason: 'waiting', on: 'env-prod' } });
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-change-failure'))).toContainText(
+                'Waiting for its environment to be saved'
+            );
+        });
+
+        it('asks the user to review a change whose outcome is unknown', () => {
+            pendingStates.set({ 'ep-a': 'updated' });
+            failures.set({ 'ep-a': { reason: 'unknown' } });
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-change-failure'))).toContainText(
+                'Not known whether this was saved'
+            );
         });
     });
 

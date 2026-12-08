@@ -10,6 +10,7 @@ import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/dat
 import { DotPublishingEnvironment } from '@dotcms/dotcms-models';
 
 import {
+    DotChangeFailure,
     DotEndpointValues,
     DotEnvironmentValues,
     DotPendingChange,
@@ -34,6 +35,8 @@ export interface DotPublishingEnvironmentsState {
     saving: boolean;
     /** How the last Save went; `null` before the first one. */
     saveResult: DotSaveResult | null;
+    /** Why each change of the last Save did not save, by environment or endpoint id. */
+    failures: Record<string, DotChangeFailure>;
     selectedId: string | null;
     /** Whether the current user may request a token from a receiving server (Get Token). */
     canRequestToken: boolean;
@@ -48,6 +51,7 @@ const initialState: DotPublishingEnvironmentsState = {
     saved: [],
     saving: false,
     saveResult: null,
+    failures: {},
     selectedId: null,
     canRequestToken: false,
     platform: false
@@ -63,10 +67,10 @@ const SEND_ORDER: ReadonlyArray<Pick<DotPendingChange, 'kind' | 'action'>> = [
     { kind: 'endpoint', action: 'create' }
 ];
 
-/** How a change Save sent turned out. */
+/** How a change Save sent turned out: saved, or why not. */
 interface DotChangeOutcome {
     change: DotPendingChange;
-    ok: boolean;
+    failure: DotChangeFailure | null;
 }
 
 /**
@@ -210,29 +214,159 @@ function netEffect(
 }
 
 /**
- * The working copy after a successful Save: real ids instead of the dialog's, typed tokens dropped
- * (they are stored now), deleted endpoints gone.
+ * Why a request failed, as the dialog reports it: no answer at all means the outcome is unknown
+ * (FR-029); anything else is a refusal with the server's message.
  *
- * @param working the working copy
- * @param ids     the server id of each environment and endpoint the Save created
- * @returns the new saved state
+ * @param error what the request failed with
+ * @returns the failure
  */
-function settle(
+function failureOf(error: unknown): DotChangeFailure {
+    if (error instanceof HttpErrorResponse && error.status === 0) {
+        return { reason: 'unknown' };
+    }
+
+    return { reason: 'error', message: serverMessage(error) };
+}
+
+/** An endpoint as it is once saved: the typed token is stored, so it is no longer pending. */
+const stored = (endpoint: DotWorkingEndpoint, id: string): DotWorkingEndpoint => ({
+    ...endpoint,
+    id,
+    hasKey: endpoint.hasKey || !!endpoint.token || !!endpoint.properties,
+    token: null,
+    deleted: false
+});
+
+/**
+ * Folds the changes Save managed to send into the saved state and the working copy (FR-027): what
+ * was created takes the server's id in both, what was deleted leaves both, what was updated is
+ * copied to the saved state. Failed changes are left alone, so they stay pending.
+ *
+ * @param saved    what the server had before the Save
+ * @param working  the working copy
+ * @param outcomes how each change went
+ * @param ids      the server id of each environment and endpoint the Save created
+ * @returns the new saved state and working copy
+ */
+function applyOutcomes(
+    saved: DotWorkingEnvironment[],
     working: DotWorkingEnvironment[],
+    outcomes: DotChangeOutcome[],
     ids: Map<string, string>
-): DotWorkingEnvironment[] {
-    return working.map((env) => ({
-        ...env,
-        id: ids.get(env.id) ?? env.id,
-        endpoints: env.endpoints
-            .filter((ep) => !ep.deleted)
-            .map((ep) => ({
-                ...ep,
-                id: ids.get(ep.id) ?? ep.id,
-                hasKey: ep.hasKey || !!ep.token,
-                token: null
-            }))
-    }));
+): { saved: DotWorkingEnvironment[]; working: DotWorkingEnvironment[] } {
+    let nextSaved = structuredClone(saved);
+    let nextWorking = structuredClone(working);
+    const real = (id: string) => ids.get(id) ?? id;
+
+    for (const { change, failure } of outcomes) {
+        if (failure) {
+            continue;
+        }
+
+        if (change.kind === 'environment') {
+            const env = nextWorking.find((e) => e.id === change.id);
+            if (change.action === 'delete') {
+                nextSaved = nextSaved.filter((e) => e.id !== change.id);
+            } else if (change.action === 'update' && env) {
+                nextSaved = nextSaved.map((e) =>
+                    e.id === change.id
+                        ? {
+                              ...e,
+                              name: env.name,
+                              pushMode: env.pushMode,
+                              whoCanSend: env.whoCanSend
+                          }
+                        : e
+                );
+            } else if (env) {
+                const id = real(change.id);
+                nextSaved = [...nextSaved, { ...env, id, endpoints: [] }];
+                nextWorking = nextWorking.map((e) => (e.id === change.id ? { ...e, id } : e));
+            }
+
+            continue;
+        }
+
+        const environmentId = real(change.environmentId ?? '');
+        const workingEnv = nextWorking.find((e) => e.id === environmentId);
+        const endpoint = workingEnv?.endpoints.find((ep) => ep.id === change.id);
+        const inEnvironment = (
+            list: DotWorkingEnvironment[],
+            update: (env: DotWorkingEnvironment) => DotWorkingEnvironment
+        ) => list.map((e) => (e.id === environmentId ? update(e) : e));
+
+        if (change.action === 'delete') {
+            const drop = (env: DotWorkingEnvironment) => ({
+                ...env,
+                endpoints: env.endpoints.filter((ep) => ep.id !== change.id)
+            });
+            nextSaved = inEnvironment(nextSaved, drop);
+            nextWorking = inEnvironment(nextWorking, drop);
+        } else if (endpoint) {
+            const id = real(change.id);
+            const settledEndpoint = stored(endpoint, id);
+            nextSaved = inEnvironment(nextSaved, (env) => ({
+                ...env,
+                endpoints:
+                    change.action === 'update'
+                        ? env.endpoints.map((ep) => (ep.id === id ? settledEndpoint : ep))
+                        : [...env.endpoints, settledEndpoint]
+            }));
+            nextWorking = inEnvironment(nextWorking, (env) => ({
+                ...env,
+                endpoints: env.endpoints.map((ep) => (ep.id === change.id ? settledEndpoint : ep))
+            }));
+        }
+    }
+
+    return { saved: nextSaved, working: nextWorking };
+}
+
+/**
+ * After a reload, takes over the server's id for whatever the dialog created whose outcome was
+ * unknown but which the server now has: names are unique on the server, so the same name is the
+ * same environment or endpoint, and sending it again would be refused as a duplicate.
+ *
+ * @param saved    what the server has, freshly loaded
+ * @param working  the working copy
+ * @param unknown  the dialog's ids of creates whose outcome is unknown
+ * @returns the working copy and the ids it took over, by the dialog's id
+ */
+function adoptCreated(
+    saved: DotWorkingEnvironment[],
+    working: DotWorkingEnvironment[],
+    unknown: Set<string>
+): { working: DotWorkingEnvironment[]; adopted: Map<string, string> } {
+    const adopted = new Map<string, string>();
+    const savedEnvByName = new Map(saved.map((env) => [env.name, env]));
+    const savedEndpointByName = new Map(
+        saved.flatMap((env) => env.endpoints.map((ep) => [ep.name, ep] as const))
+    );
+
+    const next = working.map((env) => {
+        const serverEnv = unknown.has(env.id) ? savedEnvByName.get(env.name) : undefined;
+        if (serverEnv) {
+            adopted.set(env.id, serverEnv.id);
+        }
+
+        return {
+            ...env,
+            id: serverEnv?.id ?? env.id,
+            endpoints: env.endpoints.map((ep) => {
+                const serverEndpoint = unknown.has(ep.id)
+                    ? savedEndpointByName.get(ep.name)
+                    : undefined;
+                if (!serverEndpoint) {
+                    return ep;
+                }
+                adopted.set(ep.id, serverEndpoint.id);
+
+                return stored(ep, serverEndpoint.id);
+            })
+        };
+    });
+
+    return { working: next, adopted };
 }
 
 /**
@@ -344,6 +478,38 @@ export const DotPublishingEnvironmentsStore = signalStore(
                         .createEndpoint(environmentId, endpointValues(endpoint))
                         .pipe(map(({ id }) => id));
             }
+        }
+
+        /**
+         * Reloads what the server has after a Save with unknown outcomes, keeping the working copy:
+         * a change that did save stops being pending, one that did not stays, and a create the
+         * server now has is taken over by name (FR-029).
+         *
+         * @param unknownCreates the dialog's ids of the creates whose outcome is unknown
+         */
+        function reloadSaved(unknownCreates: Set<string>): void {
+            service
+                .getEnvironments()
+                .pipe(
+                    take(1),
+                    catchError(() => EMPTY)
+                )
+                .subscribe((listing) => {
+                    const saved = toWorkingCopy(listing.environments);
+                    const { working, adopted } = adoptCreated(
+                        saved,
+                        store.environments(),
+                        unknownCreates
+                    );
+                    const failures = { ...store.failures() };
+                    adopted.forEach((_, tempId) => delete failures[tempId]);
+                    patchState(store, {
+                        saved,
+                        environments: working,
+                        failures,
+                        selectedId: adopted.get(store.selectedId() ?? '') ?? store.selectedId()
+                    });
+                });
         }
 
         return {
@@ -509,6 +675,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 const environments = store.saved();
                 patchState(store, {
                     environments,
+                    failures: {},
                     selectedId: environments.some((env) => env.id === store.selectedId())
                         ? store.selectedId()
                         : (environments[0]?.id ?? null)
@@ -517,8 +684,10 @@ export const DotPublishingEnvironmentsStore = signalStore(
 
             /**
              * Sends every pending change, one at a time in the order that lets a name freed in the
-             * same Save be reused (FR-027). When every change succeeds the working copy becomes
-             * the saved state.
+             * same Save be reused (FR-027). Each change that succeeds becomes part of the saved
+             * state; each one that fails stays pending with the reason: the server's message, a
+             * failed environment it waits on, or an unknown outcome (FR-027 to FR-029). After an
+             * unknown outcome, what is saved is reloaded in place so nothing pending is lost.
              */
             save(): void {
                 const changes = store.pendingChanges();
@@ -527,38 +696,79 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 }
 
                 const ids = new Map<string, string>();
-                patchState(store, { saving: true, saveResult: null });
+                const failedCreates = new Set<string>();
+                patchState(store, { saving: true, saveResult: null, failures: {} });
                 from(changes)
                     .pipe(
-                        concatMap((change) =>
-                            send(change, ids).pipe(
+                        concatMap((change): Observable<DotChangeOutcome> => {
+                            // An endpoint of an environment that could not be created waits on it.
+                            if (change.environmentId && failedCreates.has(change.environmentId)) {
+                                return of({
+                                    change,
+                                    failure: { reason: 'waiting', on: change.environmentId }
+                                });
+                            }
+
+                            return send(change, ids).pipe(
                                 map((id): DotChangeOutcome => {
                                     ids.set(change.id, id);
 
-                                    return { change, ok: true };
+                                    return { change, failure: null };
                                 }),
-                                catchError(() => of<DotChangeOutcome>({ change, ok: false }))
-                            )
-                        ),
+                                catchError((error: unknown) => {
+                                    if (change.action === 'create') {
+                                        failedCreates.add(change.id);
+                                    }
+
+                                    return of<DotChangeOutcome>({
+                                        change,
+                                        failure: failureOf(error)
+                                    });
+                                })
+                            );
+                        }),
                         toArray()
                     )
                     .subscribe((outcomes) => {
-                        const failed = outcomes.filter((outcome) => !outcome.ok).length;
-                        const result = { saved: outcomes.length - failed, failed };
-                        if (failed > 0) {
-                            patchState(store, { saving: false, saveResult: result });
-
-                            return;
-                        }
-
-                        const settled = settle(store.environments(), ids);
+                        const failed = outcomes.filter((outcome) => outcome.failure);
+                        const { saved, working } = applyOutcomes(
+                            store.saved(),
+                            store.environments(),
+                            outcomes,
+                            ids
+                        );
+                        const failures: Record<string, DotChangeFailure> = Object.fromEntries(
+                            failed.map(({ change, failure }) => [
+                                change.id,
+                                failure as DotChangeFailure
+                            ])
+                        );
                         patchState(store, {
                             saving: false,
-                            saveResult: result,
-                            environments: settled,
-                            saved: settled,
+                            saveResult: {
+                                saved: outcomes.length - failed.length,
+                                failed: failed.length
+                            },
+                            environments: working,
+                            saved,
+                            failures,
                             selectedId: ids.get(store.selectedId() ?? '') ?? store.selectedId()
                         });
+
+                        const unknown = failed.filter(
+                            ({ failure }) => failure?.reason === 'unknown'
+                        );
+                        if (unknown.length > 0) {
+                            // Only a create can be recognised by name; an update or a delete
+                            // shows up as saved or not through the reloaded state itself.
+                            reloadSaved(
+                                new Set(
+                                    unknown
+                                        .filter(({ change }) => change.action === 'create')
+                                        .map(({ change }) => change.id)
+                                )
+                            );
+                        }
                     });
             }
         };

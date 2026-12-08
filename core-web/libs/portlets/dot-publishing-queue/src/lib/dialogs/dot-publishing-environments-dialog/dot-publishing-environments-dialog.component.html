@@ -101,6 +101,13 @@
                                             </span>
                                         }
                                     </span>
+                                    @if (store.failures()[environment.id]; as failure) {
+                                        <span
+                                            class="text-sm text-red-700"
+                                            data-testid="pe-change-failure">
+                                            {{ failureText(failure) }}
+                                        </span>
+                                    }
                                     <span class="text-sm text-gray-600">
                                         {{ count.key | dm: count.args }} ·
                                         {{
@@ -240,6 +247,16 @@
                                                     <span class="text-sm break-all text-gray-600">
                                                         {{ endpointAddress(endpoint) }}
                                                     </span>
+                                                    @if (
+                                                        store.failures()[endpoint.id];
+                                                        as failure
+                                                    ) {
+                                                        <span
+                                                            class="text-sm text-red-700"
+                                                            data-testid="pe-change-failure">
+                                                            {{ failureText(failure) }}
+                                                        </span>
+                                                    }
                                                 </div>
                                             </td>
                                             <td class="py-2 text-sm">
@@ -346,6 +363,18 @@
     }
 </div>
 
+@if (store.saveResult(); as result) {
+    @if (result.failed > 0) {
+        <div
+            class="border-t border-red-200 bg-red-50 px-6 py-2 text-sm text-red-800"
+            role="alert"
+            data-testid="pe-save-banner">
+            {{
+                'publishing-environments.save-result' | dm: [result.saved + '', result.failed + '']
+            }}
+        </div>
+    }
+}
 <div class="flex items-center justify-end gap-2 border-t border-gray-200 px-6 py-3">
     @if (store.hasPendingChanges()) {
         <span class="mr-auto text-sm text-gray-600" data-testid="pe-unsaved-note">

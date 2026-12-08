@@ -442,8 +442,54 @@
     },
     {
       "name": "Endpoint key required",
-      "description": "US6: a refused endpoint save the dialog reports as a failed change.",
-      "item": []
+      "description": "US6: a change the server refuses, which the dialog reports as a failed change with the server's message. Uses a duplicate endpoint name; the key-file refusal arrives with #38702.",
+      "item": [
+        {
+          "name": "An endpoint with a name already taken is refused with a message",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('refused', () => pm.response.to.have.status(400));",
+                  "pm.test('with the server message', () => pm.expect(pm.response.text()).to.include('already exists'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"{{peSelfToken}}\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints"
+              ]
+            }
+          }
+        }
+      ]
     },
     {
       "name": "Endpoint status",

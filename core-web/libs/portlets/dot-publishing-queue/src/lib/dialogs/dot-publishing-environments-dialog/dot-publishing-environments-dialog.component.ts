@@ -7,12 +7,17 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { TagModule } from 'primeng/tag';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { DotEndpointValues, DotEnvironmentValues } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotEndpointFormComponent } from './components/dot-endpoint-form/dot-endpoint-form.component';
 import { DotEnvironmentFormComponent } from './components/dot-environment-form/dot-environment-form.component';
-import { DotWorkingEndpoint, DotWorkingEnvironment } from './dot-publishing-environments.models';
+import {
+    DotChangeFailure,
+    DotWorkingEndpoint,
+    DotWorkingEnvironment
+} from './dot-publishing-environments.models';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
 
 /** The environment form, when open: adding one, or editing the one with this id. */
@@ -59,6 +64,7 @@ interface DotConfirmState {
 })
 export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     protected readonly store = inject(DotPublishingEnvironmentsStore);
+    readonly #messages = inject(DotMessageService);
     readonly #dialogRef = inject(DynamicDialogRef, { optional: true });
 
     /** Placeholder rows while the listing loads. */
@@ -173,6 +179,24 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         return isDynamic
             ? `${endpoint.protocol}://${endpoint.address}:${endpoint.port}`
             : `${endpoint.protocol}://${endpoint.address}`;
+    }
+
+    /**
+     * Why a change did not save, for its row: the server's message, the environment it waits on,
+     * or a request to review it when the outcome is unknown (FR-027 to FR-029).
+     *
+     * @param failure the failure
+     * @returns the text to show
+     */
+    failureText(failure: DotChangeFailure): string {
+        switch (failure.reason) {
+            case 'error':
+                return failure.message;
+            case 'waiting':
+                return this.#messages.get('publishing-environments.failure.waiting');
+            default:
+                return this.#messages.get('publishing-environments.failure.unknown');
+        }
     }
 
     /**
