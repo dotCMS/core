@@ -75,6 +75,11 @@ interface DotConfigurationState {
      * Cancel and a fresh load untick it along with the rest of the edits.
      */
     navBarLogoOverride: boolean;
+    /**
+     * The server refused the configuration to this user (no CMS Administrator role or no
+     * Configuration portlet). Retrying cannot help, so the page says so instead of offering it.
+     */
+    accessDenied: boolean;
 }
 
 const initialState: DotConfigurationState = {
@@ -85,7 +90,8 @@ const initialState: DotConfigurationState = {
     regeneratingKey: false,
     adminLocales: [],
     failedSection: null,
-    navBarLogoOverride: false
+    navBarLogoOverride: false,
+    accessDenied: false
 };
 
 /**
@@ -229,9 +235,29 @@ export const DotConfigurationStore = signalStore(
         }
 
         return {
-            /** Loads the configuration and the admin UI locales the language can be set to. */
+            /**
+             * Loads the configuration and the admin UI locales the language can be set to. A
+             * user the server refuses gets an access-denied state and keeps their session.
+             *
+             * A signed-in user known not to be an admin gets that state right away, without the
+             * request: waiting for the server's 403 would flash the loading placeholders first.
+             */
             load(): void {
-                patchState(store, { status: ComponentStatus.LOADING, failedSection: null });
+                if (globalStore.loggedUser()?.admin === false) {
+                    patchState(store, {
+                        status: ComponentStatus.ERROR,
+                        failedSection: null,
+                        accessDenied: true
+                    });
+
+                    return;
+                }
+
+                patchState(store, {
+                    status: ComponentStatus.LOADING,
+                    failedSection: null,
+                    accessDenied: false
+                });
 
                 forkJoin({
                     configuration: service.getConfiguration(),
@@ -239,9 +265,23 @@ export const DotConfigurationStore = signalStore(
                 })
                     .pipe(
                         take(1),
-                        catchError((error) => {
-                            httpErrorManager.handle(error);
-                            patchState(store, { status: ComponentStatus.ERROR });
+                        catchError((error: HttpErrorResponse) => {
+                            // The configuration endpoints answer 401 to a signed-in user without
+                            // the CMS Administrator role or the Configuration portlet; the request
+                            // asks the admin UI not to sign them out, so it arrives here. A known
+                            // admin cannot lack access, so their 401 is an expired session and
+                            // goes to the global handler, which sends them to the login page.
+                            const knownAdmin = globalStore.loggedUser()?.admin === true;
+                            const accessDenied =
+                                !knownAdmin &&
+                                (error.status === HttpStatusCode.Unauthorized ||
+                                    error.status === HttpStatusCode.Forbidden);
+
+                            if (!accessDenied) {
+                                httpErrorManager.handle(error);
+                            }
+
+                            patchState(store, { status: ComponentStatus.ERROR, accessDenied });
 
                             return EMPTY;
                         })

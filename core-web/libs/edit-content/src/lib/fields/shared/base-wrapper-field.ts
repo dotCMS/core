@@ -113,12 +113,24 @@ export abstract class BaseWrapperField<
     }
 
     /**
-     * Whether the current user may only read the content (`isReadOnly` in the store). Use it,
-     * not `isDisabled`, for controls that live outside the FormGroup: the form is also disabled
-     * silently while every save runs, and `control.disabled` is not a signal, so an OnPush
-     * template would not reliably re-check it (#38724 R4). False outside the editor.
+     * Whether controls that live outside the FormGroup (e.g. the editor-mode dropdown, a
+     * standalone ngModel) must be disabled: true whenever the store says the form isn't editable
+     * (no permission, permission pending, loading or saving), the same rule the form applies to
+     * its controls. `control.disabled` is not a signal, so an OnPush template would not reliably
+     * re-check it. False outside the editor.
      */
-    protected readonly $isReadOnly = computed(() => this.editContentStore?.isReadOnly?.() ?? false);
+    protected readonly $isDisabled = computed(
+        () => !(this.editContentStore?.isFormEditable?.() ?? true)
+    );
+
+    /**
+     * Whether the current user has no permission to edit this content (`readOnlyReason` is
+     * 'no-permission'). Use it for UI that should disappear for a read-only user but stay put
+     * while a save runs, so it doesn't flicker (#38724 R4). False outside the editor.
+     */
+    protected readonly $hasNoPermission = computed(
+        () => this.editContentStore?.readOnlyReason?.() === 'no-permission'
+    );
 
     get isDisabled(): boolean {
         const control = this.formControl;

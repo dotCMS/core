@@ -120,7 +120,7 @@ public class StoryBlockMap implements Renderable, Serializable {
                 builder.append(renderable.toHtml());
             }
         } catch (final JSONException e) {
-            Logger.error(this, e.getMessage(), e);
+            Logger.debug(this, e.getMessage(), e);
             this.addError(DEFAULT_TEMPLATE_STOCK_BLOCK_PATH, builder, e);
         }
 
@@ -168,7 +168,7 @@ public class StoryBlockMap implements Renderable, Serializable {
                 builder.append(renderable.toHtml(baseTemplatePath));
             }
         } catch (final JSONException e) {
-            Logger.error(this, e.getMessage(), e);
+            Logger.debug(this, e.getMessage(), e);
             this.addError(baseTemplatePath, builder, e);
         }
 

@@ -23,8 +23,7 @@ import java.util.stream.Collectors;
 /**
  * Builds the read models the Tools portlet consumes: the tools catalog (every tool that can be
  * placed in a navigation section) and the configuration of one custom content tool. Holds the
- * inclusion, title and ordering rules the legacy Roles &amp; Tools picker applies, so both
- * surfaces show the same list.
+ * inclusion, title and ordering rules for the catalog.
  *
  * @author hassandotcms
  */
@@ -63,9 +62,8 @@ public class ToolCatalogHelper {
     }
 
     /**
-     * Lists every tool that can be placed in a navigation section, applying the same rules as
-     * the legacy Roles &amp; Tools picker: tools the product marks as not placeable are dropped,
-     * and the result is sorted by title ignoring letter case (ties by id).
+     * Lists every tool that can be placed in a navigation section: tools the product marks as not
+     * placeable are dropped, and the result is sorted by title ignoring letter case (ties by id).
      *
      * @param user the caller, whose language decides the titles
      * @return the catalog rows

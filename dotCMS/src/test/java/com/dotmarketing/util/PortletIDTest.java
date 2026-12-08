@@ -1,5 +1,6 @@
 package com.dotmarketing.util;
 
+import java.util.Set;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -24,28 +25,17 @@ public class PortletIDTest {
     }
 
     /**
-     * Given Scenario: the ids of the old Users and Roles &amp; Tools screens, kept after the Angular
-     * portlets took over {@code users} and {@code roles}, are looked up in the registry.
-     * Expected Result: {@code users-legacy} and {@code roles-legacy}, the ids declared in
-     * {@code portlet.xml}.
+     * Given Scenario: the registry is searched for the retired Users, Roles and Tools beta ids and
+     * the ids of the removed legacy Users and Roles &amp; Tools screens.
+     * Expected Result: none of them is declared.
      */
     @Test
-    public void legacyIds() {
-        assertEquals("users-legacy", PortletID.USERS_LEGACY.toString());
-        assertEquals("roles-legacy", PortletID.ROLES_LEGACY.toString());
-    }
-
-    /**
-     * Given Scenario: the registry is searched for the Users, Roles and Tools beta ids.
-     * Expected Result: none of them is declared, since the beta portlets are gone.
-     */
-    @Test
-    public void betaIdsAreGone() {
+    public void retiredIdsAreGone() {
+        final Set<String> retired =
+                Set.of("users-beta", "roles-beta", "tools-beta", "users-legacy", "roles-legacy");
         for (final PortletID portletId : PortletID.values()) {
             assertFalse("The registry still declares " + portletId.toString(),
-                    portletId.toString().equals("users-beta")
-                            || portletId.toString().equals("roles-beta")
-                            || portletId.toString().equals("tools-beta"));
+                    retired.contains(portletId.toString()));
         }
     }
 

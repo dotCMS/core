@@ -4358,7 +4358,8 @@ public class BrowserAPITest extends IntegrationTestBase {
      *     <li><b>Given Scenario:</b> Site/host-scoping matrix (R3, SC-003a) -- the two most
      *     directly reachable code paths through the public {@code BrowserQuery} builder: (1)
      *     explicit site, folder-scoped, {@code ignoreSiteForFolders=false} (host filter applies);
-     *     (5) {@code ignoreSiteForFolders=true}, Content Drive's own path (no host filter).</li>
+     *     (5) {@code ignoreSiteForFolders=true}, the deprecated path with no host filter, which
+     *     Content Drive used until issue #38280.</li>
      *     <li><b>Expected Result:</b> Both produce the same result set as before this fix.</li>
      *     <li><b>Known gap</b>: R3 paths 2/3/4 (forced-system-host / {@code site == null}
      *     combinations) were not exercised here -- {@code BrowserQuery}'s builder always resolves
@@ -4388,7 +4389,7 @@ public class BrowserAPITest extends IntegrationTestBase {
         assertEquals(1, explicitSiteResult.list.size());
         assertEquals(expectedIdentifier, explicitSiteResult.list.get(0).get("identifier"));
 
-        // Path 5: ignoreSiteForFolders=true -- no host filter, Content Drive's own behavior.
+        // Path 5: ignoreSiteForFolders=true -- no host filter (deprecated; Content Drive used it until #38280).
         final PaginatedContents ignoreSiteResult = browserAPI.getPaginatedContents(BrowserQuery.builder()
                 .withUser(APILocator.systemUser())
                 .withHostOrFolderId(folder.getIdentifier())

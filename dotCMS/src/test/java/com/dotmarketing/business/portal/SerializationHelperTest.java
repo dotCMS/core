@@ -68,13 +68,10 @@ public class SerializationHelperTest {
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("roles")));
             assertTrue("PortletList should contain 'tools' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("tools")));
-            assertTrue("PortletList should contain 'users-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("users-legacy")));
-            assertTrue("PortletList should contain 'roles-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("roles-legacy")));
-            for (final String betaId : List.of("users-beta", "roles-beta", "tools-beta")) {
-                assertFalse("PortletList should no longer contain the '" + betaId + "' portlet",
-                        portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals(betaId)));
+            for (final String retiredId : List.of("users-beta", "roles-beta", "tools-beta",
+                    "users-legacy", "roles-legacy")) {
+                assertFalse("PortletList should no longer contain the '" + retiredId + "' portlet",
+                        portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals(retiredId)));
             }
             assertTrue("PortletList should contain 'configuration' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("configuration")));
@@ -100,12 +97,10 @@ public class SerializationHelperTest {
     /**
      * Given Scenario: the shipped {@code portlet.xml} after the Users, Roles and Tools portlets
      * were promoted.
-     * Expected Result: {@code users}, {@code roles} and {@code tools} are Angular portlets, and the
-     * old screens live on as {@code users-legacy} (the Struts User Admin action) and
-     * {@code roles-legacy} (the liferay JSP portlet pointing at the Roles &amp; Tools JSP).
+     * Expected Result: {@code users}, {@code roles} and {@code tools} are Angular portlets.
      */
     @Test
-    public void testUsersRolesToolsArePromotedAndLegacyScreensKept() throws IOException {
+    public void testUsersRolesToolsArePromoted() throws IOException {
         try (FileInputStream fis = new FileInputStream("src/main/webapp/WEB-INF/portlet.xml")) {
             final PortletList portletList = SerializationHelper.fromXml(PortletList.class, fis);
 
@@ -114,14 +109,6 @@ public class SerializationHelperTest {
                         "com.dotcms.spring.portlet.PortletController",
                         portlet(portletList, angularId).getPortletClass());
             }
-
-            final DotPortlet usersLegacy = portlet(portletList, "users-legacy");
-            assertEquals("com.liferay.portlet.StrutsPortlet", usersLegacy.getPortletClass());
-            assertEquals("/ext/useradmin/view_users", usersLegacy.initParams().get("view-action"));
-
-            final DotPortlet rolesLegacy = portlet(portletList, "roles-legacy");
-            assertEquals("com.liferay.portlet.JSPPortlet", rolesLegacy.getPortletClass());
-            assertEquals("/portlet/ext/roleadmin/view_roles.jsp", rolesLegacy.initParams().get("view-jsp"));
         }
     }
 

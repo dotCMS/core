@@ -658,11 +658,8 @@ public class RoleAPIImpl implements RoleAPI {
 	}
 
 	/**
-	 * A CMS Administrator may read role membership, and so may a user who holds a Roles screen and a
-	 * Users screen. A Roles screen is the {@code roles} portlet or the old Roles &amp; Tools screen kept
-	 * as {@code roles-legacy}; a Users screen is {@code users} or {@code users-legacy}, as decided by
-	 * {@link LayoutAPI#doesUserHaveAccessToUsersPortlet(User)}. So a role that kept only the two old
-	 * screens can still list the users in a role there.
+	 * A CMS Administrator may read role membership, and so may a user who holds both the Roles and
+	 * the Users portlets.
 	 *
 	 * @param user the {@link User} making the request
 	 * @return {@code true} when the user may read role membership
@@ -673,16 +670,14 @@ public class RoleAPIImpl implements RoleAPI {
 
 		final LayoutAPI layoutAPI = APILocator.getLayoutAPI();
 		return user.isAdmin() ||
-				((layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES.toString(), user)
-						|| layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES_LEGACY.toString(), user))
+				(layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES.toString(), user)
 						&& layoutAPI.doesUserHaveAccessToUsersPortlet(user));
 	}
 
 	/**
-	 * A CMS Administrator may read roles, and so may a user who holds a Roles screen or a Users
-	 * screen. A Roles screen is the {@code roles} portlet or the old Roles &amp; Tools screen kept as
-	 * {@code roles-legacy}; a Users screen is {@code users} or {@code users-legacy}, as decided by
-	 * {@link LayoutAPI#doesUserHaveAccessToUsersPortlet(User)}.
+	 * A CMS Administrator may read roles, and so may a user who holds the Roles portlet
+	 * ({@code roles}) or the Users portlet ({@code users}, as decided by
+	 * {@link LayoutAPI#doesUserHaveAccessToUsersPortlet(User)}).
 	 *
 	 * @param user the {@link User} making the request
 	 * @return {@code true} when the user may read roles
@@ -694,7 +689,6 @@ public class RoleAPIImpl implements RoleAPI {
 		final LayoutAPI layoutAPI = APILocator.getLayoutAPI();
 		return user.isAdmin()
 				|| layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES.toString(), user)
-				|| layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES_LEGACY.toString(), user)
 				|| layoutAPI.doesUserHaveAccessToUsersPortlet(user);
 	}
 

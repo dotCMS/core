@@ -109,7 +109,7 @@ public class TelemetryResource {
         try {
             return ProfileType.valueOf(profileParam.toUpperCase());
         } catch (final IllegalArgumentException e) {
-            Logger.warn(this, String.format("Invalid profile parameter '%s', using default: %s",
+            Logger.warnAndDebug(this.getClass(), String.format("Invalid profile parameter '%s', using default: %s",
                     profileParam, defaultProfile), e);
             return defaultProfile;
         }

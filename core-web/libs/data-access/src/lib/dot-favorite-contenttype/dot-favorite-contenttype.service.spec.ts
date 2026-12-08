@@ -1,13 +1,17 @@
 import { createServiceFactory, SpectatorService } from '@openng/spectator/vitest';
-import { Mocked, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { DotCMSContentType } from '@dotcms/dotcms-models';
 
 import { DotFavoriteContentTypeService } from './dot-favorite-contenttype.service';
 
-import { DotLocalstorageService } from '../dot-localstorage/dot-localstorage.service';
+import { setDotStorageContext } from '../dot-storage/dot-storage.core';
 
-const FAVORITE_CONTENT_TYPES_KEY = 'dot-favorite-content-types';
+/** Where user `u1`'s favorites are stored. */
+const FAVORITES_KEY = 'dotcms:u=u1:uve.palette.favorites';
+
+/** The pre-change key, which must never be read or written again. */
+const OLD_FAVORITES_KEY = 'dot-favorite-content-types';
 
 const MOCK_CONTENT_TYPE_1: DotCMSContentType = {
     id: 'content-type-1',
@@ -45,18 +49,37 @@ const MOCK_CONTENT_TYPE_3: DotCMSContentType = {
     system: false
 } as DotCMSContentType;
 
+/** What is stored for user `u1`, or `null` when nothing is. */
+function storedFavorites(): unknown {
+    const raw = localStorage.getItem(FAVORITES_KEY);
+
+    return raw === null ? null : JSON.parse(raw).d;
+}
+
+/** Stores favorites for user `u1` the way dot-storage writes them. */
+function seedFavorites(favorites: DotCMSContentType[]): void {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify({ v: 1, at: 1, d: favorites }));
+}
+
+/**
+ * Favorite content types keep their behavior, now stored per user (spec FR-018).
+ * The tests use real browser storage, with user `u1` signed in.
+ */
 describe('DotFavoriteContentTypeService', () => {
     let spectator: SpectatorService<DotFavoriteContentTypeService>;
-    let localStorageService: Mocked<DotLocalstorageService>;
 
     const createService = createServiceFactory({
-        service: DotFavoriteContentTypeService,
-        mocks: [DotLocalstorageService]
+        service: DotFavoriteContentTypeService
     });
 
     beforeEach(() => {
+        localStorage.clear();
+        setDotStorageContext({ userId: 'u1', loginAs: false });
         spectator = createService();
-        localStorageService = spectator.inject(DotLocalstorageService);
+    });
+
+    afterEach(() => {
+        localStorage.clear();
     });
 
     it('should be created', () => {
@@ -65,56 +88,40 @@ describe('DotFavoriteContentTypeService', () => {
 
     describe('add()', () => {
         it('should add a single content type to empty favorites', () => {
-            localStorageService.getItem.mockReturnValue(null);
-
             const result = spectator.service.add(MOCK_CONTENT_TYPE_1);
 
-            expect(localStorageService.getItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY);
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_1
-            ]);
             expect(result).toEqual([MOCK_CONTENT_TYPE_1]);
+            expect(storedFavorites()).toEqual([MOCK_CONTENT_TYPE_1]);
         });
 
         it('should add a single content type to existing favorites', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
             const result = spectator.service.add(MOCK_CONTENT_TYPE_2);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_2
-            ]);
             expect(result).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
+            expect(storedFavorites()).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
         });
 
         it('should add multiple content types at once', () => {
-            localStorageService.getItem.mockReturnValue([]);
-
             const result = spectator.service.add([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_2
-            ]);
             expect(result).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
+            expect(storedFavorites()).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
         });
 
         it('should not add duplicate content types by id', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
             const duplicateContentType = { ...MOCK_CONTENT_TYPE_1, name: 'Updated Name' };
             const result = spectator.service.add(duplicateContentType);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_1
-            ]);
             expect(result).toEqual([MOCK_CONTENT_TYPE_1]);
-            expect(result).toHaveLength(1);
+            expect(storedFavorites()).toEqual([MOCK_CONTENT_TYPE_1]);
         });
 
         it('should skip duplicate content types when adding multiple', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
             const result = spectator.service.add([
                 MOCK_CONTENT_TYPE_1, // duplicate
@@ -122,462 +129,154 @@ describe('DotFavoriteContentTypeService', () => {
                 MOCK_CONTENT_TYPE_3 // new
             ]);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_2,
-                MOCK_CONTENT_TYPE_3
-            ]);
-            expect(result).toHaveLength(3);
+            expect(result).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2, MOCK_CONTENT_TYPE_3]);
+            expect(storedFavorites()).toHaveLength(3);
         });
 
-        it('should handle empty array when adding multiple', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
+        it('should handle an empty array', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
             const result = spectator.service.add([]);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_1
-            ]);
             expect(result).toEqual([MOCK_CONTENT_TYPE_1]);
-        });
-
-        it('should return updated array after adding', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
-
-            const result = spectator.service.add(MOCK_CONTENT_TYPE_3);
-
-            expect(result).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2, MOCK_CONTENT_TYPE_3]);
+            expect(storedFavorites()).toEqual([MOCK_CONTENT_TYPE_1]);
         });
     });
 
     describe('remove()', () => {
         it('should remove a content type by id', () => {
-            localStorageService.getItem.mockReturnValue([
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_2,
-                MOCK_CONTENT_TYPE_3
-            ]);
+            seedFavorites([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
 
-            const result = spectator.service.remove('content-type-2');
+            const result = spectator.service.remove(MOCK_CONTENT_TYPE_1.id);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_3
-            ]);
-            expect(result).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_3]);
-            expect(result).toHaveLength(2);
+            expect(result).toEqual([MOCK_CONTENT_TYPE_2]);
+            expect(storedFavorites()).toEqual([MOCK_CONTENT_TYPE_2]);
         });
 
-        it('should handle removing non-existent content type', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
+        it('should leave favorites unchanged when the id is not a favorite', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
-            const result = spectator.service.remove('non-existent-id');
+            const result = spectator.service.remove('non-existent');
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_2
-            ]);
-            expect(result).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
-            expect(result).toHaveLength(2);
+            expect(result).toEqual([MOCK_CONTENT_TYPE_1]);
+            expect(storedFavorites()).toEqual([MOCK_CONTENT_TYPE_1]);
         });
 
         it('should handle removing from empty favorites', () => {
-            localStorageService.getItem.mockReturnValue([]);
-
-            const result = spectator.service.remove('content-type-1');
-
-            expect(localStorageService.setItem).toHaveBeenCalledWith(
-                FAVORITE_CONTENT_TYPES_KEY,
-                []
-            );
-            expect(result).toEqual([]);
+            expect(spectator.service.remove(MOCK_CONTENT_TYPE_1.id)).toEqual([]);
         });
 
-        it('should return empty array after removing last favorite', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
+        it('should return an empty array after removing the last favorite', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
-            const result = spectator.service.remove('content-type-1');
+            const result = spectator.service.remove(MOCK_CONTENT_TYPE_1.id);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(
-                FAVORITE_CONTENT_TYPES_KEY,
-                []
-            );
             expect(result).toEqual([]);
-        });
-
-        it('should call localStorage.setItem with correct parameters', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
-
-            spectator.service.remove('content-type-1');
-
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                MOCK_CONTENT_TYPE_2
-            ]);
-            expect(localStorageService.setItem).toHaveBeenCalledTimes(1);
+            expect(storedFavorites()).toEqual([]);
         });
     });
 
     describe('set()', () => {
-        it('should replace all favorites with new array', () => {
-            const newFavorites = [MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2];
+        it('should replace all favorites and return the same array', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
+            const replacement = [MOCK_CONTENT_TYPE_2, MOCK_CONTENT_TYPE_3];
 
-            const result = spectator.service.set(newFavorites);
+            const result = spectator.service.set(replacement);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(
-                FAVORITE_CONTENT_TYPES_KEY,
-                newFavorites
-            );
-            expect(result).toEqual(newFavorites);
+            expect(result).toBe(replacement);
+            expect(storedFavorites()).toEqual(replacement);
         });
 
-        it('should set empty array', () => {
-            const result = spectator.service.set([]);
+        it('should set an empty array', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
-            expect(localStorageService.setItem).toHaveBeenCalledWith(
-                FAVORITE_CONTENT_TYPES_KEY,
-                []
-            );
-            expect(result).toEqual([]);
-        });
+            spectator.service.set([]);
 
-        it('should set single content type in array', () => {
-            const favorites = [MOCK_CONTENT_TYPE_1];
-
-            const result = spectator.service.set(favorites);
-
-            expect(localStorageService.setItem).toHaveBeenCalledWith(
-                FAVORITE_CONTENT_TYPES_KEY,
-                favorites
-            );
-            expect(result).toEqual(favorites);
-        });
-
-        it('should overwrite existing favorites', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
-
-            const newFavorites = [MOCK_CONTENT_TYPE_3];
-            const result = spectator.service.set(newFavorites);
-
-            expect(localStorageService.setItem).toHaveBeenCalledWith(
-                FAVORITE_CONTENT_TYPES_KEY,
-                newFavorites
-            );
-            expect(result).toEqual(newFavorites);
-        });
-
-        it('should return the same array that was set', () => {
-            const favorites = [MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2, MOCK_CONTENT_TYPE_3];
-
-            const result = spectator.service.set(favorites);
-
-            expect(result).toBe(favorites);
+            expect(storedFavorites()).toEqual([]);
+            expect(spectator.service.getAll()).toEqual([]);
         });
     });
 
     describe('getAll()', () => {
-        it('should return all favorites from localStorage', () => {
-            const favorites = [MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2];
-            localStorageService.getItem.mockReturnValue(favorites);
-
-            const result = spectator.service.getAll();
-
-            expect(localStorageService.getItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY);
-            expect(result).toEqual(favorites);
+        it('should return an empty array when no favorites are stored', () => {
+            expect(spectator.service.getAll()).toEqual([]);
         });
 
-        it('should return empty array when no favorites exist', () => {
-            localStorageService.getItem.mockReturnValue(null);
+        it('should return the stored favorites', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
 
-            const result = spectator.service.getAll();
-
-            expect(result).toEqual([]);
+            expect(spectator.service.getAll()).toEqual([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
         });
 
-        it('should return empty array when localStorage returns undefined', () => {
-            localStorageService.getItem.mockReturnValue(undefined);
+        it('should return an empty array when the stored value is not valid', () => {
+            localStorage.setItem(FAVORITES_KEY, 'not json');
+            expect(spectator.service.getAll()).toEqual([]);
 
-            const result = spectator.service.getAll();
-
-            expect(result).toEqual([]);
-        });
-
-        it('should return empty array when localStorage returns empty array', () => {
-            localStorageService.getItem.mockReturnValue([]);
-
-            const result = spectator.service.getAll();
-
-            expect(result).toEqual([]);
-        });
-
-        it('should call localStorage.getItem with correct key', () => {
-            localStorageService.getItem.mockReturnValue([]);
-
-            spectator.service.getAll();
-
-            expect(localStorageService.getItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY);
-            expect(localStorageService.getItem).toHaveBeenCalledTimes(1);
-        });
-
-        it('should return array with multiple content types', () => {
-            const favorites = [MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2, MOCK_CONTENT_TYPE_3];
-            localStorageService.getItem.mockReturnValue(favorites);
-
-            const result = spectator.service.getAll();
-
-            expect(result).toEqual(favorites);
-            expect(result).toHaveLength(3);
+            localStorage.setItem(
+                FAVORITES_KEY,
+                JSON.stringify({ v: 1, at: 1, d: [{ name: 'no id or variable' }] })
+            );
+            expect(spectator.service.getAll()).toEqual([]);
         });
     });
 
     describe('isFavorite()', () => {
-        it('should return true when content type is in favorites', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
+        it('should return true when the content type is a favorite', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
-            const result = spectator.service.isFavorite('content-type-1');
-
-            expect(result).toBe(true);
+            expect(spectator.service.isFavorite(MOCK_CONTENT_TYPE_1.id)).toBe(true);
         });
 
-        it('should return false when content type is not in favorites', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
+        it('should return false when the content type is not a favorite', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
-            const result = spectator.service.isFavorite('content-type-2');
-
-            expect(result).toBe(false);
+            expect(spectator.service.isFavorite(MOCK_CONTENT_TYPE_2.id)).toBe(false);
         });
 
-        it('should return false when favorites is empty', () => {
-            localStorageService.getItem.mockReturnValue([]);
-
-            const result = spectator.service.isFavorite('content-type-1');
-
-            expect(result).toBe(false);
+        it('should return false when there are no favorites', () => {
+            expect(spectator.service.isFavorite(MOCK_CONTENT_TYPE_1.id)).toBe(false);
         });
 
-        it('should return false when localStorage returns null', () => {
-            localStorageService.getItem.mockReturnValue(null);
-
-            const result = spectator.service.isFavorite('content-type-1');
-
-            expect(result).toBe(false);
-        });
-
-        it('should check correct content type id', () => {
-            localStorageService.getItem.mockReturnValue([
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_2,
-                MOCK_CONTENT_TYPE_3
-            ]);
-
-            expect(spectator.service.isFavorite('content-type-1')).toBe(true);
-            expect(spectator.service.isFavorite('content-type-2')).toBe(true);
-            expect(spectator.service.isFavorite('content-type-3')).toBe(true);
-            expect(spectator.service.isFavorite('content-type-4')).toBe(false);
-        });
-
-        it('should handle id matching case sensitivity', () => {
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
+        it('should match ids case-sensitively', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
             expect(spectator.service.isFavorite('content-type-1')).toBe(true);
             expect(spectator.service.isFavorite('CONTENT-TYPE-1')).toBe(false);
-            expect(spectator.service.isFavorite('Content-Type-1')).toBe(false);
-        });
-
-        it('should call getAll() internally', () => {
-            const getAllSpy = vi.spyOn(spectator.service, 'getAll');
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
-
-            spectator.service.isFavorite('content-type-1');
-
-            expect(getAllSpy).toHaveBeenCalled();
         });
     });
 
     describe('clear()', () => {
-        it('should remove favorites from localStorage', () => {
-            spectator.service.clear();
-
-            expect(localStorageService.removeItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY);
-        });
-
-        it('should call localStorage.removeItem exactly once', () => {
-            spectator.service.clear();
-
-            expect(localStorageService.removeItem).toHaveBeenCalledTimes(1);
-        });
-
-        it('should clear all favorites regardless of content', () => {
-            localStorageService.getItem.mockReturnValue([
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_2,
-                MOCK_CONTENT_TYPE_3
-            ]);
+        it('should remove the stored favorites', () => {
+            seedFavorites([MOCK_CONTENT_TYPE_1]);
 
             spectator.service.clear();
 
-            expect(localStorageService.removeItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY);
-        });
-
-        it('should work when favorites is already empty', () => {
-            localStorageService.getItem.mockReturnValue([]);
-
-            spectator.service.clear();
-
-            expect(localStorageService.removeItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY);
+            expect(localStorage.getItem(FAVORITES_KEY)).toBeNull();
+            expect(spectator.service.getAll()).toEqual([]);
         });
     });
 
-    describe('Integration Tests', () => {
-        it('should add, check, and remove favorites in sequence', () => {
-            // Start with empty
-            localStorageService.getItem.mockReturnValue(null);
-
-            // Add favorite
-            localStorageService.getItem.mockReturnValue([]);
+    describe('per-user storage', () => {
+        it("should not show one user's favorites to another user", () => {
             spectator.service.add(MOCK_CONTENT_TYPE_1);
 
-            // Check if favorite
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1]);
-            expect(spectator.service.isFavorite('content-type-1')).toBe(true);
+            setDotStorageContext({ userId: 'u2', loginAs: false });
 
-            // Remove favorite
-            spectator.service.remove('content-type-1');
-
-            // Check if removed
-            localStorageService.getItem.mockReturnValue([]);
-            expect(spectator.service.isFavorite('content-type-1')).toBe(false);
+            expect(spectator.service.getAll()).toEqual([]);
+            expect(storedFavorites()).toEqual([MOCK_CONTENT_TYPE_1]);
         });
 
-        it('should handle complex workflow with multiple operations', () => {
-            // Add multiple favorites
-            localStorageService.getItem.mockReturnValue([]);
-            spectator.service.add([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
+        it('should never read or write the old pre-change key', () => {
+            localStorage.setItem(OLD_FAVORITES_KEY, JSON.stringify([MOCK_CONTENT_TYPE_1]));
 
-            // Verify they exist
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_2]);
-            expect(spectator.service.isFavorite('content-type-1')).toBe(true);
-            expect(spectator.service.isFavorite('content-type-2')).toBe(true);
+            expect(spectator.service.getAll()).toEqual([]);
 
-            // Add another
-            spectator.service.add(MOCK_CONTENT_TYPE_3);
+            spectator.service.add(MOCK_CONTENT_TYPE_2);
+            spectator.service.clear();
 
-            // Verify all exist
-            localStorageService.getItem.mockReturnValue([
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_2,
-                MOCK_CONTENT_TYPE_3
-            ]);
-            const all = spectator.service.getAll();
-            expect(all).toHaveLength(3);
-
-            // Remove one
-            spectator.service.remove('content-type-2');
-
-            // Verify remaining
-            localStorageService.getItem.mockReturnValue([MOCK_CONTENT_TYPE_1, MOCK_CONTENT_TYPE_3]);
-            expect(spectator.service.isFavorite('content-type-1')).toBe(true);
-            expect(spectator.service.isFavorite('content-type-2')).toBe(false);
-            expect(spectator.service.isFavorite('content-type-3')).toBe(true);
-        });
-
-        it('should replace favorites using set() then verify with getAll()', () => {
-            const newFavorites = [MOCK_CONTENT_TYPE_2, MOCK_CONTENT_TYPE_3];
-
-            spectator.service.set(newFavorites);
-
-            localStorageService.getItem.mockReturnValue(newFavorites);
-            const result = spectator.service.getAll();
-
-            expect(result).toEqual(newFavorites);
-            expect(result).toHaveLength(2);
-        });
-    });
-
-    describe('Edge Cases', () => {
-        it('should handle content type with special characters in id', () => {
-            const specialContentType = {
-                ...MOCK_CONTENT_TYPE_1,
-                id: 'content-type-!@#$%^&*()'
-            };
-            localStorageService.getItem.mockReturnValue([]);
-
-            spectator.service.add(specialContentType);
-
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                specialContentType
-            ]);
-        });
-
-        it('should handle content type with empty id', () => {
-            const emptyIdContentType = {
-                ...MOCK_CONTENT_TYPE_1,
-                id: ''
-            };
-            localStorageService.getItem.mockReturnValue([]);
-
-            spectator.service.add(emptyIdContentType);
-
-            expect(localStorageService.setItem).toHaveBeenCalledWith(FAVORITE_CONTENT_TYPES_KEY, [
-                emptyIdContentType
-            ]);
-        });
-
-        it('should handle very large arrays', () => {
-            const largeArray = Array.from({ length: 100 }, (_, i) => ({
-                ...MOCK_CONTENT_TYPE_1,
-                id: `content-type-${i}`
-            }));
-
-            localStorageService.getItem.mockReturnValue([]);
-
-            spectator.service.set(largeArray);
-
-            expect(localStorageService.setItem).toHaveBeenCalledWith(
-                FAVORITE_CONTENT_TYPES_KEY,
-                largeArray
+            expect(localStorage.getItem(OLD_FAVORITES_KEY)).toBe(
+                JSON.stringify([MOCK_CONTENT_TYPE_1])
             );
-        });
-
-        it('should handle adding the same content type multiple times in single call', () => {
-            localStorageService.getItem.mockReturnValue([]);
-
-            const result = spectator.service.add([
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_1,
-                MOCK_CONTENT_TYPE_1
-            ]);
-
-            expect(result).toHaveLength(1);
-            expect(result).toEqual([MOCK_CONTENT_TYPE_1]);
-        });
-    });
-
-    describe('localStorage Key Consistency', () => {
-        it('should use consistent key across all methods', () => {
-            localStorageService.getItem.mockReturnValue([]);
-
-            spectator.service.add(MOCK_CONTENT_TYPE_1);
-            spectator.service.getAll();
-            spectator.service.isFavorite('content-type-1');
-            spectator.service.remove('content-type-1');
-            spectator.service.set([MOCK_CONTENT_TYPE_2]);
-            spectator.service.clear();
-
-            const getAllCalls = localStorageService.getItem.mock.calls;
-            const setItemCalls = localStorageService.setItem.mock.calls;
-            const removeItemCalls = localStorageService.removeItem.mock.calls;
-
-            getAllCalls.forEach((call) => {
-                expect(call[0]).toBe(FAVORITE_CONTENT_TYPES_KEY);
-            });
-
-            setItemCalls.forEach((call) => {
-                expect(call[0]).toBe(FAVORITE_CONTENT_TYPES_KEY);
-            });
-
-            removeItemCalls.forEach((call) => {
-                expect(call[0]).toBe(FAVORITE_CONTENT_TYPES_KEY);
-            });
         });
     });
 });
