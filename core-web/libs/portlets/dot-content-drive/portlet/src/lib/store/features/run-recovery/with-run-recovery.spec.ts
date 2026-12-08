@@ -181,6 +181,16 @@ describe('run recovery', () => {
             expect(records()).toEqual({ 'job-i': { type: 'import' } });
         });
 
+        it('should leave no record of an import whose completion arrived before its run started', () => {
+            build();
+            completions.next({ jobId: 'job-i', state: 'SUCCESS', cmd: 'publish', created: 1 });
+
+            store.startImportRun('job-i', 'posts.csv');
+
+            expect(store.actionExecutionResults()).toHaveLength(1);
+            expect(records()).toEqual({});
+        });
+
         it('should record nothing during Login As', () => {
             setDotStorageContext({ userId: 'u1', loginAs: true });
             build();

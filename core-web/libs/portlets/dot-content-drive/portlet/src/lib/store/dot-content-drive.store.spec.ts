@@ -1911,6 +1911,16 @@ describe('DotContentDriveStore - runs in progress on load', () => {
         expect(Object.keys(store.folderDeleteRuns())).toEqual(['delete-1']);
     });
 
+    it("should lift a delete's folder marks once its outcome is reported, however it was found", () => {
+        // A status read after a reconnect reports the outcome without the completion event, the
+        // only other thing that lifts the marks.
+        build();
+
+        store.reportFolderDeleteCompleted('Delete', { jobId: 'delete-1', state: 'SUCCESS' });
+
+        expect(Object.keys(store.folderDeleteRuns())).toEqual([]);
+    });
+
     it('should still restore the other runs when one read throws', () => {
         // Each read answers `[]` on failure, but one that throws anyway, from a mapping bug say,
         // must cost only its own runs: the reads are joined, and a join fails as a whole.

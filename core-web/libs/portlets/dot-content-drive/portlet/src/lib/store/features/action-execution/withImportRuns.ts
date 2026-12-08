@@ -160,9 +160,11 @@ export function withImportRuns() {
                  * its completion arrives.
                  */
                 startImportRun: (jobId: string, fileName: string): void => {
-                    trackImportRun(jobId, fileName);
                     // Remembered so its outcome survives a reload or a lost socket (#38378).
+                    // Before tracking: a completion that arrived early settles the run inside
+                    // `trackImportRun`, and only a record that exists by then is forgotten.
                     rememberDriveRun(jobId, 'import');
+                    trackImportRun(jobId, fileName);
                 },
 
                 /** Puts back the status of CSV imports still running after a reload. */

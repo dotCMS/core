@@ -4,6 +4,7 @@ import {
     type,
     withComputed,
     withHooks,
+    watchState,
     withMethods,
     withState
 } from '@ngrx/signals';
@@ -184,7 +185,14 @@ export function withFolderDeleteRuns() {
             // alone: `folders` is what the TREE renders, and marking it is a different resolution
             // from marking the listing. `withSidebar` composes before this feature, so the member
             // is there at runtime; this is what makes it visible to the type system.
-            state: type<DotContentDriveState & { folders: DotFolderTreeNodeItem[] }>(),
+            // `settledFolderDeleteJobs` belongs to `withActionExecution`, installed before this
+            // feature: a delete reported there has ended, however its outcome was found.
+            state: type<
+                DotContentDriveState & {
+                    folders: DotFolderTreeNodeItem[];
+                    settledFolderDeleteJobs: string[];
+                }
+            >(),
             // A required input rather than something recomputed: `busyRows` belongs to
             // `withActionExecution`, which must be installed before this feature. Reading it here is
             // what lets both sources meet in ONE computed — see `allBusyRows`.
@@ -379,6 +387,25 @@ export function withFolderDeleteRuns() {
                             store.clearRun(event.jobId);
                         }
                     });
+
+                // A delete whose completion this page missed is reported from a status read when
+                // the socket comes back (#38378), with no event to act on above. Its folders are
+                // lifted once it is reported, whichever path reported it. The settled list is
+                // only ever replaced, so the same reference means nothing new has settled.
+                let settledBefore: readonly string[] = [];
+
+                watchState(store, () => {
+                    const settled = store.settledFolderDeleteJobs();
+
+                    if (settled === settledBefore) {
+                        return;
+                    }
+
+                    settledBefore = settled;
+                    settled
+                        .filter((jobId) => Object.hasOwn(store.folderDeleteRuns(), jobId))
+                        .forEach((jobId) => store.clearRun(jobId));
+                });
             }
         })
     );
