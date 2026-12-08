@@ -5,6 +5,7 @@ import com.dotcms.health.config.HealthCheckConfig;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthResponse;
 import com.dotcms.health.model.HealthStatus;
+import com.dotcms.health.util.HealthCheckBase;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.liferay.portal.util.ReleaseInfo;
@@ -1135,12 +1136,13 @@ public class HealthStateManager {
      * This ensures event-driven and traditional polling results are handled consistently.
      */
     private HealthCheckResult processHealthCheckResult(HealthCheckResult originalResult, HealthCheck healthCheck) {
-        // Apply tolerance management (startup vs operational phase)
-        boolean inStartupPhase = isInStartupPhase();
-        boolean isLivenessCheck = healthCheck.isLivenessCheck();
-        
-        HealthCheckResult toleranceResult = toleranceManager.evaluateWithTolerance(
-            originalResult, isLivenessCheck, inStartupPhase);
+        final HealthCheckResult modeResult = healthCheck instanceof HealthCheckBase baseCheck
+                ? baseCheck.applyMonitorMode(originalResult)
+                : originalResult;
+        final boolean inStartupPhase = isInStartupPhase();
+        final boolean isLivenessCheck = healthCheck.isLivenessCheck();
+        final HealthCheckResult toleranceResult = toleranceManager.evaluateWithTolerance(
+            modeResult, isLivenessCheck, inStartupPhase);
         
         Logger.debug(this, () -> String.format(
             "Processed %s result: original=%s, final=%s, startup=%s, liveness=%s", 
