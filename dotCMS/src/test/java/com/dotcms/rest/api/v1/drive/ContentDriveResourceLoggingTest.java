@@ -8,7 +8,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.dotcms.browser.ESQueryTooComplexException;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.api.v1.drive.export.ContentDriveExportHelper;
@@ -16,6 +15,7 @@ import com.dotcms.rest.api.v1.drive.export.DriveExportRequestForm;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.HttpStatusCodeException;
 import com.dotcms.rest.exception.NotFoundException;
+import com.dotmarketing.exception.DotDataException;
 import com.liferay.portal.model.User;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,8 +37,7 @@ import org.mockito.Mockito;
  * Covers what the Content Drive export writes to the log when the export helper refuses or fails
  * with one of the REST status exceptions, which the resource answers itself without the exception
  * mapper: an expected outcome is logged at DEBUG only, bad input with one WARN line without the
- * stack trace, and a failure behind the status (here a query too complex for the search backend)
- * with the stack trace. The response keeps the exception's status.
+ * stack trace, and a failure behind the status (here a database failure) with the stack trace. The response keeps the exception's status.
  */
 class ContentDriveResourceLoggingTest {
 
@@ -77,16 +76,15 @@ class ContentDriveResourceLoggingTest {
     }
 
     /**
-     * Given a filter query the search backend cannot run, which the helper wraps in a
-     * {@link BadRequestException},
+     * Given a database failure the helper wraps in a {@link BadRequestException},
      * When the export runs,
      * Then the response is 400 and the log has one ERROR line with the stack trace.
      */
     @Test
-    void export_whenQueryTooComplex_logsErrorWithStackTrace() {
+    void export_whenDatabaseFails_logsErrorWithStackTrace() {
         final BadRequestException exception = new BadRequestException(
-                new ESQueryTooComplexException("too many clauses", new RuntimeException("search")),
-                "The query is too complex");
+                new DotDataException("could not read the folder contents"),
+                "Could not export the folder");
 
         final Captured captured = capture(exception);
 

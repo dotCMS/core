@@ -8,6 +8,7 @@ import static com.dotcms.exception.ExceptionUtil.SECURITY_EXCEPTIONS;
 import static com.dotcms.exception.ExceptionUtil.causedBy;
 import static com.dotcms.exception.ExceptionUtil.getRootCause;
 
+import com.dotcms.browser.ESQueryTooComplexException;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.concurrent.DotSubmitter;
 import com.dotcms.exception.ExceptionUtil;
@@ -77,7 +78,9 @@ public class ResponseUtil implements Serializable {
 
     /**
      * Subclasses of {@link DotDataException} that describe rejected input or a conflict the caller
-     * caused, not a failure of the data layer. Every other {@link DotDataException}, its subclasses
+     * caused, not a failure of the data layer. {@link ESQueryTooComplexException} is one: the search
+     * input produced a query the index cannot build, and the search layer has already logged one WARN
+     * line for it. Every other {@link DotDataException}, its subclasses
      * included, counts as a real failure in {@link #logClientError}, so a new subclass keeps its stack
      * trace until it is listed here.
      */
@@ -88,7 +91,8 @@ public class ResponseUtil implements Serializable {
             RoleNameException.class,
             UserFirstNameException.class,
             UserLastNameException.class,
-            StalePageSaveException.class);
+            StalePageSaveException.class,
+            ESQueryTooComplexException.class);
 
     public static ResponseUtil INSTANCE =
             new ResponseUtil();

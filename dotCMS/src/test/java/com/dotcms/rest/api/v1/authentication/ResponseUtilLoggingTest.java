@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dotcms.browser.ESQueryTooComplexException;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.InternalServerException;
@@ -269,6 +270,32 @@ class ResponseUtilLoggingTest {
     }
 
     /**
+     * Given a filter query the search index cannot build, which the search layer raises as an
+     * {@link ESQueryTooComplexException} and a resource answers with a {@link BadRequestException},
+     * When the resource logs it as a client error,
+     * Then it is logged as rejected input: a WARN line without the stack trace, and the caller is
+     * told it was logged.
+     */
+    @Test
+    void logClientError_whenBadRequestWrapsQueryTooComplex_logsWarnWithoutStackTrace() {
+        final BadRequestException exception = new BadRequestException(
+                new ESQueryTooComplexException("too many clauses", new RuntimeException("search")),
+                "The query is too complex");
+        final boolean[] logged = new boolean[1];
+
+        final List<LogEvent> events = record(() -> logged[0] = ResponseUtil.logClientError(
+                ResponseUtilLoggingTest.class, MESSAGE, exception, exception.getResponse()));
+
+        assertTrue(logged[0], "logClientError logged it");
+        assertEquals(List.of(), events.stream()
+                .filter(event -> event.getLevel().isMoreSpecificThan(Level.WARN)
+                        && event.getThrown() != null)
+                .collect(Collectors.toList()), "no stack trace at WARN or above");
+        assertTrue(events.stream().anyMatch(event -> event.getLevel() == Level.WARN
+                && MESSAGE.equals(event.getMessage().getFormattedMessage())), "a WARN line");
+    }
+
+    /**
      * Given a database exception whose cause is a permission denial, wrapped in a
      * {@link BadRequestException},
      * When a resource maps it,
@@ -378,6 +405,13 @@ class ResponseUtilLoggingTest {
     }
 
     private static Captured capture(final Throwable exception, final String message) {
+        final Response[] response = new Response[1];
+        final List<LogEvent> events = record(() -> response[0] = ResponseUtil.mapExceptionResponse(
+                ResponseUtilLoggingTest.class, message, exception));
+        return new Captured(response[0], events);
+    }
+
+    private static List<LogEvent> record(final Runnable action) {
         final Logger logger = (Logger) LogManager.getLogger(ResponseUtilLoggingTest.class);
         final Level previousLevel = logger.getLevel();
         final CapturingAppender appender = new CapturingAppender();
@@ -385,9 +419,8 @@ class ResponseUtilLoggingTest {
         logger.addAppender(appender);
         logger.setLevel(Level.DEBUG);
         try {
-            final Response response = ResponseUtil.mapExceptionResponse(
-                    ResponseUtilLoggingTest.class, message, exception);
-            return new Captured(response, appender.events());
+            action.run();
+            return appender.events();
         } finally {
             logger.removeAppender(appender);
             logger.setLevel(previousLevel);
