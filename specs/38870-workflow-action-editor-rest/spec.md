@@ -54,11 +54,15 @@ Access levels:
 | `GET /api/v1/workflow/actionlets` | Logged-in user | No | — | 401 |
 | `PUT /api/v1/workflow/actionlets/{actionletId}` (new) | Backend user | Yes | — | 401 · 403 · 404 unknown sub-action · 400 bad body or invalid value · 500 save failed |
 | `PUT /api/v1/workflow/actions/{actionId}/actionlets/_reorder` (new) | Backend user | Yes | — | 401 · 403 · 404 unknown action · 400 bad body or bad list |
+| `POST /api/v1/workflow/actions/{actionId}/actionlets` (add a sub-action) | Logged-in user | Yes | — | 401 · 403 · 404 unknown action or actionlet type · 400 bad body or invalid value |
+| `DELETE /api/v1/workflow/actionlets/{actionletId}` | Logged-in user | Yes | — | 401 · 403 · 404 unknown sub-action |
 | `POST /api/v1/workflow/actions` | Logged-in user | Yes | — | 401 · 403 · 400 missing `whoCanUse` |
 | `PUT /api/v1/workflow/actions/{actionId}` | Logged-in user | Yes | — | 401 · 403 · 404 unknown action · 400 missing `whoCanUse` |
 | `POST /api/v1/workflow/actions/separator` | Logged-in user | Yes | — | 401 · 403 |
 | `GET /api/v1/workflow/contentlet/{inode}/actions` | Logged-in user who can read the content | No | — | 401 · 403 no read permission · 404 unknown content |
 | `POST /api/v1/page/actions` | Backend user | No | — | 401 |
+| `POST /api/v1/workflow/schemes/import` | Logged-in user | Yes | — | 401 · 403 · 500 when a sub-action's settings cannot be saved |
+| `POST /api/v1/workflow/schemes/{schemeId}/copy` | Logged-in user | Yes | — | 401 · 403 · 500 when a sub-action's settings cannot be saved |
 
 Rules:
 
