@@ -1,0 +1,345 @@
+import { signalStoreFeature, type, watchState, withHooks, withMethods } from '@ngrx/signals';
+import { from } from 'rxjs';
+
+import { DestroyRef, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+import { filter, mergeMap, pairwise, tap } from 'rxjs/operators';
+
+import {
+    DotActiveImport,
+    DotBulkUploadJobParameters,
+    DotEventsSocket,
+    DotFolderBulkDeleteJobParameters,
+    DotFolderBulkDuplicateJobParameters,
+    DotJobQueueService,
+    DotMessageService,
+    settlesBulkUpload,
+    settlesFolderDelete,
+    settlesFolderDuplicate,
+    settlesImport,
+    toActiveImport,
+    toBulkUploadActiveRun,
+    toBulkUploadCompletedEvent,
+    toFolderDeleteCompletedEvent,
+    toFolderDuplicateActiveRun,
+    toFolderDuplicateCompletedEvent,
+    toImportCompletedEvent
+} from '@dotcms/data-access';
+import {
+    DotBulkUploadActiveRun,
+    DotBulkUploadCompletedEvent,
+    DotDriveRunType,
+    DotFolderBulkDeleteCompletedEvent,
+    DotFolderBulkDuplicateCompletedEvent,
+    DotFolderDuplicateActiveRun,
+    DotImportCompletedEvent,
+    DotImportJobParameters,
+    DotJob,
+    DotJobStatusAnswer,
+    isJobInProgress
+} from '@dotcms/dotcms-models';
+
+import { forgetDriveRuns, readDriveRuns } from '../../../utils/drive-run-records';
+
+/** At most this many status reads at once, so a long list of records never floods the server. */
+const MAX_CONCURRENT_STATUS_READS = 4;
+
+/**
+ * What this feature needs from the run tracking in `withActionExecution` and `withImportRuns`.
+ * Type aliases rather than interfaces: NgRx matches them against index signatures, which an
+ * interface never satisfies.
+ */
+type RunTrackingState = {
+    uploadJobs: Record<string, unknown>;
+    folderDeleteJobs: Record<string, string>;
+    duplicateJobs: Record<string, unknown>;
+    importJobs: Record<string, unknown>;
+    settledUploadJobs: string[];
+    settledFolderDeleteJobs: string[];
+    settledDuplicateJobs: string[];
+    settledImportJobs: string[];
+};
+
+type RunTrackingMethods = {
+    trackUploadJob: (
+        jobId: string,
+        affectedFolders?: string[],
+        runId?: string,
+        baseType?: string
+    ) => void;
+    restoreUploadRuns: (runs: DotBulkUploadActiveRun[]) => void;
+    restoreDuplicateRuns: (runs: DotFolderDuplicateActiveRun[]) => void;
+    restoreImportRuns: (runs: DotActiveImport[]) => void;
+    reportUploadCompleted: (actionName: string, event: DotBulkUploadCompletedEvent) => void;
+    reportFolderDeleteCompleted: (
+        actionName: string,
+        event: DotFolderBulkDeleteCompletedEvent
+    ) => void;
+    reportDuplicateCompleted: (
+        actionName: string,
+        event: DotFolderBulkDuplicateCompletedEvent
+    ) => void;
+    reportImportCompleted: (event: DotImportCompletedEvent) => void;
+};
+
+/**
+ * Recovers the outcome of a Content Drive run whose completion event never reached this page
+ * (#38378): one that finished while the page was reloading, or while the events socket was down.
+ *
+ * The Drive remembers each run it starts (`rememberDriveRun`). On load, a remembered run the
+ * active reads did not return gets one status read. When the events socket comes back after a
+ * drop, every run this page tracks or remembers gets one, since any of their completion events
+ * may have been sent while it was down. Each answer goes through the same restore and report
+ * methods the active reads and the socket events use, so a run is reported once whichever path
+ * gets there first, and a record is forgotten as soon as its run lands in one of the
+ * already-reported lists. Nothing here runs on a timer.
+ *
+ * Composed last inside `withActionExecution`, whose tracking and report methods it reuses.
+ */
+export function withRunRecovery() {
+    return signalStoreFeature(
+        {
+            state: type<RunTrackingState>(),
+            methods: type<RunTrackingMethods>()
+        },
+        withMethods((store) => {
+            const jobQueueService = inject(DotJobQueueService);
+            const dotMessageService = inject(DotMessageService);
+            const destroyRef = inject(DestroyRef);
+
+            /** Whether Login As was active when the page loaded; records are skipped then. */
+            let loginAs = true;
+
+            const isTracked = (type: DotDriveRunType, jobId: string): boolean => {
+                const tracking = {
+                    upload: store.uploadJobs(),
+                    delete: store.folderDeleteJobs(),
+                    duplicate: store.duplicateJobs(),
+                    import: store.importJobs()
+                }[type];
+
+                return Object.hasOwn(tracking, jobId);
+            };
+
+            /** Upload, as the upload's own completion handler is labelled. */
+            const settleUpload = (job: DotJob<DotBulkUploadJobParameters>): void => {
+                if (!isTracked('upload', job.id)) {
+                    store.trackUploadJob(job.id, [], undefined, job.parameters?.baseType);
+                }
+
+                store.reportUploadCompleted(
+                    dotMessageService.get('content-drive.upload'),
+                    toBulkUploadCompletedEvent(job)
+                );
+            };
+
+            const settleImport = (job: DotJob<DotImportJobParameters>): void => {
+                const run = toActiveImport(job);
+
+                if (!run) {
+                    return;
+                }
+
+                if (!isTracked('import', job.id)) {
+                    store.restoreImportRuns([run]);
+                }
+
+                store.reportImportCompleted(toImportCompletedEvent(job));
+            };
+
+            /** Puts back a run that is still going, or between attempts, if this page lost it. */
+            const trackStillRunning = (type: DotDriveRunType, job: DotJob<unknown>): void => {
+                if (isTracked(type, job.id)) {
+                    return;
+                }
+
+                if (type === 'upload') {
+                    store.restoreUploadRuns([
+                        toBulkUploadActiveRun(job as DotJob<DotBulkUploadJobParameters>)
+                    ]);
+                } else if (type === 'duplicate') {
+                    store.restoreDuplicateRuns([
+                        toFolderDuplicateActiveRun(
+                            job as DotJob<DotFolderBulkDuplicateJobParameters>
+                        )
+                    ]);
+                } else if (type === 'import') {
+                    const run = toActiveImport(job as DotJob<DotImportJobParameters>);
+
+                    if (run) {
+                        store.restoreImportRuns([run]);
+                    }
+                }
+                // A delete still running needs nothing: its folders are marked from the delete
+                // read, for every author, and its completion is reported from an empty map.
+            };
+
+            const SETTLES: Record<DotDriveRunType, (job: DotJob<unknown>) => boolean> = {
+                upload: (job) => settlesBulkUpload(job.state),
+                delete: (job) => settlesFolderDelete(job.state),
+                duplicate: (job) => settlesFolderDuplicate(job.state),
+                import: (job) => settlesImport(job.state)
+            };
+
+            const settle = (type: DotDriveRunType, job: DotJob<unknown>): void => {
+                switch (type) {
+                    case 'upload':
+                        settleUpload(job as DotJob<DotBulkUploadJobParameters>);
+                        break;
+                    case 'delete':
+                        store.reportFolderDeleteCompleted(
+                            dotMessageService.get('content-drive.context-menu.delete-folder'),
+                            toFolderDeleteCompletedEvent(
+                                job as DotJob<DotFolderBulkDeleteJobParameters>
+                            )
+                        );
+                        break;
+                    case 'duplicate':
+                        store.reportDuplicateCompleted(
+                            dotMessageService.get('content-drive.action-center.duplicate'),
+                            toFolderDuplicateCompletedEvent(
+                                job as DotJob<DotFolderBulkDuplicateJobParameters>
+                            )
+                        );
+                        break;
+                    case 'import':
+                        settleImport(job as DotJob<DotImportJobParameters>);
+                        break;
+                }
+            };
+
+            /**
+             * Handles one status answer (plan D5): settle a run its completion event is sent for,
+             * keep tracking one still going or between attempts, forget one the server no longer
+             * knows, and leave the record for next time on any other failure.
+             */
+            const handleAnswer = (
+                type: DotDriveRunType,
+                jobId: string,
+                answer: DotJobStatusAnswer<unknown>
+            ): void => {
+                if (answer.kind === 'gone') {
+                    forgetDriveRuns([jobId]);
+
+                    return;
+                }
+
+                if (answer.kind === 'error') {
+                    return;
+                }
+
+                if (SETTLES[type](answer.job)) {
+                    settle(type, answer.job);
+                } else if (
+                    isJobInProgress(answer.job.state) ||
+                    answer.job.state === 'FAILED' ||
+                    answer.job.state === 'ABANDONED'
+                ) {
+                    trackStillRunning(type, answer.job);
+                }
+            };
+
+            /** Reads the status of each run, a few at a time, and handles each answer. */
+            const readStatuses = (runs: { jobId: string; type: DotDriveRunType }[]): void => {
+                from(runs)
+                    .pipe(
+                        mergeMap(
+                            ({ jobId, type }) =>
+                                jobQueueService
+                                    .readJobStatus<unknown>(jobId)
+                                    .pipe(tap((answer) => handleAnswer(type, jobId, answer))),
+                            MAX_CONCURRENT_STATUS_READS
+                        ),
+                        takeUntilDestroyed(destroyRef)
+                    )
+                    .subscribe();
+            };
+
+            const recordedRuns = (): { jobId: string; type: DotDriveRunType }[] =>
+                loginAs
+                    ? []
+                    : Object.entries(readDriveRuns()).map(([jobId, { type }]) => ({ jobId, type }));
+
+            /** Every run this page tracks, by job id, with the kind of run each is. */
+            const trackedRuns = (): { jobId: string; type: DotDriveRunType }[] => {
+                const tracking: Record<DotDriveRunType, Record<string, unknown>> = {
+                    upload: store.uploadJobs(),
+                    delete: store.folderDeleteJobs(),
+                    duplicate: store.duplicateJobs(),
+                    import: store.importJobs()
+                };
+
+                return (Object.keys(tracking) as DotDriveRunType[]).flatMap((type) =>
+                    Object.keys(tracking[type]).map((jobId) => ({ jobId, type }))
+                );
+            };
+
+            return {
+                /**
+                 * After the socket comes back from a drop: reads the status of every run this
+                 * page tracks and every remembered one, once each. Records are skipped during
+                 * Login As, as on load; the runs this page tracks are still read.
+                 */
+                _recoverAfterReconnect(): void {
+                    const runs = new Map<string, DotDriveRunType>();
+
+                    [...trackedRuns(), ...recordedRuns()].forEach(({ jobId, type }) => {
+                        if (!runs.has(jobId)) {
+                            runs.set(jobId, type);
+                        }
+                    });
+
+                    readStatuses([...runs].map(([jobId, type]) => ({ jobId, type })));
+                },
+                /**
+                 * On load, once the active reads have answered: reads the status of each
+                 * remembered run they did not return. A run they did return is already restored
+                 * as running and needs no request.
+                 *
+                 * @param activeJobIds every job id the active reads returned, any author
+                 * @param isLoginAs whether Login As is active; records are then neither read nor
+                 * written, because the shared storage would hand back the admin's own
+                 */
+                recoverRuns(activeJobIds: readonly string[], isLoginAs = false): void {
+                    loginAs = isLoginAs;
+
+                    const active = new Set(activeJobIds);
+
+                    readStatuses(recordedRuns().filter(({ jobId }) => !active.has(jobId)));
+                }
+            };
+        }),
+        withHooks({
+            onInit(store) {
+                // A `connected` right after `reconnecting` or `closed` is a socket that came back
+                // from a drop. The first connection, and the value replayed on subscribe, are not:
+                // the load reads already cover them.
+                inject(DotEventsSocket)
+                    .status$()
+                    .pipe(
+                        pairwise(),
+                        filter(
+                            ([previous, current]) =>
+                                current === 'connected' &&
+                                (previous === 'reconnecting' || previous === 'closed')
+                        ),
+                        takeUntilDestroyed(inject(DestroyRef))
+                    )
+                    .subscribe(() => store._recoverAfterReconnect());
+
+                // Forget a run's record the moment its outcome is reported, whichever path
+                // reported it: the socket event, or a status read above. Synchronous, so a reload
+                // straight after the toast never shows the outcome twice.
+                watchState(store, () =>
+                    forgetDriveRuns([
+                        ...store.settledUploadJobs(),
+                        ...store.settledFolderDeleteJobs(),
+                        ...store.settledDuplicateJobs(),
+                        ...store.settledImportJobs()
+                    ])
+                );
+            }
+        })
+    );
+}

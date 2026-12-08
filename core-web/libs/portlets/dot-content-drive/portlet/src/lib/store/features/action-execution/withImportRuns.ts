@@ -18,6 +18,7 @@ import {
     DotContentDriveActionExecutionResult,
     DotContentDriveRun
 } from '../../../shared/models';
+import { rememberDriveRun } from '../../../utils/drive-run-records';
 
 /**
  * How many completions of untracked imports are held for a later claim. Other tabs' imports keep
@@ -158,8 +159,11 @@ export function withImportRuns() {
                  * Shows a CSV import the import dialog just started on the status indicator until
                  * its completion arrives.
                  */
-                startImportRun: (jobId: string, fileName: string): void =>
-                    trackImportRun(jobId, fileName),
+                startImportRun: (jobId: string, fileName: string): void => {
+                    trackImportRun(jobId, fileName);
+                    // Remembered so its outcome survives a reload or a lost socket (#38378).
+                    rememberDriveRun(jobId, 'import');
+                },
 
                 /** Puts back the status of CSV imports still running after a reload. */
                 restoreImportRuns: (runs: DotActiveImport[]): void =>

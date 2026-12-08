@@ -61,7 +61,9 @@ import {
     DotContentDriveState
 } from '../../../shared/models';
 import { toParentFolderRefs } from '../../../utils/action-center';
+import { rememberDriveRun } from '../../../utils/drive-run-records';
 import { browsedFolderRef, normalizeFolderRef, uploadIndicatorKey } from '../../../utils/functions';
+import { withRunRecovery } from '../run-recovery/with-run-recovery';
 
 /**
  * How many completions this page holds for a job it is not tracking yet. A small job can finish,
@@ -237,7 +239,10 @@ export function withActionExecution() {
         },
         withRunExecution(),
         // CSV imports (#37896) in their own feature, on top of the public run methods.
-        withImportRuns()
+        withImportRuns(),
+        // Outcomes the page missed (#38378): last, so it can reuse every restore and report
+        // method above. Here rather than in the store, which is at `signalStore`'s feature limit.
+        withRunRecovery()
     );
 }
 
@@ -830,6 +835,7 @@ function withRunExecution() {
                     }
 
                     trackDuplicateJob(response.jobId, affectedFolders, runId);
+                    rememberDriveRun(response.jobId, 'duplicate');
                     applySubmittedCount(runId, response.submitted);
                 };
 
@@ -1557,6 +1563,7 @@ function withRunExecution() {
                                           }
                                         : {})
                                 });
+                                rememberDriveRun(handle.jobId, 'delete');
                             });
                     },
 
@@ -1740,6 +1747,8 @@ function withRunExecution() {
                         baseType?: string
                     ): void => {
                         trackUploadJob(jobId, affectedFolders, runId, baseType);
+                        // Remembered so its outcome survives a reload or a lost socket (#38378).
+                        rememberDriveRun(jobId, 'upload');
 
                         const held = store.unclaimedUploadCompletions();
 

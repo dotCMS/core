@@ -134,6 +134,36 @@ describe('DotContentDriveActionBundleTargetComponent', () => {
             expect(spectator.component['$value']()).toBeNull();
         });
 
+        it('should preselect a bundle the legacy push-publishing dialog stored', () => {
+            sessionStorage.setItem(
+                'lastSelectedBundle',
+                JSON.stringify({ id: 'bundle-2', name: 'Release 2', expireDate: null })
+            );
+
+            spectator = createComponent({ props: { assetCount: 3 } });
+            spectator.detectChanges();
+
+            expect(spectator.component['$value']()).toEqual(BUNDLES[1]);
+        });
+
+        it('should store the chosen bundle where and as the legacy dialog reads it', () => {
+            rememberLastBundleUsed({ id: 'bundle-2', name: 'Release 2' });
+
+            expect(JSON.parse(sessionStorage.getItem('lastSelectedBundle') ?? 'null')).toEqual({
+                id: 'bundle-2',
+                name: 'Release 2'
+            });
+        });
+
+        it('should ignore a stored value that is not a bundle', () => {
+            sessionStorage.setItem('lastSelectedBundle', JSON.stringify({ name: 'Release 2' }));
+
+            spectator = createComponent({ props: { assetCount: 3 } });
+            spectator.detectChanges();
+
+            expect(spectator.component['$value']()).toBeNull();
+        });
+
         it('should survive corrupt storage', () => {
             sessionStorage.setItem('lastSelectedBundle', '{not json');
 

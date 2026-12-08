@@ -528,11 +528,11 @@ export interface DotContentDriveState extends DotContentDriveInit {
      */
     viewType: DotContentDriveViewType;
     /**
-     * Where the view picked with the switcher is remembered, keyed by the screen the Drive opened
+     * The screen the view picked with the switcher is remembered for: the portlet the Drive opened
      * on. Worked out once when the Drive opens, so the view it opened with and the switches saved
-     * later always use the same key, even once one Drive serves several tools (#37931).
+     * later always use the same screen, even once one Drive serves several tools (#37931).
      */
-    viewTypeStorageKey: string;
+    viewTypeScreen: string;
 }
 
 /**
