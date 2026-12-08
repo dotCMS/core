@@ -25,7 +25,11 @@
             @for (column of columns; track $index) {
                 @switch (column.type) {
                     @case (columnType.TITLE) {
-                        <th scope="col" class="min-w-0 flex-1" [class.text-right!]="$last">
+                        <th
+                            scope="col"
+                            class="min-w-0 flex-1"
+                            [class.text-right!]="$last"
+                            data-testid="relationship-title-header">
                             {{ 'dot.file.relationship.field.table.title' | dm }}
                         </th>
                     }
@@ -62,7 +66,13 @@
                 }
             }
 
-            <th scope="col" class="w-10 min-w-10" alignFrozen="right" pFrozenColumn [frozen]="true">
+            <th
+                scope="col"
+                class="w-10 min-w-10"
+                alignFrozen="right"
+                pFrozenColumn
+                [frozen]="true"
+                data-testid="relationship-actions-header">
                 <p-button
                     (onClick)="menu.toggle($event)"
                     [text]="true"
@@ -110,12 +120,14 @@
                 @for (column of columns; track $index) {
                     @switch (column.type) {
                         @case (columnType.TITLE) {
-                            <td class="min-w-0 flex-1">
+                            <td class="min-w-0 flex-1" data-testid="relationship-skeleton-title">
                                 <p-skeleton [width]="item.width" height="1rem" />
                             </td>
                         }
                         @case (columnType.LANGUAGE) {
-                            <td class="w-32 max-w-32 min-w-32">
+                            <td
+                                class="w-32 max-w-32 min-w-32"
+                                data-testid="relationship-skeleton-language">
                                 <p-skeleton
                                     width="5.5rem"
                                     height="1.5rem"
@@ -123,7 +135,9 @@
                             </td>
                         }
                         @case (columnType.STATUS) {
-                            <td class="w-32 max-w-32 min-w-32">
+                            <td
+                                class="w-32 max-w-32 min-w-32"
+                                data-testid="relationship-skeleton-status">
                                 <div class="flex justify-end">
                                     <p-skeleton
                                         width="4.5rem"
@@ -152,6 +166,7 @@
         } @else {
             <tr
                 [pReorderableRow]="index"
+                data-testid="relationship-row"
                 [class.opacity-(--p-disabled-opacity)]="isDisabled"
                 [class.cursor-not-allowed]="isDisabled"
                 class="group">

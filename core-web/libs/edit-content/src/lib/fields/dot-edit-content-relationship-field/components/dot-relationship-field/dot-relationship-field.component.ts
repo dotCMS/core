@@ -181,6 +181,7 @@ export class DotRelationshipFieldComponent
                 label: this.#dotMessageService.get(
                     'dot.file.relationship.field.table.existing.content'
                 ),
+                automationId: 'relationship-existing-content-item',
                 disabled: isDisabledCreateNewContent || this.$isInteractionDisabled(),
                 command: () => {
                     this.showExistingContentDialog();

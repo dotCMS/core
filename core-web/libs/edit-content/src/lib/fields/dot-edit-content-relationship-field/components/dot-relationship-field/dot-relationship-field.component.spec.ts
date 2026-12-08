@@ -12,6 +12,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { AbstractControl, FormControl, NgControl } from '@angular/forms';
 
 import { DialogService } from 'primeng/dynamicdialog';
+import { Menu } from 'primeng/menu';
 
 import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
@@ -327,6 +328,21 @@ describe('DotRelationshipFieldComponent', () => {
     describe('Loading state', () => {
         const addButton = () =>
             spectator.query(byTestId('relationship-add-button'))?.querySelector('button');
+        /**
+         * Opens the "+" menu and clicks its "existing content" entry. The menu is opened from its
+         * component because a loading field's "+" button is disabled and cannot open it.
+         */
+        const clickExistingContentItem = () => {
+            spectator.query(Menu)?.show({ currentTarget: addButton() } as unknown as Event);
+            spectator.detectChanges();
+            const item = document.querySelector<HTMLElement>(
+                '[data-automationid="relationship-existing-content-item"]'
+            );
+
+            expect(item, 'the menu renders its "existing content" entry').toBeTruthy();
+            spectator.click(item as HTMLElement);
+            spectator.detectChanges();
+        };
         /** The widget renders without `dot-card-field`, so there is no `aria-busy` to check. */
         const SKELETON = { busyOn: null, skeleton: 'relationship-skeleton-row' } as const;
 
@@ -345,49 +361,40 @@ describe('DotRelationshipFieldComponent', () => {
             // The e2e row helpers tell related items from placeholders by this test id: an
             // unmarked placeholder row reads as an empty related item.
             it('should show three skeleton body rows, with nothing to drag and no empty message', () => {
-                const rows = spectator.queryAll('tbody tr');
-
                 expectFieldLoading(spectator, { ...SKELETON, busy: true });
                 expect(spectator.component.$isLoading()).toBe(true);
-                expect(rows).toHaveLength(3);
-                rows.forEach((row) =>
-                    expect(row.getAttribute('data-testid')).toBe('relationship-skeleton-row')
-                );
+                expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(3);
+                expect(spectator.queryAll(byTestId('relationship-row'))).toHaveLength(0);
                 expect(spectator.queryAll(byTestId('relationship-drag-handle'))).toHaveLength(0);
                 expect(spectator.query(byTestId('relationship-field-empty'))).toBeNull();
             });
 
             it('should keep the usual header: Title, Language and Status, then the "+" cell', () => {
-                const headers = spectator.queryAll('thead th');
-
-                expect(headers).toHaveLength(5);
+                expect(spectator.query(byTestId('relationship-title-header'))).toBeTruthy();
                 expect(spectator.query(byTestId('relationship-locale-header'))).toBeTruthy();
                 expect(spectator.query(byTestId('relationship-status-header'))).toBeTruthy();
                 expect(
-                    headers[4].querySelector('[data-testid="relationship-add-button"]')
+                    spectator
+                        .query(byTestId('relationship-actions-header'))
+                        ?.querySelector('[data-testid="relationship-add-button"]')
                 ).toBeTruthy();
             });
 
-            it('should fill every skeleton row with a cell per column', () => {
+            it('should fill every skeleton row with a title, a language and a status placeholder', () => {
                 const rows = spectator.queryAll(byTestId('relationship-skeleton-row'));
-                const titleWidths = rows.map(
-                    (row) =>
-                        (row.querySelectorAll('td')[1].querySelector('.p-skeleton') as HTMLElement)
-                            ?.style.width
-                );
 
+                expect(rows).toHaveLength(3);
                 rows.forEach((row) => {
-                    const cells = row.querySelectorAll('td');
-
-                    expect(cells).toHaveLength(5);
-                    // Title, language tag and right-aligned status tag skeletons.
-                    expect(cells[1].querySelector('p-skeleton')).toBeTruthy();
-                    expect(cells[2].querySelector('p-skeleton')).toBeTruthy();
-                    expect(cells[3].querySelector('.justify-end p-skeleton')).toBeTruthy();
-                    // The frozen last cell keeps a real row's height.
-                    expect(cells[4].querySelector('span.size-10')).toBeTruthy();
+                    expect(
+                        row.querySelectorAll('[data-testid="relationship-skeleton-title"]')
+                    ).toHaveLength(1);
+                    expect(
+                        row.querySelectorAll('[data-testid="relationship-skeleton-language"]')
+                    ).toHaveLength(1);
+                    expect(
+                        row.querySelectorAll('[data-testid="relationship-skeleton-status"]')
+                    ).toHaveLength(1);
                 });
-                expect(titleWidths).toEqual(['55%', '70%', '45%']);
             });
 
             it('should disable the "+" button, both entries of its menu and the relate link', () => {
@@ -396,16 +403,37 @@ describe('DotRelationshipFieldComponent', () => {
                 expect(spectator.query(byTestId('relationship-empty-relate-link'))).toBeNull();
             });
 
-            it('should not open the existing-content dialog', () => {
-                spectator.component.showExistingContentDialog();
+            it('should not open the existing-content dialog from its menu entry', () => {
+                clickExistingContentItem();
 
                 expect(spectator.inject(DialogService).open).not.toHaveBeenCalled();
             });
 
-            it('should not remove an item', () => {
-                spectator.component.deleteItem('inode-1');
-
+            it('should render no remove button to click', () => {
+                expect(spectator.queryAll(byTestId('relationship-delete-button'))).toHaveLength(0);
                 expect(storeMock.deleteItem).not.toHaveBeenCalled();
+            });
+        });
+
+        // The opposite state of the blocked actions above, so they cannot pass vacuously.
+        describe('once loaded', () => {
+            beforeEach(() => setup());
+
+            it('should open the existing-content dialog from its menu entry', () => {
+                clickExistingContentItem();
+
+                expect(spectator.inject(DialogService).open).toHaveBeenCalledTimes(1);
+            });
+
+            it('should remove an item from its remove button', () => {
+                const removeButton = spectator
+                    .query(byTestId('relationship-delete-button'))
+                    ?.querySelector('button');
+
+                expect(removeButton, 'the remove button renders').toBeTruthy();
+                spectator.click(removeButton as HTMLButtonElement);
+
+                expect(storeMock.deleteItem).toHaveBeenCalledWith('inode-1');
             });
         });
 
