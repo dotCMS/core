@@ -330,15 +330,26 @@ export function withRunRecovery() {
 
                 // Forget a run's record the moment its outcome is reported, whichever path
                 // reported it: the socket event, or a status read above. Synchronous, so a reload
-                // straight after the toast never shows the outcome twice.
-                watchState(store, () =>
-                    forgetDriveRuns([
-                        ...store.settledUploadJobs(),
-                        ...store.settledFolderDeleteJobs(),
-                        ...store.settledDuplicateJobs(),
-                        ...store.settledImportJobs()
-                    ])
-                );
+                // straight after the toast never shows the outcome twice. The settled lists are
+                // only ever replaced, so the same four references mean no run settled and storage
+                // is left alone: the store changes far more often (search, selection, progress).
+                let previous: readonly string[][] = [];
+
+                watchState(store, () => {
+                    const settled = [
+                        store.settledUploadJobs(),
+                        store.settledFolderDeleteJobs(),
+                        store.settledDuplicateJobs(),
+                        store.settledImportJobs()
+                    ];
+
+                    if (settled.every((list, index) => list === previous[index])) {
+                        return;
+                    }
+
+                    previous = settled;
+                    forgetDriveRuns(settled.flat());
+                });
             }
         })
     );

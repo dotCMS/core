@@ -201,6 +201,18 @@ describe('run recovery', () => {
         });
     });
 
+    describe('forgetting records', () => {
+        it('should not read storage on a state change that settles no run', () => {
+            build();
+            const getItem = vi.spyOn(localStorage, 'getItem');
+
+            store.clearActionExecutionResult();
+
+            expect(getItem).not.toHaveBeenCalled();
+            getItem.mockRestore();
+        });
+    });
+
     describe('on load', () => {
         it('should not read the status of a recorded run the active reads returned', () => {
             remember('job-1', 'upload');
