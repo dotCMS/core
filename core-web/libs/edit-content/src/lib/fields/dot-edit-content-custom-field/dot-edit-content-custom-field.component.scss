@@ -1,5 +1,3 @@
-@use "../../../../../dotcms-scss/shared/colors";
-
 @use "variables" as *;
 
 iframe {
@@ -25,10 +23,4 @@ iframe {
     position: absolute;
     top: 0;
     left: 0;
-}
-
-.disabled-input {
-    background-color: colors.$color-palette-gray-100;
-    color: colors.$color-palette-gray-500;
-    cursor: not-allowed;
 }

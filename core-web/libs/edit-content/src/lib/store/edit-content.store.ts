@@ -28,18 +28,18 @@ import { withActivities } from './features/activities/activities.feature';
 import { withContent } from './features/content/content.feature';
 import { withFieldVisibility } from './features/field-visibility/field-visibility.feature';
 import { withForm } from './features/form/form.feature';
+import { withFormEditability } from './features/form-editability/form-editability.feature';
 import { withHistory } from './features/history/history.feature';
 import { withInformation } from './features/information/information.feature';
 import { withLocales } from './features/locales/locales.feature';
 import { withLock } from './features/lock/lock.feature';
-import { withSidebar } from './features/sidebar/sidebar.feature';
 import { withUI } from './features/ui/ui.feature';
 import { withUser } from './features/user/user.feature';
 import { withWorkflowSelection } from './features/workflow/workflow-selection.feature';
 import { withWorkflow } from './features/workflow/workflow.feature';
 
 import { CurrentContentActionsWithScheme } from '../models/dot-edit-content-field.type';
-import { FormValues } from '../models/dot-edit-content-form.interface';
+import { EditContentFormState } from '../models/dot-edit-content-form.interface';
 import {
     Activity,
     DotContentletState,
@@ -73,10 +73,6 @@ export interface EditContentState {
     currentContentActions: CurrentContentActionsWithScheme;
     currentStep: WorkflowStep | null;
     lastTask: WorkflowTask | null;
-    workflow: {
-        status: ComponentStatus;
-        error: string | null;
-    };
     // Status of the allowed-actions re-fetch (updateCurrentContentActions). Lets the UI
     // disable the workflow actions while the list is being refreshed (e.g. after a lock toggle).
     actionsStatus: {
@@ -114,14 +110,21 @@ export interface EditContentState {
     canEditContentTypes: boolean | null;
 
     // User state
-    currentUser: DotCurrentUser;
+    /** The logged-in user; `null` until `loadCurrentUser` answers, or when it fails. */
+    currentUser: DotCurrentUser | null;
 
     // UI state
+    /** UI preferences saved in sessionStorage on every change (see `withUI`). */
     uiState: UIState;
+    /**
+     * Index of the form tab shown now, into `tabs`. Kept outside `uiState` so it is never saved:
+     * only the tab of the contentlet just closed is remembered, in `uiState.lastTab` (#38858).
+     */
+    activeTab: number;
     /**
      * Opens or closes the sidebar for the current item only, over the saved `uiState.isSidebarOpen`
      * (`null`: no override). Set when content locked by someone else opens a sidebar the user keeps
-     * closed; kept outside `uiState` so it is never saved to localStorage (#38655).
+     * closed; kept outside `uiState` so it is never saved to sessionStorage (#38655).
      */
     sidebarOpenOverride: boolean | null;
 
@@ -133,25 +136,24 @@ export interface EditContentState {
     };
 
     // Lock state
-    lockError: string | null;
     lockStatus: ComponentStatus;
     /**
      * The backend's answer to `_canlock` for the current contentlet: `null` until it has
      * answered, so an unchecked lock is never mistaken for a denied one (see `isReadOnly`).
      */
     canLock: boolean | null;
-    lockSwitchLabel: string;
 
     // Form state
-    formValues: FormValues;
+    /** Values, saved baseline and edited fields of the form; the source of truth for dirty. */
+    form: EditContentFormState;
     /**
      * Whether the author has tried to save or publish at least once.
      *
      * Required-field errors are gated on this rather than on the control's `touched` flag, so
      * tabbing through an empty required field no longer turns it red before the author has
-     * attempted anything. One-way: once a save has been attempted, later errors surface
-     * immediately, which is the intent — the editor has moved from "being filled in" to
-     * "being corrected".
+     * attempted anything. One-way for the item: once a save has been attempted, later errors
+     * surface immediately, which is the intent — the editor has moved from "being filled in" to
+     * "being corrected". Reset only when the form is built for another item (`initFormState`).
      *
      * Deliberately not a form-wide status: after one field is fixed the form can still be
      * invalid because of another, yet the fixed field must clear on its own.
@@ -165,7 +167,7 @@ export interface EditContentState {
     currentIdentifier: string | null;
     localesStatus: {
         status: ComponentStatus;
-        error: string;
+        error: string | null;
     };
     /**
      * Inode of the content we were editing right before switching to an
@@ -177,7 +179,6 @@ export interface EditContentState {
 
     // Activities state
     activities: Activity[];
-    activityViewState: 'idle' | 'create';
     activitiesStatus: {
         status: ComponentStatus;
         error: string | null;
@@ -262,10 +263,6 @@ export const initialRootState: EditContentState = {
     currentContentActions: {},
     currentStep: null,
     lastTask: null,
-    workflow: {
-        status: ComponentStatus.INIT,
-        error: null
-    },
     actionsStatus: {
         status: ComponentStatus.INIT,
         error: null
@@ -287,12 +284,13 @@ export const initialRootState: EditContentState = {
     // UI state
     uiState: {
         view: 'form',
-        activeTab: 0,
+        lastTab: null,
         isSidebarOpen: true,
         activeSidebarTab: 0,
         isBetaMessageVisible: true,
         localeSelectorTab: 'all'
     },
+    activeTab: 0,
     sidebarOpenOverride: null,
 
     // Information state
@@ -303,13 +301,11 @@ export const initialRootState: EditContentState = {
     },
 
     // Lock state
-    lockError: null,
     lockStatus: ComponentStatus.IDLE,
     canLock: null,
-    lockSwitchLabel: 'edit.content.unlocked',
 
     // Form state
-    formValues: {},
+    form: { values: {}, baseline: {}, editedFields: {}, itemKey: null },
     hasAttemptedSubmit: false,
 
     // Locales state
@@ -325,7 +321,6 @@ export const initialRootState: EditContentState = {
 
     // Activities state
     activities: [],
-    activityViewState: 'idle',
     activitiesStatus: {
         status: ComponentStatus.INIT,
         error: null
@@ -354,7 +349,7 @@ export const initialRootState: EditContentState = {
     loadingVersionInode: null,
 
     // Field visibility state (controlled by BridgeAPI)
-    hiddenFields: {} as Record<string, boolean>,
+    hiddenFields: {},
 
     // Query params from URL
     queryParams: {},
@@ -374,7 +369,6 @@ export const DotEditContentStore = signalStore(
     withUI(),
     withContent(),
     withWorkflow(),
-    withSidebar(),
     withInformation(),
     // Grouped because signalStore() has a typed limit on the number of features. The workflow
     // selection reads the read-only and lock-permission computeds, so it comes after withLock.
@@ -388,6 +382,8 @@ export const DotEditContentStore = signalStore(
             methods: type<{ openSidebarTemporarily(): void }>()
         },
         withLock(),
+        // The form's single permission model; reads isReadOnly / isPermissionsSettled.
+        withFormEditability(),
         withWorkflowSelection()
     ),
     withForm(),

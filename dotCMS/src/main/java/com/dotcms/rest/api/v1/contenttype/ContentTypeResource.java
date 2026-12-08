@@ -325,7 +325,7 @@ public class ContentTypeResource implements Serializable {
 		} catch (final IllegalArgumentException e) {
 			final String errorMsg = String.format("Missing required information when copying Content Type " +
 					"'%s': %s", baseVariableName, ExceptionUtil.getErrorMessage(e));
-			Logger.error(this, errorMsg, e);
+			Logger.debug(this, errorMsg, e);
 			response = ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotStateException | DotDataException e) {
 			final String errorMsg = String.format("Failed to copy Content Type '%s': %s",
@@ -333,7 +333,7 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, errorMsg, e);
 			response = ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to copy Content Type " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to copy Content Type " +
 					"'%s'", user.getUserId(), baseVariableName), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -632,14 +632,14 @@ public class ContentTypeResource implements Serializable {
 		} catch (final IllegalArgumentException e) {
 			final String errorMsg = String.format("Missing required information when creating Content Type(s): " +
 					"%s", ExceptionUtil.getErrorMessage(e));
-			Logger.error(this, errorMsg, e);
+			Logger.debug(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		}catch (final DotStateException | DotDataException e) {
 			final String errorMsg = String.format("Failed to create Content Type(s): %s", ExceptionUtil.getErrorMessage(e));
 			Logger.error(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to create " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to create " +
 					"Content Type(s)", user.getUserId()), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -832,7 +832,7 @@ public class ContentTypeResource implements Serializable {
 											mapping -> mapping)));
 			return Response.ok(new ResponseEntityContentTypeDetailView(builderMap.build())).build();
 		} catch (final NotFoundInDbException e) {
-			Logger.error(this, String.format("Content Type with ID or var name '%s' was not found", idOrVar), e);
+			Logger.debug(this, e, () -> String.format("Content Type with ID or var name '%s' was not found", idOrVar));
 			return ExceptionMapperUtil.createResponse(e, Response.Status.NOT_FOUND);
 		} catch (final IllegalArgumentException e) {
 			return ExceptionMapperUtil.createResponse(null, e.getMessage());
@@ -842,7 +842,7 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to update Content Type with ID or var name " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to update Content Type with ID or var name " +
 					"'%s'", user.getUserId(), idOrVar), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {

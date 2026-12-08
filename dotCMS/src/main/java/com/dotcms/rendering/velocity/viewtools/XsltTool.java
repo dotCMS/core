@@ -115,7 +115,7 @@ public class XsltTool implements ViewTool {
 		} catch (DotDataException e1) {
 			Logger.error(this,e1.getMessage(),e1);
 		} catch (DotSecurityException e1) {
-			Logger.error(this,e1.getMessage(),e1);
+			Logger.warnAndDebug(this.getClass(), "Could not resolve the current site for the XSLT tool", e1);
 		}
 		userWebAPI = WebAPILocator.getUserWebAPI();
 		try {

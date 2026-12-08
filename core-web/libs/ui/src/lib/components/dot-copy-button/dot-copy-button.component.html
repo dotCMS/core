@@ -13,6 +13,7 @@
             appendTo: 'body'
         }"
         size="small"
+        [ariaLabel]="$ariaLabel()"
         data-testid="copy-to-clipboard"
         variant="text">
         <span class="material-symbols-rounded text-base!" aria-hidden="true">content_copy</span>
@@ -37,6 +38,7 @@
         }"
         size="small"
         icon="pi pi-copy"
+        [ariaLabel]="$ariaLabel()"
         data-testid="copy-to-clipboard"
         variant="text" />
 }

@@ -626,7 +626,7 @@ public class ContentHandler implements IHandler {
 					workingOn,
 					(UtilMethods.isSet(wrapper) && UtilMethods.isSet(wrapper.getContent()) ? wrapper.getContent().getIdentifier() : "(empty)"),
 					(UtilMethods.isSet(wrapper) && UtilMethods.isSet(wrapper.getContent()) ? wrapper.getContent().getContentTypeId() : "(empty)"));
-			Logger.error(this.getClass(), errorMsg, e);
+			Logger.warnAndDebug(this.getClass(), errorMsg, e);
 			throw new DotPublishingException(errorMsg, e);
     	} catch (final Exception e){
 			final String errorMsg = String.format("An error occurred when processing Contentlet in '%s' with ID '%s': '%s'",
