@@ -271,15 +271,18 @@ class ResponseUtilLoggingTest {
 
     /**
      * Given a filter query the search index cannot build, which the search layer raises as an
-     * {@link ESQueryTooComplexException} and a resource answers with a {@link BadRequestException},
+     * {@link ESQueryTooComplexException} around the {@link DotDataException} the search API wraps
+     * every index error in, and a resource answers with a {@link BadRequestException},
      * When the resource logs it as a client error,
      * Then it is logged as rejected input: a WARN line without the stack trace, and the caller is
-     * told it was logged.
+     * told it was logged. The data exception beneath the input exception is its detail, not a
+     * database failure.
      */
     @Test
     void logClientError_whenBadRequestWrapsQueryTooComplex_logsWarnWithoutStackTrace() {
         final BadRequestException exception = new BadRequestException(
-                new ESQueryTooComplexException("too many clauses", new RuntimeException("search")),
+                new ESQueryTooComplexException("too many clauses",
+                        new DotDataException("index rejected the query")),
                 "The query is too complex");
         final boolean[] logged = new boolean[1];
 
@@ -293,6 +296,27 @@ class ResponseUtilLoggingTest {
                 .collect(Collectors.toList()), "no stack trace at WARN or above");
         assertTrue(events.stream().anyMatch(event -> event.getLevel() == Level.WARN
                 && MESSAGE.equals(event.getMessage().getFormattedMessage())), "a WARN line");
+    }
+
+    /**
+     * Given a plain {@link DotDataException} wrapped in a {@link BadRequestException}, with an input
+     * exception further down its chain but not above it,
+     * When the resource logs it as a client error,
+     * Then it is not logged here, so the caller logs it as a database failure with the stack trace.
+     */
+    @Test
+    void logClientError_whenDatabaseFailureWrapsInputException_returnsFalse() {
+        final BadRequestException exception = new BadRequestException(
+                new DotDataException("could not save the rule",
+                        new DotDataValidationException("the rule name is not valid")),
+                "could not save the rule");
+        final boolean[] logged = new boolean[1];
+
+        final List<LogEvent> events = record(() -> logged[0] = ResponseUtil.logClientError(
+                ResponseUtilLoggingTest.class, MESSAGE, exception, exception.getResponse()));
+
+        assertFalse(logged[0], "left to the caller");
+        assertEquals(List.of(), events, "nothing logged here");
     }
 
     /**

@@ -82,7 +82,8 @@ public class ResponseUtil implements Serializable {
      * input produced a query the index cannot build, and the search layer has already logged one WARN
      * line for it. Every other {@link DotDataException}, its subclasses
      * included, counts as a real failure in {@link #logClientError}, so a new subclass keeps its stack
-     * trace until it is listed here.
+     * trace until it is listed here. Exceptions beneath one of these in the cause chain are its
+     * detail and are not counted.
      */
     private static final Set<Class<? extends DotDataException>> DATA_INPUT_EXCEPTIONS = Set.of(
             com.dotmarketing.exception.DotDataValidationException.class,
@@ -282,8 +283,9 @@ public class ResponseUtil implements Serializable {
      * Logs an exception that was answered with a client error (4xx), and tells the caller whether it
      * did. A server error, a 400 whose cause is an unexpected state
      * ({@link #UNEXPECTED_STATE_EXCEPTIONS}), a 400 whose cause is a database failure (a
-     * {@link DotDataException} that is not one of {@link #DATA_INPUT_EXCEPTIONS}, such as a resource
-     * that throws {@code new BadRequestException(e, e.getMessage())} for a failed save), and a server
+     * {@link DotDataException} that is not one of {@link #DATA_INPUT_EXCEPTIONS} and not beneath one,
+     * such as a resource that throws {@code new BadRequestException(e, e.getMessage())} for a failed
+     * save), and a server
      * failure that answers 400 ({@link #SERVER_FAILURE_EXCEPTIONS}) are not logged here: they are
      * real failures and the caller logs them with their stack trace at the level it always used. An
      * expected outcome is checked first, so a database exception caused by a permission denial or a
@@ -351,17 +353,22 @@ public class ResponseUtil implements Serializable {
      * Tells whether the cause chain holds a database failure: a {@link DotDataException}, or a
      * subclass of it, that is not one of {@link #DATA_INPUT_EXCEPTIONS}. Unlike
      * {@link ExceptionUtil#causedBy(Throwable, Set)} it matches subclasses, so a new kind of data
-     * failure keeps its stack trace.
+     * failure keeps its stack trace. The walk stops at the first input exception: it says what the
+     * failure was, so the exceptions beneath it are its own detail (the search API, for example,
+     * wraps the index error under an {@link ESQueryTooComplexException} in a plain
+     * {@link DotDataException}). A database failure above an input exception still counts.
      *
      * @param e the exception that was mapped
-     * @return {@code true} when a database failure is in the cause chain
+     * @return {@code true} when a database failure is in the cause chain above any input exception
      */
     private static boolean causedByDataFailure(final Throwable e) {
         Throwable t = e;
         while (t != null) {
             final Throwable current = t;
-            if (current instanceof DotDataException && DATA_INPUT_EXCEPTIONS.stream()
-                    .noneMatch(inputType -> inputType.isInstance(current))) {
+            if (DATA_INPUT_EXCEPTIONS.stream().anyMatch(inputType -> inputType.isInstance(current))) {
+                return false;
+            }
+            if (current instanceof DotDataException) {
                 return true;
             }
             t = current.getCause();
