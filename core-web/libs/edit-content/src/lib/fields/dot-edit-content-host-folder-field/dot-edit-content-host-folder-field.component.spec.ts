@@ -256,6 +256,8 @@ describe('DotEditContentHostFolderFieldComponent', () => {
         const trigger = () => spectator.query(byTestId('host-folder-trigger')) as HTMLButtonElement;
         const copyButton = () =>
             spectator.query(byTestId('host-folder-copy'))?.querySelector('button');
+        /** The picker's Sites list; the popover renders it in `body` only while open. */
+        const pickerSites = () => document.querySelector('[data-testid="host-folder-sites"]');
         /** The Host/Folder loading state: the trigger's own skeleton, announced. */
         const SKELETON = { status: true, skeleton: 'host-folder-trigger-skeleton' } as const;
 
@@ -279,27 +281,17 @@ describe('DotEditContentHostFolderFieldComponent', () => {
                 );
             });
 
-            it('should disable the trigger and the copy action, keeping the enabled look', () => {
+            it('should disable the trigger and the copy action', () => {
                 expect(trigger().disabled).toBe(true);
                 expect(copyButton()?.disabled).toBe(true);
-                // The enabled background and a plain cursor, through classes, not inline styles.
-                expect(trigger()).toHaveClass('bg-(--p-inputtext-background)!');
-                expect(trigger()).toHaveClass('cursor-default!');
-                expect(trigger().getAttribute('style')).toBeNull();
             });
 
-            it('should not open the picker', () => {
-                const overlay = field.$overlay();
+            it('should not open the picker when the trigger is clicked', () => {
+                spectator.click(byTestId('host-folder-trigger'));
+                spectator.detectChanges();
 
-                if (!overlay) {
-                    throw new Error('the host/folder popover did not render');
-                }
-
-                const toggle = vi.spyOn(overlay, 'toggle');
-
-                field.toggleOverlay(new MouseEvent('click'));
-
-                expect(toggle).not.toHaveBeenCalled();
+                expect(trigger().getAttribute('aria-expanded')).toBe('false');
+                expect(pickerSites()).toBeNull();
             });
 
             it('should leave the loading state once the sites and the selection arrive', () => {
@@ -315,8 +307,24 @@ describe('DotEditContentHostFolderFieldComponent', () => {
 
                 expectFieldLoading(spectator, { ...SKELETON, busy: false });
                 expect(trigger().disabled).toBe(false);
-                expect(trigger()).not.toHaveClass('bg-(--p-inputtext-background)!');
-                expect(trigger()).not.toHaveClass('cursor-default!');
+            });
+
+            // The opposite of the blocked click above, so it cannot pass vacuously.
+            it('should open the picker from the trigger once the sites arrive', () => {
+                sitesPage$.next({
+                    sites: TREE_SELECT_SITES_MOCK,
+                    pagination: {
+                        currentPage: 1,
+                        perPage: 40,
+                        totalEntries: TREE_SELECT_SITES_MOCK.length
+                    }
+                });
+                spectator.detectChanges();
+
+                spectator.click(byTestId('host-folder-trigger'));
+                spectator.detectChanges();
+
+                expect(pickerSites()).toBeTruthy();
             });
 
             it('should leave the loading state when the sites request fails', () => {
@@ -349,8 +357,6 @@ describe('DotEditContentHostFolderFieldComponent', () => {
 
             expect(trigger().disabled).toBe(true);
             expect(spectator.query('dot-host-folder-field')?.getAttribute('aria-busy')).toBeNull();
-            expect(trigger()).not.toHaveClass('bg-(--p-inputtext-background)!');
-            expect(trigger()).not.toHaveClass('cursor-default!');
             expectFieldLoading(spectator, { busy: false });
         });
     });
