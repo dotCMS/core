@@ -275,18 +275,18 @@ export class IframeFieldComponent implements OnDestroy, DotFieldLoadable {
         iframeEl.style.zIndex = '1000';
     }
 
-    readonly #iframeLoaded = signal(false);
+    readonly #$iframeLoaded = signal(false);
 
     /** Whether the inline iframe hasn't loaded yet; the modal mode loads only when opened. */
     readonly $isLoading = computed(
-        () => !!this.$src() && !this.$fieldConfig().showAsModal && !this.#iframeLoaded()
+        () => !!this.$src() && !this.$fieldConfig().showAsModal && !this.#$iframeLoaded()
     );
 
     /**
      * Handles the iframe load event.
      */
     onIframeLoad() {
-        this.#iframeLoaded.set(true);
+        this.#$iframeLoaded.set(true);
         const iframeEl = this.$iframe()?.nativeElement;
         if (!iframeEl) return;
 
