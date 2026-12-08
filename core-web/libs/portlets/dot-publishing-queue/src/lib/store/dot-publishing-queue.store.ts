@@ -294,8 +294,10 @@ export const DotPublishingQueueStore = signalStore(
                 )
                 .subscribe((response) => {
                     patchState(store, {
-                        newBundles: (response.items ?? []).map((item) =>
-                            toNewRow(item.id, item.name, item.assetCount)
+                        newBundles: newestFirst(
+                            (response.items ?? []).map((item) =>
+                                toNewRow(item.id, item.name, item.assetCount)
+                            )
                         )
                     });
                 });
@@ -739,6 +741,21 @@ function toNewRow(bundleId: string, bundleName: string, assetCount?: number): Pu
         numTries: 0,
         isNew: true
     };
+}
+
+/**
+ * Orders New rows newest first by the date their id carries, whatever order the server sent them
+ * in, so they keep the same order whichever column the sent bundles are sorted by (FR-006).
+ * Undated rows keep their relative order, after the dated ones.
+ */
+function newestFirst(rows: PublishingQueueRow[]): PublishingQueueRow[] {
+    return [...rows].sort((a, b) => {
+        if (!a.createDate || !b.createDate) {
+            return Number(!a.createDate) - Number(!b.createDate);
+        }
+
+        return b.createDate.localeCompare(a.createDate);
+    });
 }
 
 /** Max number of per-bundle failure details listed inline in a retry toast

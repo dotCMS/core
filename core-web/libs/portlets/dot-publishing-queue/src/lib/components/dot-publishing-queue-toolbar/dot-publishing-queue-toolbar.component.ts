@@ -52,7 +52,16 @@ export class DotPublishingQueueToolbarComponent {
         this.#searchSubject.next(value);
     }
 
+    /**
+     * Retries the selected bundles that have been sent. A selected New row was never sent, so
+     * there is nothing to retry and it is left out; with only New rows selected nothing is sent.
+     */
     onBulkRetry(): void {
-        this.store.retryBundles({ bundleIds: this.store.bundlesSelectedIds() });
+        const newIds = new Set(this.store.newBundles().map((row) => row.bundleId));
+        const bundleIds = this.store.bundlesSelectedIds().filter((id) => !newIds.has(id));
+
+        if (bundleIds.length > 0) {
+            this.store.retryBundles({ bundleIds });
+        }
     }
 }

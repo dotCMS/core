@@ -611,13 +611,15 @@ describe('DotPublishingQueueTableComponent', () => {
     });
 
     describe('$ptConfig', () => {
-        // The pass-through swaps between "fill the container" (empty/loading)
-        // and "natural width" (rows present) — otherwise PrimeNG's default
-        // width:100% squeezes the Filter column when Bundle Id has extra space.
-        it('uses natural width when rows are present', () => {
+        // Fixed layout at the container's width, so the column widths hold and the table never
+        // grows past the portlet, where the pinned actions column would cover the dates (FR-010).
+        it('keeps a fixed layout at the container width when rows are present', () => {
             tableRows.set([row('b1')]);
             spectator.detectChanges();
-            expect(spectator.component.$ptConfig().table.style.width).toBe('auto');
+            const style = spectator.component.$ptConfig().table.style as Record<string, string>;
+            expect(style['table-layout']).toBe('fixed');
+            expect(style['width']).toBe('100%');
+            expect(style['height']).toBeUndefined();
         });
 
         it('fills the container when the rows list is empty', () => {

@@ -383,6 +383,48 @@ describe('DotPublishingQueueStore', () => {
             expect(store.tableRows().some((row) => row.isNew)).toBe(false);
         });
 
+        // FR-006: New rows stay pinned, newest first, whatever column the sent bundles are sorted by.
+        it('keeps New rows first, newest first, after the table is sorted', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                of({
+                    ...UNSENT_BUNDLES_RESPONSE,
+                    items: [
+                        // ULIDs minted for 2026-06-10, 2026-06-14 and 2026-06-12 (10:00 UTC).
+                        { id: '01KTRFJY8095W38EQCB7P14XP5', name: 'Oldest' },
+                        { id: '01KV2S5T8095W38EQCB7P14XP5', name: 'Newest' },
+                        { id: '01KTXMCC8095W38EQCB7P14XP5', name: 'Middle' },
+                        { id: 'draft-1', name: 'Undated' }
+                    ]
+                })
+            );
+            store.loadNewBundles();
+            store.cycleBundlesSort('bundle_name');
+            spectator.flushEffects();
+
+            expect(
+                store
+                    .tableRows()
+                    .filter((row) => row.isNew)
+                    .map((row) => row.bundleName)
+            ).toEqual(['Newest', 'Middle', 'Oldest', 'Undated']);
+            expect(store.tableRows()[0].isNew).toBe(true);
+        });
+
+        it('shows every New row, without a cap', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                of({
+                    ...UNSENT_BUNDLES_RESPONSE,
+                    items: Array.from({ length: 50 }, (_, i) => ({
+                        id: `draft-${i}`,
+                        name: `Draft ${i}`
+                    }))
+                })
+            );
+            store.loadNewBundles();
+
+            expect(store.tableRows().filter((row) => row.isNew).length).toBe(50);
+        });
+
         it('shows both when "New" and audit statuses are filtered together', () => {
             store.setStatusFilter([PublishAuditStatus.SUCCESS], true);
             spectator.flushEffects();

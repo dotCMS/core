@@ -22,6 +22,8 @@ describe('DotPublishingQueueToolbarComponent', () => {
 
     const bundlesSelectedIds = signal<string[]>([]);
     const bundlesTotal = signal<number>(0);
+    /** Unsent bundles shown as New rows; only `bundleId` matters to the toolbar. */
+    const newBundles = signal<{ bundleId: string }[]>([]);
 
     function makeStoreStub() {
         return {
@@ -30,6 +32,7 @@ describe('DotPublishingQueueToolbarComponent', () => {
             refresh: vi.fn(),
             bundlesSelectedIds,
             bundlesTotal,
+            newBundles,
             retryBundles: vi.fn()
         };
     }
@@ -69,6 +72,7 @@ describe('DotPublishingQueueToolbarComponent', () => {
         vi.useFakeTimers();
         bundlesSelectedIds.set([]);
         bundlesTotal.set(0);
+        newBundles.set([]);
         spectator = createComponent();
         store = spectator.inject(DotPublishingQueueStore, true) as unknown as ReturnType<
             typeof makeStoreStub
@@ -196,6 +200,23 @@ describe('DotPublishingQueueToolbarComponent', () => {
             const btn = spectator.query(byTestId('pq-bulk-retry'));
             spectator.click(btn as HTMLButtonElement);
             expect(store.retryBundles).toHaveBeenCalledWith({ bundleIds: ['b1', 'b2'] });
+        });
+
+        // A New row was never sent, so there is nothing to retry (FR-009).
+        it('retries only the sent bundles when New rows are selected too', () => {
+            newBundles.set([{ bundleId: 'new-1' }]);
+            bundlesSelectedIds.set(['new-1', 'b1']);
+            spectator.detectChanges();
+            spectator.click(spectator.query(byTestId('pq-bulk-retry')) as HTMLButtonElement);
+            expect(store.retryBundles).toHaveBeenCalledWith({ bundleIds: ['b1'] });
+        });
+
+        it('sends no retry when only New rows are selected', () => {
+            newBundles.set([{ bundleId: 'new-1' }, { bundleId: 'new-2' }]);
+            bundlesSelectedIds.set(['new-1', 'new-2']);
+            spectator.detectChanges();
+            spectator.click(spectator.query(byTestId('pq-bulk-retry')) as HTMLButtonElement);
+            expect(store.retryBundles).not.toHaveBeenCalled();
         });
     });
 

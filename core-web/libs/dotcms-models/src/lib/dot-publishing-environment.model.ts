@@ -1,0 +1,62 @@
+/**
+ * How an environment distributes a bundle across its endpoints.
+ * `PUSH_TO_ONE` sends each bundle to a single endpoint; `PUSH_TO_ALL` sends it to every endpoint.
+ */
+export type DotPushMode = 'PUSH_TO_ONE' | 'PUSH_TO_ALL';
+
+/** Protocol of a push-publishing endpoint. `awss3` and `static` need a Platform license. */
+export type DotEndpointProtocol = 'http' | 'https' | 'awss3' | 'static';
+
+/** A user or role allowed to send to an environment. `id` is the role id the write form expects. */
+export interface DotWhoCanSend {
+    id: string;
+    name: string;
+    type: 'USER' | 'ROLE';
+}
+
+/**
+ * An endpoint as `GET /api/v1/environments` returns it for management.
+ * The stored key is never returned: `hasKey` says whether one is stored.
+ */
+export interface DotPublishingEndpoint {
+    id: string;
+    name: string;
+    protocol: DotEndpointProtocol;
+    address: string;
+    port: string;
+    enabled: boolean;
+    hasKey: boolean;
+    /** `key=value` configuration of `awss3` / `static` endpoints, secret values masked; `null` otherwise. */
+    properties: string | null;
+}
+
+/** An environment as `GET /api/v1/environments` returns it for management. */
+export interface DotPublishingEnvironment {
+    id: string;
+    name: string;
+    pushMode: DotPushMode;
+    whoCanSend: DotWhoCanSend[];
+    endpoints: DotPublishingEndpoint[];
+}
+
+/** The `entity` of `GET /api/v1/environments`. */
+export interface DotPublishingEnvironmentsListing {
+    /** Whether the current user may request a token from a receiving server (Get Token). */
+    canRequestToken: boolean;
+    environments: DotPublishingEnvironment[];
+}
+
+/** Outcome of an endpoint status check. `NOT_APPLICABLE` is for static types. */
+export type DotEndpointStatusValue = 'SUCCESS' | 'FAILED' | 'NOT_AVAILABLE' | 'NOT_APPLICABLE';
+
+/** Why an endpoint status check failed. */
+export type DotEndpointStatusReason = 'UNREACHABLE' | 'TOKEN_INVALID' | 'TOKEN_EXPIRED' | 'NO_KEY';
+
+/** One item of `GET /api/v1/environments/{id}/endpoints/_status`. */
+export interface DotEndpointStatus {
+    endpointId: string;
+    status: DotEndpointStatusValue;
+    reason: DotEndpointStatusReason | null;
+    /** ISO-8601 time the result was produced; `null` when no check ran. */
+    checkedAt: string | null;
+}

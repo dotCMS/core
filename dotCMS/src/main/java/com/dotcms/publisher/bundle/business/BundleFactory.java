@@ -24,6 +24,9 @@ public abstract class BundleFactory {
 
     protected final static String SELECT_UNSEND_BUNDLES_LIKE_NAME = "SELECT * FROM publishing_bundle " +
             "where publish_date is null and expire_date is null and owner = ? and UPPER(name) like UPPER(?) order by publish_date desc";
+    /** As {@link #SELECT_UNSEND_BUNDLES_LIKE_NAME} for a CMS Administrator: every owner's unsent bundles, newest first. */
+    protected final static String SELECT_UNSEND_BUNDLES_LIKE_NAME_ADMIN = "SELECT * FROM publishing_bundle " +
+            "where publish_date is null and expire_date is null and UPPER(name) like UPPER(?) order by id desc";
 
     protected final static String SELECT_BUNDLE_BY_NAME = "SELECT * FROM publishing_bundle where UPPER(name) = UPPER(?)";
 

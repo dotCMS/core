@@ -89,22 +89,27 @@ export class DotPublishingQueueTableComponent {
      * for visual consistency across the admin UI. The store seeds at 20 too. */
     readonly rowsPerPageOptions = [20, 40, 60];
 
+    /**
+     * Format of Date Entered and Last Update. No seconds: a date cell does not wrap, so its text is
+     * the narrowest that column can get, and the seconds made the table wider than the portlet at
+     * 1280 px, which put the dates under the actions column pinned to the right (FR-010).
+     */
+    protected readonly dateFormat = 'MMM d, y, h:mm a';
+
     /** Pass-through config:
-     * - `table-layout: fixed` so each `<th style="width:…">` is honored exactly.
-     * - When there are rows: `width: auto` so the table sits at the natural sum
-     *   of column widths. Without this, PrimeNG's default `width: 100%` makes
-     *   the browser distribute leftover container space across the fixed
-     *   columns — that's what was leaving empty space on the right of Bundle Id
-     *   and Status while squeezing Filter.
-     * - When empty/loading: fill the container so the empty placeholder/skeleton
-     *   takes the full area. */
+     * - `table-layout: fixed` with `width: 100%`, so each `<th style="width:…">` is honored
+     *   exactly and the Bundle Name column, the only one without a width, takes whatever is left.
+     *   With `width: auto` the browser treats the widths as preferences and sizes columns by their
+     *   content, so long ids and names made the table wider than the portlet and the actions
+     *   column pinned to the right covered the dates and the status (FR-010).
+     * - When empty/loading: also fill the height, so the empty placeholder/skeleton takes the
+     *   full area. */
     readonly $ptConfig = computed(() => ({
         table: {
             style: {
                 'table-layout': 'fixed' as const,
-                ...(this.store.tableRows().length === 0
-                    ? { height: '100%', width: '100%' }
-                    : { width: 'auto' })
+                width: '100%',
+                ...(this.store.tableRows().length === 0 ? { height: '100%' } : {})
             }
         }
     }));

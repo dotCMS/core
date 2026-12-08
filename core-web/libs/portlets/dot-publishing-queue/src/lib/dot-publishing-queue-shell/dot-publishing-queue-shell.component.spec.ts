@@ -293,6 +293,18 @@ describe('DotPublishingQueueShellComponent', () => {
             expect(spy).toHaveBeenCalledWith(['b1', 'b2']);
         });
 
+        // Unlike Retry, bulk Delete keeps New rows: deleting an unsent bundle is useful (FR-009).
+        it('includes selected New rows when deleting', () => {
+            store.setBundlesSelection(['N-1', 'b1']);
+            const spy = vi.spyOn(store, 'deleteBundlesBulk').mockReturnValue(undefined);
+            confirmationService.confirm.mockImplementation((cfg) => {
+                cfg.accept?.();
+                return confirmationService;
+            });
+            spectator.component.confirmDeleteBundles();
+            expect(spy).toHaveBeenCalledWith(['N-1', 'b1']);
+        });
+
         it('does NOT delete on reject', () => {
             store.setBundlesSelection(['b1']);
             const spy = vi.spyOn(store, 'deleteBundlesBulk').mockReturnValue(undefined);

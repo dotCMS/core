@@ -26,17 +26,18 @@
                 <th style="width: 3rem" pFrozenColumn>
                     <p-tableHeaderCheckbox />
                 </th>
-                <th style="width: 14rem" data-testid="pq-bundles-col-bundle-name">
+                <!-- No width: the Bundle Name column takes what the fixed columns leave. -->
+                <th data-testid="pq-bundles-col-bundle-name">
                     {{ 'publishing-queue.column.bundle-name' | dm }}
                 </th>
-                <th style="width: 16rem" data-testid="pq-bundles-col-bundle-id">
+                <th style="width: 12rem" data-testid="pq-bundles-col-bundle-id">
                     {{ 'publishing-queue.column.bundle-id' | dm }}
                 </th>
-                <th style="width: 14rem" data-testid="pq-bundles-col-filter">
+                <th style="width: 10rem" data-testid="pq-bundles-col-filter">
                     {{ 'publishing-queue.column.filter' | dm }}
                 </th>
                 <th
-                    style="width: 7rem"
+                    style="width: 6rem"
                     class="whitespace-nowrap"
                     data-testid="pq-bundles-col-items">
                     {{ 'publishing-queue.column.items' | dm }}
@@ -48,13 +49,13 @@
                      Re-add `pSortableColumn` + `<p-sortIcon>` here when the BE
                      gains a `sort` query param. -->
                 <th
-                    style="width: 11rem"
+                    style="width: 12rem"
                     class="whitespace-nowrap"
                     data-testid="pq-bundles-col-created">
                     {{ 'publishing-queue.column.date-entered' | dm }}
                 </th>
                 <th
-                    style="width: 11rem"
+                    style="width: 12rem"
                     class="whitespace-nowrap"
                     data-testid="pq-bundles-col-modified">
                     {{ 'publishing-queue.column.last-update' | dm }}
@@ -144,8 +145,8 @@
                              width of (truncated id + copy icon) — keeps the
                              copy button right next to the text instead of
                              floating at the far edge of the column. -->
-                        <div class="inline-flex items-center gap-1">
-                            <span [title]="row.bundleId">
+                        <div class="flex min-w-0 items-center gap-1">
+                            <span class="truncate" [title]="row.bundleId">
                                 {{ truncateBundleId(row.bundleId) }}
                             </span>
                             <p-button
@@ -196,7 +197,7 @@
                     <td
                         class="text-color-secondary whitespace-nowrap"
                         data-testid="pq-bundles-created">
-                        {{ (row.createDate | date: 'MMM d, y - h:mm:ss a') || '—' }}
+                        {{ (row.createDate | date: dateFormat) || '—' }}
                     </td>
                     <td
                         class="text-color-secondary whitespace-nowrap"
@@ -207,7 +208,7 @@
                         } @else {
                             {{
                                 (row.statusUpdated || row.createDate
-                                    | dotRelativeDate: 'MMM d, y - h:mm:ss a') || '—'
+                                    | dotRelativeDate: dateFormat) || '—'
                             }}
                         }
                     </td>

@@ -174,30 +174,60 @@ public class BundleFactoryImpl extends BundleFactory {
 		return bundles.build();
 	}
 
+    /**
+     * Finds unsent bundles whose name contains the given text. A CMS Administrator gets every
+     * owner's matching bundles, as {@link #findUnsendBundles(String, int, int)} does; anyone else
+     * gets only their own.
+     *
+     * @param userId   the user listing the bundles
+     * @param likeName text the bundle name must contain, case-insensitive
+     * @param limit    maximum rows; {@code <= 0} means no limit
+     * @param offset   first row to return
+     * @return the matching bundles
+     * @throws DotDataException if the query fails
+     */
     @Override
-    public List<Bundle> findUnsendBundlesByName ( String userId, String likeName, int limit, int offset ) throws DotDataException {
+    public List<Bundle> findUnsendBundlesByName ( final String userId, final String likeName, final int limit, final int offset ) throws DotDataException {
 
-        List<Bundle> bundles = new ArrayList<>();
+        final List<Bundle> bundles = new ArrayList<>();
 
         if ( !UtilMethods.isSet( userId ) ) {
             return bundles;
         }
 
-        DotConnect dc = new DotConnect();
-        dc.setSQL( SELECT_UNSEND_BUNDLES_LIKE_NAME );
-        dc.addParam( userId );
+        final DotConnect dc = new DotConnect();
+        if ( isCMSAdmin( userId ) ) {
+            dc.setSQL( SELECT_UNSEND_BUNDLES_LIKE_NAME_ADMIN );
+        } else {
+            dc.setSQL( SELECT_UNSEND_BUNDLES_LIKE_NAME );
+            dc.addParam( userId );
+        }
         dc.addParam( "%" + likeName + "%" );
         dc.setMaxRows( limit );
         dc.setStartRow( offset );
 
-        List<Map<String, Object>> res = dc.loadObjectResults();
+        final List<Map<String, Object>> res = dc.loadObjectResults();
 
-        for ( Map<String, Object> row : res ) {
-            Bundle bundle = PublisherUtil.getBundleByMap( row );
-            bundles.add( bundle );
+        for ( final Map<String, Object> row : res ) {
+            bundles.add( PublisherUtil.getBundleByMap( row ) );
         }
 
         return bundles;
+    }
+
+    /**
+     * Whether the given user is a CMS Administrator.
+     *
+     * @param userId the user's id
+     * @return {@code true} for a CMS Administrator
+     * @throws DotDataException if the user cannot be loaded
+     */
+    private boolean isCMSAdmin ( final String userId ) throws DotDataException {
+        try {
+            return APILocator.getUserAPI().isCMSAdmin( APILocator.getUserAPI().loadUserById( userId ) );
+        } catch ( final DotSecurityException e ) {
+            throw new DotDataException( e.getMessage(), e );
+        }
     }
 
     @Override

@@ -1,0 +1,90 @@
+{
+  "info": {
+    "_postman_id": "5448164f-2ff2-49d1-a17d-9243bebe8c40",
+    "name": "Publishing Environments",
+    "description": "Publishing Queue v2 + Publishing Environments (specs/34734-publishing-queue-environments). The server acts as its own push-publishing receiver through remoteTokenHost / remoteTokenPort.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Environments listing",
+      "description": "US2: GET /api/v1/environments lists every environment to managers.",
+      "item": []
+    },
+    {
+      "name": "Endpoint keeps stored key",
+      "description": "US3: an endpoint PUT with a blank token keeps the stored key.",
+      "item": []
+    },
+    {
+      "name": "Get Token",
+      "description": "US4: PUT /api/v1/apitoken/remote against this server, as admin and as a Configuration user.",
+      "item": []
+    },
+    {
+      "name": "Endpoint key required",
+      "description": "US6: a refused endpoint save the dialog reports as a failed change.",
+      "item": []
+    },
+    {
+      "name": "Endpoint status",
+      "description": "US7: this server acting as its own receiver.",
+      "item": []
+    },
+    {
+      "name": "Push to self",
+      "description": "US8: a bundle pushed to this server shows SENT and RECEIVED rows.",
+      "item": []
+    },
+    {
+      "name": "Cleanup",
+      "description": "Deletes everything the collection created.",
+      "item": []
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{jwt}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "exec": [
+          "if (!pm.environment.get('jwt')) {",
+          "    throw new Error('Set environment jwt to a pre-issued dotCMS API token, or use the Node runner.');",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "exec": [
+          ""
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "remoteTokenHost",
+      "value": "localhost"
+    },
+    {
+      "key": "remoteTokenPort",
+      "value": "8080"
+    }
+  ]
+}
