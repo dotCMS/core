@@ -205,7 +205,8 @@ export const DOT_STORAGE = defineDotStorage({
     legacy: {
         /**
          * The bundle last used to push publish. The legacy push-publishing dialog reads and writes
-         * it under this key, so the Drive's bulk step and that dialog open on the same bundle.
+         * it under this key, so it, the shared Add to Bundle dialog (`dot-add-to-bundle`) and the
+         * Drive's bulk step all open on the same bundle.
          */
         lastSelectedBundle: contract('lastSelectedBundle', asBundle, { area: 'session' })
     },
