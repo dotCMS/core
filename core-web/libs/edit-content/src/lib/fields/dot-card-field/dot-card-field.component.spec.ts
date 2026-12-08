@@ -236,4 +236,34 @@ describe('DotCardFieldComponent', () => {
             expect(spectator.query(byTestId('field-loading-status'))).toBeNull();
         });
     });
+
+    describe('a failed first load (#38884 AC7)', () => {
+        const renderWithLoadError = (loadError: string | null) => {
+            const binding = loadError === null ? 'null' : `'${loadError}'`;
+            spectator = createHost(
+                `<dot-card-field [hasError]="false" [loadError]="${binding}">
+                    <label dotCardFieldLabel variableName="title">Title</label>
+                    <dot-card-field-content><input id="title" /></dot-card-field-content>
+                    <dot-card-field-footer><small>Hint</small></dot-card-field-footer>
+                </dot-card-field>`
+            );
+            spectator.detectChanges();
+        };
+
+        it('should show the message under the field content, announced', () => {
+            renderWithLoadError('The custom field did not load.');
+
+            const error = spectator.query(byTestId('field-load-error'));
+
+            expect(error).toHaveText('The custom field did not load.');
+            expect(error?.getAttribute('role')).toBe('status');
+            expect(error?.previousElementSibling?.tagName).toBe('DOT-CARD-FIELD-CONTENT');
+        });
+
+        it('should show no message while the load has not failed', () => {
+            renderWithLoadError(null);
+
+            expect(spectator.query(byTestId('field-load-error'))).toBeNull();
+        });
+    });
 });

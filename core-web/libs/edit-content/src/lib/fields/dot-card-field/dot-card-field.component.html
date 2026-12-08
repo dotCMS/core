@@ -8,5 +8,10 @@
         <dot-field-loading-status [message]="message" />
     }
     <ng-content select="dot-card-field-content" />
+    @if ($loadError(); as loadError) {
+        <small class="p-field-error" role="status" data-testid="field-load-error">
+            {{ loadError }}
+        </small>
+    }
     <ng-content select="dot-card-field-footer" />
 </div>

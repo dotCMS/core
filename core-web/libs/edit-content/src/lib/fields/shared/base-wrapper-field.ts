@@ -84,6 +84,12 @@ export abstract class BaseWrapperField<
     protected readonly $isLoading: Signal<boolean> = signal(false).asReadonly();
 
     /**
+     * The message key explaining why the field's first load failed or hung, shown under the
+     * field; `null` while it has not. Usually {@link loadErrorOf} over its widget queries.
+     */
+    protected readonly $loadError: Signal<string | null> = signal(null).asReadonly();
+
+    /**
      * Whether the ready report waits one more task after the render in which loading ended.
      * Store-backed widgets write their loaded value from a component effect, which Angular runs
      * before after-render hooks, so they don't need it. Fields written from outside change

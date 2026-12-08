@@ -57,6 +57,12 @@ export class DotCardFieldComponent {
     /** Translated message announced while a skeleton field loads; overlays announce their own. */
     $loadingMessage = input<string | null>(null, { alias: 'loadingMessage' });
 
+    /**
+     * Translated message shown under the field when its first load failed or hung. The field
+     * stays usable; this only tells the author what happened.
+     */
+    $loadError = input<string | null>(null, { alias: 'loadError' });
+
     readonly #el = inject(ElementRef<HTMLElement>);
 
     constructor() {
