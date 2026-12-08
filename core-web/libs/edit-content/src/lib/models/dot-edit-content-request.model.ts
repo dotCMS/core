@@ -1,3 +1,5 @@
+import type { DotRelatedContentCrumb } from '../store/dot-related-content-navigation.store';
+
 /**
  * What a surface asks to open (#38303). It names content, never an editor: the opener
  * (`DotEditContentOpenerService`) picks the editor from the content type. It carries no callbacks
@@ -57,6 +59,13 @@ export interface DotEditContentRequest {
 
     /** Relationship depth for the new editor's initial load. */
     depth?: number;
+
+    /**
+     * The "Relating content" breadcrumb a stacked panel shows: the content the author came through,
+     * oldest first, ending with the one this request opens. A side panel sets it when it stacks
+     * related content that its own editor cannot show in place (#38664).
+     */
+    relatedTrail?: DotRelatedContentCrumb[];
 
     /**
      * Present only when a Relationship field asked for a create; the reply needs it to place the

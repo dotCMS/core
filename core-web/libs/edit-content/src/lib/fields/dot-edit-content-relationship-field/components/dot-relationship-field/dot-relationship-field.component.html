@@ -1,13 +1,14 @@
 @let data = store.$visibleItems();
 @let canToggleAll = store.$canToggleAll();
 @let showingAll = store.showingAll();
-@let isDisabled = $isDisabled();
+@let isLoading = $isLoading();
+@let isDisabled = $isInteractionDisabled();
 @let showThumbnail = store.showThumbnail();
 @let canNavigate = $canNavigate();
 
 <p-table
-    [value]="data"
-    [columns]="store.columns()"
+    [value]="isLoading ? skeletonRows : data"
+    [columns]="$columns()"
     data-testid="relationship-field-table"
     class="dot-relationship-field-table w-full max-w-full overflow-hidden rounded-lg border border-solid [&_tr:last-child_td]:border-b-0!"
     [rowHover]="true"
@@ -23,12 +24,16 @@
 
             @for (column of columns; track $index) {
                 @switch (column.type) {
-                    @case ('title') {
-                        <th scope="col" class="min-w-0 flex-1" [class.text-right!]="$last">
+                    @case (columnType.TITLE) {
+                        <th
+                            scope="col"
+                            class="min-w-0 flex-1"
+                            [class.text-right!]="$last"
+                            data-testid="relationship-title-header">
                             {{ 'dot.file.relationship.field.table.title' | dm }}
                         </th>
                     }
-                    @case ('language') {
+                    @case (columnType.LANGUAGE) {
                         <th
                             scope="col"
                             class="w-32 max-w-32 min-w-32"
@@ -37,7 +42,7 @@
                             {{ 'dot.file.relationship.field.table.language' | dm }}
                         </th>
                     }
-                    @case ('status') {
+                    @case (columnType.STATUS) {
                         <!-- Right-aligned because it is Status, not because it happens to sit
                              last: `$last` alignment is the table's generic rule and would drop the
                              alignment the moment a configured column follows this one. -->
@@ -48,7 +53,7 @@
                             {{ 'dot.file.relationship.field.table.status' | dm }}
                         </th>
                     }
-                    @case ('image') {
+                    @case (columnType.IMAGE) {
                         <th scope="col" class="w-24 max-w-24 min-w-24" [class.text-right!]="$last">
                             <p class="truncate capitalize">{{ column.header }}</p>
                         </th>
@@ -61,7 +66,13 @@
                 }
             }
 
-            <th scope="col" class="w-10 min-w-10" alignFrozen="right" pFrozenColumn [frozen]="true">
+            <th
+                scope="col"
+                class="w-10 min-w-10"
+                alignFrozen="right"
+                pFrozenColumn
+                [frozen]="true"
+                data-testid="relationship-actions-header">
                 <p-button
                     (onClick)="menu.toggle($event)"
                     [text]="true"
@@ -103,12 +114,63 @@
     </ng-template>
 
     <ng-template pTemplate="body" let-item let-index="rowIndex" let-columns="columns">
-        <tr
-            [pReorderableRow]="index"
-            [class.opacity-(--p-disabled-opacity)]="isDisabled"
-            [class.cursor-not-allowed]="isDisabled"
-            class="group">
-            <!-- The handle is revealed by hovering or focusing the row, matching the remove button
+        @if (isLoading) {
+            <tr aria-hidden="true" data-testid="relationship-skeleton-row">
+                <td class="w-12 min-w-12"></td>
+                @for (column of columns; track $index) {
+                    @switch (column.type) {
+                        @case (columnType.TITLE) {
+                            <td class="min-w-0 flex-1" data-testid="relationship-skeleton-title">
+                                <p-skeleton [width]="item.width" height="1rem" />
+                            </td>
+                        }
+                        @case (columnType.LANGUAGE) {
+                            <td
+                                class="w-32 max-w-32 min-w-32"
+                                data-testid="relationship-skeleton-language">
+                                <p-skeleton
+                                    width="5.5rem"
+                                    height="1.5rem"
+                                    borderRadius="var(--p-tag-border-radius)" />
+                            </td>
+                        }
+                        @case (columnType.STATUS) {
+                            <td
+                                class="w-32 max-w-32 min-w-32"
+                                data-testid="relationship-skeleton-status">
+                                <div class="flex justify-end">
+                                    <p-skeleton
+                                        width="4.5rem"
+                                        height="1.5rem"
+                                        borderRadius="var(--p-tag-border-radius)" />
+                                </div>
+                            </td>
+                        }
+                        @case (columnType.IMAGE) {
+                            <td class="w-24 max-w-24 min-w-24">
+                                <p-skeleton width="5rem" height="3.5rem" />
+                            </td>
+                        }
+                        @default {
+                            <td class="w-32 max-w-32 min-w-32">
+                                <p-skeleton width="70%" height="1rem" />
+                            </td>
+                        }
+                    }
+                }
+                <td class="w-10 min-w-10" pFrozenColumn alignFrozen="right" [frozen]="true">
+                    <!-- As tall as a real row's remove button, so the rows don't shrink. -->
+                    <span class="block size-10"></span>
+                </td>
+            </tr>
+        } @else {
+            <tr
+                [pReorderableRow]="index"
+                data-testid="relationship-row"
+                [class.opacity-(--p-disabled-opacity)]="isDisabled"
+                [class.cursor-not-allowed]="isDisabled"
+                class="group">
+                <!-- The handle is revealed by hovering or focusing the row, matching the remove button
                  at the other end of it: a list of ten items should read as content, not as ten sets
                  of grip dots. `focus-visible` is what keeps the reorder affordance reachable
                  without a pointer.
@@ -116,117 +178,118 @@
                  A disabled field renders no handle at all — not a greyed-out one. There is nothing
                  to reorder, so an affordance that merely looks unavailable is still one control too
                  many. -->
-            <td class="w-12 min-w-12">
-                @if (!isDisabled) {
-                    <span
-                        class="flex cursor-grab items-center text-gray-600 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                        tabindex="0"
-                        pReorderableRowHandle
-                        data-testid="relationship-drag-handle">
-                        <span class="material-symbols-outlined" aria-hidden="true">
-                            drag_indicator
+                <td class="w-12 min-w-12">
+                    @if (!isDisabled) {
+                        <span
+                            class="flex cursor-grab items-center text-gray-600 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                            tabindex="0"
+                            pReorderableRowHandle
+                            data-testid="relationship-drag-handle">
+                            <span class="material-symbols-outlined" aria-hidden="true">
+                                drag_indicator
+                            </span>
                         </span>
-                    </span>
-                }
-            </td>
+                    }
+                </td>
 
-            @for (column of columns; track $index) {
-                @switch (column.type) {
-                    @case ('title') {
-                        <td
-                            class="min-w-0 flex-1"
-                            [class.cursor-not-allowed]="isDisabled"
-                            [class.text-right!]="$last">
-                            <div class="flex items-center gap-3">
-                                @if (showThumbnail) {
-                                    <div
-                                        class="h-14 w-20 shrink-0 overflow-hidden rounded-md bg-gray-100">
+                @for (column of columns; track $index) {
+                    @switch (column.type) {
+                        @case (columnType.TITLE) {
+                            <td
+                                class="min-w-0 flex-1"
+                                [class.cursor-not-allowed]="isDisabled"
+                                [class.text-right!]="$last">
+                                <div class="flex items-center gap-3">
+                                    @if (showThumbnail) {
+                                        <div
+                                            class="h-14 w-20 shrink-0 overflow-hidden rounded-md bg-gray-100">
+                                            <dot-content-thumbnail
+                                                [contentlet]="item"
+                                                iconSize="24px"
+                                                data-testId="contentlet-thumbnail" />
+                                        </div>
+                                    }
+                                    @if (canNavigate) {
+                                        <button
+                                            type="button"
+                                            class="cursor-pointer truncate border-0 bg-transparent p-0 text-left text-inherit focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden"
+                                            (click)="openRelated(item)"
+                                            data-testid="relationship-navigate-link">
+                                            {{ item.title }}
+                                        </button>
+                                    } @else {
+                                        <p class="truncate">{{ item.title }}</p>
+                                    }
+                                </div>
+                            </td>
+                        }
+                        @case (columnType.LANGUAGE) {
+                            <td
+                                class="w-32 max-w-32 min-w-32"
+                                [class.cursor-not-allowed]="isDisabled"
+                                [class.text-right!]="$last">
+                                @if (item.language | language; as localeLabel) {
+                                    <p-tag
+                                        class="whitespace-nowrap"
+                                        severity="info"
+                                        [value]="localeLabel"
+                                        data-testid="relationship-locale-tag" />
+                                }
+                            </td>
+                        }
+                        @case (columnType.STATUS) {
+                            <td
+                                class="w-32 max-w-32 min-w-32 text-right!"
+                                [class.cursor-not-allowed]="isDisabled"
+                                data-testid="relationship-status-cell">
+                                <dot-contentlet-status-badge [state]="item" />
+                            </td>
+                        }
+                        @case (columnType.IMAGE) {
+                            <td
+                                class="w-24 max-w-24 min-w-24"
+                                [class.cursor-not-allowed]="isDisabled"
+                                [class.text-right!]="$last">
+                                <div class="flex items-center justify-center">
+                                    <div class="h-14 w-20 shrink-0 overflow-hidden rounded-md">
                                         <dot-content-thumbnail
                                             [contentlet]="item"
-                                            iconSize="24px"
+                                            iconSize="30px"
                                             data-testId="contentlet-thumbnail" />
                                     </div>
-                                }
-                                @if (canNavigate) {
-                                    <button
-                                        type="button"
-                                        class="cursor-pointer truncate border-0 bg-transparent p-0 text-left text-inherit focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-hidden"
-                                        (click)="openRelated(item)"
-                                        data-testid="relationship-navigate-link">
-                                        {{ item.title }}
-                                    </button>
-                                } @else {
-                                    <p class="truncate">{{ item.title }}</p>
-                                }
-                            </div>
-                        </td>
-                    }
-                    @case ('language') {
-                        <td
-                            class="w-32 max-w-32 min-w-32"
-                            [class.cursor-not-allowed]="isDisabled"
-                            [class.text-right!]="$last">
-                            @if (item.language | language; as localeLabel) {
-                                <p-tag
-                                    class="whitespace-nowrap"
-                                    severity="info"
-                                    [value]="localeLabel"
-                                    data-testid="relationship-locale-tag" />
-                            }
-                        </td>
-                    }
-                    @case ('status') {
-                        <td
-                            class="w-32 max-w-32 min-w-32 text-right!"
-                            [class.cursor-not-allowed]="isDisabled"
-                            data-testid="relationship-status-cell">
-                            <dot-contentlet-status-badge [state]="item" />
-                        </td>
-                    }
-                    @case ('image') {
-                        <td
-                            class="w-24 max-w-24 min-w-24"
-                            [class.cursor-not-allowed]="isDisabled"
-                            [class.text-right!]="$last">
-                            <div class="flex items-center justify-center">
-                                <div class="h-14 w-20 shrink-0 overflow-hidden rounded-md">
-                                    <dot-content-thumbnail
-                                        [contentlet]="item"
-                                        iconSize="30px"
-                                        data-testId="contentlet-thumbnail" />
                                 </div>
-                            </div>
-                        </td>
-                    }
-                    @default {
-                        <td class="w-32 max-w-32 min-w-32" [class.text-right!]="$last">
-                            <p class="truncate">{{ item[column.nameField] }}</p>
-                        </td>
+                            </td>
+                        }
+                        @default {
+                            <td class="w-32 max-w-32 min-w-32" [class.text-right!]="$last">
+                                <p class="truncate">{{ item[column.nameField] }}</p>
+                            </td>
+                        }
                     }
                 }
-            }
 
-            <td
-                class="w-10 min-w-10"
-                pFrozenColumn
-                alignFrozen="right"
-                [frozen]="true"
-                [class.cursor-not-allowed]="isDisabled">
-                <p-button
-                    severity="secondary"
-                    [text]="true"
-                    [rounded]="true"
-                    [disabled]="isDisabled"
-                    [ariaLabel]="'dot.common.remove' | dm"
-                    (onClick)="deleteItem(item.inode)"
-                    styleClass="opacity-0 group-hover:opacity-100 transition-opacity"
-                    data-testid="relationship-delete-button">
-                    <ng-template #icon>
-                        <span class="material-symbols-outlined" aria-hidden="true">close</span>
-                    </ng-template>
-                </p-button>
-            </td>
-        </tr>
+                <td
+                    class="w-10 min-w-10"
+                    pFrozenColumn
+                    alignFrozen="right"
+                    [frozen]="true"
+                    [class.cursor-not-allowed]="isDisabled">
+                    <p-button
+                        severity="secondary"
+                        [text]="true"
+                        [rounded]="true"
+                        [disabled]="isDisabled"
+                        [ariaLabel]="'dot.common.remove' | dm"
+                        (onClick)="deleteItem(item.inode)"
+                        styleClass="opacity-0 group-hover:opacity-100 transition-opacity"
+                        data-testid="relationship-delete-button">
+                        <ng-template #icon>
+                            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                        </ng-template>
+                    </p-button>
+                </td>
+            </tr>
+        }
     </ng-template>
 
     <!-- No paging control: every related item is in the value, and this table renders a growing

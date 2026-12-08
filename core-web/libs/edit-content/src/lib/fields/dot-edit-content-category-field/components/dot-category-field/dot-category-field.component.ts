@@ -12,6 +12,7 @@ import {
 import { NG_VALUE_ACCESSOR, ReactiveFormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
+import { SkeletonModule } from 'primeng/skeleton';
 
 import { ComponentStatus, DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -37,6 +38,7 @@ import { sameInodes } from '../../utils/category-field.utils';
     imports: [
         ReactiveFormsModule,
         ButtonModule,
+        SkeletonModule,
         DotCategoryFieldChipsComponent,
         DotCategoryFieldDialogComponent,
         DotMessagePipe
@@ -51,8 +53,9 @@ import { sameInodes } from '../../utils/category-field.utils';
         role: 'group',
         '[attr.aria-labelledby]': "'label-' + $field().variable",
         class: 'dot-category-field__container',
-        '[class.dot-category-field__container--has-categories]': '$hasSelectedCategories()',
-        '[class.dot-category-field__container--disabled]': '$isDisabled()'
+        '[class.dot-category-field__container--has-categories]':
+            '$hasSelectedCategories() || $isLoading()',
+        '[class.dot-category-field__container--disabled]': '$isInteractionDisabled()'
     },
     providers: [
         CategoriesService,
@@ -91,6 +94,11 @@ export class DotCategoryFieldComponent
      * @returns {Boolean} - True if there are selected categories, false otherwise.
      */
     $hasSelectedCategories = computed(() => this.store.selected().length > 0);
+
+    /** Whether the stored categories are still loading. */
+    override readonly $isLoading = this.store.isLoadingSelected;
+
+    protected readonly skeletonChips = ['4.5rem', '6rem', '5rem', '7rem', '4rem'];
 
     /**
      * Initialize the component.
@@ -133,7 +141,7 @@ export class DotCategoryFieldComponent
      * @memberof DotEditContentCategoryFieldComponent
      */
     openCategoriesDialog(): void {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -147,7 +155,7 @@ export class DotCategoryFieldComponent
      * @memberof DotEditContentCategoryFieldComponent
      */
     clearAllSelected(): void {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
