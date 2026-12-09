@@ -10,8 +10,8 @@ How to name what a Signal Store exposes: state keys, computeds, methods, updater
 |---|------|-------|-------|
 | 1 | Use the backend/API term for a domain concept, one term per concept | `schemaId`, `workflowId` (for a scheme) | `schemeId` |
 | 2 | No `current`, `last`, `get`, `temp` or `new` prefixes, unless the store holds the counterpart they contrast with | `currentStep`, `lastTask`, `getActions` | `workflowStep`, `workflowTask`, `schemeActions` |
-| 3 | In a store with several domains, prefix root keys with the domain that owns them; never leave a generic word bare at the root | `step`, `task`, `status`, `options` | `workflowStep`, `lockStatus`, `schemeAssign.options` |
-| 4 | Booleans start with `is`, `has`, `can` or `should` (`show*` only for template visibility), including nested fields and component inputs | `denied`, `assigning`, `loading` | `isDenied`, `isAssigning`, `isLoading` |
+| 3 | In a store with several domains, prefix root keys with the domain that owns them; never leave a generic word bare at the root | `step`, `task`, `status`, `options` | `workflowStep`, `workflowTask`, `lockStatus`, `schemeOptions` |
+| 4 | Booleans start with `is`, `has`, `can` or `should` (`show*` only for template visibility), including nested fields and component inputs | `editable`, `locking`, `lockedByOther` | `isFormEditable`, `isLocking`, `isLockedByAnotherUser` |
 | 5 | Request progress is a `<request>Status: ComponentStatus` key in state, plus derived `is<Verb>ing` computeds, never a stored boolean | `isLoadingActions: boolean` in state | `actionsStatus` + `isLoadingActions` computed |
 | 6 | What a UI area shows is a string-union `*Status` computed. `State` is reserved for the store and its slices | `workflowSelectionState` | `workflowAreaStatus: WorkflowAreaStatus` |
 | 7 | Collections are plural; a `Record` keyed by id is named `<Value>By<Key>` | `currentContentActions: Record<id, Action[]>` | `actionsByScheme` |
@@ -23,8 +23,8 @@ How to name what a Signal Store exposes: state keys, computeds, methods, updater
 
 - **Nouns for what the key holds.** Use a singular noun for one value (`contentlet`), a plural for a list (`locales`) and `<Value>By<Key>` for a map (`actionsByScheme`, `schemesById`).
 - **Selections.** Use the bare id (`schemeId`) when the store holds one selection of that kind. Use `selected*` only to tell it apart from another id of the same type.
-- **Unknown vs false.** A permission or flag the backend has not answered yet is `boolean | null`, with `null` meaning "not asked yet". Say so in the JSDoc on the key (`canLock`, `canEditContentTypes`).
-- **Nested slices.** Inside a slice the domain is already given, so short names are fine (`schemeAssign.options`). Name each request status in the slice after its request (`optionsStatus`, `saveStatus`), never a bare `status` next to another status.
+- **Unknown vs false.** A permission or flag the backend has not answered yet is `boolean | null`, with `null` meaning "not asked yet". Say so in the JSDoc on the key (`canLock`).
+- **Nested slices.** Inside a slice the domain is already given, so short names are fine (`form.values`, `form.baseline`). Name each request status in the slice after its request (`loadStatus`, `saveStatus`), never a bare `status` next to another status.
 
 ## Request status
 
@@ -42,14 +42,14 @@ When a template switches on "what this area shows", model it as a string union a
 
 ```typescript
 /** What the workflow area of the sidebar shows. First match wins: … */
-export type WorkflowAreaStatus = 'loading' | 'ok' | 'none' | 'assign' | 'select' | 'no-actions';
+export type WorkflowAreaStatus = 'loading' | 'ok' | 'none' | 'no-scheme' | 'select' | 'no-actions';
 
 workflowAreaStatus: computed<WorkflowAreaStatus>(() => { /* … */ })
 ```
 
 - Use kebab-case literals.
 - Document the order of the cases in the JSDoc on the type.
-- Don't expose one boolean per case (`isWorkflowAssignRejected`, `awaitsX`). The template compares against the union instead.
+- Don't expose one boolean per case (`hasNoScheme`, `awaitsX`). The template compares against the union instead.
 
 ## Computeds
 
@@ -61,13 +61,13 @@ workflowAreaStatus: computed<WorkflowAreaStatus>(() => { /* … */ })
 
 | Verb | Use for | Example |
 |------|---------|---------|
-| `load*` | Fetch from the backend (usually `rxMethod`) | `loadActions`, `loadSchemeAssignOptions` |
+| `load*` | Fetch from the backend (usually `rxMethod`) | `loadActions`, `loadVersions` |
 | `select*` | The user picks one item from a list held in state | `selectScheme` |
 | `set*` | Replace a value with no side effects | `setActiveTab` |
 | `update*` | Merge a partial change into an existing value | `updateDraft` |
 | `toggle*` | Flip a boolean | `toggleSidebar` |
 | `clear*` / `reset*` | Back to empty / back to the initial value | `clearSavedContentlet` |
-| Domain verb | A backend command | `fireWorkflowAction`, `assignSchemesToContentType`, `lockContent` |
+| Domain verb | A backend command | `fireWorkflowAction`, `restoreVersion`, `lockContent` |
 
 - Don't use `on*` for store methods. `on*` names a component's event handler. The store method says what happens (`onLocaleChange` would be `switchLocale`).
 - Name the `clear*` / `reset*` method after the key it clears (`savedContentlet` → `clearSavedContentlet`).
@@ -75,14 +75,14 @@ workflowAreaStatus: computed<WorkflowAreaStatus>(() => { /* … */ })
 ## Updaters, helpers and types
 
 - **Standalone updaters** return `Partial<State>`. Use `set<Thing>()` (`setPending()`) for a fixed change. Use `to<Slice>(apiData)` to map backend data to a slice (`toWorkflowSlice`).
-- **Private helpers inside `withMethods`:** verb + target (`patchSchemeAssign`, `showAssignedToast`).
-- **Types:** `<Store>State` for the store, `<Slice>State` for a nested slice (`SchemeAssignState`), `<Value>By<Key>` for a record (`SchemesById`, `ActionsByScheme`), `<Area>Status` for a UI union. Avoid vague words such as `Parsed*`, `*Data` or `*Info`.
+- **Private helpers** (inside `withMethods` or beside the feature): verb + target (`showFailedAction`, `showRefreshFailure`).
+- **Types:** `<Store>State` for the store, `<Slice>State` for a nested slice (`EditContentFormState`), `<Value>By<Key>` for a record (`SchemesById`, `ActionsByScheme`), `<Area>Status` for a UI union. Avoid vague words such as `Parsed*`, `*Data` or `*Info`.
 - **Shared models** in `libs/dotcms-models` mirror the backend. Leave them as they are; rename on the store side only.
 
 ## Component inputs fed from the store
 
 - An input that receives a store value takes the store's name when the meaning is the same: `[schemeOptions]="$store.schemeOptions()"`, `[schemeId]="$store.schemeId()"`.
-- Boolean inputs follow rule 4: `[isAssigning]`, `[isLoadingAssignOptions]`.
+- Boolean inputs follow rule 4: `[isNew]`, `[isLoadingVersion]`.
 
 ## Renaming checklist
 

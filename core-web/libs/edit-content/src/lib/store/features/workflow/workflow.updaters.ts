@@ -20,7 +20,7 @@ export type WorkflowSlice = Pick<
 
 /**
  * The workflow state for a content type's schemes, written the same way by every path that loads
- * them (new content, translation copy, saved content, reload after assigning schemes).
+ * them (new content, translation copy, saved content).
  *
  * The scheme is the only one, else the one in the content's workflow status, else the preferred
  * one. The step is the status's while the content is on a scheme; otherwise the selected scheme's
