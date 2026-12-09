@@ -15,22 +15,21 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.appender.FileAppender;
 import org.apache.logging.log4j.core.config.Configuration;
 import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.apache.logging.log4j.core.config.Property;
-import org.apache.logging.log4j.core.config.builder.api.AppenderComponentBuilder;
-import org.apache.logging.log4j.core.config.builder.api.ConfigurationBuilder;
-import org.apache.logging.log4j.core.config.builder.api.ConfigurationBuilderFactory;
-import org.apache.logging.log4j.core.config.builder.impl.BuiltConfiguration;
+import org.apache.logging.log4j.core.layout.PatternLayout;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 /**
- * Tests log capture on the logging of the running server: entries are held with a console-only configuration and
- * with a changed one (a non-additive logger and a file appender), and every one of 60,000 entries still reaches the
- * log while capture is attached and a reader follows the buffer. The server's own configuration is reloaded after
- * each test.
+ * Tests log capture on the logging of the running server: entries are held through the server's own configuration
+ * and through one changed in place (a non-additive logger writing to a file), and every one of 60,000 entries still
+ * reaches the log while capture is attached and a reader follows the buffer. Each test removes what it added, so the
+ * server's configuration is never replaced or reloaded; replacing a whole configuration is covered by
+ * {@code LogCaptureAppenderTest}.
  */
 public class LogCaptureIntegrationTest {
 
@@ -54,15 +53,13 @@ public class LogCaptureIntegrationTest {
     }
 
     /**
-     * Reloads the server's logging configuration, checks capture is attached again, and removes the temporary
-     * files.
+     * Removes the temporary files. Each test removes the loggers and appenders it added itself, so the server's
+     * logging configuration is never replaced or reloaded.
      *
      * @throws IOException if a temporary file cannot be removed
      */
     @After
     public void tearDown() throws IOException {
-        context.reconfigure();
-        capture.ensureAttached();
         try (var files = Files.list(tempDir)) {
             for (final Path file : files.toList()) {
                 Files.deleteIfExists(file);
@@ -72,54 +69,58 @@ public class LogCaptureIntegrationTest {
     }
 
     /**
-     * Given a configuration with only a console appender,
-     * When an entry is written,
+     * Given the server's own logging configuration, whose root writes to the console,
+     * When an entry is written through a logger name that has no configuration of its own,
      * Then it is held.
      */
     @Test
-    public void consoleOnlyConfiguration_entriesAreHeld() {
-        final ConfigurationBuilder<BuiltConfiguration> builder = newBuilder();
-        builder.add(consoleAppender(builder));
-        builder.add(builder.newRootLogger(Level.INFO).add(builder.newAppenderRef("Console")));
-        context.setConfiguration(builder.build(false));
-
-        final String message = "console-only-" + System.nanoTime();
-        context.getLogger(PREFIX + ".console").info(message);
+    public void additiveLoggerOnServerConfiguration_entriesAreHeld() {
+        final String message = "console-" + System.nanoTime();
+        context.getLogger(PREFIX + ".console." + System.nanoTime()).info(message);
 
         assertEquals(1, heldWithMessage(message));
     }
 
     /**
-     * Given a changed configuration with a non-additive logger that writes to a file,
-     * When entries are written to that logger and to the root,
+     * Given the running configuration changed in place by a non-additive logger that writes only to a file,
+     * When entries are written to that logger and to another logger,
      * Then both are held, and the file still receives the non-additive logger's entry.
      *
      * @throws IOException if the log file cannot be read
      */
     @Test
     public void changedConfigurationWithNonAdditiveLoggerAndFile_entriesAreHeld() throws IOException {
+        final String loggerName = PREFIX + ".file";
         final Path logFile = tempDir.resolve("capture-test.log");
-        final ConfigurationBuilder<BuiltConfiguration> builder = newBuilder();
-        builder.add(consoleAppender(builder));
-        builder.add(builder.newAppender("File", "File")
-                .addAttribute("fileName", logFile.toString())
-                .addAttribute("immediateFlush", true)
-                .add(builder.newLayout("PatternLayout").addAttribute("pattern", "%m%n")));
-        builder.add(builder.newRootLogger(Level.INFO).add(builder.newAppenderRef("Console")));
-        builder.add(builder.newLogger(PREFIX + ".file", Level.INFO)
-                .addAttribute("additivity", false)
-                .add(builder.newAppenderRef("File")));
-        context.setConfiguration(builder.build(false));
+        final Configuration configuration = context.getConfiguration();
+        final FileAppender fileAppender = FileAppender.newBuilder()
+                .setName("logCaptureTestFile")
+                .withFileName(logFile.toString())
+                .setImmediateFlush(true)
+                .setLayout(PatternLayout.newBuilder().withPattern("%m%n").build())
+                .setConfiguration(configuration)
+                .build();
+        fileAppender.start();
+        final LoggerConfig fileConfig = new LoggerConfig(loggerName, Level.INFO, false);
+        fileConfig.addAppender(fileAppender, null, null);
+        configuration.addLogger(loggerName, fileConfig);
+        context.updateLoggers();
+        try {
+            capture.ensureAttached();
+            final String toFile = "to-file-" + System.nanoTime();
+            final String toRoot = "to-root-" + System.nanoTime();
+            context.getLogger(loggerName).info(toFile);
+            context.getLogger(PREFIX + ".other").info(toRoot);
 
-        final String toFile = "to-file-" + System.nanoTime();
-        final String toRoot = "to-root-" + System.nanoTime();
-        context.getLogger(PREFIX + ".file").info(toFile);
-        context.getLogger(PREFIX + ".other").info(toRoot);
-
-        assertEquals(1, heldWithMessage(toFile));
-        assertEquals(1, heldWithMessage(toRoot));
-        final List<String> fileLines = Files.readAllLines(logFile, StandardCharsets.UTF_8);
-        assertTrue("file output: " + fileLines, fileLines.contains(toFile));
+            assertEquals(1, heldWithMessage(toFile));
+            assertEquals(1, heldWithMessage(toRoot));
+            final List<String> fileLines = Files.readAllLines(logFile, StandardCharsets.UTF_8);
+            assertTrue("file output: " + fileLines, fileLines.contains(toFile));
+        } finally {
+            configuration.removeLogger(loggerName);
+            context.updateLoggers();
+            fileAppender.stop();
+        }
     }
 
     /**
@@ -173,30 +174,6 @@ public class LogCaptureIntegrationTest {
      */
     private long heldWithMessage(final String message) {
         return capture.buffer().snapshot().stream().filter(e -> message.equals(e.message())).count();
-    }
-
-    /**
-     * Makes a configuration builder for the test configurations.
-     *
-     * @return the builder
-     */
-    private static ConfigurationBuilder<BuiltConfiguration> newBuilder() {
-        final ConfigurationBuilder<BuiltConfiguration> builder =
-                ConfigurationBuilderFactory.newConfigurationBuilder();
-        builder.setConfigurationName("log-capture-integration-test");
-        builder.setStatusLevel(Level.ERROR);
-        return builder;
-    }
-
-    /**
-     * Makes a console appender named {@code Console}.
-     *
-     * @param builder the configuration builder
-     * @return the appender component
-     */
-    private static AppenderComponentBuilder consoleAppender(final ConfigurationBuilder<BuiltConfiguration> builder) {
-        return builder.newAppender("Console", "Console")
-                .add(builder.newLayout("PatternLayout").addAttribute("pattern", "%d %p %c - %m%n"));
     }
 
     /**
