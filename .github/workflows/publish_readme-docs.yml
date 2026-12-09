@@ -84,6 +84,8 @@ jobs:
           # Empty on push, so merges always write.
           DRY_RUN: ${{ inputs.dry_run }}
           PAGES_FILTER: ${{ inputs.pages }}
+        # The pending-draft branch is tested offline by .github/workflows/tests/publish-readme-docs.test.py,
+        # which runs this script unmodified against fake authoring and production servers.
         run: |
           python3 - <<'PY'
           import difflib, json, os, posixpath, re, subprocess, sys, time, urllib.error, urllib.request
