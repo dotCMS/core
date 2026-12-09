@@ -13,6 +13,7 @@ import {
 } from 'ai';
 import { MarkdownModule } from 'ngx-markdown';
 
+import { DOCUMENT } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import {
     afterRenderEffect,
@@ -41,8 +42,12 @@ import {
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotEmptyContainerComponent, type PrincipalConfiguration } from '@dotcms/ui';
 
-import { DOT_AGENT_MODEL_FACTORY, DOT_AI_INFERENCE_PATH } from './dot-agent.model';
-import { createDotAgentTools } from './dot-agent.tools';
+import {
+    DOT_AGENT_MODEL_FACTORY,
+    DOT_AGENT_PLATFORM,
+    DOT_AI_INFERENCE_PATH
+} from './dot-agent.model';
+import { createDotAgentTools, createLiveSpecLoader } from './dot-agent.tools';
 
 /**
  * The chat message type the agent's stream produces: no data parts, and tool parts typed by
@@ -68,19 +73,28 @@ export interface DotAgentViewMessage {
     parts: DotAgentViewPart[];
 }
 
+/** A request the model's code wants to make that waits for the user's Allow or Deny. */
+export interface DotAgentApproval {
+    id: number;
+    method: string;
+    path: string;
+}
+
 /** The most model round trips one question may take: each tool call costs one. */
 const MAX_STEPS = 8;
 
 const INSTRUCTIONS =
-    'You are an assistant inside the dotCMS admin. Answer questions about this dotCMS ' +
-    'instance by calling the tools you have: they read content types, search content and ' +
-    'read the current site. You can only read; say so if asked to change anything. Answer in ' +
-    'Markdown and keep answers short.';
+    'You are an assistant inside the dotCMS admin. You act on this dotCMS instance through ' +
+    'its REST API, with two tools. First use `search` to find the endpoint that does the job ' +
+    'in the API specification, and read its parameters and request body. Then use `execute` ' +
+    'to call it. Reads run at once. Anything that creates, changes or deletes something is ' +
+    'shown to the user, who allows or denies it: if a request is denied, do not retry it; ' +
+    'tell the user it was not made. Answer in Markdown and keep answers short.';
 
 const EMPTY_CONVERSATION: PrincipalConfiguration = {
     title: 'Ask the agent',
     subtitle:
-        'It can list content types, search content and read the current site. It cannot change anything.',
+        'It finds the right dotCMS endpoint and calls it for you. It reads freely, and asks you before it changes anything.',
     icon: 'smart_toy',
     iconStyle: 'material-symbols-rounded'
 };
@@ -105,7 +119,10 @@ const MODELS_FAILED: PrincipalConfiguration = {
  * The agent loop (model call, tool call, tool result, next model call) runs here, through the
  * Vercel AI SDK. The model is whatever chat model the site's dotAI App configures, reached
  * through dotCMS's OpenAI-compatible `/api/inference/v1` with the session cookie. The tools
- * are same-origin, read-only REST calls (see `dot-agent.tools.ts`).
+ * are the MCP server's `search` and `execute` from `@dotcms/ai/browser` (see
+ * `dot-agent.tools.ts`): the model's code runs in a Web Worker and calls this instance on the
+ * user's session. Reads go through; every other request waits for the user's Allow or Deny,
+ * drawn in the transcript.
  *
  * One {@link Chat} holds the conversation for the life of the screen. Its transport builds the
  * agent from the model selected at the moment a message is sent, so switching models keeps
@@ -130,7 +147,16 @@ export class DotAgentComponent {
     readonly #http = inject(HttpClient);
     readonly #zone = inject(NgZone);
     readonly #createModel = inject(DOT_AGENT_MODEL_FACTORY);
-    readonly #tools = createDotAgentTools();
+    /** Each pending approval's answer, by id. */
+    readonly #answers = new Map<number, (allowed: boolean) => void>();
+    #nextApprovalId = 0;
+    readonly #tools = createDotAgentTools({
+        origin: inject(DOCUMENT).location.origin,
+        // Read once for the screen, the first time `search` needs it.
+        spec: createLiveSpecLoader(),
+        beforeRequest: ({ method, path }) => method === 'GET' || this.#askUser(method, path),
+        platform: inject(DOT_AGENT_PLATFORM)
+    });
 
     protected readonly emptyConversation = EMPTY_CONVERSATION;
     protected readonly noModels = NO_MODELS;
@@ -143,6 +169,8 @@ export class DotAgentComponent {
     protected readonly $draft = signal('');
     /** Set when the user pressed Stop, so the transcript can say the answer was cut short. */
     protected readonly $stopped = signal(false);
+    /** Requests waiting for the user's Allow or Deny, oldest first. */
+    protected readonly $approvals = signal<DotAgentApproval[]>([]);
 
     protected readonly chat = new Chat<DotAgentUIMessage>({
         transport: this.#transport(),
@@ -164,7 +192,7 @@ export class DotAgentComponent {
      * at that moment: before the first token, and while a tool runs between two model calls.
      */
     protected readonly $showThinking = computed(() => {
-        if (!this.$busy()) {
+        if (!this.$busy() || this.$approvals().length) {
             return false;
         }
 
@@ -180,8 +208,11 @@ export class DotAgentComponent {
         this.#loadModels();
 
         // Leaving the screen mid-answer cancels it, so no request keeps streaming (and
-        // spending) into a transcript nobody is looking at.
-        inject(DestroyRef).onDestroy(() => this.#stopChat());
+        // spending) into a transcript nobody is looking at. A write nobody answered is denied.
+        inject(DestroyRef).onDestroy(() => {
+            this.#denyPending();
+            this.#stopChat();
+        });
 
         // Follow the conversation as it grows. After render, so the new content has height.
         afterRenderEffect(() => {
@@ -213,7 +244,33 @@ export class DotAgentComponent {
 
     protected onStop(): void {
         this.$stopped.set(true);
+        this.#denyPending();
         this.#stopChat();
+    }
+
+    /** The user's answer to one pending request. */
+    protected onAnswer(id: number, allowed: boolean): void {
+        this.#answers.get(id)?.(allowed);
+    }
+
+    /** Shows a request in the transcript and resolves with the user's answer. */
+    #askUser(method: string, path: string): Promise<boolean> {
+        const id = this.#nextApprovalId++;
+
+        return new Promise<boolean>((resolve) => {
+            this.#answers.set(id, (allowed) => {
+                this.#answers.delete(id);
+                this.$approvals.update((list) => list.filter((approval) => approval.id !== id));
+                resolve(allowed);
+            });
+            this.$approvals.update((list) => [...list, { id, method, path }]);
+        });
+    }
+
+    #denyPending(): void {
+        for (const answer of [...this.#answers.values()]) {
+            answer(false);
+        }
     }
 
     #stopChat(): void {

@@ -70,6 +70,35 @@
                                 }
                             }
 
+                            @for (approval of $approvals(); track approval.id) {
+                                <div
+                                    class="flex flex-col gap-3 rounded-lg border border-surface-200 p-3"
+                                    role="group"
+                                    aria-label="Request waiting for your approval"
+                                    data-testid="dot-agent-approval">
+                                    <p class="text-sm">The agent wants to make this request:</p>
+                                    <code
+                                        class="rounded-sm bg-surface-100 px-2 py-1 text-sm break-all"
+                                        data-testid="dot-agent-approval-request">
+                                        {{ approval.method }} {{ approval.path }}
+                                    </code>
+                                    <div class="flex gap-2">
+                                        <p-button
+                                            label="Allow"
+                                            size="small"
+                                            (onClick)="onAnswer(approval.id, true)"
+                                            data-testid="dot-agent-approval-allow" />
+                                        <p-button
+                                            label="Deny"
+                                            size="small"
+                                            severity="secondary"
+                                            [outlined]="true"
+                                            (onClick)="onAnswer(approval.id, false)"
+                                            data-testid="dot-agent-approval-deny" />
+                                    </div>
+                                </div>
+                            }
+
                             @if ($showThinking()) {
                                 <dot-agent-thinking
                                     text="Thinking"

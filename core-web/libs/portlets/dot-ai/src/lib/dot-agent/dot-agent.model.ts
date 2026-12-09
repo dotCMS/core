@@ -3,6 +3,8 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { DOCUMENT } from '@angular/common';
 import { inject, InjectionToken } from '@angular/core';
 
+import type { RuntimePlatform } from '@dotcms/ai/browser';
+
 import type { LanguageModel } from 'ai';
 
 /** The OpenAI-compatible inference family the agent talks to, on the page's own origin. */
@@ -35,4 +37,13 @@ export const DOT_AGENT_MODEL_FACTORY = new InjectionToken<DotAgentModelFactory>(
             return (modelId: string) => provider(modelId);
         }
     }
+);
+
+/**
+ * Replaces parts of the platform the agent's tools run model-written code on. Empty in the
+ * app, where code runs in a Web Worker; a spec supplies a sandbox, since jsdom has no `Worker`.
+ */
+export const DOT_AGENT_PLATFORM = new InjectionToken<Partial<RuntimePlatform>>(
+    'DOT_AGENT_PLATFORM',
+    { providedIn: 'root', factory: () => ({}) }
 );
