@@ -8,8 +8,7 @@ import {
     DotCMSContentTypeLayoutRow,
     DotCMSContentTypeLayoutTab,
     DotCMSFieldTypes,
-    DotLanguage,
-    UI_STORAGE_KEY
+    DotLanguage
 } from '@dotcms/dotcms-models';
 import { UVE_MODE } from '@dotcms/types';
 
@@ -22,7 +21,6 @@ import {
 } from '../models/dot-edit-content-field.constant';
 import { NON_FORM_CONTROL_FIELD_TYPES } from '../models/dot-edit-content-form.enum';
 import { Tab } from '../models/dot-edit-content-form.interface';
-import { RememberedTab, UIState } from '../models/dot-edit-content.model';
 
 // Moved to `@dotcms/ui` so the shared field-filter chip can parse a Select/Radio/Checkbox field's
 // options without importing this library — that dependency runs the other way, in ~98 files, and
@@ -355,77 +353,6 @@ export const generatePageEditUrl = (contentlet: DotCMSContentlet): string => {
     params.set('mode', UVE_MODE.EDIT);
 
     return `${baseUrl}?${params.toString()}`;
-};
-
-/**
- * Whether a value read from sessionStorage is a well-formed {@link RememberedTab}.
- *
- * @param value The stored `lastTab`, whatever it holds.
- * @returns True when it has an identifier, a title and a non-negative whole index.
- */
-const isRememberedTab = (value: unknown): value is RememberedTab => {
-    if (!value || typeof value !== 'object') {
-        return false;
-    }
-
-    const { identifier, title, index } = value as Partial<Record<keyof RememberedTab, unknown>>;
-
-    return (
-        typeof identifier === 'string' &&
-        identifier.length > 0 &&
-        typeof title === 'string' &&
-        Number.isInteger(index) &&
-        (index as number) >= 0
-    );
-};
-
-/**
- * Gets the UI state from sessionStorage, or the initial state when nothing usable is stored.
- *
- * Data saved before #38858 still carries one `activeTab` shared by every contentlet: it is
- * dropped, so no contentlet reopens on another one's tab. A malformed `lastTab` is forgotten.
- *
- * @returns The stored UI state merged over the defaults.
- */
-export const getStoredUIState = (): UIState => {
-    const defaults: UIState = {
-        view: 'form',
-        lastTab: null,
-        isSidebarOpen: true,
-        activeSidebarTab: 0,
-        isBetaMessageVisible: true,
-        localeSelectorTab: 'all'
-    };
-
-    try {
-        const storedState = sessionStorage.getItem(UI_STORAGE_KEY);
-        if (storedState) {
-            const stored: Partial<UIState> & { activeTab?: unknown } = JSON.parse(storedState);
-            // Saved before #38858: one tab for every contentlet. Never reopen on it.
-            delete stored.activeTab;
-
-            return {
-                ...defaults,
-                ...stored,
-                lastTab: isRememberedTab(stored.lastTab) ? stored.lastTab : null
-            };
-        }
-    } catch (e) {
-        console.warn('Error reading UI state from sessionStorage:', e);
-    }
-
-    return defaults;
-};
-
-/**
- * Saves the UI state to sessionStorage
- */
-export const saveStoreUIState = (state: UIState): void => {
-    try {
-        sessionStorage.setItem(UI_STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-        console.warn('Error saving UI state to sessionStorage:', e);
-    }
 };
 
 /**

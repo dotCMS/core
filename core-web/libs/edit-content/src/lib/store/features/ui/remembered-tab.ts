@@ -1,5 +1,6 @@
+import { RememberedTab } from '@dotcms/dotcms-models';
+
 import { Tab } from '../../../models/dot-edit-content-form.interface';
-import { RememberedTab } from '../../../models/dot-edit-content.model';
 
 /** The tab to show and the tab to remember, as one patch for the store. */
 export interface TabSelection {

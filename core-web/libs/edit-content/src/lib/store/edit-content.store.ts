@@ -48,14 +48,12 @@ export const initialRootState: EditContentState = {
     savedContentlet: null,
 
     // UI state
-    uiState: {
-        view: 'form',
-        lastTab: null,
-        isSidebarOpen: true,
-        activeSidebarTab: 0,
-        isBetaMessageVisible: true,
-        localeSelectorTab: 'all'
-    },
+    view: 'form',
+    isSidebarOpenSaved: true,
+    lastTab: null,
+    sidebarTab: 0,
+    localeSelectorTab: 'all',
+    isBetaMessageVisible: true,
     activeTab: 0,
     sidebarOpenOverride: null,
 

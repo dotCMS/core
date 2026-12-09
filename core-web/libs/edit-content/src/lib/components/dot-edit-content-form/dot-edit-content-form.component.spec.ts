@@ -2173,7 +2173,7 @@ describe('DotFormComponent', () => {
                 spectator.detectChanges();
 
                 expect(store.activeTab()).toBe(1);
-                expect(store.uiState().lastTab).toEqual({
+                expect(store.lastTab()).toEqual({
                     identifier: MOCK_CONTENTLET_1_OR_2_TABS.identifier,
                     title: 'New Tab',
                     index: 1

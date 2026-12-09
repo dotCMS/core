@@ -24,14 +24,15 @@ import {
 } from 'rxjs/operators';
 
 import {
+    DOT_STORAGE,
     DotContentChangeService,
     DotContentTypeService,
     DotEventsSocket,
     DotIframeService,
-    DotRouterService
+    DotRouterService,
+    dotStorage
 } from '@dotcms/data-access';
 import { LoggerService } from '@dotcms/dotcms-js';
-import { UI_STORAGE_KEY } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { DotNotLicenseComponent } from '@dotcms/ui';
 import { DotLoadingIndicatorService } from '@dotcms/utils';
@@ -117,21 +118,14 @@ export class IframePortletLegacyComponent implements OnInit, OnDestroy {
      * Resets the Edit Content editor's UI preferences kept in sessionStorage (#31410), except the
      * tab the last contentlet was shown on (#38858): it names its contentlet, so it never sends
      * another one to the wrong tab, and keeping it lets the author who left the editor through
-     * this portlet reopen that contentlet on the same tab. The editor validates what it reads.
+     * this portlet reopen that contentlet on the same tab.
      */
     #resetEditContentUIState(): void {
-        let lastTab: unknown = null;
+        const { sidebarOpen, sidebarTab, localeSelectorTab, betaMessageVisible } =
+            DOT_STORAGE.editContent;
 
-        try {
-            lastTab = JSON.parse(sessionStorage.getItem(UI_STORAGE_KEY) ?? 'null')?.lastTab ?? null;
-        } catch {
-            // Not valid JSON: nothing to keep.
-        }
-
-        if (lastTab) {
-            sessionStorage.setItem(UI_STORAGE_KEY, JSON.stringify({ lastTab }));
-        } else {
-            sessionStorage.removeItem(UI_STORAGE_KEY);
+        for (const entry of [sidebarOpen, sidebarTab, localeSelectorTab, betaMessageVisible]) {
+            dotStorage.remove(entry);
         }
     }
 

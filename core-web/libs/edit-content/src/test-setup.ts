@@ -2,13 +2,22 @@ import '@analogjs/vitest-angular/setup-zone';
 import '@angular/compiler';
 import '@analogjs/vitest-angular/setup-snapshots';
 import { setupTestBed } from '@analogjs/vitest-angular/setup-testbed';
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
 
 import { provideZoneChangeDetection } from '@angular/core';
 
+import { setDotStorageContext } from '@dotcms/data-access';
 import { setupResizeObserverMock } from '@dotcms/utils-testing';
 
 setupTestBed({ zoneless: false, providers: [provideZoneChangeDetection()] });
+
+// The editor keeps its UI choices in dot-storage (sessionStorage, per user). A known user makes
+// every write land in jsdom's real sessionStorage, which each test starts from empty, so no
+// test sees what another one saved.
+setDotStorageContext({ userId: 'edit-content-spec', loginAs: false });
+beforeEach(() => {
+    sessionStorage.clear();
+});
 
 // Setup global mocks
 setupResizeObserverMock();

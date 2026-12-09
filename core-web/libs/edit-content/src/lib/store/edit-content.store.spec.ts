@@ -109,7 +109,7 @@ describe('DotEditContentStore', () => {
         Object.values(mockHost).forEach((fn) => fn.mockClear());
         mockHost.resolveIdentity.mockReturnValue({});
         loggedUser.set(null);
-        // withUI saves the UI state in sessionStorage; start every store from the defaults.
+        // withUI keeps the UI choices in sessionStorage; start every store from the defaults.
         sessionStorage.clear();
         spectator = createService();
         store = spectator.service;
@@ -141,7 +141,8 @@ describe('DotEditContentStore', () => {
         expect(store.localesStatus).toBeDefined();
         expect(store.schemeActions).toBeDefined();
         // UI Feature
-        expect(store.uiState).toBeDefined();
+        expect(store.view).toBeDefined();
+        expect(store.lastTab).toBeDefined();
         expect(store.isSidebarOpen).toBeDefined();
         expect(store.activeTab).toBeDefined();
         expect(store.activeSidebarTab).toBeDefined();
@@ -318,12 +319,14 @@ describe('DotEditContentStore', () => {
 
         /** Content locked by John, seen by user 456, with the sidebar saved closed. */
         const openLockedContent = (contentStatus: ComponentStatus = ComponentStatus.LOADED) => {
+            // Let withStoredState load the saved sidebar first, so it doesn't undo the patch below.
+            spectator.flushEffects();
             loggedUser.set({ userId: '456' } as DotCurrentUser);
             patchState(unprotected(store), {
                 contentStatus,
                 editMode: 'edit',
                 contentlet: lockedByJohn,
-                uiState: { ...store.uiState(), isSidebarOpen: false }
+                isSidebarOpenSaved: false
             });
             spectator.flushEffects();
         };
@@ -334,7 +337,7 @@ describe('DotEditContentStore', () => {
             expect(store.canLock()).toBe(false);
             expect(store.isSidebarOpen()).toBe(true);
             expect(store.sidebarOpenOverride()).toBe(true);
-            expect(store.uiState().isSidebarOpen).toBe(false);
+            expect(store.isSidebarOpenSaved()).toBe(false);
         });
 
         it('waits for the release permission', () => {
@@ -370,7 +373,7 @@ describe('DotEditContentStore', () => {
 
             expect(store.isLockedByAnotherUser()).toBe(true);
             expect(store.isSidebarOpen()).toBe(false);
-            expect(store.uiState().isSidebarOpen).toBe(false);
+            expect(store.isSidebarOpenSaved()).toBe(false);
         });
 
         it('does not close it when the lock is released', () => {

@@ -1,16 +1,26 @@
-import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    type,
+    withComputed,
+    withMethods,
+    withState
+} from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, expect, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { computed } from '@angular/core';
 import { fakeAsync, flush, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { MessageService } from 'primeng/api';
 
 import {
+    DOT_STORAGE,
     DotContentTypeService,
     DotHttpErrorManagerService,
     DotMessageService,
@@ -18,7 +28,8 @@ import {
     DotSystemConfigService,
     DotWorkflowActionsFireService,
     DotWorkflowsActionsService,
-    DotWorkflowService
+    DotWorkflowService,
+    dotStorage
 } from '@dotcms/data-access';
 import {
     ComponentStatus,
@@ -41,7 +52,7 @@ import {
     MOCK_WORKFLOW_DATA,
     MOCK_WORKFLOW_STATUS
 } from '../../../utils/edit-content.mock';
-import { getStoredUIState, transformFormDataFn } from '../../../utils/functions.util';
+import { transformFormDataFn } from '../../../utils/functions.util';
 import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import {
     getRememberedWorkflowScheme,
@@ -54,6 +65,19 @@ import { withContent } from '../content/content.feature';
 import { resolveTabOnLoad } from '../ui/remembered-tab';
 
 type DeleteFlags = { hasDeleteActionlet?: boolean; hasDestroyActionlet?: boolean };
+
+/**
+ * What withUI gives the features below it: `isSidebarOpen` for the content feature, and `tabs`,
+ * which the workflow feature reads to remember the tab a save leaves shown.
+ */
+const withUIStandIn = () =>
+    signalStoreFeature(
+        { state: type<EditContentState>() },
+        withComputed(({ contentType, sidebarOpenOverride, isSidebarOpenSaved }) => ({
+            isSidebarOpen: computed(() => sidebarOpenOverride() ?? isSidebarOpenSaved()),
+            tabs: computed(() => transformFormDataFn(contentType()))
+        }))
+    );
 
 /**
  * The workflow feature over the editor's root state (one scheme preloaded) and the content
@@ -72,6 +96,7 @@ const TestStore = signalStore(
             }
         }
     }),
+    withUIStandIn(),
     withContent(),
     withWorkflow(),
     withMethods((store) => ({
@@ -326,23 +351,23 @@ describe('WorkflowFeature', () => {
                         contentType: THREE_TABS_TYPE,
                         contentlet: null,
                         activeTab: 2,
-                        uiState: { ...store.uiState(), lastTab: null }
+                        lastTab: null
                     });
                 });
 
                 afterEach(() => sessionStorage.clear());
 
                 it('should remember the tab under the saved identifier before navigating', fakeAsync(() => {
-                    let storedAtNavigation: ReturnType<typeof getStoredUIState>['lastTab'] = null;
+                    let storedAtNavigation: unknown = null;
                     mockHost.goToSavedContent.mockImplementationOnce(() => {
-                        storedAtNavigation = getStoredUIState().lastTab;
+                        storedAtNavigation = dotStorage.get(DOT_STORAGE.editContent.lastTab);
                     });
 
                     store.fireWorkflowAction(mockOptions);
                     tick();
                     flush();
 
-                    expect(store.uiState().lastTab).toEqual(advancedTab);
+                    expect(store.lastTab()).toEqual(advancedTab);
                     // What the store the navigation builds reads when it starts.
                     expect(storedAtNavigation).toEqual(advancedTab);
                 }));
@@ -352,7 +377,7 @@ describe('WorkflowFeature', () => {
                     tick();
                     flush();
 
-                    const { lastTab } = getStoredUIState();
+                    const lastTab = dotStorage.get(DOT_STORAGE.editContent.lastTab);
                     const tabs = transformFormDataFn(THREE_TABS_TYPE);
 
                     expect(resolveTabOnLoad(tabs, 'new-identifier', null, lastTab).activeTab).toBe(

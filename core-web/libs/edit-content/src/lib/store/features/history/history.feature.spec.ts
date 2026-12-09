@@ -691,7 +691,7 @@ describe('HistoryFeature', () => {
                 patchState(store, {
                     compareContentlet: previousCompareContent,
                     historicalVersionInode: 'previous-compare-inode',
-                    uiState: { ...store.uiState(), view: 'compare' }
+                    view: 'compare'
                 });
             });
 
@@ -712,7 +712,7 @@ describe('HistoryFeature', () => {
                 expect(dotContentletService.getContentletByInode).toHaveBeenCalledWith(
                     'clicked-inode'
                 );
-                expect(store.uiState().view).toBe('compare');
+                expect(store.view()).toBe('compare');
                 expect(store.compareContentlet()).toEqual(clickedContent);
                 // The current-version side stays fixed (no full-viewport navigation)
                 expect(store.contentlet()).toEqual(mockContentlet);
@@ -737,7 +737,7 @@ describe('HistoryFeature', () => {
                     item: { ...mockContentletVersion, working: true }
                 });
 
-                expect(store.uiState().view).toBe('form');
+                expect(store.view()).toBe('form');
                 expect(store.compareContentlet()).toBeNull();
                 expect(store.historicalVersionInode()).toBeNull();
             });
@@ -745,7 +745,7 @@ describe('HistoryFeature', () => {
             it('should keep loading versions full-viewport when not in compare view', fakeAsync(() => {
                 patchState(store, {
                     compareContentlet: null,
-                    uiState: { ...store.uiState(), view: 'form' }
+                    view: 'form'
                 });
                 const clickedContent = { ...mockContentlet, inode: 'clicked-inode' };
                 dotContentletService.getContentletByInode.mockReturnValue(of(clickedContent));
@@ -756,7 +756,7 @@ describe('HistoryFeature', () => {
                 });
                 tick();
 
-                expect(store.uiState().view).toBe('form');
+                expect(store.view()).toBe('form');
                 expect(store.contentlet()).toEqual(clickedContent);
                 expect(store.isViewingHistoricalVersion()).toBe(true);
             }));
@@ -1105,20 +1105,17 @@ describe('HistoryFeature', () => {
             patchState(store, {
                 compareContentlet: { ...mockContentlet, inode: 'compare-inode' },
                 historicalVersionInode: 'compare-inode',
-                uiState: {
-                    ...store.uiState(),
-                    view: 'compare',
-                    activeSidebarTab: HISTORY_SIDEBAR_TAB_INDEX
-                }
+                view: 'compare',
+                sidebarTab: HISTORY_SIDEBAR_TAB_INDEX
             });
             spectator.flushEffects();
 
             patchState(store, {
-                uiState: { ...store.uiState(), activeSidebarTab: 0 }
+                sidebarTab: 0
             });
             spectator.flushEffects();
 
-            expect(store.uiState().view).toBe('form');
+            expect(store.view()).toBe('form');
             expect(store.compareContentlet()).toBeNull();
             expect(store.historicalVersionInode()).toBeNull();
         }));
@@ -1130,15 +1127,12 @@ describe('HistoryFeature', () => {
             const compareContent = { ...mockContentlet, inode: 'compare-inode' };
             patchState(store, {
                 compareContentlet: compareContent,
-                uiState: {
-                    ...store.uiState(),
-                    view: 'compare',
-                    activeSidebarTab: HISTORY_SIDEBAR_TAB_INDEX
-                }
+                view: 'compare',
+                sidebarTab: HISTORY_SIDEBAR_TAB_INDEX
             });
             spectator.flushEffects();
 
-            expect(store.uiState().view).toBe('compare');
+            expect(store.view()).toBe('compare');
             expect(store.compareContentlet()).toEqual(compareContent);
         }));
 
@@ -1245,7 +1239,7 @@ describe('HistoryFeature', () => {
                 historicalVersionInode: 'compare-inode',
                 originalContentlet: mockContentlet,
                 isViewingHistoricalVersion: false,
-                uiState: { ...store.uiState(), view: 'compare' }
+                view: 'compare'
             });
             spectator.flushEffects();
             tick();
@@ -1425,7 +1419,7 @@ describe('HistoryFeature', () => {
                 compareContentlet: { ...mockContentlet, inode: 'compare-inode' },
                 historicalVersionInode: 'compare-inode',
                 originalContentlet: mockContentlet,
-                uiState: { ...store.uiState(), view: 'compare' }
+                view: 'compare'
             });
             spectator.flushEffects();
             tick();
@@ -1816,7 +1810,7 @@ describe('HistoryFeature', () => {
             tick();
 
             expect(store.compareContentlet()).toEqual(compareContent);
-            expect(store.uiState().view).toBe('compare');
+            expect(store.view()).toBe('compare');
             expect(store.isViewingHistoricalVersion()).toBe(false);
         }));
 
@@ -1841,13 +1835,13 @@ describe('HistoryFeature', () => {
 
             patchState(store, {
                 compareContentlet: compareContent,
-                uiState: { ...store.uiState(), view: 'compare' }
+                view: 'compare'
             });
 
             store.exitCompareView();
 
             expect(store.compareContentlet()).toBeNull();
-            expect(store.uiState().view).toBe('form');
+            expect(store.view()).toBe('form');
         });
     });
 
@@ -1900,7 +1894,7 @@ describe('HistoryFeature', () => {
             const currentCompare = { ...mockContentlet, inode: 'current-compare-inode' };
             patchState(store, {
                 compareContentlet: currentCompare,
-                uiState: { ...store.uiState(), view: 'compare' }
+                view: 'compare'
             });
 
             dotContentletService.getContentletByInode.mockReturnValue(
@@ -1915,7 +1909,7 @@ describe('HistoryFeature', () => {
 
             expect(store.loadingVersionInode()).toBeNull();
             expect(store.compareContentlet()).toEqual(currentCompare);
-            expect(store.uiState().view).toBe('compare');
+            expect(store.view()).toBe('compare');
         }));
     });
 });

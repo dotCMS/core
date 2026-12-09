@@ -67,7 +67,6 @@ import { DotEditContentService } from '../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
 import { MOCK_WORKFLOW_STATUS } from '../../utils/edit-content.mock';
-import * as utils from '../../utils/functions.util';
 import { CONTENT_TYPE_MOCK, WORKFLOW_MOCKS } from '../../utils/mocks';
 import { SchemesById } from '../../utils/workflows.utils';
 
@@ -165,17 +164,6 @@ describe('DotEditContentSidebarComponent', () => {
         dotEditContentService = spectator.inject(DotEditContentService);
         dotWorkflowService = spectator.inject(DotWorkflowService);
         dotContentletService = spectator.inject(DotContentletService);
-
-        // Mock the initial UI state
-        vi.spyOn(utils, 'getStoredUIState').mockReturnValue({
-            view: 'form',
-            lastTab: null,
-            isSidebarOpen: true,
-            activeSidebarTab: 0,
-            isBetaMessageVisible: true,
-            localeSelectorTab: 'all'
-        });
-
         dotEditContentService.getReferencePages.mockReturnValue(of(1));
         dotEditContentService.getActivities.mockReturnValue(of([]));
 

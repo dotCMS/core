@@ -203,7 +203,7 @@ export function withContent() {
                                             // New content opens on the first tab and has no
                                             // identifier to remember a tab for (#38858).
                                             activeTab: 0,
-                                            uiState: { ...store.uiState(), lastTab: null }
+                                            lastTab: null
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
@@ -343,7 +343,7 @@ export function withContent() {
                                             transformFormDataFn(contentType),
                                             contentlet.identifier,
                                             isSameItem ? store.activeTab() : null,
-                                            store.uiState().lastTab
+                                            store.lastTab()
                                         );
 
                                         const workflowSlice = toWorkflowSlice(
@@ -356,7 +356,7 @@ export function withContent() {
                                         patchState(store, {
                                             ...(isSameItem ? {} : { sidebarOpenOverride: null }),
                                             activeTab,
-                                            uiState: { ...store.uiState(), lastTab },
+                                            lastTab,
                                             contentType,
                                             // Content already in a step keeps its scheme; otherwise
                                             // the scheme remembered for the type is pre-selected.

@@ -11,8 +11,7 @@ import {
     DotCMSContentTypeField,
     DotCMSContentTypeFieldVariable,
     DotCMSFieldTypes,
-    DotLanguage,
-    UI_STORAGE_KEY
+    DotLanguage
 } from '@dotcms/dotcms-models';
 import { createFakeContentlet, createFakeTextField } from '@dotcms/utils-testing';
 
@@ -23,7 +22,6 @@ import {
     generatePageEditUrl,
     generatePreviewUrl,
     getFieldVariablesParsed,
-    getStoredUIState,
     getTabErrorCounts,
     isFilteredType,
     isSingleColumnLayout,
@@ -1013,120 +1011,6 @@ describe('Utils Functions', () => {
         });
     });
 */
-    describe('UI State Storage', () => {
-        beforeEach(() => {
-            sessionStorage.clear();
-            // eslint-disable-next-line @typescript-eslint/no-empty-function
-            vi.spyOn(console, 'warn').mockImplementation(() => {});
-        });
-
-        afterEach(() => {
-            vi.restoreAllMocks();
-        });
-
-        describe('getStoredUIState', () => {
-            it('should return default state when sessionStorage is empty', () => {
-                const state = getStoredUIState();
-                expect(state).toEqual({
-                    view: 'form',
-                    lastTab: null,
-                    isSidebarOpen: true,
-                    activeSidebarTab: 0,
-                    isBetaMessageVisible: true,
-                    localeSelectorTab: 'all'
-                });
-            });
-
-            it('should return stored state from sessionStorage merged with defaults', () => {
-                const mockState = {
-                    lastTab: { identifier: 'first-blog', title: 'SEO', index: 1 },
-                    isSidebarOpen: false,
-                    activeSidebarTab: 1,
-                    isBetaMessageVisible: true
-                };
-                sessionStorage.setItem(UI_STORAGE_KEY, JSON.stringify(mockState));
-
-                const state = getStoredUIState();
-                expect(state).toEqual({
-                    view: 'form',
-                    localeSelectorTab: 'all',
-                    ...mockState
-                });
-            });
-
-            // #38858 defect 6: sessionStorage written before the fix holds one `activeTab` for
-            // every contentlet. It is dropped, so no contentlet reopens on it.
-            it('should drop the old shared activeTab saved before the remembered tab', () => {
-                sessionStorage.setItem(
-                    UI_STORAGE_KEY,
-                    JSON.stringify({ activeTab: 3, isSidebarOpen: false })
-                );
-
-                const state = getStoredUIState();
-
-                expect(state).not.toHaveProperty('activeTab');
-                expect(state.lastTab).toBe(null);
-                expect(state.isSidebarOpen).toBe(false);
-            });
-
-            it.each([
-                ['a string', 'SEO'],
-                ['an object without an identifier', { title: 'SEO', index: 1 }],
-                ['a negative index', { identifier: 'first-blog', title: 'SEO', index: -1 }],
-                ['a non-numeric index', { identifier: 'first-blog', title: 'SEO', index: '1' }],
-                ['a missing title', { identifier: 'first-blog', index: 1 }]
-            ])('should forget a malformed lastTab (%s)', (_label, lastTab) => {
-                sessionStorage.setItem(UI_STORAGE_KEY, JSON.stringify({ lastTab }));
-
-                expect(getStoredUIState().lastTab).toBe(null);
-            });
-
-            it('should return default state and warn when sessionStorage has invalid JSON', () => {
-                sessionStorage.setItem(UI_STORAGE_KEY, 'invalid-json');
-
-                const state = getStoredUIState();
-                expect(state).toEqual({
-                    view: 'form',
-                    lastTab: null,
-                    isSidebarOpen: true,
-                    activeSidebarTab: 0,
-                    isBetaMessageVisible: true,
-                    localeSelectorTab: 'all'
-                });
-                expect(console.warn).toHaveBeenCalledWith(
-                    'Error reading UI state from sessionStorage:',
-                    expect.any(Error)
-                );
-            });
-
-            it('should return default state and warn when sessionStorage throws error', () => {
-                const mockGetItem = vi.fn(() => {
-                    throw new Error('Storage error');
-                });
-
-                Object.defineProperty(window, 'sessionStorage', {
-                    value: {
-                        getItem: mockGetItem
-                    }
-                });
-
-                const state = getStoredUIState();
-                expect(state).toEqual({
-                    view: 'form',
-                    lastTab: null,
-                    isSidebarOpen: true,
-                    activeSidebarTab: 0,
-                    isBetaMessageVisible: true,
-                    localeSelectorTab: 'all'
-                });
-                expect(console.warn).toHaveBeenCalledWith(
-                    'Error reading UI state from sessionStorage:',
-                    expect.any(Error)
-                );
-            });
-        });
-    });
-
     describe('isFilteredType', () => {
         it('should correctly identify filtered and non-filtered field types', () => {
             const allFields = MOCK_CONTENTTYPE_2_TABS.fields;

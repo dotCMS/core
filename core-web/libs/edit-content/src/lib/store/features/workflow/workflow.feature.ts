@@ -4,26 +4,28 @@ import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { forkJoin, pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { effect, inject, untracked } from '@angular/core';
+import { effect, inject, Signal, untracked } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
 
 import { switchMap, tap } from 'rxjs/operators';
 
 import {
+    DOT_STORAGE,
     DotFireActionOptions,
     DotHttpErrorManagerService,
     DotMessageService,
     DotRenderMode,
     DotWorkflowActionsFireService,
     DotWorkflowsActionsService,
-    DotWorkflowService
+    DotWorkflowService,
+    dotStorage
 } from '@dotcms/data-access';
 import { ComponentStatus, DotContentletDepths } from '@dotcms/dotcms-models';
 
+import { Tab } from '../../../models/dot-edit-content-form.interface';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { saveStoreUIState, transformFormDataFn } from '../../../utils/functions.util';
 import { parseActionsByScheme, rememberWorkflowScheme } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
 import { rememberTab } from '../ui/remembered-tab';
@@ -102,7 +104,11 @@ function showRefreshFailure({
  */
 export function withWorkflow() {
     return signalStoreFeature(
-        { state: type<EditContentState>() },
+        {
+            state: type<EditContentState>(),
+            // From withUI: the content type's tabs, to remember the one a save leaves shown.
+            props: type<{ tabs: Signal<Tab[]> }>()
+        },
         withMethods(
             (
                 store,
@@ -308,18 +314,21 @@ export function withWorkflow() {
                                             // closing it would. The full-screen host's first save of
                                             // new content navigates to a new store, which reads the
                                             // remembered tab from sessionStorage when it starts, so
-                                            // it is saved now rather than by the UI feature's effect,
-                                            // which runs later (#38858).
+                                            // it is written to dot-storage now, synchronously,
+                                            // rather than by withStoredState's effect, which runs
+                                            // later (#38858).
                                             const lastTab = rememberTab(
-                                                transformFormDataFn(store.contentType()),
+                                                store.tabs(),
                                                 contentlet.identifier,
                                                 store.activeTab()
                                             );
 
                                             if (lastTab) {
-                                                const uiState = { ...store.uiState(), lastTab };
-                                                patchState(store, { uiState });
-                                                saveStoreUIState(uiState);
+                                                patchState(store, { lastTab });
+                                                dotStorage.set(
+                                                    DOT_STORAGE.editContent.lastTab,
+                                                    lastTab
+                                                );
                                             }
 
                                             // Navigate to the saved content. The host decides how:

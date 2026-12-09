@@ -1,30 +1,29 @@
-import {
-    patchState,
-    signalStoreFeature,
-    type,
-    withComputed,
-    withHooks,
-    withMethods
-} from '@ngrx/signals';
+import { patchState, signalStoreFeature, type, withComputed, withMethods } from '@ngrx/signals';
 
-import { computed, effect, untracked } from '@angular/core';
+import { computed } from '@angular/core';
+
+import { DOT_STORAGE, withStoredState } from '@dotcms/data-access';
 
 import { rememberTab } from './remembered-tab';
 
-import {
-    getStoredUIState,
-    saveStoreUIState,
-    transformFormDataFn
-} from '../../../utils/functions.util';
+import { transformFormDataFn } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store.model';
 
 /**
- * Feature that manages UI-related state for the content editor: the form's tabs, the sidebar,
- * and the preferences saved in sessionStorage (`uiState`).
+ * Feature that manages UI-related state for the content editor: the form's tabs and the sidebar.
+ * The user's choices that outlive the editor are kept in dot-storage (`DOT_STORAGE.editContent`,
+ * in sessionStorage); `view`, `activeTab` and `sidebarOpenOverride` are never saved.
  */
 export function withUI() {
     return signalStoreFeature(
         { state: type<EditContentState>() },
+        withStoredState({
+            isSidebarOpenSaved: DOT_STORAGE.editContent.sidebarOpen,
+            lastTab: DOT_STORAGE.editContent.lastTab,
+            sidebarTab: DOT_STORAGE.editContent.sidebarTab,
+            localeSelectorTab: DOT_STORAGE.editContent.localeSelectorTab,
+            isBetaMessageVisible: DOT_STORAGE.editContent.betaMessageVisible
+        }),
 
         withComputed((store) => ({
             /**
@@ -37,20 +36,12 @@ export function withUI() {
              * item when set (see {@link openSidebarTemporarily}), otherwise the saved preference.
              */
             isSidebarOpen: computed(
-                () => store.sidebarOpenOverride() ?? store.uiState().isSidebarOpen
+                () => store.sidebarOpenOverride() ?? store.isSidebarOpenSaved()
             ),
-            /**
-             * Computed property that returns the active sidebar tab
-             */
+            /** The sidebar tab shown: the first one for new content, otherwise the saved one. */
             activeSidebarTab: computed(() =>
-                store.editMode() === 'create' ? 0 : store.uiState().activeSidebarTab
-            ),
-
-            /**
-             * Computed property that returns the beta message visibility state
-             */
-            isBetaMessageVisible: computed(() => store.uiState().isBetaMessageVisible),
-            localeSelectorTab: computed(() => store.uiState().localeSelectorTab ?? 'all')
+                store.editMode() === 'create' ? 0 : store.sidebarTab()
+            )
         })),
         withMethods((store) => ({
             /**
@@ -64,16 +55,13 @@ export function withUI() {
                 const identifier = store.contentlet()?.identifier;
                 const lastTab = identifier ? rememberTab(store.tabs(), identifier, index) : null;
 
-                patchState(store, {
-                    activeTab: index,
-                    ...(lastTab ? { uiState: { ...store.uiState(), lastTab } } : {})
-                });
+                patchState(store, { activeTab: index, ...(lastTab ? { lastTab } : {}) });
             },
 
             /**
              * Toggles the sidebar visibility. While the sidebar is open or closed only for this
              * item (an override), the toggle flips the override and saves nothing, so the user's
-             * saved preference is untouched; otherwise it is saved to sessionStorage as before.
+             * saved preference is untouched; otherwise the saved preference flips.
              */
             toggleSidebar(): void {
                 if (store.sidebarOpenOverride() !== null) {
@@ -82,34 +70,21 @@ export function withUI() {
                     return;
                 }
 
-                const newState = {
-                    ...store.uiState(),
-                    isSidebarOpen: !store.uiState().isSidebarOpen
-                };
-                patchState(store, { uiState: newState });
+                patchState(store, { isSidebarOpenSaved: !store.isSidebarOpenSaved() });
             },
 
-            /**
-             * Toggles the beta message visibility and persists it to sessionStorage
-             */
+            /** Toggles the beta message visibility, which is saved. */
             toggleBetaMessage(): void {
-                const newState = {
-                    ...store.uiState(),
-                    isBetaMessageVisible: !store.uiState().isBetaMessageVisible
-                };
-                patchState(store, { uiState: newState });
+                patchState(store, { isBetaMessageVisible: !store.isBetaMessageVisible() });
             },
 
             /**
-             * Sets the active sidebar tab and persists it to sessionStorage
+             * Sets the active sidebar tab, which is saved.
+             *
              * @param tab - The tab to set as active
              */
             setActiveSidebarTab(tab: number): void {
-                const newState = {
-                    ...store.uiState(),
-                    activeSidebarTab: tab
-                };
-                patchState(store, { uiState: newState });
+                patchState(store, { sidebarTab: tab });
             },
 
             /**
@@ -119,7 +94,7 @@ export function withUI() {
              * closed stays closed. The active sidebar tab is left as saved.
              */
             openSidebarTemporarily(): void {
-                if (store.sidebarOpenOverride() !== null || store.uiState().isSidebarOpen) {
+                if (store.sidebarOpenOverride() !== null || store.isSidebarOpenSaved()) {
                     return;
                 }
 
@@ -127,28 +102,13 @@ export function withUI() {
             },
 
             /**
-             * Sets the locale selector's tab and persists it to sessionStorage.
+             * Sets the locale selector's tab, which is saved.
              *
              * @param tab The tab to show.
              */
             setLocaleSelectorTab(tab: 'all' | 'translated' | 'pending'): void {
-                patchState(store, {
-                    uiState: { ...store.uiState(), localeSelectorTab: tab }
-                });
+                patchState(store, { localeSelectorTab: tab });
             }
-        })),
-        withHooks({
-            onInit(store) {
-                const storedState = getStoredUIState();
-                patchState(store, { uiState: storedState });
-
-                effect(() => {
-                    const uiState = store.uiState();
-                    untracked(() => {
-                        saveStoreUIState(uiState);
-                    });
-                });
-            }
-        })
+        }))
     );
 }

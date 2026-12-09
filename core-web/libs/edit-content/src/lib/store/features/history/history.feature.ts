@@ -220,10 +220,7 @@ export function withHistory() {
                                     next: (versionContent) => {
                                         const currentContentlet = store.contentlet();
                                         patchState(store, {
-                                            uiState: {
-                                                ...store.uiState(),
-                                                view: 'form'
-                                            },
+                                            view: 'form',
                                             // Store original contentlet if not already stored
                                             originalContentlet: store.isViewingHistoricalVersion()
                                                 ? store.originalContentlet()
@@ -282,7 +279,7 @@ export function withHistory() {
                         ...(originalContentlet
                             ? { contentlet: originalContentlet, originalContentlet: null }
                             : {}),
-                        uiState: { ...store.uiState(), view: 'form' }
+                        view: 'form'
                     });
                 };
 
@@ -296,10 +293,7 @@ export function withHistory() {
                                         const currentContentlet = store.contentlet();
                                         patchState(store, {
                                             compareContentlet: versionContent,
-                                            uiState: {
-                                                ...store.uiState(),
-                                                view: 'compare'
-                                            },
+                                            view: 'compare',
                                             // Store original contentlet if not already stored
                                             originalContentlet: store.isViewingHistoricalVersion()
                                                 ? store.originalContentlet()
@@ -347,10 +341,7 @@ export function withHistory() {
                                 // Only show loading on initial load (page 1)
                                 if (page === 1) {
                                     patchState(store, {
-                                        uiState: {
-                                            ...store.uiState(),
-                                            view: 'form'
-                                        },
+                                        view: 'form',
                                         versionsStatus: {
                                             status: ComponentStatus.LOADING,
                                             error: null
@@ -394,10 +385,7 @@ export function withHistory() {
                                                 }
 
                                                 patchState(store, {
-                                                    uiState: {
-                                                        ...store.uiState(),
-                                                        view: 'form'
-                                                    },
+                                                    view: 'form',
                                                     versions: newVersions, // All accumulated items for display
                                                     versionsPagination:
                                                         response.pagination as DotPagination,
@@ -659,7 +647,7 @@ export function withHistory() {
                     handleHistoryAction: (action: DotHistoryTimelineItemAction) => {
                         switch (action.type) {
                             case DotHistoryTimelineItemActionType.VIEW: {
-                                const isCompareView = store.uiState().view === 'compare';
+                                const isCompareView = store.view() === 'compare';
 
                                 if (isCompareView) {
                                     if (action.item.working) {
@@ -888,7 +876,7 @@ export function withHistory() {
                 let previousSidebarTab: number | null = null;
 
                 effect(() => {
-                    const activeSidebarTab = store.uiState().activeSidebarTab;
+                    const activeSidebarTab = store.sidebarTab();
 
                     untracked(() => {
                         const tabChanged =
@@ -898,7 +886,7 @@ export function withHistory() {
                         if (
                             tabChanged &&
                             activeSidebarTab !== HISTORY_SIDEBAR_TAB_INDEX &&
-                            store.uiState().view === 'compare'
+                            store.view() === 'compare'
                         ) {
                             store.exitCompareView();
                         }

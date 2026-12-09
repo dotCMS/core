@@ -5,6 +5,7 @@ import {
     DotCMSContentType,
     DotLanguage,
     DotPagination,
+    RememberedTab,
     WorkflowStep,
     WorkflowTask
 } from '@dotcms/dotcms-models';
@@ -13,9 +14,10 @@ import { ActionsByScheme } from '../models/dot-edit-content-field.type';
 import { EditContentFormState } from '../models/dot-edit-content-form.interface';
 import {
     Activity,
+    EditContentView,
     EditMode,
+    LocaleTab,
     TranslationMode,
-    UIState,
     DotPushPublishHistoryItem
 } from '../models/dot-edit-content.model';
 import { SchemesById } from '../utils/workflows.utils';
@@ -69,17 +71,37 @@ export interface EditContentState {
     savedContentlet: DotCMSContentlet | null;
 
     // UI state
-    /** UI preferences saved in sessionStorage on every change (see `withUI`). */
-    uiState: UIState;
+    /** What the main area shows. Not saved: a reload always opens on the form. */
+    view: EditContentView;
     /**
-     * Index of the form tab shown now, into `tabs`. Kept outside `uiState` so it is never saved:
-     * only the tab of the contentlet just closed is remembered, in `uiState.lastTab` (#38858).
+     * The user's saved choice of an open or closed sidebar, kept in dot-storage
+     * (`DOT_STORAGE.editContent.sidebarOpen`, see `withUI`). Read `isSidebarOpen`, which applies
+     * `sidebarOpenOverride` over it.
+     */
+    isSidebarOpenSaved: boolean;
+    /**
+     * The tab to reopen the last shown contentlet on, kept in dot-storage
+     * (`DOT_STORAGE.editContent.lastTab`, see `withUI`); `null` when there is none (#38858).
+     */
+    lastTab: RememberedTab | null;
+    /**
+     * The saved sidebar tab, kept in dot-storage (`DOT_STORAGE.editContent.sidebarTab`). Read
+     * `activeSidebarTab`, which shows the first tab for new content.
+     */
+    sidebarTab: number;
+    /** The locale selector's saved tab, kept in dot-storage (`DOT_STORAGE.editContent.localeSelectorTab`). */
+    localeSelectorTab: LocaleTab;
+    /** Whether the beta message shows, kept in dot-storage (`DOT_STORAGE.editContent.betaMessageVisible`). */
+    isBetaMessageVisible: boolean;
+    /**
+     * Index of the form tab shown now, into `tabs`. Never saved: only the tab of the contentlet
+     * just closed is remembered, in `lastTab` (#38858).
      */
     activeTab: number;
     /**
-     * Opens or closes the sidebar for the current item only, over the saved `uiState.isSidebarOpen`
-     * (`null`: no override). Set when content locked by someone else opens a sidebar the user keeps
-     * closed; kept outside `uiState` so it is never saved to sessionStorage (#38655).
+     * Opens or closes the sidebar for the current item only, over `isSidebarOpenSaved` (`null`: no
+     * override). Set when content locked by someone else opens a sidebar the user keeps closed;
+     * never saved (#38655).
      */
     sidebarOpenOverride: boolean | null;
 

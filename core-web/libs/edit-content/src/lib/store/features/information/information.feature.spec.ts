@@ -34,8 +34,8 @@ describe('Information Feature Store', () => {
         service: signalStore(
             withState(initialRootState),
             // withUI's `isSidebarOpen`, which the feature reads: the item's override, else the saved one.
-            withComputed(({ sidebarOpenOverride, uiState }) => ({
-                isSidebarOpen: computed(() => sidebarOpenOverride() ?? uiState().isSidebarOpen)
+            withComputed(({ sidebarOpenOverride, isSidebarOpenSaved }) => ({
+                isSidebarOpen: computed(() => sidebarOpenOverride() ?? isSidebarOpenSaved())
             })),
             withInformation()
         ),
@@ -130,7 +130,7 @@ describe('Information Feature Store', () => {
         it('should not load reference pages when the sidebar is closed', fakeAsync(() => {
             patchState(store, {
                 contentlet: mockContentlet,
-                uiState: { ...store.uiState(), isSidebarOpen: false }
+                isSidebarOpenSaved: false
             });
             spectator.flushEffects();
             tick();
@@ -142,7 +142,7 @@ describe('Information Feature Store', () => {
         it('should load reference pages when the sidebar is open only for this item', fakeAsync(() => {
             patchState(store, {
                 contentlet: mockContentlet,
-                uiState: { ...store.uiState(), isSidebarOpen: false },
+                isSidebarOpenSaved: false,
                 sidebarOpenOverride: true
             });
             spectator.flushEffects();
@@ -159,16 +159,17 @@ describe('Information Feature Store', () => {
             expect(dotEditContentService.getReferencePages).not.toHaveBeenCalled();
         }));
 
-        it('should not reload reference pages on unrelated uiState changes', fakeAsync(() => {
+        it('should not reload reference pages on UI changes that leave the sidebar open', fakeAsync(() => {
             patchState(store, { contentlet: mockContentlet });
             spectator.flushEffects();
             tick();
             dotEditContentService.getReferencePages.mockClear();
 
-            // Every uiState writer replaces the slice wholesale, so the effect must
-            // depend on the isSidebarOpen leaf rather than the object.
+            // An override that matches the saved preference leaves the isSidebarOpen
+            // computed unchanged, so the effect must not run again.
             patchState(store, {
-                uiState: { ...store.uiState(), activeSidebarTab: 2, view: 'form' }
+                view: 'compare',
+                sidebarOpenOverride: true
             });
             spectator.flushEffects();
             tick();

@@ -96,10 +96,9 @@ export function withInformation() {
                  * Gated on `isSidebarOpen` to avoid firing on every edit-content load
                  * when the user never opens the sidebar.
                  *
-                 * Reads the `isSidebarOpen` computed rather than `uiState()`: every writer
-                 * replaces that slice wholesale, but a computed boolean only notifies when its
-                 * value changes, so unrelated UI changes — including the `view` flip that
-                 * `loadVersions` itself performs — do not refetch. A sidebar opened only for
+                 * Reads the `isSidebarOpen` computed rather than its inputs: a computed
+                 * boolean only notifies when its value changes, so unrelated UI changes do
+                 * not refetch. A sidebar opened only for
                  * this item (content locked by someone else) counts as open (#38655).
                  */
                 effect(() => {

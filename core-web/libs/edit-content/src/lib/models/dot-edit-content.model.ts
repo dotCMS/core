@@ -62,41 +62,11 @@ export interface DotWorkflowState extends DotCMSWorkflowStatus {
     resetAction?: DotCMSWorkflowAction;
 }
 
-/**
- * UIState interface
- *
- * @export
- * @interface UIState
- */
+/** The locales the sidebar's locale selector lists: every one, the translated ones or the pending ones. */
 export type LocaleTab = 'all' | 'translated' | 'pending';
 
-/**
- * The tab a contentlet was last shown on, kept in sessionStorage so reopening that same
- * contentlet opens on it (#38858). Only one contentlet is remembered: opening any other one
- * replaces it.
- */
-export interface RememberedTab {
-    /** Identifier of the contentlet the tab belongs to. */
-    identifier: string;
-    /**
-     * Title of the tab (its Tab Divider field's name, or "Content" for the first tab). It is the
-     * stable key: tabs carry no field id, and an index alone would point at another tab once the
-     * content type's tabs are reordered.
-     */
-    title: string;
-    /** Position of the tab when it was remembered; tells apart two tabs with the same title. */
-    index: number;
-}
-
-export interface UIState {
-    view: 'form' | 'compare';
-    /** The tab to reopen the last shown contentlet on; `null` when there is none. */
-    lastTab: RememberedTab | null;
-    isSidebarOpen: boolean;
-    activeSidebarTab: number;
-    isBetaMessageVisible: boolean;
-    localeSelectorTab: LocaleTab;
-}
+/** What the editor's main area shows: the form, or two versions compared side by side. */
+export type EditContentView = 'form' | 'compare';
 
 /**
  * Interface representing an activity in the content sidebar

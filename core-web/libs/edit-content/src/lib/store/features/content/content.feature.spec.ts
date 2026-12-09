@@ -40,7 +40,8 @@ import {
     DotCMSContentTypeLayoutRow,
     DotCMSWorkflowAction,
     DotCMSWorkflowStatus,
-    FeaturedFlags
+    FeaturedFlags,
+    RememberedTab
 } from '@dotcms/dotcms-models';
 import {
     DOT_SYSTEM_CONFIG_SERVICE_MOCK,
@@ -49,7 +50,6 @@ import {
 
 import { withContent } from './content.feature';
 
-import { RememberedTab } from '../../../models/dot-edit-content.model';
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
@@ -74,8 +74,8 @@ const [SYSTEM_ACTIONS, BLOGS_ACTIONS] = TWO_SCHEME_ACTIONS;
 const withSidebarOpen = () =>
     signalStoreFeature(
         { state: type<EditContentState>() },
-        withComputed(({ sidebarOpenOverride, uiState }) => ({
-            isSidebarOpen: computed(() => sidebarOpenOverride() ?? uiState().isSidebarOpen)
+        withComputed(({ sidebarOpenOverride, isSidebarOpenSaved }) => ({
+            isSidebarOpen: computed(() => sidebarOpenOverride() ?? isSidebarOpenSaved())
         }))
     );
 
@@ -338,7 +338,7 @@ describe('ContentFeature', () => {
             patchState(store, {
                 contentStatus: ComponentStatus.LOADED,
                 contentlet: { inode: 'inode-1', identifier: 'id-1' } as DotCMSContentlet,
-                uiState: { ...store.uiState(), isSidebarOpen: false },
+                isSidebarOpenSaved: false,
                 canLock: null
             });
 
@@ -357,7 +357,7 @@ describe('ContentFeature', () => {
             patchState(store, {
                 contentStatus: ComponentStatus.LOADED,
                 contentlet: { inode: 'inode-1', identifier: 'id-1' } as DotCMSContentlet,
-                uiState: { ...store.uiState(), isSidebarOpen: false },
+                isSidebarOpenSaved: false,
                 sidebarOpenOverride: true,
                 canLock: false,
                 information: { status: ComponentStatus.LOADING, error: null, relatedContent: '0' },
@@ -770,7 +770,7 @@ describe('ContentFeature', () => {
             patchState(store, {
                 contentlet: null,
                 activeTab: 0,
-                uiState: { ...store.uiState(), lastTab }
+                lastTab
             });
 
         beforeEach(() => {
@@ -790,7 +790,7 @@ describe('ContentFeature', () => {
             loadItem('first-blog');
 
             expect(store.activeTab()).toBe(3);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'first-blog',
                 title: 'Extra',
                 index: 3
@@ -803,7 +803,7 @@ describe('ContentFeature', () => {
             loadItem('first-blog');
 
             expect(store.activeTab()).toBe(2);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'first-blog',
                 title: 'Advanced',
                 index: 2
@@ -816,7 +816,7 @@ describe('ContentFeature', () => {
             loadItem('second-blog');
 
             expect(store.activeTab()).toBe(0);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'second-blog',
                 title: 'Content',
                 index: 0
@@ -828,11 +828,11 @@ describe('ContentFeature', () => {
             loadItem('item-a');
             expect(store.activeTab()).toBe(3);
 
-            reopenWith(store.uiState().lastTab);
+            reopenWith(store.lastTab());
             loadItem('item-b');
             expect(store.activeTab()).toBe(0);
 
-            reopenWith(store.uiState().lastTab);
+            reopenWith(store.lastTab());
             loadItem('item-a');
 
             expect(store.activeTab()).toBe(0);
@@ -844,7 +844,7 @@ describe('ContentFeature', () => {
             loadItem('first-blog', THREE_TABS_TYPE);
 
             expect(store.activeTab()).toBe(0);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'first-blog',
                 title: 'Content',
                 index: 0
@@ -858,7 +858,7 @@ describe('ContentFeature', () => {
             loadItem('first-blog');
 
             expect(store.activeTab()).toBe(2);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'first-blog',
                 title: 'Advanced',
                 index: 2
@@ -870,13 +870,13 @@ describe('ContentFeature', () => {
             patchState(store, {
                 contentlet: { inode: 'saved', identifier: 'new-item' } as DotCMSContentlet,
                 activeTab: 1,
-                uiState: { ...store.uiState(), lastTab: null }
+                lastTab: null
             });
 
             loadItem('new-item');
 
             expect(store.activeTab()).toBe(1);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'new-item',
                 title: 'SEO',
                 index: 1
@@ -892,7 +892,7 @@ describe('ContentFeature', () => {
             tick();
 
             expect(store.activeTab()).toBe(0);
-            expect(store.uiState().lastTab).toBe(null);
+            expect(store.lastTab()).toBe(null);
         }));
     });
 

@@ -68,7 +68,6 @@ import {
 } from '../../store/dot-related-content-navigation.store';
 import { DotEditContentStore } from '../../store/edit-content.store';
 import { MOCK_CONTENTLET_1_TAB, MOCK_WORKFLOW_STATUS } from '../../utils/edit-content.mock';
-import * as utils from '../../utils/functions.util';
 import { CONTENT_TYPE_MOCK } from '../../utils/mocks';
 import { stubOffsetParentForFocus } from '../../utils/unsaved-changes-confirmation.testing';
 import { DotEditContentFormComponent } from '../dot-edit-content-form/dot-edit-content-form.component';
@@ -223,17 +222,6 @@ describe('EditContentLayoutComponent', () => {
         dotLanguagesService = spectator.inject(DotLanguagesService, true);
 
         vi.spyOn(dotLanguagesService, 'get').mockReturnValue(of(MOCK_LANGUAGES));
-
-        // Mock the initial UI state
-        vi.spyOn(utils, 'getStoredUIState').mockReturnValue({
-            view: 'form',
-            lastTab: null,
-            isSidebarOpen: true,
-            activeSidebarTab: 0,
-            isBetaMessageVisible: true,
-            localeSelectorTab: 'all'
-        });
-
         dotContentTypeService.updateContentType.mockReturnValue(of(CONTENT_TYPE_MOCK));
         dotEditContentService.getContentById.mockReturnValue(of(MOCK_CONTENTLET_1_TAB));
 
@@ -958,11 +946,8 @@ describe('EditContentLayoutComponent', () => {
                 );
             setLoggedUser(options.loggedUser ?? 'viewer');
             patchState(unprotected(store), {
-                uiState: {
-                    ...store.uiState(),
-                    isSidebarOpen: options.savedOpen,
-                    activeSidebarTab: options.savedTab ?? 0
-                },
+                isSidebarOpenSaved: options.savedOpen,
+                sidebarTab: options.savedTab ?? 0,
                 contentlet: {
                     ...MOCK_CONTENTLET_1_TAB,
                     identifier: options.identifier ?? MOCK_CONTENTLET_1_TAB.identifier,
@@ -985,8 +970,8 @@ describe('EditContentLayoutComponent', () => {
             load({ lockedBy: 'someone-else', savedOpen: false, savedTab: 2 });
 
             expect(spectator.element).toHaveClass('edit-content--with-sidebar');
-            expect(store.uiState().isSidebarOpen).toBe(false);
-            expect(store.uiState().activeSidebarTab).toBe(2);
+            expect(store.isSidebarOpenSaved()).toBe(false);
+            expect(store.activeSidebarTab()).toBe(2);
         }));
 
         it('stays closed for that item once the author closes it', fakeAsync(() => {
@@ -998,7 +983,7 @@ describe('EditContentLayoutComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.element).not.toHaveClass('edit-content--with-sidebar');
-            expect(store.uiState().isSidebarOpen).toBe(false);
+            expect(store.isSidebarOpenSaved()).toBe(false);
         }));
 
         it('goes back to the saved preference when a different, unlocked item loads', fakeAsync(() => {
@@ -1024,7 +1009,7 @@ describe('EditContentLayoutComponent', () => {
 
             expect(spectator.element).toHaveClass('edit-content--with-sidebar');
             expect(store.sidebarOpenOverride()).toBe(null);
-            expect(store.uiState().activeSidebarTab).toBe(1);
+            expect(store.activeSidebarTab()).toBe(1);
         }));
 
         // A translation copied from a locked source is not locked itself (isContentLocked).
@@ -1044,7 +1029,7 @@ describe('EditContentLayoutComponent', () => {
             spectator.inject(DotContentletService, true).canLock.mockReturnValue(NEVER);
             setLoggedUser('viewer');
             patchState(unprotected(store), {
-                uiState: { ...store.uiState(), isSidebarOpen: false },
+                isSidebarOpenSaved: false,
                 contentlet: {
                     ...MOCK_CONTENTLET_1_TAB,
                     locked: true,
