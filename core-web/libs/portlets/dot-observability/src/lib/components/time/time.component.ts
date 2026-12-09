@@ -1,0 +1,68 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+
+import { DotFormatDateService } from '@dotcms/data-access';
+import { DotMessagePipe } from '@dotcms/ui';
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+    ['year', 31_536_000],
+    ['month', 2_592_000],
+    ['day', 86_400],
+    ['hour', 3_600],
+    ['minute', 60],
+    ['second', 1]
+];
+
+const EXACT_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
+
+/**
+ * A time shown relative to now ("5 minutes ago") in the admin UI locale, with the exact time on
+ * hover and keyboard focus and for screen readers. "Never" when there is no time.
+ */
+@Component({
+    selector: 'dot-observability-time',
+    imports: [DotMessagePipe],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    template: `
+        @if (value(); as value) {
+            <time [attr.datetime]="value" [title]="exact()" tabindex="0" data-testid="time">
+                <span aria-hidden="true" data-testid="time-relative">{{ relative() }}</span>
+                <span class="sr-only" data-testid="time-exact">{{ exact() }}</span>
+            </time>
+        } @else {
+            <span data-testid="time-missing">{{ 'observability.time.never' | dm }}</span>
+        }
+    `
+})
+export class DotObservabilityTimeComponent {
+    readonly value = input<string | null>(null);
+
+    readonly #formatDate = inject(DotFormatDateService);
+
+    protected readonly relative = computed(() => {
+        const value = this.value();
+        if (!value) {
+            return '';
+        }
+
+        const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
+        const [unit, size] =
+            UNITS.find(([, unitSeconds]) => Math.abs(seconds) >= unitSeconds) ?? UNITS[5];
+
+        return new Intl.RelativeTimeFormat(this.#locale(), { numeric: 'auto' }).format(
+            Math.round(seconds / size),
+            unit
+        );
+    });
+
+    protected readonly exact = computed(() => {
+        const value = this.value();
+
+        return value
+            ? new Intl.DateTimeFormat(this.#locale(), EXACT_FORMAT).format(new Date(value))
+            : '';
+    });
+
+    #locale(): string | undefined {
+        return this.#formatDate.localeOptions?.locale?.code;
+    }
+}

@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
     OBSERVABILITY_CHECK_STATUSES,
@@ -14,7 +13,7 @@ import {
  * Literal text typed straight into a template cannot be caught here and is a review item.
  */
 
-const LIB_DIR = fileURLToPath(new URL('.', import.meta.url));
+const LIB_DIR = __dirname;
 const LANGUAGE_PROPERTIES = resolve(
     LIB_DIR,
     '../../../../../../dotCMS/src/main/webapp/WEB-INF/messages/Language.properties'

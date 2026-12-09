@@ -1,0 +1,86 @@
+<div class="flex flex-col gap-4 p-4">
+    <div class="flex justify-end">
+        <button
+            pButton
+            type="button"
+            [outlined]="true"
+            (click)="store.refresh()"
+            data-testid="overview-refresh-button">
+            {{ 'observability.refresh' | dm }}
+        </button>
+    </div>
+
+    <section
+        class="flex flex-col gap-3 rounded-sm border border-gray-300 bg-white p-4"
+        aria-labelledby="overview-health-title"
+        data-testid="overview-health">
+        <h2 id="overview-health-title" class="m-0 text-lg font-semibold">
+            {{ 'observability.overview.health.title' | dm }}
+        </h2>
+
+        @if (store.health(); as health) {
+            <dot-observability-node-line
+                [node]="health.node"
+                [updatedAt]="health.generatedAt"
+                [stale]="store.healthStale()" />
+
+            @if (health.checks.length === 0) {
+                <p class="m-0" data-testid="overview-health-empty">
+                    {{ 'observability.overview.health.empty' | dm }}
+                </p>
+            } @else {
+                <div class="flex flex-wrap items-center gap-3">
+                    <span data-testid="overview-health-status">
+                        <dot-observability-status-tag [status]="health.overall.status" />
+                    </span>
+                    <p class="m-0" data-testid="overview-health-summary">
+                        @if (health.overall.attentionCount === 0) {
+                            {{
+                                'observability.overview.health.all-healthy'
+                                    | dm: [health.overall.switchedOnCount + '']
+                            }}
+                        } @else {
+                            {{
+                                'observability.overview.health.attention'
+                                    | dm
+                                        : [
+                                              health.overall.attentionCount + '',
+                                              health.overall.switchedOnCount + ''
+                                          ]
+                            }}
+                        }
+                    </p>
+                </div>
+
+                @if (attention().length > 0) {
+                    <ul class="m-0 flex list-none flex-col gap-2 p-0">
+                        @for (check of attention(); track check.name) {
+                            <li
+                                class="flex flex-wrap items-center gap-2"
+                                data-testid="overview-attention-check">
+                                <span class="font-medium">{{ check.label }}</span>
+                                <dot-observability-status-tag [status]="check.status" />
+                                @if (check.message) {
+                                    <span class="text-gray-700">{{ check.message }}</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+        } @else if (isError()) {
+            <p class="m-0" role="alert" data-testid="overview-health-error">
+                {{ 'observability.overview.health.error' | dm }}
+            </p>
+        } @else {
+            <div
+                class="flex flex-col gap-2"
+                role="status"
+                [attr.aria-label]="'observability.overview.health.loading' | dm"
+                data-testid="overview-health-loading">
+                <p-skeleton width="12rem" height="1.5rem" />
+                <p-skeleton width="20rem" height="1rem" />
+            </div>
+        }
+    </section>
+</div>
