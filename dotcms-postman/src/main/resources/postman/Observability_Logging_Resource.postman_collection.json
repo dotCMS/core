@@ -294,6 +294,11 @@
 							"pm.test(\"The profile change is listed\", function () {",
 							"    const ids = pm.response.json().entity.map(c => c.changeId);",
 							"    pm.expect(ids).to.include(pm.collectionVariables.get(\"obsProfileChangeId\"));",
+							"});",
+							"pm.test(\"The answer carries the time it was built\", function () {",
+							"    const generatedAt = pm.response.json().generatedAt;",
+							"    pm.expect(generatedAt).to.be.a(\"string\");",
+							"    pm.expect(Number.isNaN(Date.parse(generatedAt))).to.equal(false);",
 							"});"
 						],
 						"type": "text/javascript"

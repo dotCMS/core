@@ -272,6 +272,24 @@ public class ObservabilityLoggingResourceIntegrationTest {
     }
 
     /**
+     * Given: a running server.
+     * When:  the active changes are listed.
+     * Then:  the answer carries {@code generatedAt}, a time within the call, for the portlet's clock offset.
+     */
+    @Test
+    public void activeList_carriesTheTimeItWasBuilt() throws Exception {
+        final Instant before = Instant.now();
+        final Response answer = invoke(() -> resource.getActiveChanges(admin(), response()));
+        final Instant after = Instant.now();
+
+        assertEquals(200, answer.getStatus());
+        final Instant generatedAt = ((ResponseEntityLoggingChangesView) answer.getEntity()).getGeneratedAt();
+        assertNotNull(generatedAt);
+        assertFalse(generatedAt.isBefore(before));
+        assertFalse(generatedAt.isAfter(after));
+    }
+
+    /**
      * Given: a level set through the legacy {@code PUT /api/v1/logger}.
      * When:  the active changes are listed.
      * Then:  it is there, marked {@code origin: "API"}.
