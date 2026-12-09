@@ -3704,6 +3704,69 @@
           "response": []
         },
         {
+          "name": "Preflight from another origin gets no CORS headers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// The family also accepts the dotCMS session, so a page on another origin must",
+                  "// not be told by the browser's preflight that it may send the real request.",
+                  "// The preflight is answered by an OPTIONS method Jersey generates, not by the",
+                  "// @NoCors resource, so it needs its own check. The Allow header proves the",
+                  "// preflight reached the inference path: a 404 carries no CORS headers either.",
+                  "pm.test('Preflight reached the inference path', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Allow') || '').to.include('POST');",
+                  "});",
+                  "pm.test('No Access-Control-Allow-Origin header', function () {",
+                  "    pm.expect(pm.response.headers.has('Access-Control-Allow-Origin')).to.be.false;",
+                  "});",
+                  "pm.test('No Access-Control-Allow-Credentials header', function () {",
+                  "    pm.expect(pm.response.headers.has('Access-Control-Allow-Credentials')).to.be.false;",
+                  "});"
+                ],
+                "type": "text/javascript",
+                "packages": {}
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "https://example.com"
+              },
+              {
+                "key": "Access-Control-Request-Method",
+                "value": "POST"
+              },
+              {
+                "key": "Access-Control-Request-Headers",
+                "value": "content-type"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/inference/v1/chat/completions",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "inference",
+                "v1",
+                "chat",
+                "completions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Missing model is rejected",
           "event": [
             {

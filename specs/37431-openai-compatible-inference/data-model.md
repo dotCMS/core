@@ -141,7 +141,7 @@ ResolvedAiContext 1──1 AppConfig ──▶ ProviderConfig sections: chat | e
 | Request body within `maxRequestBytes` | FR-037 | 413, limit named |
 | Concurrent streams within `maxConcurrentStreams` | FR-037 | 429 |
 | Site READ when an explicit override is supplied | FR-019 | 403 |
-| Authenticated, non-anonymous, bearer token only | FR-015, FR-016 | 401 |
+| Authenticated, non-anonymous (bearer token or logged-in session) | FR-015, FR-016 | 401 |
 
 ## Commit-worthiness
 

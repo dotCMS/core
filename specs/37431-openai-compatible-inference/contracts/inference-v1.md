@@ -9,7 +9,7 @@
 | Aspect | Contract |
 |---|---|
 | Base URL | `https://<host>/api/inference/v1` |
-| Auth | `Authorization: Bearer <dotCMS API token>`. Anonymous → `401`. Session cookies and basic auth are **refused** (FR-015) |
+| Auth | The standard dotCMS REST credentials: `Authorization: Bearer <dotCMS API token>`, or a logged-in session. When both are present the session decides the caller. Anonymous → `401` in the error shape below (FR-015) |
 | Caller | Any authenticated user, backend or frontend (FR-016) |
 | Site resolution | `Host` header by default; `X-dotCMS-Site` header or `?siteId=` override. Legacy `host` / `host_id` request parameters are ignored (FR-025) |
 | Site attribution | **`X-dotCMS-Resolved-Site: <site identifier>`** on every response — success, error, streamed (FR-020, R3) |
@@ -29,7 +29,7 @@ Every refusal in this family carries `type: "invalid_request_error"` unless a mo
 | Status | When |
 |---|---|
 | `400` | Missing/invalid `model`, empty `messages`, uncorrelated tool result, unsupported semantic field, bad `input`, `n` other than 1 |
-| `401` | Anonymous, or no bearer token |
+| `401` | Anonymous: neither a valid token nor a logged-in session |
 | `403` | Explicit site override the caller cannot READ (FR-019) |
 | `404` | Model not configured for this site/section — `NoSuchModelError` shape (FR-023) |
 | `413` | Request exceeds the configured maximum size |

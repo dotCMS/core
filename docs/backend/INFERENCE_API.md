@@ -25,11 +25,11 @@ The trailing `v1` is the **wire-protocol** version, not dotCMS's own `/api/v1` r
 
 ## Authentication
 
-**Bearer token only.** Every endpoint requires `Authorization: Bearer <dotCMS API token>`. Session cookies and basic authentication are refused with a `401`, even though the surrounding dotCMS filters would otherwise accept them — `BearerOnlyAuthFilter` enforces this for the whole family, and each resource calls the same check directly so it also holds when a resource method is invoked outside the JAX-RS chain.
+**Standard dotCMS credentials.** Every endpoint authenticates the way every other dotCMS REST endpoint does, through `WebResource.InitBuilder`: a server-side caller sends `Authorization: Bearer <dotCMS API token>`, and a dotAdmin page calls with the logged-in session it already holds. When a request carries both, the session decides who the caller is, as it does elsewhere. An anonymous caller gets a `401` in the standard error shape below, not the plain-text refusal other dotCMS endpoints send; `InferenceAuthentication` does that translation for the whole family.
 
 Any authenticated user is accepted, backend or frontend, matching the existing dotAI endpoints.
 
-**These endpoints are server-side only. Never put the token in browser JavaScript.** The token carries the full authority of the user it was issued for, so a token that reaches a browser is a token that can be read out of it. This is why **no CORS headers are emitted**: each resource carries the `@NoCors` marker (`com.dotcms.rest.annotation.NoCors`), which `com.dotcms.rest.api.CorsFilter` honors by skipping cross-origin headers entirely, so a browser blocks a cross-origin call before it reaches the endpoint. Refusing session and basic credentials is what keeps that a real control rather than a formality — if an ambient browser credential authenticated here, any page the user had open would be one fetch away from spending the site's AI budget.
+**Never put an API token in browser JavaScript.** The token carries the full authority of the user it was issued for, so a token that reaches a browser is a token that can be read out of it. **No CORS headers are emitted**: each resource carries the `@NoCors` marker (`com.dotcms.rest.annotation.NoCors`), which `com.dotcms.rest.api.CorsFilter` honors by skipping cross-origin headers entirely, on the browser's `OPTIONS` preflight as well as on the request itself, so a browser blocks a cross-origin call before it reaches the endpoint. The preflight needs its own handling because Jersey answers it with a method it generates rather than with the resource, so `CorsFilter` reads the annotation from the handler classes of the matched path. That is what keeps a page on another origin from spending the site's AI budget with a user's session: a cross-origin JSON `POST` fails its preflight, and the session cookie is `SameSite=Lax` by default. Pages dotCMS serves itself are same-origin and are not affected.
 
 ---
 
@@ -174,6 +174,8 @@ data: {"id":"chatcmpl-…","object":"chat.completion.chunk","created":1789000000
 data: [DONE]
 ```
 
+Each event leaves dotCMS as soon as the provider produces it. The response is sent chunked with no `Content-Length`: Jersey normally holds the first 8 KB of a response to compute one, which delayed the first events of a slow answer by seconds, so `EventStreamCommitInterceptor` turns that buffer off for `text/event-stream` responses in this family.
+
 Every chunk carries `id`, `object`, `created` and `model`, fixed for the life of the stream so a client can correlate the fragments it stitches together. Tool calls stream incrementally: each fragment carries the call's `index`, and `id`, `type` and `function.name` arrive on the first fragment, so a standard reader reassembles the arguments as they land.
 
 Token usage on a stream is emitted **only** when the request asks for it through `stream_options.include_usage`. It arrives as a final chunk with an empty `choices` array, immediately before `[DONE]`. dotCMS builds that chunk itself from the counts the provider abstraction reports and does not forward the option upstream; a usage chunk a provider volunteers unasked is suppressed, because the empty `choices` array is exactly what breaks readers that assume every chunk carries a choice.
@@ -285,7 +287,7 @@ Every refusal uses the standard OpenAI error envelope, so a client library deser
 | Status | `type` | When |
 |---|---|---|
 | `400` | `invalid_request_error` | Two different things. **Caller mistakes**: missing `model`, empty `messages`, a malformed or uncorrelated tool message, `n > 1` on chat, a bad `input`, a bad `prompt`, an `n` the site's image model or the configured ceiling will not allow, an unresolvable site override. **And a provider refusal a retry cannot fix**: an exhausted provider account, a rejected credential, a model the provider does not serve. The second kind is not the caller's fault and says so — it points at the site's provider account or configuration — but it is a `4xx` because that is the only way to tell a client's back-off to stop |
-| `401` | `invalid_request_error` | Anonymous, or a credential that is not a bearer token |
+| `401` | `invalid_request_error` | Anonymous: neither a valid API token nor a logged-in session |
 | `403` | `invalid_request_error` | An explicit site override naming a site the caller cannot read |
 | `404` | `invalid_request_error` | A model the resolved site has not configured for that capability |
 | `413` | `invalid_request_error` | Request body over `DOT_INFERENCE_MAX_REQUEST_BYTES` |

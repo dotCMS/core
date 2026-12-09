@@ -12,7 +12,6 @@ import com.dotcms.inference.model.MultipleImagesUnsupportedException;
 import com.dotcms.inference.rest.view.ImageGenerationRequestView;
 import com.dotcms.inference.rest.view.ImageGenerationView;
 import com.dotcms.inference.rest.view.InferenceErrorView;
-import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.annotation.NoCors;
 import com.dotmarketing.exception.DotSecurityException;
@@ -36,7 +35,6 @@ import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Context;
-import javax.ws.rs.core.HttpHeaders;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.time.Instant;
@@ -185,36 +183,12 @@ public class ImagesResource {
                                                       implementation = ImageGenerationRequestView.class)))
                                       final ImageGenerationRequestView requestView) {
 
-        // Bearer only. Checked here as well as in BearerOnlyAuthFilter because the filter runs only
-        // inside the JAX-RS chain, while the rule has to hold wherever this method is reached.
-        final Optional<InferenceError> credentialProblem =
-                BearerOnlyAuthFilter.bearerCredentialProblem(
-                        request.getHeader(HttpHeaders.AUTHORIZATION));
-        if (credentialProblem.isPresent()) {
-            return errorResponse(credentialProblem.get());
+        // Any authenticated user, backend or frontend, by token or by session.
+        final Optional<User> caller = InferenceAuthentication.authenticatedUser(request, response);
+        if (caller.isEmpty()) {
+            return errorResponse(InferenceAuthentication.authenticationRequired());
         }
-
-        // Any authenticated user, backend or frontend; an anonymous caller is rejected here with a
-        // 401 the builder produces itself.
-        final User user = new WebResource.InitBuilder(request, response)
-                .requiredBackendUser(true)
-                .requiredFrontendUser(true)
-                .init()
-                .getUser();
-
-        // The token, not the session, says who this is. The builder above reads
-        // PortalUtil.getUser(request) before it authenticates anything, so on a request carrying
-        // both a session and a bearer header it answers with the session's owner and never looks
-        // at the token. Resolved here from the token alone and compared, so an unparseable token
-        // cannot ride a session in, and a valid token cannot be overridden by one.
-        final User bearerUser = BearerOnlyAuthFilter.bearerUser(request);
-        if (bearerUser == null) {
-            return errorResponse(BearerOnlyAuthFilter.invalidBearerToken());
-        }
-        if (!bearerUser.getUserId().equals(user.getUserId())) {
-            Logger.warn(this, "Bearer token and session name different users; refusing");
-            return errorResponse(BearerOnlyAuthFilter.credentialConflict());
-        }
+        final User user = caller.get();
 
         final ResolvedAiContext context;
         try {

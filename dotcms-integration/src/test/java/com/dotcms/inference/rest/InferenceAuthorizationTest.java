@@ -54,11 +54,11 @@ import static org.mockito.Mockito.when;
  * next to the others:</p>
  *
  * <ul>
- *     <li>The credential must be a dotCMS API token presented as a bearer. Anonymous
- *     callers are refused, and so are the session cookies that surrounding dotCMS filters
- *     otherwise accept: this family is server-side only by design, and admitting ambient browser
- *     credentials would make the absence of cross-origin headers a formality rather than a
- *     control.</li>
+ *     <li>The credential is whatever authenticates every other dotCMS REST endpoint: a dotCMS
+ *     API token presented as a bearer, or a logged-in session. When a request carries both, the
+ *     session decides who the caller is, as it does elsewhere. Anonymous callers are refused.
+ *     What keeps a session usable only from dotCMS's own pages is that this family emits no
+ *     cross-origin headers, not a narrower credential rule.</li>
  *     <li><em>Any</em> authenticated user is admitted, backend or frontend alike, because
  *     a site calling AI on behalf of a visitor is a supported use case. The bar is authentication,
  *     not privilege.</li>
@@ -67,11 +67,10 @@ import static org.mockito.Mockito.when;
  *     authenticated caller and another site's credentials.</li>
  * </ul>
  *
- * <p>Refusals arrive in two different shapes, which is a property of the contract rather than an
- * inconsistency. An authentication failure is raised by {@code WebResource} before the resource
- * body runs, so it surfaces as a {@link WebApplicationException} carrying the status; a site
- * authorization failure is caught by the resource and rendered as an {@link InferenceErrorView},
- * so that a standard client can deserialize it with no adapter.</p>
+ * <p>Every refusal is rendered as an {@link InferenceErrorView}, so that a standard client can
+ * deserialize it with no adapter. The anonymous-caller test still accepts a thrown
+ * {@link WebApplicationException} as well, because the surrounding authentication handshake may
+ * refuse before the resource body runs and either is a valid refusal.</p>
  */
 public class InferenceAuthorizationTest {
 
@@ -200,32 +199,27 @@ public class InferenceAuthorizationTest {
     }
 
     /**
-     * Given a request authenticated by a session rather than by a bearer token, and otherwise
+     * Given a request authenticated by a logged-in session and no bearer token, and otherwise
      * entirely valid
      * When a completion is requested
-     * Then it is refused as unauthorized
+     * Then it is served
      *
-     * <p>Only a dotCMS API token presented as a bearer credential is accepted here. The
-     * session cookies the surrounding dotCMS filters generally honour must not be honoured here:
-     * this family is server-side only by design, and a browser that can be made to carry an
-     * ambient session would otherwise be able to spend a site's AI credentials.</p>
+     * <p>This family authenticates the way every other dotCMS REST endpoint does, so dotCMS's own
+     * back-office pages can call it with the session they already hold instead of minting a
+     * token. Cross-origin pages still cannot, because the family emits no CORS headers.</p>
      */
     @Test
-    public void test_completions_withSessionCredentialOnly_isUnauthorized() {
+    public void test_completions_withSessionCredentialOnly_isAccepted() {
         final HttpServletRequest request = mockRequest(host.getHostname(), null);
         givenSessionAuthenticatedAs(request, backendUser);
 
-        try {
-            final Response response = resource.completions(
-                    request, mockResponse(), null, completionFor(CHAT_MODEL));
-            assertEquals("A session credential must not authenticate this family",
-                    Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
-            assertTrue("a refusal carries the standard error shape",
-                    response.getEntity() instanceof InferenceErrorView);
-        } catch (final WebApplicationException e) {
-            assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(),
-                    e.getResponse().getStatus());
-        }
+        final Response response = resource.completions(
+                request, mockResponse(), null, completionFor(CHAT_MODEL));
+
+        assertNotNull(response);
+        assertEquals("A logged-in session must authenticate this family",
+                200, response.getStatus());
+        assertTrue(response.getEntity() instanceof ChatCompletionView);
     }
 
     /**
@@ -385,60 +379,51 @@ public class InferenceAuthorizationTest {
      * Given a request carrying both a live session and an {@code Authorization} header whose
      * token authenticates nobody
      * When a completion is requested
-     * Then it is refused as unauthorized
+     * Then it is served as the session's user
      *
-     * <p>The bypass the shape check alone could not catch. Refusing a request with no
-     * {@code Authorization} header proves only that the header is required, not that its contents
-     * are ever read — and they were not: the surrounding authentication answers with
-     * {@code PortalUtil.getUser(request)} before it authenticates a credential, so a session plus
-     * any syntactically valid bearer value was served as the session's owner. A caller who cannot
-     * obtain a token could therefore reach this family with an ambient browser credential, which
-     * is the precondition this family's absence of CORS headers assumes is impossible.</p>
+     * <p>The session is read before any header, as on every other dotCMS REST endpoint, so the
+     * token is never examined. A 200 here can only mean the session authenticated the request:
+     * the token on its own authenticates nobody.</p>
      */
     @Test
-    public void test_completions_withSessionAndUnauthenticatedBearer_isUnauthorized() {
+    public void test_completions_withSessionAndUnauthenticatedBearer_isServedAsSessionUser() {
         final HttpServletRequest request =
                 mockRequest(host.getHostname(), "Bearer not-a-real-token");
         givenSessionAuthenticatedAs(request, backendUser);
 
-        try {
-            final Response response = resource.completions(
-                    request, mockResponse(), null, completionFor(CHAT_MODEL));
-            assertEquals("A session must not stand in for a token that authenticates nobody",
-                    Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
-            assertTrue("a refusal carries the standard error shape",
-                    response.getEntity() instanceof InferenceErrorView);
-        } catch (final WebApplicationException e) {
-            assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(),
-                    e.getResponse().getStatus());
-        }
+        final Response response = resource.completions(
+                request, mockResponse(), null, completionFor(CHAT_MODEL));
+
+        assertNotNull(response);
+        assertEquals("The session must authenticate the request when the token cannot",
+                200, response.getStatus());
+        assertTrue(response.getEntity() instanceof ChatCompletionView);
     }
 
     /**
-     * Given a request whose session is one user and whose bearer token is another
-     * When a completion is requested
-     * Then it is refused rather than served as either
+     * Given a request whose session is an administrator and whose bearer token belongs to a user
+     * who cannot read the site
+     * When a completion is requested naming that site explicitly
+     * Then it is served, which only the session's user is allowed
      *
-     * <p>The quieter half of the same defect. With the session consulted first, a valid token was
-     * not merely unverified but overridden: the request ran as the session's owner while the
-     * caller believed they had authenticated as the token's. Nothing in the response said which
-     * identity was used, so the two could differ indefinitely without anyone noticing — including
-     * for the site whose credentials were spent.</p>
+     * <p>The two identities are chosen so the outcome says which one ran the request: the token's
+     * user is refused with a 403 on this exact request
+     * ({@link #test_completions_withOverrideForUnreadableSite_isForbidden()}), while the session's
+     * user can read every site. The session wins, as it does on every other dotCMS REST
+     * endpoint.</p>
      */
     @Test
-    public void test_completions_withSessionAndTokenNamingDifferentUsers_isUnauthorized() {
+    public void test_completions_withSessionAndTokenNamingDifferentUsers_isServedAsSessionUser() {
         final HttpServletRequest request =
-                mockRequest(host.getHostname(), frontendBearerToken);
+                mockRequest(host.getHostname(), unprivilegedBearerToken);
         givenSessionAuthenticatedAs(request, backendUser);
 
-        try {
-            final Response response = resource.completions(
-                    request, mockResponse(), null, completionFor(CHAT_MODEL));
-            assertEquals("A session naming a different user than the token must be refused",
-                    Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
-        } catch (final WebApplicationException e) {
-            assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(),
-                    e.getResponse().getStatus());
-        }
+        final Response response = resource.completions(
+                request, mockResponse(), host.getIdentifier(), completionFor(CHAT_MODEL));
+
+        assertNotNull(response);
+        assertEquals("The request must run as the session's user, who can read the site",
+                200, response.getStatus());
+        assertTrue(response.getEntity() instanceof ChatCompletionView);
     }
 }
