@@ -274,7 +274,8 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   A check switched off in configuration MUST NOT count toward the overall status.
 - **FR-006**: The Overview MUST list only the checks that are not Up, and MUST show the headline figures from the
   Metrics section, a summary of logging changes in effect, a summary of the audit stream, and a direct way to
-  turn on a log profile.
+  turn on a log profile. A headline figure that is not reported, or metrics collection that is switched off, MUST
+  be shown as FR-013 describes, never as zero.
 - **FR-007**: The Health section MUST list every check the node reports with its status, message, error text, when
   it last ran, how long it took, whether it can affect the node's readiness or liveness, and whether its failures
   are reported as Degraded instead of Down. Checks switched off in configuration MUST be listed as switched off.
@@ -307,7 +308,8 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
 
 - **FR-015**: The Overview, Health, Metrics and Audit stream sections MUST refresh themselves every 30 seconds while
   the browser tab is visible, pause while it is hidden, and refresh once when it becomes visible again. Each MUST
-  also have a labelled Refresh action.
+  also have a labelled Refresh action. A refresh, timed or chosen, MUST only read values the node already holds,
+  and MUST NOT re-run the health checks; only the separate re-run action in FR-009 does that.
 - **FR-016**: A refresh MUST keep the current data on screen while it runs, MUST NOT start while another refresh of
   the same section is in progress, and when it fails MUST say the data is out of date and how old it is, without
   opening a dialog.
@@ -325,7 +327,8 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
 - **FR-019**: No profile may include the loggers that write the existing security, admin and activity log lines,
   and an automated check MUST enforce this.
 - **FR-020**: Turning on a profile MUST ask for a duration, with 30 minutes as the default, 30 minutes, 1 hour and
-  2 hours as choices, a custom value of at least 1 minute, and a maximum of 4 hours. The confirm action MUST state
+  2 hours as choices, a custom value of at least 1 minute, and a maximum of 4 hours. There is no choice at the
+  maximum; a duration above 2 hours is set through the custom value. The confirm action MUST state
   the chosen duration, and a value below the minimum or above the maximum MUST be refused with an explanation.
 - **FR-021**: A profile with a high expected volume MUST show a warning before it is turned on.
 - **FR-022**: A profile MUST set its loggers to DEBUG on every running node within 15 seconds of being turned on.
@@ -340,7 +343,10 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   starts after it ended MUST NOT apply it. If a node's logging configuration is reloaded while a profile is on, the
   node MUST apply the profile again within 60 seconds.
 - **FR-025**: An administrator MUST be able to extend a profile that is on, but its end time MUST NOT be more than
-  the maximum duration after it was first turned on.
+  the maximum duration after it was first turned on. Extending a profile changes the end time of the change already
+  in effect rather than starting a new one, and each extension is recorded under FR-034 with who extended it and
+  the old and new end times. For FR-022 and FR-024, an extension counts as the latest change to that profile, and
+  every node uses the new end time.
 - **FR-026**: Any administrator MUST be able to turn off any profile. Turning off a profile someone else turned on
   MUST first ask for confirmation, naming who turned it on and when.
 - **FR-027**: Before the Sign-in and authentication profile ships, every DEBUG message it turns on MUST be reviewed
@@ -392,9 +398,11 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
 
 **Every node at once**
 
-- **FR-038**: The Overview MUST be able to show every running node's overall status and headline figures side by
-  side, marking a node that does not answer within 5 seconds of being asked as not answering, not as down. The 5
-  seconds apply to each node, and the whole view MUST be shown within 10 seconds however many nodes there are.
+- **FR-038**: This requirement belongs to User Story 7 (P3) and may ship after the other stories; until it does,
+  the Overview shows the node the administrator is connected to. The Overview MUST be able to show every running
+  node's overall status and headline figures side by side, marking a node that does not answer within 5 seconds of
+  being asked as not answering, not as down. The 5 seconds apply to each node, and the whole view MUST be shown
+  within 10 seconds however many nodes there are.
 
 **Usability and accessibility**
 
@@ -435,7 +443,11 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
 - **Log profile**: A named set of package and class names for one feature area, with a description, the number of
   loggers it changes and an expected volume. Shipped with the product.
 - **Logging change**: A profile turned on, or a level set on one name, with who made it, when, the level, the end
-  time and its state (active, ended by time, turned off). Shared by every node.
+  time and its state (active, ended by time, turned off). Extending it changes its end time, and each extension is
+  kept in the record of changes. Shared by every node.
+- **Record of changes entry**: One entry per action on logging (turned on, extended, turned off, ended by time,
+  level set), with who, when, what changed and the end time (the old and new end times for an extension). Kept for
+  at least 30 days and the same on every node.
 - **Previous level**: For each node and each name a change touched, the state it had before, so it can be restored
   exactly.
 
