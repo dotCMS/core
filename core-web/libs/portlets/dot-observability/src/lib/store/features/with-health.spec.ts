@@ -119,6 +119,29 @@ describe('withHealth', () => {
             expect(store.health()).toEqual(after);
         });
 
+        it('should not let a read that started before the re-run replace its results', () => {
+            const read = new Subject<ObservabilityHealth>();
+            const rerun = new Subject<ObservabilityHealth>();
+            setUp(
+                vi.fn().mockReturnValueOnce(of(createHealth())).mockReturnValue(read),
+                vi.fn().mockReturnValue(rerun)
+            );
+            const after = createHealth({
+                generatedAt: '2026-12-09T14:00:09Z',
+                checks: [createHealthCheck({ lastChecked: '2026-12-09T14:00:08Z' })],
+                rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: true }
+            });
+
+            store.loadHealth();
+            store.rerunHealth();
+            rerun.next(after);
+            rerun.complete();
+            read.next(createHealth());
+            read.complete();
+
+            expect(store.health()).toEqual(after);
+        });
+
         it('should call only the re-run endpoint', () => {
             setUp(
                 vi.fn().mockReturnValue(of(createHealth())),

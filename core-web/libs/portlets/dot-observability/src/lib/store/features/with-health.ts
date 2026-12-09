@@ -55,6 +55,10 @@ export function withHealth() {
                 healthLastGoodAt: Date.now()
             });
 
+            // Moves on when a re-run starts and when it answers, so a read that was in flight
+            // across either can tell that its answer is older than the re-run's.
+            let rerunGeneration = 0;
+
             const reportUnauthorized = (error: HttpErrorResponse): void => {
                 if (error.status === 401) {
                     httpErrorManager.handle(error);
@@ -62,13 +66,22 @@ export function withHealth() {
             };
 
             return {
-                /** Reads the node's health. A call while a read is in flight is ignored. */
+                /**
+                 * Reads the node's health. A call while a read is in flight is ignored, and an
+                 * answer to a read that a re-run overtook is dropped.
+                 */
                 loadHealth: rxMethod<void>(
                     pipe(
-                        exhaustMap(() =>
-                            service.getHealth().pipe(
+                        exhaustMap(() => {
+                            const generation = rerunGeneration;
+
+                            return service.getHealth().pipe(
                                 tapResponse({
-                                    next: (health) => patchState(store, received(health)),
+                                    next: (health) => {
+                                        if (generation === rerunGeneration) {
+                                            patchState(store, received(health));
+                                        }
+                                    },
                                     error: (error: HttpErrorResponse) => {
                                         reportUnauthorized(error);
                                         patchState(
@@ -79,8 +92,8 @@ export function withHealth() {
                                         );
                                     }
                                 })
-                            )
-                        )
+                            );
+                        })
                     )
                 ),
                 /**
@@ -90,6 +103,7 @@ export function withHealth() {
                 rerunHealth: rxMethod<void>(
                     pipe(
                         exhaustMap(() => {
+                            rerunGeneration++;
                             patchState(store, {
                                 healthRerunning: true,
                                 healthAnnouncement: null
@@ -97,14 +111,16 @@ export function withHealth() {
 
                             return service.rerunHealth().pipe(
                                 tapResponse({
-                                    next: (health) =>
+                                    next: (health) => {
+                                        rerunGeneration++;
                                         patchState(store, {
                                             ...received(health),
                                             healthAnnouncement:
                                                 health.rerun?.completed === false
                                                     ? 'observability.health.rerun.incomplete'
                                                     : 'observability.health.rerun.done'
-                                        }),
+                                        });
+                                    },
                                     // A re-run is a chosen action, so any failure is reported.
                                     error: (error: HttpErrorResponse) =>
                                         httpErrorManager.handle(error),

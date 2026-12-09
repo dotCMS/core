@@ -54,6 +54,15 @@ describe('DotObservabilityTimeComponent', () => {
         expect(spectator.query(byTestId('time-relative'))).toHaveText('5 minutes ago');
     });
 
+    it('should move the relative time on as time passes while the time itself stays the same', () => {
+        render(FIVE_MINUTES_AGO);
+
+        vi.advanceTimersByTime(60_000);
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('time-relative'))).toHaveText('6 minutes ago');
+    });
+
     it('should use the admin UI locale', () => {
         render(FIVE_MINUTES_AGO, 'es-ES');
 

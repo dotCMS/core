@@ -17,6 +17,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.overview.health.title': 'Health',
     'observability.overview.health.all-healthy': 'All {0} checks are healthy',
     'observability.overview.health.attention': '{0} of {1} checks need attention',
+    'observability.overview.health.none-switched-on': 'Every check is switched off.',
     'observability.overview.health.loading': 'Loading health',
     'observability.overview.health.empty': 'This node has no health checks to show.',
     'observability.overview.health.error': 'Health could not be loaded.',
@@ -41,7 +42,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.health.liveness': 'Liveness',
     'observability.health.reported-as-degraded': 'Failures are reported as Degraded, never Down.',
     'observability.health.tolerance':
-        'A failure shows as Degraded at first and as Down after {0} seconds of failures or {1} failed runs in a row.',
+        'A failure shows as Degraded at first and as Down after at most {0} seconds of failures or {1} failed runs in a row. Some checks go Down sooner.',
     'observability.health.tolerance.off': 'A failure shows as Down at once.',
     'observability.health.check.elasticsearch': 'Search cluster',
     'observability.health.check.database': 'Database',
