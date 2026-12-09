@@ -1,0 +1,350 @@
+import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
+import { Observable, of, Subject, throwError } from 'rxjs';
+import { Mock, vi } from 'vitest';
+
+import { HttpErrorResponse } from '@angular/common/http';
+
+import { DotHttpErrorManagerService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
+
+import { LOG_VIEWER_PAGE_SIZE, LOG_VIEWER_POLL_MS, LogViewerStore } from './log-viewer.store';
+
+import { DotObservabilityLogsService } from '../../services/dot-observability-logs.service';
+import {
+    createLogEntries,
+    createLogEntryRange,
+    createLogViewerFilter
+} from '../../testing/log-viewer.mocks';
+
+import type { LogEntries, LogEntry } from '../../models/log-viewer.models';
+
+describe('LogViewerStore', () => {
+    let spectator: SpectatorService<InstanceType<typeof LogViewerStore>>;
+    let store: InstanceType<typeof LogViewerStore>;
+    let getLogs: Mock;
+    let httpErrorManager: DotHttpErrorManagerService;
+    let hidden: boolean;
+
+    const createService = createServiceFactory({
+        service: LogViewerStore,
+        providers: [mockProvider(DotHttpErrorManagerService)]
+    });
+
+    /** The newest page on open: entries 18,001 to 20,000 of 20,000 matches. */
+    const OPEN_PAGE = createLogEntries({
+        entries: createLogEntryRange(18_001, 3),
+        matched: 20_000,
+        skipped: 18_000,
+        cursor: 20_000
+    });
+
+    function setVisibility(isHidden: boolean): void {
+        hidden = isHidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+    }
+
+    function answers(...pages: Array<LogEntries | Observable<LogEntries>>): void {
+        pages.forEach((page) =>
+            getLogs.mockReturnValueOnce(page instanceof Observable ? page : of(page))
+        );
+    }
+
+    /** The paging argument of the n-th call (0-based). */
+    function paging(call: number): { after?: number; before?: number; limit?: number } {
+        return getLogs.mock.calls[call][1];
+    }
+
+    function setUp(): void {
+        getLogs = vi.fn().mockReturnValue(of(createLogEntries({ entries: [], cursor: 20_000 })));
+        spectator = createService({
+            providers: [mockProvider(DotObservabilityLogsService, { getLogs })]
+        });
+        store = spectator.service;
+        httpErrorManager = spectator.inject(DotHttpErrorManagerService);
+        spectator.flushEffects();
+    }
+
+    function open(filter = createLogViewerFilter()): void {
+        answers(OPEN_PAGE);
+        store.setFilter(filter);
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        hidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            get: () => (hidden ? 'hidden' : 'visible')
+        });
+        setUp();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    describe('opening and filtering', () => {
+        it('should load only the newest page, from the start, on open', () => {
+            const filter = createLogViewerFilter({ level: 'WARN' });
+
+            open(filter);
+
+            expect(getLogs).toHaveBeenCalledTimes(1);
+            expect(getLogs).toHaveBeenCalledWith(filter, {
+                after: -1,
+                limit: LOG_VIEWER_PAGE_SIZE
+            });
+            expect(LOG_VIEWER_PAGE_SIZE).toBe(2000);
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                18_001, 18_002, 18_003
+            ]);
+            expect(store.matched()).toBe(20_000);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+        });
+
+        it('should not count the entries below the newest page as skipped', () => {
+            open();
+
+            expect(store.skipped()).toBe(0);
+            expect(store.hasOlder()).toBe(true);
+        });
+
+        it('should keep the held count, the earliest time and the level notes of the answer', () => {
+            answers(
+                createLogEntries({
+                    heldEntries: 21_183,
+                    earliestTimestamp: 1_796_821_200_034,
+                    levelNotes: [{ name: 'com.dotcms.auth', effectiveLevel: 'INFO' }],
+                    notHeld: { count: 3, first: 1, last: 2 }
+                })
+            );
+
+            store.setFilter(createLogViewerFilter({ level: 'DEBUG' }));
+
+            expect(store.heldEntries()).toBe(21_183);
+            expect(store.earliestTimestamp()).toBe(1_796_821_200_034);
+            expect(store.levelNotes()).toEqual([
+                { name: 'com.dotcms.auth', effectiveLevel: 'INFO' }
+            ]);
+            expect(store.notHeld()).toEqual({ count: 3, first: 1, last: 2 });
+        });
+
+        it('should replace the entries with the newest page when the filter changes', () => {
+            open();
+            answers(createLogEntries({ entries: createLogEntryRange(7, 2), cursor: 20_010 }));
+
+            const filter = createLogViewerFilter({ names: ['com.dotcms.auth'] });
+            store.setFilter(filter);
+
+            expect(getLogs).toHaveBeenLastCalledWith(filter, {
+                after: -1,
+                limit: LOG_VIEWER_PAGE_SIZE
+            });
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([7, 8]);
+        });
+    });
+
+    describe('older pages', () => {
+        it('should load the page before the oldest loaded entry and put it first', () => {
+            open();
+            answers(
+                createLogEntries({
+                    entries: createLogEntryRange(17_999, 2),
+                    skipped: 0,
+                    cursor: 20_000
+                })
+            );
+
+            store.loadOlder();
+
+            expect(paging(1)).toEqual({ before: 18_001, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                17_999, 18_000, 18_001, 18_002, 18_003
+            ]);
+            expect(store.hasOlder()).toBe(false);
+        });
+
+        it('should not move the follow cursor when an older page loads', () => {
+            open();
+            answers(createLogEntries({ entries: createLogEntryRange(1, 1), cursor: 99_999 }));
+            store.loadOlder();
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(2).after).toBe(20_000);
+        });
+    });
+
+    describe('following', () => {
+        it('should poll every 2 seconds with the last cursor and add the new entries', () => {
+            open();
+            answers(createLogEntries({ entries: createLogEntryRange(20_001, 2), cursor: 20_002 }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(2);
+            expect(paging(1)).toEqual({ after: 20_000, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                18_001, 18_002, 18_003, 20_001, 20_002
+            ]);
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(2).after).toBe(20_002);
+        });
+
+        it('should keep at most one request in flight', () => {
+            open();
+            const pending = new Subject<LogEntries>();
+            answers(pending);
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 4);
+
+            expect(getLogs).toHaveBeenCalledTimes(2);
+
+            pending.next(createLogEntries({ entries: [], cursor: 20_000 }));
+            pending.complete();
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(3);
+        });
+
+        it('should state how many entries were skipped and missed while following', () => {
+            open();
+            answers(
+                createLogEntries({ entries: [], cursor: 20_100, skipped: 5, missed: 2 }),
+                createLogEntries({ entries: [], cursor: 20_200, skipped: 3, missed: 0 })
+            );
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 2);
+
+            expect(store.skipped()).toBe(8);
+            expect(store.missed()).toBe(2);
+
+            answers(OPEN_PAGE);
+            store.setFilter(createLogViewerFilter({ level: 'ERROR' }));
+
+            expect(store.skipped()).toBe(0);
+            expect(store.missed()).toBe(0);
+        });
+
+        it('should not poll when the filter turns following off', () => {
+            open(createLogViewerFilter({ follow: false }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 3);
+
+            expect(getLogs).toHaveBeenCalledTimes(1);
+            expect(store.following()).toBe(false);
+        });
+    });
+
+    describe('pause and resume', () => {
+        it('should stop polling while paused', () => {
+            open();
+
+            store.pause();
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 5);
+
+            expect(getLogs).toHaveBeenCalledTimes(1);
+            expect(store.following()).toBe(false);
+        });
+
+        it('should resume from the saved cursor asking for every entry the buffer holds', () => {
+            open();
+            store.pause();
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 5);
+
+            store.resume();
+
+            expect(getLogs).toHaveBeenCalledTimes(2);
+            expect(paging(1)).toEqual({ after: 20_000, limit: OPEN_PAGE.maxEntries });
+            expect(store.following()).toBe(true);
+        });
+    });
+
+    describe('hidden tab', () => {
+        it('should not poll while the tab is hidden', () => {
+            open();
+
+            setVisibility(true);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 5);
+
+            expect(getLogs).toHaveBeenCalledTimes(1);
+        });
+
+        it('should resume as after a pause when the tab is visible again', () => {
+            open();
+            setVisibility(true);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 5);
+
+            setVisibility(false);
+
+            expect(getLogs).toHaveBeenCalledTimes(2);
+            expect(paging(1)).toEqual({ after: 20_000, limit: OPEN_PAGE.maxEntries });
+        });
+
+        it('should not resume on visibility when the administrator had paused', () => {
+            open();
+            store.pause();
+            setVisibility(true);
+
+            setVisibility(false);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 2);
+
+            expect(getLogs).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('failures', () => {
+        it('should keep the entries and mark them stale when a poll fails, with no dialog', () => {
+            vi.setSystemTime(new Date('2026-12-09T14:00:00Z'));
+            open();
+            answers(
+                throwError(
+                    () => new HttpErrorResponse({ status: 500, statusText: 'Server Error' })
+                ) as Observable<LogEntries>
+            );
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries()).toHaveLength(3);
+            expect(store.stale()).toBe(true);
+            expect(store.lastGoodAt()).toBe(new Date('2026-12-09T14:00:00Z').getTime());
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+            expect(httpErrorManager.handle).not.toHaveBeenCalled();
+        });
+
+        it('should clear the stale mark once a poll succeeds again', () => {
+            open();
+            answers(
+                throwError(() => new HttpErrorResponse({ status: 503 })) as Observable<LogEntries>
+            );
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.stale()).toBe(false);
+        });
+
+        it('should show the error state when the first page fails', () => {
+            answers(
+                throwError(() => new HttpErrorResponse({ status: 500 })) as Observable<LogEntries>
+            );
+
+            store.setFilter(createLogViewerFilter());
+
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+            expect(store.entries()).toEqual([]);
+        });
+
+        it('should hand a 401 to the shared error handler, which sends the user to sign in', () => {
+            const unauthorized = new HttpErrorResponse({ status: 401 });
+            answers(throwError(() => unauthorized) as Observable<LogEntries>);
+
+            store.setFilter(createLogViewerFilter());
+
+            expect(httpErrorManager.handle).toHaveBeenCalledWith(unauthorized);
+        });
+    });
+});
