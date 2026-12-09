@@ -404,9 +404,13 @@ public class MigrationReadinessServiceTest extends UnitTestBase {
                 0, r.verdict().outOfSyncCount());
     }
 
-    /** An unmeasurable count on either engine is an unknown, not a lag, and stays counted. */
+    /**
+     * An unmeasurable OpenSearch count is an unknown about the copy Phase 3 reads, and stays counted.
+     * An unmeasurable Elasticsearch count is an unknown about the frozen copy only a rollback reads: it
+     * is not counted, and blocks the rollback instead (issue #38951; it was counted under #37635).
+     */
     @Test
-    public void phase3_unmeasurableCount_isStillCountedAsOutOfSync() {
+    public void phase3_unmeasurableCount_isCountedOnlyOnOpenSearch() {
         setPhase(PHASE_3);
         stubContent(List.of(
                 cc(IndexKind.CONTENT_WORKING, "working_1", true, -1, true, 8),
@@ -415,7 +419,8 @@ public class MigrationReadinessServiceTest extends UnitTestBase {
 
         final MigrationReadiness r = service.evaluate();
 
-        assertEquals(2, r.verdict().outOfSyncCount());
+        assertEquals(1, r.verdict().outOfSyncCount());
+        assertFalse(r.verdict().safeToRollback());
     }
 
     /**
@@ -902,5 +907,52 @@ public class MigrationReadinessServiceTest extends UnitTestBase {
         assertFalse(r.verdict().safeToAdvance());
         assertTrue(r.verdict().blockers().toString(),
                 r.verdict().blockers().stream().anyMatch(b -> b.contains("sitesearch_old")));
+    }
+
+    /** Phase 3: the retired site-search copy is not counted even when its Elasticsearch count failed. */
+    @Test
+    public void testEvaluate_WhenPhase3AndTheRetiredSiteSearchCopyCannotBeCounted_ShouldNotCountIt() {
+        setPhase(PHASE_3);
+        when(siteSearch.statuses()).thenReturn(List.of(
+                ssAliased("sitesearch_old", true, -1, "devsite", false, 0, null),
+                ssAliased("sitesearch_new", false, 0, null, true, 1248, "devsite")));
+
+        assertEquals(0, service.evaluate().verdict().outOfSyncCount());
+    }
+
+    /**
+     * Phase 3 with the OpenSearch count failed: the row is counted, and the summary tells the operator
+     * to re-run the check rather than to rebuild an index that may be fine.
+     */
+    @Test
+    public void testEvaluate_WhenPhase3AndOnlyTheOpenSearchCountFailed_ShouldAskToReRunTheCheck() {
+        setPhase(PHASE_3);
+        stubContent(List.of(
+                cc(IndexKind.CONTENT_WORKING, "working_1", true, 9611, true, -1, 9843L),
+                cc(IndexKind.CONTENT_LIVE, "live_1", 5)));
+
+        final MigrationReadiness r = service.evaluate();
+
+        assertEquals(1, r.verdict().outOfSyncCount());
+        final String summary = r.verdict().summary();
+        assertTrue(summary, summary.contains("re-run this check"));
+        assertFalse(summary, summary.contains("run a full reindex"));
+    }
+
+    /**
+     * Phase 3 with the Elasticsearch count failed and OpenSearch complete: an unknown about the frozen
+     * copy matters only for a rollback, so it is not counted, and the rollback stays unsafe.
+     */
+    @Test
+    public void testEvaluate_WhenPhase3AndOnlyTheElasticsearchCountFailed_ShouldNotCountItButBlockRollback() {
+        setPhase(PHASE_3);
+        stubContent(List.of(
+                cc(IndexKind.CONTENT_WORKING, "working_1", true, -1, true, 9843, 9843L),
+                cc(IndexKind.CONTENT_LIVE, "live_1", 5)));
+
+        final MigrationReadiness r = service.evaluate();
+
+        assertEquals(0, r.verdict().outOfSyncCount());
+        assertFalse(r.verdict().safeToRollback());
     }
 }

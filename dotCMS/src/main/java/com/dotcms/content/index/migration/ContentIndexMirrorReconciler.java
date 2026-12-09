@@ -240,7 +240,7 @@ public class ContentIndexMirrorReconciler {
         // database only grows and is never a reason to reindex (issue #38951).
         final String recommendation = (verdict == Verdict.UNMEASURED
                 ? MirrorStatus.unmeasuredAdvice("content index", name, esCopy, osCopy)
-                : recommend(name, verdict, osExists, finalPhase))
+                : recommend(name, verdict, osExists, osCount, finalPhase))
                 + (finalPhase ? ""
                         : incompleteNote("Elasticsearch", esExists, esCount, databaseDocCount))
                 + incompleteNote("OpenSearch", osExists, osCount, databaseDocCount);
@@ -316,12 +316,13 @@ public class ContentIndexMirrorReconciler {
      * 3 the two copies must match before promoting, and the advice says so.</p>
      *
      * @param osExists   whether the OpenSearch copy exists
+     * @param osCount    the OpenSearch document count, {@code -1} when the count query failed
      * @param finalPhase whether the install is in Phase 3 (OpenSearch only)
      */
     private static String recommend(final String name, final Verdict verdict, final boolean osExists,
-            final boolean finalPhase) {
+            final long osCount, final boolean finalPhase) {
         if (finalPhase) {
-            return recommendInFinalPhase(name, verdict, osExists);
+            return recommendInFinalPhase(name, verdict, osExists, osCount);
         }
         switch (verdict) {
             case IN_SYNC:
@@ -341,9 +342,16 @@ public class ContentIndexMirrorReconciler {
 
     /** The Phase 3 advice for one row. See {@link #recommend}. */
     private static String recommendInFinalPhase(final String name, final Verdict verdict,
-            final boolean osExists) {
+            final boolean osExists, final long osCount) {
         if (verdict == Verdict.IN_SYNC) {
             return "In sync — no action needed.";
+        }
+        if (osExists && osCount < 0) {
+            // The copy Phase 3 reads could not be counted: an unknown, fixed by access, not a rebuild.
+            return String.format("The OpenSearch copy of content index '%s' could not be counted, so "
+                    + "whether Phase 3 reads complete content is unknown. Re-run this check once "
+                    + "OpenSearch answers count requests; do not rebuild the index on the strength of "
+                    + "this reading.", name);
         }
         if (!osExists) {
             return String.format("The OpenSearch copy of content index '%s' is missing, and Phase 3 "

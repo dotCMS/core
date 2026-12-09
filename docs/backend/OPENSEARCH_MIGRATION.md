@@ -720,8 +720,11 @@ the summary and each row's `recommendation`, and they judge OpenSearch against t
 - A content row whose OpenSearch copy matches the database needs no action, whatever Elasticsearch
   holds. Its `recommendation` says the difference matters only for a rollback, and it never carries an
   incomplete-copy `NOTE:` for Elasticsearch.
-- A content row whose OpenSearch copy is missing, unmeasured, or below 95% of the database is counted,
-  and its `recommendation` asks for a full reindex.
+- A content row whose OpenSearch copy is missing, or below 95% of the database, is counted, and its
+  `recommendation` asks for a full reindex.
+- An OpenSearch copy that exists but could not be counted (`docCount: -1`) is counted too, but as an
+  unknown: the row and the summary say to re-run the check once OpenSearch answers, never to rebuild.
+  An Elasticsearch count that failed is not counted; it only makes `safeToRollback` false.
 - A Site Search index that exists only on Elasticsearch is the copy kept from before the cutover: the
   first re-crawl in Phase 3 builds a new index, under a new name, on OpenSearch alone. It is not
   counted when its alias is served by an OpenSearch index. When no OpenSearch index serves its alias,

@@ -672,4 +672,18 @@ public class ContentIndexMirrorReconcilerTest extends UnitTestBase {
         assertFalse(advice, advice.contains("the Elasticsearch copy holds"));
         assertFalse(advice, advice.contains("Run a full reindex"));
     }
+
+    /**
+     * Phase 3 with the OpenSearch count failed: nothing is known about the copy Phase 3 reads, so the
+     * advice is to restore access and re-run the check, neither "no action" nor a rebuild.
+     */
+    @Test
+    public void testStatuses_WhenPhase3AndTheOpenSearchCountFails_ShouldAdviseReRunningTheCheck() {
+        final MirrorStatus working = phase3WorkingRow(9611, -1, 9843);
+
+        final String advice = working.recommendation();
+        assertTrue(advice, advice.contains("Re-run this check"));
+        assertFalse(advice, advice.contains("No action needed"));
+        assertFalse(advice, advice.contains("Run a full reindex"));
+    }
 }

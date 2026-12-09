@@ -237,4 +237,24 @@ public class SiteSearchMirrorReconcilerTest extends UnitTestBase {
         assertFalse(advice, advice.contains("Re-crawl"));
         assertFalse(advice, advice.contains("promoting"));
     }
+
+    /** Phase 3 with the OpenSearch count failed: re-run the check, do not call it fine or re-crawl. */
+    @Test
+    public void testStatuses_WhenPhase3AndTheOpenSearchCountFails_ShouldAdviseReRunningTheCheck() {
+        when(os.documentCount(INDEX)).thenReturn(-1L);
+        final String previous = Config.getStringProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY,
+                null);
+        Config.setProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY, "3");
+        final MirrorStatus status;
+        try {
+            status = onlyStatus();
+        } finally {
+            Config.setProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY, previous);
+        }
+
+        final String advice = status.recommendation();
+        assertTrue(advice, advice.contains("Re-run this check"));
+        assertFalse(advice, advice.contains("No action needed"));
+        assertFalse(advice, advice.contains("Re-crawl"));
+    }
 }

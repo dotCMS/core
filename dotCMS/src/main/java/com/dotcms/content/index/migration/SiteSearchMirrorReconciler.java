@@ -149,7 +149,7 @@ public class SiteSearchMirrorReconciler {
         final String recommendation = verdict == Verdict.UNMEASURED
                 ? MirrorStatus.unmeasuredAdvice("site-search index", name, es, os)
                 : finalPhase
-                        ? recommendInFinalPhase(name, verdict, es.exists(), esAlias,
+                        ? recommendInFinalPhase(name, verdict, es.exists(), esAlias, os,
                                 openSearchAliases) + aliasNote(name, esAlias, osAlias)
                         : recommend(name, verdict, esAlias, osAlias);
         return new MirrorStatus(name, IndexKind.SITE_SEARCH, es, os, verdict, recommendation);
@@ -226,12 +226,21 @@ public class SiteSearchMirrorReconciler {
      *
      * @param esExists          whether the Elasticsearch copy exists
      * @param esAlias           the alias Elasticsearch attached to this index, or {@code null}
+     * @param os                the OpenSearch copy; a count of {@code -1} means the count failed
      * @param openSearchAliases every alias an OpenSearch site-search index carries
      */
     private static String recommendInFinalPhase(final String name, final Verdict verdict,
-            final boolean esExists, final String esAlias, final Set<String> openSearchAliases) {
+            final boolean esExists, final String esAlias, final MirrorStatus.EngineCopy os,
+            final Set<String> openSearchAliases) {
         if (verdict == Verdict.IN_SYNC) {
             return "In sync — no action needed.";
+        }
+        if (os.exists() && os.docCount() < 0) {
+            // The copy Phase 3 reads could not be counted: an unknown, fixed by access, not a re-crawl.
+            return String.format("The OpenSearch copy of site-search index '%s' could not be counted, "
+                    + "so whether its searches return complete results is unknown. Re-run this check "
+                    + "once OpenSearch answers count requests; do not re-crawl on the strength of this "
+                    + "reading.", name);
         }
         if (verdict == Verdict.MISSING_COUNTERPART && esExists) {
             if (esAlias != null && openSearchAliases.contains(esAlias)) {

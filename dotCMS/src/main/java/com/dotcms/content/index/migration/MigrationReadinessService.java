@@ -292,7 +292,7 @@ public class MigrationReadinessService {
     private static boolean isRetiredSiteSearchCopy(final MirrorStatus status,
             final Set<String> openSearchAliases) {
         return status.kind() == IndexKind.SITE_SEARCH
-                && status.es().exists() && status.es().docCount() >= 0
+                && status.es().exists()
                 && status.os().wasRead() && !status.os().exists()
                 && status.es().alias() != null && openSearchAliases.contains(status.es().alias());
     }
@@ -303,21 +303,31 @@ public class MigrationReadinessService {
      * is counted.
      */
     private static String finalPhaseOutOfSyncSentence(final List<MirrorStatus> outOfSync) {
+        // An OpenSearch copy that exists but could not be counted is an unknown: the fix is access and
+        // a second reading, never a rebuild, so it gets its own sentence.
+        final long uncounted = outOfSync.stream()
+                .filter(s -> s.os().exists() && s.os().docCount() < 0).count();
         final long siteSearchCount = outOfSync.stream()
-                .filter(s -> s.kind() == IndexKind.SITE_SEARCH).count();
-        final long contentCount = outOfSync.size() - siteSearchCount;
+                .filter(s -> s.kind() == IndexKind.SITE_SEARCH)
+                .filter(s -> !(s.os().exists() && s.os().docCount() < 0)).count();
+        final long contentCount = outOfSync.size() - uncounted - siteSearchCount;
         final StringBuilder sentence = new StringBuilder();
         if (contentCount > 0) {
-            sentence.append(String.format("%s %s an OpenSearch copy that is missing, could not be "
-                    + "measured, or holds materially less than the database; run a full reindex. ",
+            sentence.append(String.format("%s %s an OpenSearch copy that is missing, or that holds "
+                    + "materially less than the database; run a full reindex. ",
                     plural((int) contentCount, "content index", "content indices"),
                     contentCount == 1 ? "has" : "have"));
         }
         if (siteSearchCount > 0) {
-            sentence.append(String.format("%s %s no OpenSearch copy that Phase 3 can read, or one that "
-                    + "could not be measured; re-crawl %s (Site Search → Run now). ",
+            sentence.append(String.format("%s %s no OpenSearch copy that Phase 3 can read; re-crawl %s "
+                    + "(Site Search → Run now). ",
                     plural((int) siteSearchCount, "site-search index", "site-search indices"),
                     siteSearchCount == 1 ? "has" : "have", siteSearchCount == 1 ? "it" : "them"));
+        }
+        if (uncounted > 0) {
+            sentence.append(String.format("%s could not be counted on OpenSearch; re-run this check "
+                    + "once OpenSearch answers count requests, and do not rebuild on the strength of "
+                    + "this reading. ", plural((int) uncounted, "index", "indices")));
         }
         return sentence.toString();
     }
@@ -366,7 +376,9 @@ public class MigrationReadinessService {
      * whose size could not be measured, or that holds materially less than the database says it
      * should ({@link MirrorStatus#INCOMPLETE_INDEXED_THRESHOLD}) — a reindex that never finished, which
      * the engine-to-engine comparison would have missed whenever the frozen copy happened to match
-     * it. An unmeasurable Elasticsearch count also stays counted: it is an unknown, not a lag. Rows
+     * it. An unmeasurable Elasticsearch count is not counted either: what it hides is the state of
+     * the frozen copy, which only a rollback depends on, and {@link #blocksRollback} already treats it
+     * as unsafe (issue #38951). Rows
      * with no database denominator (Site Search) are judged on the first two conditions alone.</p>
      *
      * <p>One site-search case is not counted: the index Elasticsearch kept from before the cutover,
@@ -384,9 +396,6 @@ public class MigrationReadinessService {
             return false;
         }
         if (!status.os().exists() || status.os().docCount() < 0) {
-            return true;
-        }
-        if (status.es().exists() && status.es().docCount() < 0) {
             return true;
         }
         final Double osIndexedPercent = status.osIndexedPercent();
