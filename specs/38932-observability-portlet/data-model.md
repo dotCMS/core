@@ -303,7 +303,7 @@ characters of message and stack trace together; logger name and thread are not c
 memory sizing still allows for them. Allowing a further 100 characters of logger name and 40 of thread
 name, such an entry is estimated at 96 + 2 x 1,140 = 2,376 bytes, so 20,000 of them need 47,520,000 bytes (45.3 MiB).
 The default `maxBytes` of 48 MiB (50,331,648 bytes) holds 21,183 of them. Larger entries lower the number held, and
-the byte estimate never exceeds `maxBytes`. Every answer states the number of entries held and the time of the
+the byte estimate never exceeds `maxBytes` once eviction has run. A writer never waits for eviction, so while another thread is evicting, the entries added meanwhile can take the estimate briefly over `maxBytes`; the entry cap still bounds the count, and the next eviction brings the estimate back within `maxBytes`. Every answer states the number of entries held and the time of the
 earliest, so a lower count is always visible.
 
 ### 2.9 Log filter
