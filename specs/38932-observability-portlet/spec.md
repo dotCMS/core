@@ -281,7 +281,8 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   are reported as Degraded instead of Down. Checks switched off in configuration MUST be listed as switched off.
 - **FR-008**: The Health section MUST sort checks with the most serious first, and MUST let the administrator
   filter by name and show only checks that need attention.
-- **FR-009**: Re-running the health checks MUST happen only when the administrator asks, never on a timer.
+- **FR-009**: The portlet MUST re-run the health checks only when the administrator asks, never on a timer. The
+  node's own scheduled health checks continue as they do today.
 - **FR-010**: The Health section MUST explain that a check's failure is reported only after it has lasted for the
   check's tolerance period.
 
@@ -368,8 +369,9 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   the portlet MUST say so when it is made, with a note that a lasting change belongs in the logging configuration.
   Setting the root logger, or any logger to TRACE or ALL, MUST first ask for confirmation with a note about log
   volume.
-- **FR-031**: A level change MUST apply on every running node, MUST report nodes that did not confirm, and MUST be
-  reversible with Undo for at least 10 seconds after it is made.
+- **FR-031**: A level change, whether made in the portlet or through the logger-level API, MUST apply on every
+  running node and MUST report nodes that did not confirm. A change made in the portlet MUST be reversible with Undo
+  for at least 10 seconds after it is made.
 - **FR-032**: Profiles and individual changes MUST follow these rules when they meet: a logger shared by two
   profiles stays changed until the last of them ends; a person's change to a logger held by a profile wins, and
   that profile does not change the logger back when it ends; when a person's timed change ends, the logger returns
@@ -481,30 +483,32 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
-- **Existing behavior touched**: The logger-level API changes in three ways: a level set on a package name now
-  applies to the classes in it, where today it has no effect on them; changes to the loggers of the security, admin
-  and activity log lines are refused; and changes made through it are recorded. The health API gains read-only
-  information for each check: whether it is switched off (today a switched-off check reports Up), whether it takes
-  part in readiness and liveness, whether its failures are reported as Degraded, and its tolerance period. Its
-  existing fields and the probes used by container platforms are unchanged. Some existing metric sources report
-  zero when a value cannot be read, and must report that distinctly (FR-013). The Network portlet and the
-  Maintenance portlet, including its log viewer, are unchanged; the Logging section links to that viewer.
-- **Backward-compatibility expectations**: Existing calls to the logger-level API keep working, and a call that
-  names a single class behaves as before. The change for package names is noted in the release notes. The record
-  of logging changes is new stored data that older releases ignore. Levels changed at runtime are not stored in
-  the logging configuration, so a rollback that restarts the nodes returns every logger to its configured level.
-  The portlet ships as an opt-in Beta, added to a layout by an administrator, so an upgrade does not change any
-  existing menu.
+- **Existing behavior touched**: The logger-level API changes in four ways: a level set on a package name now applies
+  to the classes in it, where today it has no effect on them; changes to the loggers of the security, admin and
+  activity log lines are refused; changes made through it are recorded; and its answer reports which nodes confirmed
+  the change (FR-031), where today it sends the change to the other nodes and reports success without waiting for
+  them. The health API gains read-only information for each check: whether it is switched off (today a switched-off
+  check reports Up), whether it takes part in readiness and liveness, whether its failures are reported as Degraded,
+  and its tolerance period. Its existing fields and the probes used by container platforms are unchanged. Some
+  existing metric sources report zero when a value cannot be read, and must report that distinctly (FR-013). The
+  Network portlet and the Maintenance portlet, including its log viewer, are unchanged; the Logging section links to
+  that viewer.
+- **Backward-compatibility expectations**: Existing calls to the logger-level API keep working with the same request
+  and the same existing answer fields, and a call that names a single class changes the same logger as before. The
+  change for package names is noted in the release notes. The record of logging changes is new stored data that older
+  releases ignore. Levels changed at runtime are not stored in the logging configuration, so a rollback that restarts
+  the nodes returns every logger to its configured level. The portlet ships as an opt-in Beta, added to a layout by an
+  administrator, so an upgrade does not change any existing menu.
 - **Rollback safety** (`docs/core/ROLLBACK_UNSAFE_CATEGORIES.md`): the record of logging changes and of active
   profiles is new stored data in a new table, which the decision card rates safe. The logger-level API change is a
-  REST contract change (M-3): a call with a package name now changes every class under it. If a release is rolled
-  back while a profile is active, the older release ignores the stored state, so the affected loggers stay at DEBUG
-  on each node until that node restarts.
-- **Known related decisions**: Logger level changes already apply cluster-wide (dotCMS/core#26125). The rules for
-  choosing log levels are in `docs/backend/LOG_LEVELS.md`. The audit events stream and its counts are specified in
-  `specs/38764-audit-events/spec.md`. The Network portlet spec (`specs/37803-network-portlet/spec.md`) set the
-  pattern for admin screens that show node state, which this portlet follows. The plan phase will consult
-  `dotCMS/platform-adrs`.
+  REST contract change (M-3): a call with a package name now changes every class under it, and the answer adds which
+  nodes confirmed while keeping its existing fields. If a release is rolled back while a profile is active, the older
+  release ignores the stored state, so the affected loggers stay at DEBUG on each node until that node restarts.
+- **Known related decisions**: Logger level changes are already sent to every node (dotCMS/core#26125); this spec adds
+  confirmation from each node. The rules for choosing log levels are in `docs/backend/LOG_LEVELS.md`. The audit events
+  stream and its counts are specified in `specs/38764-audit-events/spec.md`. The Network portlet spec
+  (`specs/37803-network-portlet/spec.md`) set the pattern for admin screens that show node state, which this portlet
+  follows. The plan phase will consult `dotCMS/platform-adrs`.
 
 ## Assumptions
 
