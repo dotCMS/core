@@ -27,6 +27,7 @@ import com.liferay.portal.model.User;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import org.junit.Before;
@@ -147,6 +148,21 @@ public class ObservabilityResourceTest {
         assertFalse(view.rerun().requestedAt().isBefore(before.minusSeconds(1)));
         assertEquals("a1b2c3d4", view.node().serverId());
         assertFalse(view.checks().isEmpty());
+    }
+
+    /**
+     * Given Scenario: a re-run that fails, for example because the node is shutting down.
+     * Expected Result: the answer says the re-run did not complete and still lists the checks.
+     */
+    @Test
+    public void testRerunHealth_WhenRunFails_ShouldAnswerNotCompleted() {
+        when(manager.rerunAll()).thenReturn(
+                CompletableFuture.failedFuture(new RejectedExecutionException("shut down")));
+
+        final ObservabilityHealthView view = resource.rerunHealth(request, response).getEntity();
+
+        assertFalse(view.rerun().completed());
+        assertEquals(2, view.checks().size());
     }
 
     /**

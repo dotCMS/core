@@ -926,7 +926,8 @@ public class HealthStateManager {
      * timeout has been recorded; checks skipped during shutdown or answered from events count as recorded at once.
      * The blocking refresh paths are not used, because they can stall when there are more checks than threads.
      *
-     * @return a future that completes when the run is over; it never completes exceptionally
+     * @return a future that completes when the run is over, or completes exceptionally when the run could not
+     *         start, for example once the executor has shut down
      */
     public CompletableFuture<Void> rerunAll() {
         final CompletableFuture<Void> started = new CompletableFuture<>();
@@ -938,12 +939,11 @@ public class HealthStateManager {
             CompletableFuture.allOf(checksInOrder().stream()
                             .map(this::runSingleHealthCheckAsync)
                             .toArray(CompletableFuture[]::new))
-                    .whenComplete((ignored, throwable) -> finishRerun(started));
+                    .whenComplete((ignored, throwable) -> finishRerun(started, null));
         } catch (final RuntimeException e) {
             // For example a RejectedExecutionException once the executor has shut down. Without this, the
             // in-flight marker would stay set and every later re-run would wait on a run that never ends.
-            Logger.warn(this, "Health checks re-run could not start: " + e.getMessage());
-            finishRerun(started);
+            finishRerun(started, e);
         }
         return started;
     }
@@ -953,11 +953,16 @@ public class HealthStateManager {
      * and completes the future every caller of this run is waiting on.
      *
      * @param started the future of the run that ended
+     * @param failure why the run could not start, or {@code null} when it ran
      */
-    private void finishRerun(final CompletableFuture<Void> started) {
+    private void finishRerun(final CompletableFuture<Void> started, final Throwable failure) {
         healthCache.invalidateAll();
-        rerunInFlight.set(null);
-        started.complete(null);
+        rerunInFlight.compareAndSet(started, null);
+        if (failure == null) {
+            started.complete(null);
+        } else {
+            started.completeExceptionally(failure);
+        }
     }
 
     /**
