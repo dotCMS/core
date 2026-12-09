@@ -1093,7 +1093,7 @@
 									"});",
 									"const entity = pm.response.json().entity;",
 									"pm.test(\"The response has only the fields it had before\", function () {",
-									"    pm.expect(entity).to.have.all.keys('status', 'checks', 'timestamp', 'version', 'derivedStatus');",
+									"    pm.expect(entity).to.have.all.keys('checks', 'description', 'links', 'releaseId', 'serviceId', 'status', 'timestamp', 'version');",
 									"    entity.checks.forEach(function (check) {",
 									"        Object.keys(check).forEach(function (key) {",
 									"            pm.expect(['name', 'status', 'message', 'error', 'lastChecked', 'durationMs',",
