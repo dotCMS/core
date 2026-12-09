@@ -1,5 +1,7 @@
+import { patchState } from '@ngrx/signals';
+import { unprotected } from '@ngrx/signals/testing';
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -29,7 +31,8 @@ import {
     DotContentletDepths,
     DotCMSContentType,
     DotCMSContentlet,
-    DotCMSWorkflowStatus
+    DotCMSWorkflowStatus,
+    DotCurrentUser
 } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { DOT_SYSTEM_CONFIG_SERVICE_MOCK } from '@dotcms/utils-testing';
@@ -57,6 +60,9 @@ describe('DotEditContentStore', () => {
         goToRestoredVersion: vi.fn()
     };
 
+    // The logged user comes from the app's GlobalStore.
+    const loggedUser = signal<DotCurrentUser | null>(null);
+
     const createService = createServiceFactory({
         service: DotEditContentStore,
         providers: [
@@ -82,7 +88,7 @@ describe('DotEditContentStore', () => {
             // Asked by withWorkflowSelection when the logged user is not known yet.
             mockProvider(DotCurrentUserService, { getCurrentUser: () => of(null) }),
             // withLock and withWorkflowSelection read the logged user from the app's store.
-            { provide: GlobalStore, useValue: { loggedUser: signal(null) } },
+            { provide: GlobalStore, useValue: { loggedUser } },
             mockProvider(DialogService),
             mockProvider(DotVersionableService),
             mockProvider(ConfirmationService),
@@ -102,6 +108,9 @@ describe('DotEditContentStore', () => {
     beforeEach(() => {
         Object.values(mockHost).forEach((fn) => fn.mockClear());
         mockHost.resolveIdentity.mockReturnValue({});
+        loggedUser.set(null);
+        // withUI saves the UI state in sessionStorage; start every store from the defaults.
+        sessionStorage.clear();
         spectator = createService();
         store = spectator.service;
     });
@@ -287,6 +296,90 @@ describe('DotEditContentStore', () => {
             store.initialize();
 
             expect(store.folderPath()).toBeNull();
+        });
+    });
+
+    // The lock notice is in the sidebar, so a sidebar the author keeps closed opens for an item
+    // someone else locked, once the content is loaded and the release permission is known. The
+    // store does it itself, in its final hook, where the lock and the sidebar are both in
+    // scope (#38655).
+    describe('opening the sidebar for content another user locked', () => {
+        // No identifier: the sidebar sections (reference pages, activities) are not loaded.
+        const lockedByJohn = {
+            inode: 'inode-1',
+            locked: true,
+            lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' }
+        } as unknown as DotCMSContentlet;
+
+        // Every contentlet change reloads the workflow actions.
+        beforeEach(() => {
+            spectator.inject(DotWorkflowsActionsService).getByInode.mockReturnValue(of([]));
+        });
+
+        /** Content locked by John, seen by user 456, with the sidebar saved closed. */
+        const openLockedContent = (contentStatus: ComponentStatus = ComponentStatus.LOADED) => {
+            loggedUser.set({ userId: '456' } as DotCurrentUser);
+            patchState(unprotected(store), {
+                contentStatus,
+                editMode: 'edit',
+                contentlet: lockedByJohn,
+                uiState: { ...store.uiState(), isSidebarOpen: false }
+            });
+            spectator.flushEffects();
+        };
+
+        it('opens it for this item once the release permission is known, without saving it', () => {
+            openLockedContent();
+
+            expect(store.canLock()).toBe(false);
+            expect(store.isSidebarOpen()).toBe(true);
+            expect(store.sidebarOpenOverride()).toBe(true);
+            expect(store.uiState().isSidebarOpen).toBe(false);
+        });
+
+        it('waits for the release permission', () => {
+            vi.spyOn(spectator.inject(DotContentletService), 'canLock').mockReturnValue(NEVER);
+            openLockedContent();
+
+            expect(store.canLock()).toBe(null);
+            expect(store.isSidebarOpen()).toBe(false);
+        });
+
+        it('waits until the content has loaded', () => {
+            openLockedContent(ComponentStatus.LOADING);
+
+            expect(store.isSidebarOpen()).toBe(false);
+        });
+
+        it('leaves it closed while copying a locale', () => {
+            openLockedContent();
+            patchState(unprotected(store), { sidebarOpenOverride: null, editMode: 'translate' });
+            spectator.flushEffects();
+
+            expect(store.isSidebarOpen()).toBe(false);
+        });
+
+        it('opens it once per item: a sidebar the user closes stays closed', () => {
+            openLockedContent();
+            store.toggleSidebar();
+            spectator.flushEffects();
+
+            // The lock is checked again for the same item.
+            patchState(unprotected(store), { contentlet: { ...lockedByJohn } });
+            spectator.flushEffects();
+
+            expect(store.isLockedByAnotherUser()).toBe(true);
+            expect(store.isSidebarOpen()).toBe(false);
+            expect(store.uiState().isSidebarOpen).toBe(false);
+        });
+
+        it('does not close it when the lock is released', () => {
+            openLockedContent();
+            patchState(unprotected(store), { contentlet: { ...lockedByJohn, locked: false } });
+            spectator.flushEffects();
+
+            expect(store.isLockedByAnotherUser()).toBe(false);
+            expect(store.isSidebarOpen()).toBe(true);
         });
     });
 });

@@ -68,16 +68,19 @@ describe('WorkflowSelectionFeature', () => {
     const ONE_SCHEME = parseWorkflows([WORKFLOW_DATA[0]]);
 
     /**
-     * The root state plus what the features under test need from others: `isLoaded` and
-     * `openSidebarTemporarily` for withLock.
+     * The root state plus what the features under test need from others: `isLoadingOrSaving`
+     * for withLock.
      */
     const withLockInputs = () =>
         signalStoreFeature(
             withState<EditContentState>(initialRootState),
             withComputed((store) => ({
-                isLoaded: computed(() => store.contentStatus() === ComponentStatus.LOADED)
-            })),
-            withMethods(() => ({ openSidebarTemporarily: vi.fn<() => void>() }))
+                isLoadingOrSaving: computed(
+                    () =>
+                        store.contentStatus() === ComponentStatus.LOADING ||
+                        store.contentStatus() === ComponentStatus.SAVING
+                )
+            }))
         );
 
     const TestStore = signalStore(

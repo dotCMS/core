@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { patchState, signalStore, withState } from '@ngrx/signals';
+import { patchState, signalStore, withComputed, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { computed } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 
 import { MessageService } from 'primeng/api';
@@ -47,7 +48,14 @@ describe('Activities Feature Store', () => {
     };
 
     const createStore = createServiceFactory({
-        service: signalStore(withState(initialRootState), withActivities()),
+        service: signalStore(
+            withState(initialRootState),
+            // withUI's `isSidebarOpen`, which the feature reads: the item's override, else the saved one.
+            withComputed(({ sidebarOpenOverride, uiState }) => ({
+                isSidebarOpen: computed(() => sidebarOpenOverride() ?? uiState().isSidebarOpen)
+            })),
+            withActivities()
+        ),
         mocks: [
             DotEditContentService,
             DotHttpErrorManagerService,

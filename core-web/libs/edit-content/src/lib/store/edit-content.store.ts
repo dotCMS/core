@@ -3,11 +3,12 @@ import {
     signalStore,
     signalStoreFeature,
     type,
+    withHooks,
     withState,
     withMethods
 } from '@ngrx/signals';
 
-import { inject, Signal } from '@angular/core';
+import { effect, inject, Signal, untracked } from '@angular/core';
 
 import { ComponentStatus, DotContentletDepths } from '@dotcms/dotcms-models';
 
@@ -129,8 +130,7 @@ export const DotEditContentStore = signalStore(
     signalStoreFeature(
         {
             state: type<EditContentState>(),
-            props: type<{ isLoaded: Signal<boolean>; isLoadingOrSaving: Signal<boolean> }>(),
-            methods: type<{ openSidebarTemporarily(): void }>()
+            props: type<{ isLoadingOrSaving: Signal<boolean> }>()
         },
         withLock(),
         withWorkflowSelection()
@@ -167,5 +167,21 @@ export const DotEditContentStore = signalStore(
                 store.initializeNewContent(contentTypeId);
             }
         }
-    }))
+    })),
+    // Hooks that join several features go last, where every feature is in the store.
+    withHooks({
+        onInit(store) {
+            /**
+             * Content locked by someone else explains the lock in the sidebar (above the lock
+             * button), so a sidebar the user keeps closed opens for that item, once the
+             * release permission is known. Temporary and once per item: the saved preference
+             * is untouched, and a sidebar the user then closes stays closed (#38655).
+             */
+            effect(() => {
+                if (store.isLoaded() && store.canLock() !== null && store.isLockedByAnotherUser()) {
+                    untracked(() => store.openSidebarTemporarily());
+                }
+            });
+        }
+    })
 );

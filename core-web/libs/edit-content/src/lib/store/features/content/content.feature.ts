@@ -4,7 +4,7 @@ import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { forkJoin, of, pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, inject } from '@angular/core';
+import { Signal, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { switchMap } from 'rxjs/operators';
@@ -22,7 +22,7 @@ import { ComponentStatus, DotContentletDepth, FeaturedFlags } from '@dotcms/dotc
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
+import { transformFormDataFn } from '../../../utils/functions.util';
 import { getRememberedWorkflowScheme } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
 import { resolveTabOnLoad } from '../ui/remembered-tab';
@@ -30,7 +30,11 @@ import { toWorkflowSlice } from '../workflow/workflow.updaters';
 
 export function withContent() {
     return signalStoreFeature(
-        { state: type<EditContentState>() },
+        {
+            state: type<EditContentState>(),
+            // From withUI: whether the sidebar is open for this item, saved or temporarily.
+            props: type<{ isSidebarOpen: Signal<boolean> }>()
+        },
         withComputed((store) => ({
             /**
              * Whether the content is not saved yet (`editMode` is `create`). Read from the
@@ -113,12 +117,7 @@ export function withContent() {
 
                 // A sidebar opened only for this item (content locked by someone else) loads its
                 // sections too, so it is waited for like a saved-open one (#38655).
-                const isSidebarOpen = resolveSidebarOpen(
-                    store.sidebarOpenOverride(),
-                    store.uiState().isSidebarOpen
-                );
-
-                if (!isSidebarOpen || !store.contentlet()?.identifier) {
+                if (!store.isSidebarOpen() || !store.contentlet()?.identifier) {
                     return true;
                 }
 

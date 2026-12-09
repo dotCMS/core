@@ -18,7 +18,7 @@ import { getStoredUIState, saveStoreUIState } from '../../../utils/functions.uti
 import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import { initialRootState } from '../../edit-content.store';
 
-// Only the storage helpers are stubbed; `resolveSidebarOpen` stays real.
+// Only the storage helpers are stubbed.
 vi.mock('../../../utils/functions.util', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../utils/functions.util')>()),
     getStoredUIState: vi.fn(() => ({

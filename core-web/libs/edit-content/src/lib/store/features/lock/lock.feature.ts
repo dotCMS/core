@@ -46,10 +46,8 @@ export function withLock() {
     return signalStoreFeature(
         {
             state: type<EditContentState>(),
-            // From withContent and withUI: the lock opens the sidebar once the content is loaded,
-            // and the form is not editable while the content loads or saves.
-            props: type<{ isLoaded: Signal<boolean>; isLoadingOrSaving: Signal<boolean> }>(),
-            methods: type<{ openSidebarTemporarily(): void }>()
+            // From withContent: the form is not editable while the content loads or saves.
+            props: type<{ isLoadingOrSaving: Signal<boolean> }>()
         },
 
         withComputed((store, globalStore = inject(GlobalStore)) => {
@@ -347,22 +345,6 @@ export function withLock() {
                             store.checkCanLock();
                         }
                     });
-                });
-
-                /**
-                 * Content locked by someone else explains the lock in the sidebar (above the lock
-                 * button), so a sidebar the user keeps closed opens for that item, once the
-                 * release permission is known. Temporary and once per item: the saved preference
-                 * is untouched, and a sidebar the user then closes stays closed (#38655).
-                 */
-                effect(() => {
-                    if (
-                        store.isLoaded() &&
-                        store.canLock() !== null &&
-                        store.isLockedByAnotherUser()
-                    ) {
-                        untracked(() => store.openSidebarTemporarily());
-                    }
                 });
             }
         })

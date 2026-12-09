@@ -1,6 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { signalStore, withState, patchState } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    type,
+    withComputed,
+    withState
+} from '@ngrx/signals';
 import {
     createServiceFactory,
     mockProvider,
@@ -12,6 +19,7 @@ import { afterEach, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { computed } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
@@ -53,6 +61,7 @@ import {
     rememberWorkflowScheme
 } from '../../../utils/workflows.utils';
 import { initialRootState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /** Two schemes (System Workflow, Blogs), typed as the API returns them. */
 const TWO_SCHEME_ACTIONS: DotCMSContentletWorkflowActions[] = MOCK_WORKFLOW_DATA.map((data) => ({
@@ -60,6 +69,15 @@ const TWO_SCHEME_ACTIONS: DotCMSContentletWorkflowActions[] = MOCK_WORKFLOW_DATA
     action: { ...data.action, owner: undefined, metadata: undefined }
 }));
 const [SYSTEM_ACTIONS, BLOGS_ACTIONS] = TWO_SCHEME_ACTIONS;
+
+/** withUI's `isSidebarOpen`, which `isEditorReady` reads: the item's override, else the saved one. */
+const withSidebarOpen = () =>
+    signalStoreFeature(
+        { state: type<EditContentState>() },
+        withComputed(({ sidebarOpenOverride, uiState }) => ({
+            isSidebarOpen: computed(() => sidebarOpenOverride() ?? uiState().isSidebarOpen)
+        }))
+    );
 
 describe('ContentFeature', () => {
     let spectator: SpectatorService<any>;
@@ -86,6 +104,7 @@ describe('ContentFeature', () => {
     const createStore = createServiceFactory({
         service: signalStore(
             withState({ ...initialRootState, ...initialRootState }),
+            withSidebarOpen(),
             withContent()
         ),
         mocks: [
@@ -967,7 +986,7 @@ describe('ContentFeature - with a navigation override', () => {
     };
 
     const createStore = createServiceFactory({
-        service: signalStore(withState({ ...initialRootState }), withContent()),
+        service: signalStore(withState({ ...initialRootState }), withSidebarOpen(), withContent()),
         mocks: [
             DotContentTypeService,
             DotEditContentService,

@@ -13,7 +13,6 @@ import { rememberTab } from './remembered-tab';
 
 import {
     getStoredUIState,
-    resolveSidebarOpen,
     saveStoreUIState,
     transformFormDataFn
 } from '../../../utils/functions.util';
@@ -37,8 +36,8 @@ export function withUI() {
              * Whether the sidebar is open for the current item: a temporary override for this
              * item when set (see {@link openSidebarTemporarily}), otherwise the saved preference.
              */
-            isSidebarOpen: computed(() =>
-                resolveSidebarOpen(store.sidebarOpenOverride(), store.uiState().isSidebarOpen)
+            isSidebarOpen: computed(
+                () => store.sidebarOpenOverride() ?? store.uiState().isSidebarOpen
             ),
             /**
              * Computed property that returns the active sidebar tab

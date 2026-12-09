@@ -28,7 +28,6 @@ import { withLock } from './lock.feature';
 
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { initialRootState } from '../../edit-content.store';
-import { withUI } from '../ui/ui.feature';
 
 describe('LockFeature', () => {
     let spectator: SpectatorService<any>;
@@ -45,9 +44,8 @@ describe('LockFeature', () => {
             withState({
                 ...initialRootState
             }),
-            // The content feature's `isLoaded` and `isLoadingOrSaving`, which the lock feature reads.
+            // The content feature's `isLoadingOrSaving`, which the lock feature reads.
             withComputed((store) => ({
-                isLoaded: computed(() => store.contentStatus() === ComponentStatus.LOADED),
                 isLoadingOrSaving: computed(
                     () =>
                         store.contentStatus() === ComponentStatus.LOADING ||
@@ -65,7 +63,7 @@ describe('LockFeature', () => {
         );
 
     const createStore = createServiceFactory({
-        service: signalStore(withTest(), withUI(), withLock()),
+        service: signalStore(withTest(), withLock()),
         mocks: [DotContentletService, DotHttpErrorManagerService],
         providers: [
             { provide: EDIT_CONTENT_HOST, useValue: host },
@@ -858,67 +856,5 @@ describe('LockFeature', () => {
             expect(dotContentletService.canLock).toHaveBeenCalledWith('123');
             expect(store.canLock()).toBe(true);
         }));
-
-        // The lock notice is in the sidebar, so a sidebar the author keeps closed opens for an
-        // item someone else locked, once the release permission is known. The store does it
-        // itself; no component has to relay it (#38655).
-        describe('opening the sidebar for content another user locked', () => {
-            const lockedByJohn = {
-                inode: 'inode-1',
-                locked: true,
-                lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' }
-            } as unknown as DotCMSContentlet;
-
-            /** Content locked by John, seen by user 456, with the sidebar saved closed. */
-            const openLockedContent = (state: ComponentStatus = ComponentStatus.LOADED) => {
-                dotContentletService.canLock.mockReturnValue(
-                    of({ canLock: false, locked: true } as DotContentletCanLock)
-                );
-                setLoggedUser('456');
-                patchState(store, {
-                    contentStatus: state,
-                    uiState: { ...store.uiState(), isSidebarOpen: false }
-                });
-                store.updateContent(lockedByJohn);
-            };
-
-            it('opens it for this item once the release permission is known', () => {
-                openLockedContent();
-                spectator.flushEffects();
-
-                expect(store.canLock()).toBe(false);
-                expect(store.isSidebarOpen()).toBe(true);
-                expect(store.uiState().isSidebarOpen).toBe(false);
-            });
-
-            it('waits for the release permission', () => {
-                dotContentletService.canLock.mockReturnValue(new Subject<DotContentletCanLock>());
-                setLoggedUser('456');
-                patchState(store, {
-                    contentStatus: ComponentStatus.LOADED,
-                    uiState: { ...store.uiState(), isSidebarOpen: false }
-                });
-                store.updateContent(lockedByJohn);
-                spectator.flushEffects();
-
-                expect(store.canLock()).toBe(null);
-                expect(store.isSidebarOpen()).toBe(false);
-            });
-
-            it('waits until the content has loaded', () => {
-                openLockedContent(ComponentStatus.LOADING);
-                spectator.flushEffects();
-
-                expect(store.isSidebarOpen()).toBe(false);
-            });
-
-            it('leaves it closed while copying a locale', () => {
-                patchState(store, { editMode: 'translate' });
-                openLockedContent();
-                spectator.flushEffects();
-
-                expect(store.isSidebarOpen()).toBe(false);
-            });
-        });
     });
 });

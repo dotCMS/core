@@ -4,7 +4,7 @@ import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { effect, inject, untracked } from '@angular/core';
+import { Signal, effect, inject, untracked } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
 
@@ -15,7 +15,6 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { ContentletIdentifier } from '../../../models/dot-edit-content-field.type';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
-import { resolveSidebarOpen } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store.model';
 
 /**
@@ -23,7 +22,11 @@ import { EditContentState } from '../../edit-content.store.model';
  */
 export function withActivities() {
     return signalStoreFeature(
-        { state: type<EditContentState>() },
+        {
+            state: type<EditContentState>(),
+            // From withUI: whether the sidebar is open for this item, saved or temporarily.
+            props: type<{ isSidebarOpen: Signal<boolean> }>()
+        },
         withMethods(
             (
                 store,
@@ -139,19 +142,16 @@ export function withActivities() {
                  * Gated on `isSidebarOpen` to avoid firing on every edit-content load
                  * when the user never opens the sidebar.
                  *
-                 * Reads the `isSidebarOpen` leaf rather than `uiState()`: every writer
-                 * replaces that slice wholesale, so depending on the object would refetch
-                 * on unrelated UI changes — including the `view` flip that `loadVersions`
-                 * itself performs. A sidebar opened only for this item (content locked by
-                 * someone else, `sidebarOpenOverride`) counts as open (#38655).
+                 * Reads the `isSidebarOpen` computed rather than `uiState()`: every writer
+                 * replaces that slice wholesale, but a computed boolean only notifies when its
+                 * value changes, so unrelated UI changes — including the `view` flip that
+                 * `loadVersions` itself performs — do not refetch. A sidebar opened only for
+                 * this item (content locked by someone else) counts as open (#38655).
                  */
                 effect(() => {
                     const contentlet = store.contentlet();
                     const identifier = contentlet?.identifier;
-                    const isSidebarOpen = resolveSidebarOpen(
-                        store.sidebarOpenOverride(),
-                        store.uiState.isSidebarOpen()
-                    );
+                    const isSidebarOpen = store.isSidebarOpen();
 
                     untracked(() => {
                         if (identifier && isSidebarOpen) {
