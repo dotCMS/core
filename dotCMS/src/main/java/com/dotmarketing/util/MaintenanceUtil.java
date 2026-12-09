@@ -3,6 +3,8 @@ package com.dotmarketing.util;
 import com.dotcms.business.WrapInTransaction;
 import com.dotcms.contenttype.model.field.JSONField;
 import com.dotcms.contenttype.model.field.LegacyFieldTypes;
+import com.dotcms.contenttype.model.type.BaseContentType;
+import com.dotcms.contenttype.model.type.KeyValueContentType;
 import com.dotcms.content.model.type.AbstractCheckBoxFieldType;
 import com.dotcms.content.model.type.AbstractCustomFieldType;
 import com.dotcms.content.model.type.AbstractStoryBlockFieldType;
@@ -85,9 +87,16 @@ public class MaintenanceUtil {
 	private static final String WORKING_CONTENTLET_CONDITION = "contentlet.inode = (SELECT working_inode FROM contentlet_version_info cvi "
 			+ "WHERE (cvi.working_inode = contentlet.inode OR cvi.live_inode = contentlet.inode))";
 
-	/** System fields of the built-in types and unique fields. Parameters: true, true. */
+	/**
+	 * System fields of the built-in types and unique fields. The value of a key/value type, such as a Language
+	 * Variable, is plain text that the text_area update always changed, so it is not one of them. Parameters: true,
+	 * the key/value base type, the value field variable, true.
+	 */
 	private static final String FIND_SYSTEM_AND_UNIQUE_FIELDS_SQL =
-			"SELECT structure_inode, velocity_var_name FROM field WHERE fixed = ? OR unique_ = ?";
+			"SELECT field.structure_inode, field.velocity_var_name FROM field "
+					+ "JOIN structure ON structure.inode = field.structure_inode "
+					+ "WHERE (field.fixed = ? AND NOT (structure.structuretype = ? AND field.velocity_var_name = ?)) "
+					+ "OR field.unique_ = ?";
 
 	/** JSON fields, under their current or legacy type name. Parameters: both type names. */
 	private static final String FIND_JSON_FIELDS_SQL =
@@ -703,6 +712,8 @@ public class MaintenanceUtil {
 		try {
 			final Set<String> protectedFields = fieldKeys(new DotConnect().setSQL(FIND_SYSTEM_AND_UNIQUE_FIELDS_SQL)
 					.addObject(true)
+					.addParam(BaseContentType.KEY_VALUE.getType())
+					.addParam(KeyValueContentType.KEY_VALUE_VALUE_FIELD_VAR)
 					.addObject(true));
 			// JSON fields store their value with the TextArea type, so only the field definition tells them apart.
 			final Set<String> jsonFields = fieldKeys(new DotConnect().setSQL(FIND_JSON_FIELDS_SQL)

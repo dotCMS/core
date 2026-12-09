@@ -6,9 +6,11 @@ import com.dotcms.contenttype.model.field.JSONField;
 import com.dotcms.contenttype.model.field.StoryBlockField;
 import com.dotcms.contenttype.model.field.TextField;
 import com.dotcms.contenttype.model.type.ContentType;
+import com.dotcms.contenttype.model.type.KeyValueContentType;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
+import com.dotcms.datagen.LanguageVariableDataGen;
 import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.util.IntegrationTestInitService;
@@ -230,6 +232,32 @@ public class MaintenanceUtilTest extends IntegrationTestBase {
         assertEquals(replacement + " title", jsonFieldValue(published.getInode(), "title"));
         assertEquals(marker + "-code", jsonFieldValue(published.getInode(), "code"));
         assertEquals(marker + ".example.com", jsonFieldValue(site.getInode(), "aliases"));
+    }
+
+    /**
+     * Method to test: DBSearchAndReplace
+     * Given Scenario: A published Language Variable holds the search text in its key and in its value.
+     * ExpectedResult: the value, which the text_area update changed before content was stored as JSON,
+     * is replaced; the key, a unique field, stays the same.
+     */
+    @Test
+    public void test_DBSearchAndReplace_replacesLanguageVariableValue() {
+        final String marker = "qasr" + UUID.randomUUID().toString().replace("-", "");
+        final String replacement = marker + "-replaced";
+        final Contentlet languageVariable = new LanguageVariableDataGen()
+                .key(marker + ".key")
+                .value(marker + " value")
+                .languageId(APILocator.getLanguageAPI().getDefaultLanguage().getId())
+                .nextPersistedAndPublish();
+        createdContentlets.add(languageVariable);
+
+        final boolean hasErrors = MaintenanceUtil.DBSearchAndReplace(marker, replacement);
+
+        assertFalse(hasErrors);
+        assertEquals(replacement + " value",
+                jsonFieldValue(languageVariable.getInode(), KeyValueContentType.KEY_VALUE_VALUE_FIELD_VAR));
+        assertEquals(marker + ".key",
+                jsonFieldValue(languageVariable.getInode(), KeyValueContentType.KEY_VALUE_KEY_FIELD_VAR));
     }
 
     /**
