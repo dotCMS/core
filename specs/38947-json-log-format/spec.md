@@ -247,10 +247,10 @@ confirm the output is exactly what the supplied configuration defines.
   apart from audit event lines (`dotcms.audit`) by one field.
 - **FR-012**: Every line MUST carry `service.node.name` and `service.version`. For the same node and start, their
   values MUST equal those the audit events stream writes: the node name is the audit node name when it is set as an
-  environment variable (`DOT_AUDIT_EVENTS_NODE_NAME`) or a Java system property, otherwise the host name read once at
-  start, otherwise `unknown`, cut to 64 characters as the audit stream does; the version is the running release. The
-  documentation MUST say that a node name set only in a properties file is not seen by the application log, so it must
-  be set in the environment for both streams to agree.
+  environment variable `DOT_AUDIT_EVENTS_NODE_NAME`, otherwise the host name read once at start, otherwise `unknown`,
+  cut to 64 characters as the audit stream does; the version is the running release. The documentation MUST say that a
+  node name set only in a properties file is not seen by the application log, so it must be set in the environment for
+  both streams to agree.
 - **FR-013**: An entry logged with an exception MUST carry `error.type` (the outermost exception's class name),
   `error.message` (its message, when it has one) and `error.stack_trace` (the full trace including every cause and
   suppressed exception), with the same stack-trace filtering the text format applies.
@@ -352,9 +352,9 @@ confirm the output is exactly what the supplied configuration defines.
 - **SC-006**: With 16 threads each writing 1,000 entries whose stack traces exceed 64 KiB before cutting, while audit
   events are written to standard output at the same time at no less than 100 per second, 0 lines on standard output
   written by the logging system fail to parse as one whole JSON object.
-- **SC-007**: For a node that writes both streams and whose audit node name, if any, is set in the environment or as
-  a Java system property, the shared fields (`@timestamp` format, `ecs.version`,
-  `service.node.name`, `service.version`) have the same values in 100% of the compared lines of the same start.
+- **SC-007**: For a node that writes both streams and whose audit node name, if any, is set as the environment
+  variable `DOT_AUDIT_EVENTS_NODE_NAME`, the shared fields (`@timestamp` format, `ecs.version`, `service.node.name`,
+  `service.version`) have the same values in 100% of the compared lines of the same start.
 - **SC-008**: An operator who has not used the feature before can turn it on and confirm a parsed sample line in under
   10 minutes using only the product documentation.
 
@@ -406,8 +406,8 @@ confirm the output is exactly what the supplied configuration defines.
   lines, and the documentation says how. The text format has no limit today; the plan confirms the values against
   real stack traces from a running node.
 - **Node name**: the audit stream lets an operator set the node name; the application log uses the same value only
-  when it is set in the environment or as a Java system property, since the properties files are not readable when
-  logging starts (FR-012). The plan decides how the value is read.
+  when it is set as the environment variable `DOT_AUDIT_EVENTS_NODE_NAME`, since the properties files are not readable
+  when logging starts (FR-012). The plan decides how the value is read.
 - **ECS version**: 9.4.0, matching the audit stream; the two move together if either changes.
 - **Dependency on the audit events stream**: the audit-related scenarios (User Story 4, FR-012's node-name override,
   FR-020, SC-006, SC-007) are verified once the audit events stream (dotCMS/core#38764) is available; until then the
