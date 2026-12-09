@@ -6,6 +6,24 @@ export type ObservabilitySection = 'overview' | 'health' | 'metrics' | 'logging'
 
 const OBSERVABILITY_API = '**/api/v1/observability/**';
 const HEALTH_API = '**/api/v1/observability/health';
+const LOGGING_API = '**/api/v1/observability/logging/**';
+
+/** A request the logging mock received, for specs that assert what was sent. */
+export interface LoggingRequest {
+    method: string;
+    path: string;
+    body: unknown;
+}
+
+/**
+ * What the logging mock answers. `active` changes as the mock is written to: a POST adds the
+ * change it answers with, a DELETE takes the change off.
+ */
+export interface LoggingMockState {
+    profiles: unknown[];
+    active: Record<string, unknown>[];
+    requests: LoggingRequest[];
+}
 
 /**
  * Page object for the Observability (Beta) portlet. Responses can be mocked so a spec controls
@@ -43,6 +61,151 @@ export class ObservabilityPage {
 
     get healthRows(): Locator {
         return this.page.getByTestId('health-check-row');
+    }
+
+    get notice(): Locator {
+        return this.page.getByTestId('logging-banner');
+    }
+
+    get noticeTurnOff(): Locator {
+        return this.page.getByTestId('logging-banner-turn-off');
+    }
+
+    get overviewTurnOnProfile(): Locator {
+        return this.page.getByTestId('overview-turn-on-profile');
+    }
+
+    get profileDialog(): Locator {
+        return this.page.getByRole('dialog');
+    }
+
+    get profileDialogSubmit(): Locator {
+        return this.page.getByTestId('profile-dialog-submit');
+    }
+
+    profileOption(id: string): Locator {
+        return this.page.getByTestId(`profile-dialog-option-${id}`);
+    }
+
+    profileListTurnOn(id: string): Locator {
+        return this.page.getByTestId(`profile-list-item-${id}`).getByTestId('profile-list-turn-on');
+    }
+
+    get confirmDialog(): Locator {
+        return this.page.getByTestId('observability-confirm-dialog');
+    }
+
+    /** The id of the signed-in user, for changes that must be the user's own or someone else's. */
+    async currentUserId(): Promise<string> {
+        const response = await this.page.request.get('/api/v1/users/current/');
+
+        return (await response.json()).userId;
+    }
+
+    /**
+     * Answers every `/api/v1/observability/logging/*` call from one in-memory state: profiles,
+     * active changes, POST (turn on), PATCH (extend), DELETE (turn off) and GET of one change.
+     *
+     * @returns The state, so a spec can read the requests made and change what is active.
+     */
+    async mockLogging(
+        initial: { profiles?: unknown[]; active?: Record<string, unknown>[] } = {}
+    ): Promise<LoggingMockState> {
+        const state: LoggingMockState = {
+            profiles: initial.profiles ?? [],
+            active: initial.active ?? [],
+            requests: []
+        };
+        const userId = await this.currentUserId();
+
+        await this.page.route(LOGGING_API, async (route) => {
+            const request = route.request();
+            const path = new URL(request.url()).pathname.replace(
+                '/api/v1/observability/logging',
+                ''
+            );
+            const method = request.method();
+            state.requests.push({ method, path, body: request.postDataJSON() ?? null });
+            const changeId = decodeURIComponent(path.split('/')[2] ?? '');
+            const existing = state.active.find((change) => change['changeId'] === changeId);
+
+            if (method === 'GET' && path === '/profiles') {
+                return route.fulfill({ json: { entity: state.profiles } });
+            }
+            if (method === 'GET' && path === '/changes/active') {
+                return route.fulfill({ json: { entity: state.active } });
+            }
+            if (method === 'POST' && path === '/changes') {
+                const form = request.postDataJSON();
+                const now = Date.now();
+                const change = {
+                    changeId: `c-${form.profileId}`,
+                    type: 'PROFILE',
+                    profileId: form.profileId,
+                    names: ['com.dotcms.auth'],
+                    level: 'DEBUG',
+                    state: 'ACTIVE',
+                    origin: 'PORTLET',
+                    createdBy: { userId, name: 'Admin User' },
+                    createdAt: new Date(now).toISOString(),
+                    endsAt: new Date(now + form.durationMinutes * 60_000).toISOString(),
+                    latestAllowedEndsAt: new Date(now + 240 * 60_000).toISOString(),
+                    endedBy: null,
+                    endedAt: null
+                };
+                state.active = [...state.active, change];
+
+                return route.fulfill({
+                    status: 201,
+                    json: { entity: { ...change, confirmation: confirmationOf(change.changeId) } }
+                });
+            }
+            if (existing && method === 'DELETE') {
+                state.active = state.active.filter((change) => change !== existing);
+
+                return route.fulfill({
+                    json: {
+                        entity: {
+                            ...existing,
+                            state: 'TURNED_OFF',
+                            confirmation: confirmationOf(changeId)
+                        }
+                    }
+                });
+            }
+            if (existing && method === 'GET') {
+                return route.fulfill({
+                    json: { entity: { ...existing, confirmation: confirmationOf(changeId) } }
+                });
+            }
+
+            return route.fulfill({ status: 404, json: { entity: null, errors: [] } });
+        });
+
+        return state;
+    }
+
+    /** Answers `GET /logging/profiles` with an error status; active changes answer empty. */
+    async mockProfilesFailure(status: number): Promise<void> {
+        await this.page.route(LOGGING_API, (route) =>
+            route.request().url().endsWith('/profiles')
+                ? route.fulfill({ status, json: { entity: null, errors: [], messages: [] } })
+                : route.fulfill({ json: { entity: [] } })
+        );
+    }
+
+    /** Holds `GET /logging/profiles` unanswered so the loading state stays on screen. */
+    async holdProfiles(): Promise<() => void> {
+        const held: Route[] = [];
+        await this.page.route(LOGGING_API, (route) => {
+            if (route.request().url().endsWith('/profiles')) {
+                held.push(route);
+            } else {
+                route.fulfill({ json: { entity: [] } });
+            }
+        });
+
+        return () => held.forEach((route) => route.abort().catch(() => undefined));
     }
 
     /** Answers `GET /api/v1/observability/health` with the given entity. */
@@ -85,4 +248,26 @@ export class ObservabilityPage {
 
     /** The route glob for every observability endpoint, for specs that block them all. */
     static readonly API = OBSERVABILITY_API;
+}
+
+/** One running node that confirmed at once. */
+function confirmationOf(changeId: string) {
+    return {
+        changeId,
+        version: 1,
+        requested: 1,
+        confirmed: 1,
+        complete: true,
+        waitedMillis: 5,
+        nodes: [
+            {
+                serverId: 'a1b2c3d4',
+                name: 'dotcms-node-1',
+                self: true,
+                state: 'CONFIRMED',
+                confirmedAt: new Date().toISOString(),
+                message: null
+            }
+        ]
+    };
 }

@@ -33,7 +33,13 @@ describe('withHealth', () => {
                 mockProvider(DotCurrentUserService, {
                     getCurrentUser: vi.fn().mockReturnValue(of({ admin: true, userId: 'u1' }))
                 }),
-                mockProvider(DotObservabilityService, { getHealth, rerunHealth })
+                mockProvider(DotObservabilityService, {
+                    getHealth,
+                    rerunHealth,
+                    getActiveChanges: vi
+                        .fn()
+                        .mockReturnValue(of({ changes: [], generatedAt: null }))
+                })
             ]
         });
         store = spectator.service;
