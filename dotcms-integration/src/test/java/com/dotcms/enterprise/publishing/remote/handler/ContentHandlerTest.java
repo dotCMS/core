@@ -20,7 +20,35 @@ import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.FilterDescriptorDataGen;
+import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.TestDataUtils;
+import com.dotcms.datagen.WorkflowActionClassDataGen;
+import com.dotcms.datagen.WorkflowActionDataGen;
+import com.dotcms.datagen.WorkflowDataGen;
+import com.dotcms.datagen.WorkflowStepDataGen;
+import com.dotcms.featureflag.FeatureFlagName;
+import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
+import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
+import com.dotmarketing.portlets.languagesmanager.model.Language;
+import com.dotmarketing.portlets.workflows.actionlet.CommentOnWorkflowActionlet;
+import com.dotmarketing.portlets.workflows.actionlet.PublishContentActionlet;
+import com.dotmarketing.portlets.workflows.business.SystemWorkflowConstants;
+import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
+import com.dotmarketing.portlets.workflows.model.WorkflowAction;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
+import com.dotmarketing.portlets.workflows.model.WorkflowComment;
+import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
+import com.dotmarketing.portlets.workflows.model.WorkflowState;
+import com.dotmarketing.portlets.workflows.model.WorkflowStep;
+import com.dotmarketing.portlets.workflows.model.WorkflowTask;
+import java.util.EnumSet;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import com.dotcms.publisher.pusher.PushPublisherConfig;
 import com.dotcms.publisher.pusher.wrapper.ContentWrapper;
 import com.dotcms.publisher.pusher.wrapper.PushContentWrapper;
@@ -869,6 +897,559 @@ public class ContentHandlerTest {
         xml = xml.replace(source.getInode(), inode).replace(source.getIdentifier(), identifier);
         FileUtils.writeStringToFile(new File(bundleFolder, "working/1/0-content.content.xml"), xml,
                 StandardCharsets.UTF_8);
+    }
+
+    private static final String RECEIVER_WORKFLOW_FLAG =
+            FeatureFlagName.FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER;
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The receiver-side workflow flag is on, and the receiver holds a draft copy of
+     * an item that the sender pushes as live.
+     * Expected Result: The item is live and its workflow step is the one the content type's default
+     * Publish action leads to (System Workflow: Published), instead of staying where it was.
+     */
+    @Test
+    public void TEST_FLAG_ON_PUBLISHED_CONTENT_GETS_THE_DEFAULT_PUBLISH_STEP() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            assertNotEquals("The receiver copy must not start in the Published step",
+                    SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue("The item must be live", isLive(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the receiver holds a live item in the Published step, and the
+     * sender pushes it as not live.
+     * Expected Result: The item is no longer live and its step is the one the default Unpublish
+     * action leads to (System Workflow: Unpublished).
+     */
+    @Test
+    public void TEST_FLAG_ON_UNPUBLISHED_CONTENT_GETS_THE_DEFAULT_UNPUBLISH_STEP() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            fire(item, SystemWorkflowConstants.WORKFLOW_PUBLISH_ACTION_ID);
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+
+            ingestWithFlag(true, item, false, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertFalse("The item must no longer be live", isLive(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_UNPUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, and the sender pushes an archived item; later the sender pushes
+     * it again, no longer archived.
+     * Expected Result: After the first push the item is archived and in the step the default Archive
+     * action leads to; after the second it is not archived and in the step the default Unarchive
+     * action leads to (System Workflow: Archived, then Unpublished).
+     */
+    @Test
+    public void TEST_FLAG_ON_ARCHIVE_AND_UNARCHIVE_GET_THE_DEFAULT_STEPS() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            // a receiver item that has been through workflow, so the Archive action is offered
+            fire(item, SystemWorkflowConstants.WORKFLOW_PUBLISH_ACTION_ID);
+
+            ingestWithFlag(true, item, false, true, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue("The item must be archived", isArchived(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_ARCHIVE_STEP_ID, stepIdOf(item));
+
+            ingestWithFlag(true, freshOf(item), false, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertFalse("The item must no longer be archived", isArchived(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_UNPUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on and the content type's default Publish action carries a
+     * Comment actionlet as well as the Publish one.
+     * Expected Result: The item is live, in the step the action leads to, and the workflow comment
+     * exists, proving every actionlet of the action ran.
+     */
+    @Test
+    public void TEST_FLAG_ON_RUNS_ALL_THE_ACTIONLETS_OF_THE_DEFAULT_ACTION() throws Exception {
+        final String marker = "pushed-" + UUIDGenerator.shorty();
+        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
+        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
+        final WorkflowStep live = new WorkflowStepDataGen(scheme.getId()).name("Live").order(1).nextPersisted();
+        final WorkflowAction publish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
+                .name("Publish").nextStep(live.getId())
+                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
+        new WorkflowActionClassDataGen(publish.getId()).actionClass(PublishContentActionlet.class)
+                .order(0).nextPersisted();
+        final WorkflowActionClass comment = new WorkflowActionClassDataGen(publish.getId())
+                .actionClass(CommentOnWorkflowActionlet.class).order(1).nextPersisted();
+        final WorkflowActionClassParameter commentText = new WorkflowActionClassParameter();
+        commentText.setActionClassId(comment.getId());
+        commentText.setKey("comment");
+        commentText.setValue(marker);
+        APILocator.getWorkflowAPI().saveWorkflowActionClassParameters(List.of(commentText),
+                APILocator.systemUser());
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            // the data generator always adds the System Workflow; leave only the scheme under test
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue("The item must be live", isLive(item));
+            assertEquals(live.getId(), stepIdOf(item));
+            final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(freshOf(item));
+            assertNotNull("The fired action must leave a workflow task", task);
+            assertTrue("The Comment actionlet must have run",
+                    APILocator.getWorkflowAPI().findWorkFlowComments(task).stream()
+                            .map(WorkflowComment::getComment).anyMatch(c -> c.contains(marker)));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on and the sender pushes the removal of an item that deletes it
+     * on the receiver (not an archive).
+     * Expected Result: The item is destroyed exactly as without the flag, with no error.
+     */
+    @Test
+    public void TEST_FLAG_ON_DESTROY_REMOVAL_IS_UNCHANGED() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+
+            ingestWithFlag(true, item, false, false, PushPublisherConfig.Operation.UNPUBLISH);
+
+            assertFalse("The item must be gone from the receiver",
+                    APILocator.getContentletAPI().isContentlet(item.getInode()));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on and a bundle publishes one item; the receiver also holds a
+     * sibling of the same content type and an item of another content type, none of them in the
+     * bundle.
+     * Expected Result: The siblings keep their state and their workflow step.
+     */
+    @Test
+    public void TEST_FLAG_ON_ITEMS_NOT_IN_THE_BUNDLE_ARE_UNTOUCHED() throws Exception {
+        final ContentType contentType = titleContentType();
+        final ContentType otherType = titleContentType();
+        try {
+            final Contentlet pushed = persistedDraft(contentType);
+            final Contentlet sibling = persistedDraft(contentType);
+            final Contentlet other = persistedDraft(otherType);
+            final String siblingStep = stepIdOf(sibling);
+            final String otherStep = stepIdOf(other);
+
+            ingestWithFlag(true, pushed, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue(isLive(pushed));
+            assertFalse(isLive(sibling));
+            assertFalse(isLive(other));
+            assertEquals(siblingStep, stepIdOf(sibling));
+            assertEquals(otherStep, stepIdOf(other));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            ContentTypeDataGen.remove(otherType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the receiver holds a version of the item in another language,
+     * and a bundle publishes only the default-language version.
+     * Expected Result: The other-language version keeps its state and its workflow step.
+     */
+    @Test
+    public void TEST_FLAG_ON_ANOTHER_LANGUAGE_OF_THE_SAME_ITEM_IS_UNTOUCHED() throws Exception {
+        final ContentType contentType = titleContentType();
+        final Language otherLanguage = new LanguageDataGen().nextPersisted();
+        try {
+            final Contentlet pushed = persistedDraft(contentType);
+            final Contentlet checkout = APILocator.getContentletAPI().checkout(pushed.getInode(),
+                    APILocator.systemUser(), false);
+            checkout.setLanguageId(otherLanguage.getId());
+            final Contentlet translation = APILocator.getContentletAPI().checkin(checkout,
+                    APILocator.systemUser(), false);
+            final String translationStep = stepIdOf(translation);
+
+            ingestWithFlag(true, pushed, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue(isLive(pushed));
+            assertFalse("The other language must not be published", isLive(translation));
+            assertEquals(translationStep, stepIdOf(translation));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            LanguageDataGen.remove(otherLanguage);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the receiver holds an item that is not live, and the sender
+     * pushes it as not live as well.
+     * Expected Result: No default action is fired, no warning is logged, and the state and the
+     * workflow step do not change.
+     */
+    @Test
+    public void TEST_FLAG_ON_UNPUBLISH_OF_AN_ITEM_NOT_LIVE_ON_THE_RECEIVER_IS_QUIET() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String startingStep = stepIdOf(item);
+
+            final List<String> warnings = ingestCapturingWarnings(item, false, false);
+
+            assertFalse(isLive(item));
+            assertEquals("The step must not move", startingStep, stepIdOf(item));
+            assertTrue("No warning is expected. Captured: " + warnings, warnings.isEmpty());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * A content type with a title field, on the default (System) workflow scheme.
+     */
+    private static ContentType titleContentType() {
+        return new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .nextPersisted();
+    }
+
+    /**
+     * A saved, not published item: what a receiver holds before a bundle changes its state.
+     */
+    private static Contentlet persistedDraft(final ContentType contentType) {
+        return new ContentletDataGen(contentType)
+                .setProperty("title", "receiver item " + UUIDGenerator.shorty()).nextPersisted();
+    }
+
+    private static Contentlet freshOf(final Contentlet item) throws Exception {
+        return APILocator.getContentletAPI().findContentletByIdentifier(item.getIdentifier(), false,
+                item.getLanguageId(), APILocator.systemUser(), false);
+    }
+
+    private static String stepIdOf(final Contentlet item) throws Exception {
+        return APILocator.getWorkflowAPI().findStepByContentlet(freshOf(item)).getId();
+    }
+
+    private static boolean isLive(final Contentlet item) throws Exception {
+        return freshOf(item).isLive();
+    }
+
+    private static boolean isArchived(final Contentlet item) throws Exception {
+        return freshOf(item).isArchived();
+    }
+
+    private static void fire(final Contentlet item, final String workflowActionId) throws Exception {
+        APILocator.getWorkflowAPI().fireContentWorkflow(freshOf(item),
+                new ContentletDependencies.Builder().modUser(APILocator.systemUser())
+                        .workflowActionId(workflowActionId).build());
+    }
+
+    /**
+     * Ingests a bundle that carries {@code item} in the given state, with the receiver-side workflow
+     * flag set to {@code flag} for the duration of the call.
+     */
+    private static void ingestWithFlag(final boolean flag, final Contentlet item, final boolean live,
+            final boolean archived, final PushPublisherConfig.Operation operation) throws Exception {
+        final File bundleFolder = newBundleFolder();
+        final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
+        try {
+            writeStateBundle(bundleFolder, item, live, archived, operation);
+            new File(bundleFolder, "assets").mkdirs();
+            Config.setProperty(RECEIVER_WORKFLOW_FLAG, flag);
+            handlerFor(bundleFolder).handle(bundleFolder);
+        } finally {
+            Config.setProperty(RECEIVER_WORKFLOW_FLAG, previous);
+            FileUtils.deleteQuietly(bundleFolder);
+        }
+    }
+
+    /**
+     * Writes the content XML for {@code source} the way the sender does, with its version info set
+     * to the given state. The version info is a copy: the one the API returns is cached.
+     */
+    private static void writeStateBundle(final File bundleFolder, final Contentlet source,
+            final boolean live, final boolean archived, final PushPublisherConfig.Operation operation)
+            throws Exception {
+        final ContentletVersionInfo stored = APILocator.getVersionableAPI()
+                .getContentletVersionInfo(source.getIdentifier(), source.getLanguageId()).orElseThrow();
+        final ContentletVersionInfo info = new ContentletVersionInfo();
+        info.setIdentifier(stored.getIdentifier());
+        info.setLang(stored.getLang());
+        info.setVariant(stored.getVariant());
+        info.setWorkingInode(stored.getWorkingInode());
+        info.setLiveInode(live ? stored.getWorkingInode() : null);
+        info.setDeleted(archived);
+        info.setVersionTs(stored.getVersionTs());
+        final PushContentWrapper wrapper = new PushContentWrapper();
+        wrapper.setContent(source);
+        wrapper.setInfo(info);
+        wrapper.setId(APILocator.getIdentifierAPI().find(source.getIdentifier()));
+        wrapper.setTags(new ArrayList<>());
+        wrapper.setTree(new ArrayList<>());
+        wrapper.setMultiTree(new ArrayList<>());
+        wrapper.setCategories(new ArrayList<>());
+        wrapper.setContentTags(new HashMap<>());
+        wrapper.setBinariesMetadata(new HashMap<>());
+        wrapper.setOperation(operation);
+        wrapper.setLanguage(APILocator.getLanguageAPI().getLanguage(source.getLanguageId()));
+        FileUtils.writeStringToFile(new File(bundleFolder, "working/1/0-content.content.xml"),
+                XStreamHandler.newXStreamInstance().toXML(wrapper), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is not set (its default) and the sender pushes a live, then an
+     * unpublished, then an archived version of a receiver item.
+     * Expected Result: The state follows each push as it always did, and the workflow step never
+     * moves: no workflow action is fired.
+     */
+    @Test
+    public void TEST_FLAG_OFF_LEAVES_THE_WORKFLOW_STEP_UNTOUCHED() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String startingStep = stepIdOf(item);
+
+            ingestWithFlag(false, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            assertTrue("The item must be live", isLive(item));
+            assertEquals(startingStep, stepIdOf(item));
+
+            ingestWithFlag(false, freshOf(item), false, false, PushPublisherConfig.Operation.PUBLISH);
+            assertFalse("The item must no longer be live", isLive(item));
+            assertEquals(startingStep, stepIdOf(item));
+
+            ingestWithFlag(false, freshOf(item), false, true, PushPublisherConfig.Operation.PUBLISH);
+            assertTrue("The item must be archived", isArchived(item));
+            assertEquals(startingStep, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, and the content type's workflow scheme has no default
+     * action mapped to Publish.
+     * Expected Result: The item is still published directly, its step does not move, and a warning
+     * that names the item and the Publish action is logged.
+     */
+    @Test
+    public void TEST_FLAG_ON_WITHOUT_A_DEFAULT_ACTION_FALLS_BACK_WITH_A_WARNING() throws Exception {
+        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
+        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
+        final WorkflowStep live = new WorkflowStepDataGen(scheme.getId()).name("Live").order(1).nextPersisted();
+        final WorkflowAction publish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
+                .name("Publish").nextStep(live.getId())
+                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
+        new WorkflowActionClassDataGen(publish.getId()).actionClass(PublishContentActionlet.class)
+                .order(0).nextPersisted();
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            // only the scheme under test, and no system action mapped to its Publish action
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            final Contentlet item = persistedDraft(contentType);
+            final String startingStep = stepIdOf(item);
+
+            final List<String> warnings = ingestCapturingWarnings(item, true, false);
+
+            assertTrue("The item must still be published", isLive(item));
+            assertEquals("The step must not move", startingStep, stepIdOf(item));
+            assertWarned(warnings, item, "PUBLISH");
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, and the receiver item sits in a step the default Archive
+     * action is not offered from (System Workflow: New, before any workflow action has run).
+     * Expected Result: The item is still archived directly, its step does not move, and a warning
+     * that names the item and the Archive action is logged.
+     */
+    @Test
+    public void TEST_FLAG_ON_ACTION_NOT_AVAILABLE_FROM_THE_CURRENT_STEP_FALLS_BACK_WITH_A_WARNING()
+            throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String startingStep = stepIdOf(item);
+
+            final List<String> warnings = ingestCapturingWarnings(item, false, true);
+
+            assertTrue("The item must still be archived", isArchived(item));
+            assertEquals("The step must not move", startingStep, stepIdOf(item));
+            assertWarned(warnings, item, "ARCHIVE");
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Ingests a bundle with the flag on and returns the warnings {@link ContentHandler} logged.
+     */
+    private static List<String> ingestCapturingWarnings(final Contentlet item, final boolean live,
+            final boolean archived) throws Exception {
+        final org.apache.logging.log4j.core.Logger handlerLogger =
+                (org.apache.logging.log4j.core.Logger) LogManager.getLogger(ContentHandler.class);
+        final WarningCapture capture = new WarningCapture();
+        capture.start();
+        handlerLogger.addAppender(capture);
+        try {
+            ingestWithFlag(true, item, live, archived, PushPublisherConfig.Operation.PUBLISH);
+            return new ArrayList<>(capture.warnings);
+        } finally {
+            handlerLogger.removeAppender(capture);
+            capture.stop();
+        }
+    }
+
+    private static void assertWarned(final List<String> warnings, final Contentlet item,
+            final String action) {
+        assertTrue("A warning naming the content and " + action + " must be logged. Captured: " + warnings,
+                warnings.stream().anyMatch(w -> w.contains(item.getIdentifier()) && w.contains(action)));
+    }
+
+    /** Collects the formatted message of every WARN event logged to the logger it is added to. */
+    private static final class WarningCapture extends AbstractAppender {
+
+        private final List<String> warnings = new CopyOnWriteArrayList<>();
+
+        private WarningCapture() {
+            super("ContentHandlerTestWarningCapture", null, null, true, Property.EMPTY_ARRAY);
+        }
+
+        @Override
+        public void append(final LogEvent event) {
+            if (Level.WARN.equals(event.getLevel())) {
+                warnings.add(event.getMessage().getFormattedMessage());
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type's default Publish action (with a Comment
+     * actionlet) is offered only from its first step, and the same bundle is delivered twice.
+     * Expected Result: The second delivery ends with the same state and step as the first, with no
+     * error, and does not run the actionlets again (still one comment): the receiver already holds
+     * that live version, so no publish is issued and no warning is logged.
+     */
+    @Test
+    public void TEST_FLAG_ON_REDELIVERY_OF_THE_SAME_LIVE_VERSION_DOES_NOT_RUN_THE_ACTIONLETS_AGAIN()
+            throws Exception {
+        final String marker = "pushed-" + UUIDGenerator.shorty();
+        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
+        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
+        final WorkflowStep live = new WorkflowStepDataGen(scheme.getId()).name("Live").order(1).nextPersisted();
+        final WorkflowAction publish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
+                .name("Publish").nextStep(live.getId())
+                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
+        new WorkflowActionClassDataGen(publish.getId()).actionClass(PublishContentActionlet.class)
+                .order(0).nextPersisted();
+        final WorkflowActionClass comment = new WorkflowActionClassDataGen(publish.getId())
+                .actionClass(CommentOnWorkflowActionlet.class).order(1).nextPersisted();
+        final WorkflowActionClassParameter commentText = new WorkflowActionClassParameter();
+        commentText.setActionClassId(comment.getId());
+        commentText.setKey("comment");
+        commentText.setValue(marker);
+        APILocator.getWorkflowAPI().saveWorkflowActionClassParameters(List.of(commentText),
+                APILocator.systemUser());
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            assertEquals(live.getId(), stepIdOf(item));
+            assertEquals(1, commentsWith(item, marker));
+
+            final List<String> warnings = ingestCapturingWarnings(freshOf(item), true, false);
+
+            assertTrue("The item must stay live", isLive(item));
+            assertEquals("The step must not change", live.getId(), stepIdOf(item));
+            assertEquals("The actionlets must not run again", 1, commentsWith(item, marker));
+            assertTrue("Nothing is published, so nothing is warned about. Captured: " + warnings,
+                    warnings.isEmpty());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, and the same
+     * publish bundle is delivered twice.
+     * Expected Result: Whether or not the Publish action is offered again, the item ends live in the
+     * same step as after the first delivery, with no error.
+     */
+    @Test
+    public void TEST_FLAG_ON_REDELIVERY_LEAVES_THE_STATE_AND_STEP_UNCHANGED() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            final String stepAfterFirst = stepIdOf(item);
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepAfterFirst);
+
+            ingestWithFlag(true, freshOf(item), true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue("The item must stay live", isLive(item));
+            assertEquals(stepAfterFirst, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * How many workflow comments on the item contain {@code text}.
+     */
+    private static long commentsWith(final Contentlet item, final String text) throws Exception {
+        final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(freshOf(item));
+        return null == task ? 0 : APILocator.getWorkflowAPI().findWorkFlowComments(task).stream()
+                .map(WorkflowComment::getComment).filter(c -> c.contains(text)).count();
     }
 
 }
