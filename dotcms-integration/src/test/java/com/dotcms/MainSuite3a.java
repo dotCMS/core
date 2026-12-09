@@ -84,6 +84,7 @@ import org.junit.runners.Suite;
     com.dotcms.content.index.migration.drift.JournalAnnotationIntegrationTest.class,
     com.dotcms.rendering.velocity.viewtools.LegacyEsVtlCompatibilityTest.class,
     com.dotmarketing.image.filter.LegacyTruncatedImageIntegrationTest.class,
+    com.dotcms.observability.logviewer.LogCaptureIntegrationTest.class,
     com.dotcms.observability.logging.LogLevelEngineIntegrationTest.class,
     com.dotcms.rest.api.v1.system.logger.LoggerResourceIntegrationTest.class,
     com.dotcms.observability.logging.LoggingChangeFactoryIntegrationTest.class,
