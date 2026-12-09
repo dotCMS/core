@@ -81,7 +81,12 @@ public class HealthStateManagerSnapshotTest {
     public void testSnapshot_WhenCheckIsFailing_ShouldLeaveFailureWindowUnchanged() {
         healthStateManager.registerHealthCheck(new ScriptedCheck("failing", false));
         await().atMost(Duration.ofSeconds(5))
-                .until(() -> healthStateManager.getToleranceManager().getFailureWindow("failing") != null);
+                .until(() -> healthStateManager.getHealthCheckResult("failing").isPresent());
+        // A new manager is in its startup phase, where tolerance is skipped and no window exists.
+        // Record the failure as the operational phase would, so there is a window to protect.
+        healthStateManager.getToleranceManager().evaluateWithTolerance(
+                healthStateManager.getHealthCheckResult("failing").get(), false, false);
+        assertTrue(healthStateManager.getToleranceManager().getFailureWindow("failing") != null);
         final HealthCheckFailureWindow before =
                 healthStateManager.getToleranceManager().getFailureWindow("failing");
         final int windowsBefore = healthStateManager.getToleranceManager().getFailureWindowCount();

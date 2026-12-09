@@ -2,6 +2,10 @@ package com.dotcms.health.service;
 
 import com.dotcms.health.api.HealthCheck;
 import com.dotcms.health.config.HealthCheckConfig;
+import com.dotcms.health.config.HealthCheckConfig.HealthCheckMode;
+import com.dotcms.health.config.HealthCheckToleranceConfig;
+import com.dotcms.health.model.HealthCheckSettings;
+import com.dotcms.health.model.HealthSnapshot;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthResponse;
 import com.dotcms.health.model.HealthStatus;
@@ -75,6 +79,9 @@ public class HealthStateManager {
     
     // Track ongoing targeted refreshes to prevent race conditions with probe requests
     private final ConcurrentHashMap<String, CompletableFuture<Void>> ongoingRefreshes = new ConcurrentHashMap<>();
+
+    /** The re-run in flight, if any; empty when no re-run is running. */
+    private final AtomicReference<CompletableFuture<Void>> rerunInFlight = new AtomicReference<>();
     
     // Startup configuration - threshold for considering liveness stable
     private static final int STABLE_OPERATION_THRESHOLD = Config.getIntProperty("health.stable.operation.threshold", 3);
@@ -869,6 +876,99 @@ public class HealthStateManager {
         HealthCheckResult result = healthResults.get(checkName);
         return Optional.ofNullable(result);
     }
+
+    /**
+     * Returns what the node holds about its checks now: the stored result of each check that has run, the names of
+     * those that have not, and every check's settings. Taking a snapshot has no side effects: it never re-evaluates
+     * tolerance, which would move the failure window that decides when a check escalates to Down, and never starts
+     * a check, so reading it as often as a page refreshes cannot change the node's health.
+     *
+     * @return the snapshot
+     */
+    public HealthSnapshot snapshot() {
+        final HealthSnapshot.Builder snapshot = HealthSnapshot.builder().takenAt(Instant.now());
+        for (final HealthCheck check : checksInOrder()) {
+            final HealthCheckResult result = healthResults.get(check.getName());
+            if (result == null) {
+                snapshot.addNotRun(check.getName());
+            } else {
+                snapshot.putResults(check.getName(), result);
+            }
+            snapshot.putSettings(check.getName(), settingsOf(check));
+        }
+        return snapshot.build();
+    }
+
+    /**
+     * Returns the read-only settings of every registered check, in check order.
+     *
+     * @return one entry per registered check
+     */
+    public List<HealthCheckSettings> settings() {
+        return checksInOrder().stream().map(this::settingsOf).collect(Collectors.toList());
+    }
+
+    /**
+     * Returns the longest framework timeout among the registered checks, which bounds how long one run of every
+     * check can take.
+     *
+     * @return the longest timeout in milliseconds
+     */
+    public long longestCheckTimeoutMs() {
+        return checksInOrder().stream().mapToLong(this::getHealthCheckTimeoutMs).max()
+                .orElse(Config.getLongProperty("health.framework.timeout-ms", 30000));
+    }
+
+    /**
+     * Runs every registered check once, outside the schedule. While a run is in flight, every caller gets the same
+     * future, so two people asking at once cause one run. The future completes once every check's result or
+     * timeout has been recorded; checks skipped during shutdown or answered from events count as recorded at once.
+     * The blocking refresh paths are not used, because they can stall when there are more checks than threads.
+     *
+     * @return a future that completes when the run is over; it never completes exceptionally
+     */
+    public CompletableFuture<Void> rerunAll() {
+        final CompletableFuture<Void> started = new CompletableFuture<>();
+        final CompletableFuture<Void> inFlight = rerunInFlight.compareAndExchange(null, started);
+        if (inFlight != null) {
+            return inFlight;
+        }
+        CompletableFuture.allOf(checksInOrder().stream()
+                        .map(this::runSingleHealthCheckAsync)
+                        .toArray(CompletableFuture[]::new))
+                .whenComplete((ignored, throwable) -> {
+                    healthCache.invalidateAll();
+                    rerunInFlight.set(null);
+                    started.complete(null);
+                });
+        return started;
+    }
+
+    private synchronized List<HealthCheck> checksInOrder() {
+        return new ArrayList<>(allHealthChecks);
+    }
+
+    private HealthCheckSettings settingsOf(final HealthCheck check) {
+        final String name = check.getName();
+        final HealthCheckMode mode = check instanceof HealthCheckBase baseCheck
+                ? baseCheck.currentMode()
+                : HealthCheckConfig.parseMode(Config.getStringProperty("health.check." + name + ".mode",
+                        HealthCheckMode.PRODUCTION.name()));
+        final Duration tolerance = check.isLivenessCheck()
+                && HealthCheckToleranceConfig.useDifferentLivenessTolerance(name)
+                ? HealthCheckToleranceConfig.getLivenessTolerance(name)
+                : HealthCheckToleranceConfig.getReadinessTolerance(name);
+        return HealthCheckSettings.builder()
+                .name(name)
+                .switchedOff(mode == HealthCheckMode.DISABLED)
+                .liveness(check.isLivenessCheck())
+                .readiness(check.isReadinessCheck())
+                .failuresReportedAsDegraded(mode == HealthCheckMode.MONITOR_MODE)
+                .toleranceEnabled(HealthCheckToleranceConfig.isToleranceEnabled(name))
+                .toleranceSeconds((int) tolerance.toSeconds())
+                .maxConsecutiveFailures(HealthCheckToleranceConfig.getMaxConsecutiveFailures(name))
+                .build();
+    }
     
     /**
      * Shuts down the health state manager
@@ -986,7 +1086,25 @@ public class HealthStateManager {
     
 
     
+    /**
+     * Runs one health check in the background and records its result, as the scheduled checks do. The returned
+     * future is not needed here and is ignored.
+     *
+     * @param healthCheck the check to run
+     */
     private void runSingleHealthCheck(HealthCheck healthCheck) {
+        runSingleHealthCheckAsync(healthCheck);
+    }
+
+    /**
+     * Runs one health check and records its result. The returned future completes once the result, or the
+     * framework timeout result, has been recorded; it is already complete when the check is skipped during shutdown
+     * or answered from an event-driven result.
+     *
+     * @param healthCheck the check to run
+     * @return a future that completes when the check's result is recorded; it never completes exceptionally
+     */
+    private CompletableFuture<Void> runSingleHealthCheckAsync(HealthCheck healthCheck) {
         String checkName = healthCheck.getName();
         
         // Skip expensive health checks during shutdown to avoid accessing services that are shutting down
@@ -994,7 +1112,7 @@ public class HealthStateManager {
             Logger.debug(this, () -> "Skipping health check during shutdown: " + checkName);
             HealthCheckResult shutdownResult = createShutdownSkippedResult(checkName);
             updateHealthCheckResult(checkName, shutdownResult);
-            return;
+            return CompletableFuture.completedFuture(null);
         }
         
         // Try event-driven result first for faster failure detection
@@ -1010,7 +1128,7 @@ public class HealthStateManager {
                 healthResults.put(checkName, processedResult);
                 healthCache.invalidateAll();
                 checkForOperationalTransition();
-                return; // Use event-driven result, skip traditional polling
+                return CompletableFuture.completedFuture(null); // Use event-driven result, skip traditional polling
             }
         }
         
@@ -1032,7 +1150,7 @@ public class HealthStateManager {
         // Framework-level timeout configuration
         long timeoutMs = getHealthCheckTimeoutMs(healthCheck);
         
-        future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        return future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .whenComplete((result, throwable) -> {
                 if (throwable != null) {
                     // Only log timeout warning on first occurrence or state change
@@ -1077,7 +1195,8 @@ public class HealthStateManager {
                 
                 healthCache.invalidateAll();
                 checkForOperationalTransition();
-            });
+            })
+            .handle((result, throwable) -> null);
     }
     
     /**
