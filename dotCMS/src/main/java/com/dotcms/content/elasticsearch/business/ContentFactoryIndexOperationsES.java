@@ -141,7 +141,11 @@ public class ContentFactoryIndexOperationsES implements ContentFactoryIndexOpera
             APILocator.getRequestCostAPI()
                     .incrementCost(Price.ES_QUERY, ContentFactoryIndexOperationsES.class, "cachedIndexSearch",
                             new Object[]{searchRequest});
+            final long started = System.nanoTime();
             SearchResponse response = RestHighLevelClientProvider.getInstance().getClient().search(searchRequest, RequestOptions.DEFAULT);
+            Logger.debug(ContentFactoryIndexOperationsES.class, () -> String.format(
+                    "Search on index [%s] took %d ms: %s", String.join(",", searchRequest.indices()),
+                    (System.nanoTime() - started) / 1_000_000, searchRequest.source()));
             SearchHits hits  = response.getHits();
             if(shouldQueryCache()) {
                 queryCache.put(searchRequest, hits);
@@ -207,7 +211,11 @@ public class ContentFactoryIndexOperationsES implements ContentFactoryIndexOpera
                     new Object[]{countRequest});
 
 
+            final long started = System.nanoTime();
             final CountResponse response = RestHighLevelClientProvider.getInstance().getClient().count(countRequest, RequestOptions.DEFAULT);
+            Logger.debug(ContentFactoryIndexOperationsES.class, () -> String.format(
+                    "Count on index [%s] took %d ms: %s", String.join(",", countRequest.indices()),
+                    (System.nanoTime() - started) / 1_000_000, countRequest.query()));
             final long count = response.getCount();
             if(shouldQueryCache()) {
                 queryCache.put(countRequest, count);
