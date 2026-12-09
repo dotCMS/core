@@ -6,6 +6,7 @@ import com.dotcms.contenttype.model.field.FieldVariable;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
 import com.dotcms.rendering.velocity.services.VelocityType;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.ContentsWebAPI;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
@@ -190,7 +191,9 @@ public class ContentMap implements Serializable {
 
 	/**
 	 * Returns the value of the specified field on this content returned by the {@link ContentTool} ViewTool. This method
-	 * allows you to choose whether the value must have its Velocity code parsed or not.
+	 * allows you to choose whether the value must have its Velocity code parsed or not. Parsed code cannot change any
+	 * content, site, container or template object, even inside a workflow action's editing scope (see
+	 * {@link TemplateEditableObject}).
 	 *
 	 * @param fieldVariableName The Velocity Variable Name for the specified field.
 	 * @param parseVelocity     If potential Velocity code must be parsed, set this to {@code true}.
@@ -207,7 +210,7 @@ public class ContentMap implements Serializable {
 					try{
 						return new ContentMap(conAPI.findContentletByIdentifier( content.getHost() ,!EDIT_OR_PREVIEW_MODE, APILocator.getLanguageAPI().getDefaultLanguage().getId(), user, true ),user,EDIT_OR_PREVIEW_MODE,host,context);
 					} catch (final IndexOutOfBoundsException e) {
-						Logger.debug(this, String.format("Unable to get the Site object from content with ID '%s'",
+						Logger.debug(this, () -> String.format("Unable to get the Site object from content with ID '%s'",
 								this.content.getIdentifier()));
 						return null;
 					}
@@ -314,7 +317,7 @@ public class ContentMap implements Serializable {
 				if(InodeUtils.isSet(identifier.getId())){
 					return identifier.getURI();
 				}else{
-					Logger.debug(this, String.format("Value of URL field '%s' could not be retrieved from page with ID" +
+					Logger.debug(this, () -> String.format("Value of URL field '%s' could not be retrieved from page with ID" +
 															 " '%s'. It might not exist in the 'identifier' table.",
 							fieldVariableName, this.content.getIdentifier()));
 				}
@@ -345,7 +348,7 @@ public class ContentMap implements Serializable {
 					try{
 						return new ContentMap(conAPI.findContentletByIdentifier( content.getHost() ,!EDIT_OR_PREVIEW_MODE, APILocator.getLanguageAPI().getDefaultLanguage().getId(), user, true ),user,EDIT_OR_PREVIEW_MODE,host,context);
 					} catch (final IndexOutOfBoundsException e) {
-						Logger.debug(this, String.format("Unable to get the Site object from content with ID '%s'",
+						Logger.debug(this, () -> String.format("Unable to get the Site object from content with ID '%s'",
 								this.content.getIdentifier()));
 						return null;
 					}
@@ -417,7 +420,11 @@ public class ContentMap implements Serializable {
 				StringWriter sw = new StringWriter();
 
 				template = ve.getTemplate((EDIT_OR_PREVIEW_MODE ? PageMode.PREVIEW_MODE.name():PageMode.LIVE.name()) + File.separator + content.getInode() + File.separator + f.getInode() + "." + VelocityType.FIELD.fileExtension);
-				template.merge(context, sw);
+				// The field's code was written by whoever edited this content, not by the workflow action that may be
+				// reading it, so it may not change the content that action is processing
+				try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+					template.merge(context, sw);
+				}
 				ret = sw.toString();
 			}
 			return ret;
@@ -585,9 +592,16 @@ public class ContentMap implements Serializable {
 		return result;
 	}
 
-	private Field retriveField(String fieldVariableName) throws Exception{
-		if(fieldMap == null){
-			fieldMap = UtilMethods.convertListToHashMap(fields, "getVelocityVarName", String.class);
+	/**
+	 * Looks up a field by its Velocity name, indexing fields on first use.
+	 */
+	private Field retriveField(String fieldVariableName) {
+		if (fieldMap == null) {
+			final Map<String, Field> index = new HashMap<>();
+			for (final Field field : fields) {
+				index.put(field.getVelocityVarName(), field);
+			}
+			fieldMap = index;
 		}
 		return fieldMap.get(fieldVariableName);
 	}

@@ -1,3 +1,5 @@
+import { FormGroup } from '@angular/forms';
+
 import {
     DotCMSContentlet,
     DotCMSContentType,
@@ -20,7 +22,7 @@ import {
 } from '../models/dot-edit-content-field.constant';
 import { NON_FORM_CONTROL_FIELD_TYPES } from '../models/dot-edit-content-form.enum';
 import { Tab } from '../models/dot-edit-content-form.interface';
-import { UIState } from '../models/dot-edit-content.model';
+import { RememberedTab, UIState } from '../models/dot-edit-content.model';
 
 // Moved to `@dotcms/ui` so the shared field-filter chip can parse a Select/Radio/Checkbox field's
 // options without importing this library — that dependency runs the other way, in ~98 files, and
@@ -213,12 +215,47 @@ export const isSingleColumnLayout = (layout: Tab['layout']): boolean =>
     layout.length > 0 && layout.every((row) => row.columns.length === 1);
 
 /**
+ * Counts the errors the author can see on each tab.
+ *
+ * Every validation rule a field breaks counts once, so a field that is both too short and not a
+ * number adds 2. A control that is invalid without errors of its own (a group whose children
+ * fail) adds 1. Fields hidden by a custom field script (`hiddenFields`) and fields without a
+ * control (filtered types) are skipped, and a disabled control is never invalid. Used after a
+ * failed save to put a count badge on the tabs and to pick the one to open.
+ *
+ * @param tabs The form tabs, in display order.
+ * @param form The edit content form.
+ * @param hiddenFields Field variables hidden by a custom field script.
+ * @returns The error count of every tab that has errors, keyed by tab index in ascending order.
+ */
+export const getTabErrorCounts = (
+    tabs: Tab[],
+    form: FormGroup,
+    hiddenFields: Record<string, boolean>
+): Map<number, number> =>
+    tabs.reduce((counts, tab, index) => {
+        const count = tab.layout
+            .flatMap((row) => row.columns)
+            .flatMap((column) => column.fields)
+            .reduce((sum, { variable }) => {
+                const control = form.get(variable);
+                if (hiddenFields[variable] || !control?.invalid) {
+                    return sum;
+                }
+
+                return sum + Math.max(Object.keys(control.errors ?? {}).length, 1);
+            }, 0);
+
+        return count ? counts.set(index, count) : counts;
+    }, new Map<number, number>());
+
+/**
  * Transforms the form data by filtering out specific field types and organizing the content into tabs.
  *
- * @param formData - The original form data to be transformed.
+ * @param contentType - The content type whose layout is turned into tabs; `null` (not loaded yet) gives no tabs.
  * @returns The transformed form data with filtered fields and organized tabs.
  */
-export const transformFormDataFn = (contentType: DotCMSContentType): Tab[] => {
+export const transformFormDataFn = (contentType: DotCMSContentType | null): Tab[] => {
     if (!contentType) {
         return [];
     }
@@ -321,12 +358,39 @@ export const generatePageEditUrl = (contentlet: DotCMSContentlet): string => {
 };
 
 /**
- * Gets the UI state from sessionStorage or returns the initial state if not found
+ * Whether a value read from sessionStorage is a well-formed {@link RememberedTab}.
+ *
+ * @param value The stored `lastTab`, whatever it holds.
+ * @returns True when it has an identifier, a title and a non-negative whole index.
+ */
+const isRememberedTab = (value: unknown): value is RememberedTab => {
+    if (!value || typeof value !== 'object') {
+        return false;
+    }
+
+    const { identifier, title, index } = value as Partial<Record<keyof RememberedTab, unknown>>;
+
+    return (
+        typeof identifier === 'string' &&
+        identifier.length > 0 &&
+        typeof title === 'string' &&
+        Number.isInteger(index) &&
+        (index as number) >= 0
+    );
+};
+
+/**
+ * Gets the UI state from sessionStorage, or the initial state when nothing usable is stored.
+ *
+ * Data saved before #38858 still carries one `activeTab` shared by every contentlet: it is
+ * dropped, so no contentlet reopens on another one's tab. A malformed `lastTab` is forgotten.
+ *
+ * @returns The stored UI state merged over the defaults.
  */
 export const getStoredUIState = (): UIState => {
     const defaults: UIState = {
         view: 'form',
-        activeTab: 0,
+        lastTab: null,
         isSidebarOpen: true,
         activeSidebarTab: 0,
         isBetaMessageVisible: true,
@@ -336,7 +400,15 @@ export const getStoredUIState = (): UIState => {
     try {
         const storedState = sessionStorage.getItem(UI_STORAGE_KEY);
         if (storedState) {
-            return { ...defaults, ...JSON.parse(storedState) };
+            const stored: Partial<UIState> & { activeTab?: unknown } = JSON.parse(storedState);
+            // Saved before #38858: one tab for every contentlet. Never reopen on it.
+            delete stored.activeTab;
+
+            return {
+                ...defaults,
+                ...stored,
+                lastTab: isRememberedTab(stored.lastTab) ? stored.lastTab : null
+            };
         }
     } catch (e) {
         console.warn('Error reading UI state from sessionStorage:', e);
@@ -597,3 +669,15 @@ export const processFieldValue = (
     // For all other fields, return as-is
     return fieldValue as string | number | null | undefined;
 };
+
+/**
+ * Whether the sidebar is open for the current item: the override set for that item when there is
+ * one, otherwise the user's saved preference (#38655).
+ *
+ * @param override The per-item override, or `null` when there is none.
+ * @param saved The saved preference (`uiState.isSidebarOpen`).
+ * @returns True when the sidebar is open.
+ */
+export function resolveSidebarOpen(override: boolean | null, saved: boolean): boolean {
+    return override ?? saved;
+}

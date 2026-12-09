@@ -77,8 +77,6 @@ public interface FeatureFlagName {
     // others
     String FULLSCREEN_FIELD_FEATURE_FLAG = "content.edit.ui.fullscreen";
 
-    String FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET = "FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET";
-
     String DOTFAVORITEPAGE_FEATURE_ENABLE = "DOTFAVORITEPAGE_FEATURE_ENABLE";
 
     String FEATURE_FLAG_TEMPLATE_BUILDER_2 = "FEATURE_FLAG_TEMPLATE_BUILDER_2";
@@ -239,4 +237,34 @@ public interface FeatureFlagName {
      */
     String FEATURE_FLAG_PUBLISH_JOB_QUEUE_PROTECT_UNPUBLISHED_CONTENT =
             "FEATURE_FLAG_PUBLISH_JOB_QUEUE_PROTECT_UNPUBLISHED_CONTENT";
+
+    /**
+     * Lets the Custom Field preview in the Content Editor render the output of the Velocity
+     * view tools reserved for the Scripting Developer role ({@code $xslttool}, {@code $sql},
+     * {@code $macro}). On by default: the preview names the user it is being rendered for when
+     * that user both holds the role and is allowed to change the Content Type the field belongs
+     * to, so what runs is code that user could have written themselves. Turn it off to keep
+     * those tools from rendering anything in the preview at all; the rest of the field renders
+     * either way.
+     *
+     * <p>A field rendered on a page is unaffected: there it is judged by the author of the
+     * container or template it is embedded in.
+     *
+     * @see com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess
+     */
+    String FEATURE_FLAG_CUSTOM_FIELD_VIEW_TOOL_PREVIEW_ENABLED =
+            "FEATURE_FLAG_CUSTOM_FIELD_VIEW_TOOL_PREVIEW_ENABLED";
+
+    /**
+     * Lets template code change content, site, container, template, folder and identifier objects:
+     * call their setters and other changing methods, assign their properties with {@code #set}, and
+     * write into a content object's field map. Off by default: these objects are read-only in
+     * templates, the changing call is ignored and logged once, and a date, map, list or array a
+     * template reads from one of them (a content object's field map, for instance) is its own
+     * copy. The content a workflow action is processing stays editable from the action's Velocity
+     * either way. Read on each call, so a change made at runtime applies without a restart.
+     *
+     * @see org.apache.velocity.util.introspection.SecureUberspector
+     */
+    String FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS = "FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS";
 }

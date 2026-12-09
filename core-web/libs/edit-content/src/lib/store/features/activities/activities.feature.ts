@@ -15,6 +15,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { ContentletIdentifier } from '../../../models/dot-edit-content-field.type';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
+import { resolveSidebarOpen } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
 
 /**
@@ -31,16 +32,6 @@ export function withActivities() {
                 messageService = inject(MessageService),
                 dotMessageService = inject(DotMessageService)
             ) => ({
-                /**
-                 * Sets the activity view state for the Activity Sidebar Component
-                 * @param state The new state to set
-                 */
-                setActivityViewState: (state: 'idle' | 'create') => {
-                    patchState(store, {
-                        activityViewState: state
-                    });
-                },
-
                 /**
                  * Loads activities for a given content identifier
                  * @param identifier Content identifier
@@ -151,12 +142,16 @@ export function withActivities() {
                  * Reads the `isSidebarOpen` leaf rather than `uiState()`: every writer
                  * replaces that slice wholesale, so depending on the object would refetch
                  * on unrelated UI changes — including the `view` flip that `loadVersions`
-                 * itself performs.
+                 * itself performs. A sidebar opened only for this item (content locked by
+                 * someone else, `sidebarOpenOverride`) counts as open (#38655).
                  */
                 effect(() => {
                     const contentlet = store.contentlet();
                     const identifier = contentlet?.identifier;
-                    const isSidebarOpen = store.uiState.isSidebarOpen();
+                    const isSidebarOpen = resolveSidebarOpen(
+                        store.sidebarOpenOverride(),
+                        store.uiState.isSidebarOpen()
+                    );
 
                     untracked(() => {
                         if (identifier && isSidebarOpen) {

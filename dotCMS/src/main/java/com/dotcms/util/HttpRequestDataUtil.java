@@ -131,7 +131,7 @@ public class HttpRequestDataUtil {
 		else {
 			isMatching = netmask.equals(ipAddress); // to handle direct IPv6 IP matches even though IPv6 CIDRs not yet supported
 		}
-		Logger.debug(HttpRequestDataUtil.class, "ipAddress=" + ipAddress + "; netmask=" + netmask + "; isMatching=" + isMatching);
+		Logger.debug(HttpRequestDataUtil.class, () -> "ipAddress=" + ipAddress + "; netmask=" + netmask + "; isMatching=" + isMatching);
 		return isMatching;
 	}
 

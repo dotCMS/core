@@ -1069,7 +1069,7 @@ public class FolderFactoryImpl extends FolderFactory {
     }
 
     Logger.debug(FolderFactoryImpl.class,
-        "Evicted " + rows.size() + " contentlet cache entries under path '" + rootPath + "'");
+        () -> "Evicted " + rows.size() + " contentlet cache entries under path '" + rootPath + "'");
   }
 
   /**
@@ -1435,7 +1435,7 @@ public class FolderFactoryImpl extends FolderFactory {
 
     parameters.add(folder.getDefaultBaseType());
 
-    Logger.info(this, "Upserting Folder: " + folder.getPath());
+    Logger.debug(this, () -> "Upserting Folder: " + folder.getPath());
 
     upsertContentletCommand.execute(new DotConnect(), replacements, parameters.toArray());
 

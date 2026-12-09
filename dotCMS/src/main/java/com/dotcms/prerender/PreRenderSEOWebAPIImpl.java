@@ -460,7 +460,7 @@ public class PreRenderSEOWebAPIImpl implements PreRenderSEOWebAPI {
         final String referer = request.getHeader("Referer");
 
         Logger.debug(this.getClass().getName(),
-                String.format("checking request for %s from User-Agent %s and referer %s", url, userAgent, referer));
+                () -> String.format("checking request for %s from User-Agent %s and referer %s", url, userAgent, referer));
 
         if (!HttpGet.METHOD_NAME.equals(request.getMethod())) {
 
@@ -512,7 +512,7 @@ public class PreRenderSEOWebAPIImpl implements PreRenderSEOWebAPI {
             return false;
         }
 
-        Logger.debug(this.getClass().getName(), String.format("Defaulting to request intercept(user-agent=%s): yes", userAgent));
+        Logger.debug(this.getClass().getName(), () -> String.format("Defaulting to request intercept(user-agent=%s): yes", userAgent));
         return true;
     }
 

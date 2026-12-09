@@ -287,7 +287,7 @@ public class ESContentFactoryImpl implements ContentletFactory {
     private static final Set<String> REMOVABLE_KEY_SET = CollectionsUtils.set(WORKFLOW_ACTION_KEY,
             WORKFLOW_ASSIGN_KEY, WORKFLOW_COMMENTS_KEY, WORKFLOW_BULK_KEY,
             WORKFLOW_IN_PROGRESS, AUTO_ASSIGN_WORKFLOW, TITLE_IMAGE_KEY, "_use_mod_date",
-            Contentlet.STORY_BLOCK_CONVERSION_WARNINGS_KEY);
+            Contentlet.SAVE_WARNINGS_KEY);
 
     /**
 	 * Default factory constructor that initializes the connection with the
@@ -426,19 +426,28 @@ public class ESContentFactoryImpl implements ContentletFactory {
         return count;
 	}
 
+	/**
+	 * Searches the content database using the supplied structure's field definitions.
+	 */
 	@Override
 	public List<Map<String, Serializable>> DBSearch(Query query, List<Field> fields, String structureInode) throws ValidationException,
 			DotDataException {
 	    Map<String, Field> velVarfieldsMap = null;
         Map<String, Field> fieldsMap = null;
         try {
-            fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+            fieldsMap = new HashMap<>();
+            for (final Field field : fields) {
+                fieldsMap.put(field.getFieldContentlet(), field);
+            }
         } catch (Exception e) {
             Logger.error(ESContentFactoryImpl.class,e.getMessage(),e);
             throw new DotDataException(e.getMessage(), e);
         }
         try {
-            velVarfieldsMap = UtilMethods.convertListToHashMap(fields, "getVelocityVarName", String.class);
+            velVarfieldsMap = new HashMap<>();
+            for (final Field field : fields) {
+                velVarfieldsMap.put(field.getVelocityVarName(), field);
+            }
         } catch (Exception e) {
             Logger.error(ESContentFactoryImpl.class,e.getMessage(),e);
             throw new DotDataException(e.getMessage(), e);
@@ -2326,7 +2335,7 @@ public class ESContentFactoryImpl implements ContentletFactory {
         try{
             folderId = APILocator.getIdentifierAPI().find(folder.getIdentifier());
         }catch(Exception e){
-            Logger.debug(this, "Unable to get parent folder for folder = " + folder.getInode(), e);
+            Logger.debug(this, e, () -> "Unable to get parent folder for folder = " + folder.getInode());
         }
         final DotConnect dc = new DotConnect();
         dc.setSQL("select identifier,inode from identifier,contentlet where identifier.id = contentlet.identifier and parent_path = ? and host_inode=?");
@@ -2439,7 +2448,10 @@ public class ESContentFactoryImpl implements ContentletFactory {
 	            List<Field> fields = FieldsCache.getFieldsByStructureVariableName(st.getVelocityVarName());
 	            Map<String, Field> fieldsMap;
 	            try {
-	                fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+	                fieldsMap = new HashMap<>();
+	                for (final Field field : fields) {
+	                    fieldsMap.put(field.getFieldContentlet(), field);
+	                }
 	            } catch (Exception e) {
 	                Logger.error(ESContentFactoryImpl.class, e.getMessage(), e);
 	                result.setQuery(query);
@@ -2578,7 +2590,10 @@ public class ESContentFactoryImpl implements ContentletFactory {
 
 	        Map<String, Field> fieldsMap;
 	        try {
-	            fieldsMap = UtilMethods.convertListToHashMap(fields, "getFieldContentlet", String.class);
+	            fieldsMap = new HashMap<>();
+	            for (final Field field : fields) {
+	                fieldsMap.put(field.getFieldContentlet(), field);
+	            }
 	        } catch (Exception e) {
 	            Logger.error(ESContentFactoryImpl.class, e.getMessage(), e);
 	            return sortBy;
@@ -2764,7 +2779,7 @@ public class ESContentFactoryImpl implements ContentletFactory {
     public Queries getQueries(final Field field, final Date maxDate) {
 
         if(! Try.of(()->new DotDatabaseMetaData().hasColumn("contentlet",field.getFieldContentlet())).getOrElseThrow(DotRuntimeException::new)) {
-            Logger.info(ESContentletAPIImpl.class, ()-> String.format("Column named `%s` does not exist no need to perform clean up. ",field.getFieldContentlet()));
+            Logger.debug(ESContentletAPIImpl.class, ()-> String.format("Column named `%s` does not exist no need to perform clean up. ",field.getFieldContentlet()));
             return new NullQueries();
         }
 

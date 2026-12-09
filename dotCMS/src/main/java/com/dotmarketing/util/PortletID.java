@@ -19,7 +19,6 @@ public enum PortletID {
     DIRECTOR,
     DYNAMIC_PLUGINS,
     PLUGINS,
-    PLUGINS_LEGACY("plugins-legacy"),
     ES_SEARCH,
     EVENTS,
     EVENTS_APPROVAL,
@@ -27,9 +26,7 @@ public enum PortletID {
     EXPERIMENTS,
     FOLDERS,
     FORMS, 
-    HTML_PAGES,
     JOBS,
-    LANGUAGES, 
     LEGACY_PAGE_VIEWS,
     LINKS,
     LINK_CHECKER,
@@ -37,34 +34,25 @@ public enum PortletID {
     MY_ACCOUNT,
     PERSONAS,
     PUBLISHING_QUEUE,
+    /**
+     * The Angular Publishing Queue portlet while it ships as a beta. When it is promoted, update the
+     * portlets accepted by {@code PublishingResource}.
+     */
+    PUBLISHING_QUEUE_BETA("publishing-queue-beta"),
     PUBLISHING_QUEUE_LEGACY("publishing-queue-legacy"),
     QUERY_TOOL,
     TAGS,
-    TAGS_LEGACY("tags-legacy"),
     TEMPLATES,
     TIME_MACHINE,
     REPORTS,
     RULES,
-    /** The Angular Roles portlet, which took over this id from the old screen (now {@link #ROLES_LEGACY}). */
+    /** The Angular Roles portlet. */
     ROLES,
     SITES,
     SITE_BROWSER,
     SITE_SEARCH,
-    /** The Angular Users portlet, which took over this id from the old screen (now {@link #USERS_LEGACY}). */
+    /** The Angular Users portlet. */
     USERS,
-    /**
-     * The old JSP/Dojo Users screen, kept as an opt-in portlet after the Angular Users portlet
-     * took over the {@link #USERS} id. It ships in no menu layout; an administrator adds it to a
-     * section from the Tools portlet. Gates that mean "can administer users" accept it alongside
-     * {@link #USERS}, so a role holding only this portlet can still use the screen.
-     */
-    USERS_LEGACY("users-legacy"),
-    /**
-     * The old JSP/Dojo Roles &amp; Tools screen, kept as an opt-in portlet after the Angular Roles
-     * portlet took over the {@link #ROLES} id. It ships in no menu layout. The gates its Roles
-     * and Tools tabs call accept it alongside {@link #ROLES}.
-     */
-    ROLES_LEGACY("roles-legacy"),
     VANITY_URLS,
     WEB_EVENT_REGISTRATIONS,
     WEB_FORMS,
@@ -74,7 +62,6 @@ public enum PortletID {
     ANALYTICS_DASHBOARD,
     USAGE,
     VELOCITY_PLAYGROUND("velocity_playground"),
-    VELOCITY_PLAYGROUND_LEGACY("velocity_playground-legacy"),
     DOT_AUTH("dotAuth"),
     /** The Tools portlet, which owns the navigation sections and the tools inside them. */
     TOOLS,

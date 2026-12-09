@@ -44,7 +44,12 @@
 }
 
 .dot-file-field__container--disabled {
-    opacity: 0.5;
+    opacity: var(--p-disabled-opacity);
+    pointer-events: none;
+}
+
+.dot-file-field__container--loading {
+    // Nothing is usable until the stored asset arrives, so no hover border either.
     pointer-events: none;
 }
 
@@ -106,7 +111,7 @@
 
     &:disabled {
         cursor: not-allowed;
-        color: var(--p-surface-400, #9ca3af);
+        color: var(--p-inputtext-disabled-color);
     }
 }
 

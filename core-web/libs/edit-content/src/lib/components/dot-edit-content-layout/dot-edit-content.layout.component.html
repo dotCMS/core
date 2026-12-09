@@ -1,24 +1,37 @@
-@if ($store.isLoaded() || $store.isSaving() || $store.isReloading()) {
+@let permissionsSettled = $store.isPermissionsSettled();
+@let editorShown = $editorShown();
+
+<!-- An existing content renders only once its edit permission is known (`permissionsSettled`),
+     so the form never shows enabled and then flips to read-only when `_canlock` answers. That
+     hold is for the FIRST load only (`editorShown`): once the editor is on screen it stays
+     mounted while the permission is re-checked — after the first save in the dialog, or under
+     the overlay of an in-place reload — unmounting it would flash the spinner and reset the
+     sidebar tab. -->
+@if (
+    ($store.isLoaded() && (permissionsSettled || editorShown)) ||
+    $store.isSaving() ||
+    $store.isReloading()
+) {
     @let showSidebar = $store.isSidebarOpen();
-    @let showSelectWorkflowWarning = $store.showSelectWorkflowWarning();
-    @let lockWarningMessage = $store.lockWarningMessage();
+    @let lockedByOther = $store.isLockedByAnotherUser();
+    @let isReadOnly = $store.isReadOnly();
     @let showBetaMessage = $store.isBetaMessageVisible();
     @let view = $store.uiState().view;
-    @let showInvalidMessage = $store.formStatus() === 'invalid';
     @let isEnabledNewContentEditor = $store.isEnabledNewContentEditor();
 
     @let relatingTrail = $relatedNavItems();
     @let topBarHasMessages =
         (isEnabledNewContentEditor && showBetaMessage) ||
-        lockWarningMessage ||
-        showSelectWorkflowWarning;
+        (isReadOnly && !lockedByOther) ||
+        relatingTrail.length >= 2;
     <div
-        class="edit-content-layout__topBar flex flex-col [grid-area:topBar]"
+        class="edit-content-layout__topBar flex flex-col divide-y! divide-surface-200! [grid-area:topBar]"
         [class.border-b]="topBarHasMessages"
-        [class.border-gray-300]="topBarHasMessages"
+        [class.border-surface-200]="topBarHasMessages"
         data-testId="edit-content-layout__topBar">
         @if (isEnabledNewContentEditor && showBetaMessage) {
             <p-message
+                [dt]="bannerTokens"
                 [style.animation]="'slideIn 0.15s ease-out'"
                 severity="info"
                 data-testId="edit-content-layout__beta-message">
@@ -63,12 +76,10 @@
              (severity="info") like the sibling banners so it stays theme-aware and
              inherits the top bar's shared banner sizing. -->
         @if (relatingTrail.length >= 2) {
-            @let betaMessageVisible = isEnabledNewContentEditor && showBetaMessage;
             <p-message
+                [dt]="bannerTokens"
                 severity="secondary"
                 class="edit-content-layout__relating-content"
-                [class.border-t]="betaMessageVisible"
-                [class.border-gray-300]="betaMessageVisible"
                 data-testId="edit-content-layout__relating-content">
                 <ng-template #container>
                     <div class="flex w-full items-center gap-3 text-gray-700">
@@ -81,67 +92,20 @@
             </p-message>
         }
 
-        @if (lockWarningMessage) {
-            <!-- Lock banner styled per the design: amber top/bottom rules (the warn border is
-                 transparent by default), square corners, compact 13.5px text and a bold amber
-                 name. Orange tokens from the design map to the warn palette's yellow primitives
-                 (orange is not in the preset). -->
+        <!-- Read-only banner: the backend denied the lock and offered no workflow action
+             (READ without EDIT), so the form below is disabled. When someone else holds the
+             lock, the sidebar's lock notice says why the form is disabled, so this banner is
+             not shown (#38655). -->
+        @if (isReadOnly && !lockedByOther) {
             <p-message
+                [dt]="bannerTokens"
                 severity="warn"
-                styleClass="rounded-none! border-x-0! border-y-(--p-yellow-200)!"
-                data-testId="edit-content-layout__lock-warning">
+                data-testId="edit-content-layout__read-only-message">
                 <ng-template #container>
-                    <div
-                        class="flex w-full items-center gap-3 text-(--p-yellow-800) [&_b]:font-semibold [&_b]:text-(--p-yellow-900)">
-                        <i class="pi pi-lock shrink-0 text-[18px] text-(--p-yellow-700)"></i>
-                        <div
-                            class="mr-auto"
-                            data-testId="edit-content-layout__lock-warning-content"
-                            [innerHTML]="lockWarningMessage"></div>
-                    </div>
-                </ng-template>
-            </p-message>
-        }
-
-        @if (showSelectWorkflowWarning) {
-            <p-message
-                [style.animation]="'slideIn 0.15s ease-out'"
-                severity="warn"
-                data-testId="edit-content-layout__select-workflow-warning">
-                <ng-template #container>
-                    <div class="flex w-full items-center gap-3">
-                        <i class="pi pi-info-circle size-4 shrink-0"></i>
-                        <div class="mr-auto flex items-center gap-1">
-                            <span
-                                [innerHTML]="
-                                    ('edit.content.layout.select.workflow.warning' | dm) + ' '
-                                "></span>
-                            <a
-                                href="#"
-                                data-testId="select-workflow-link"
-                                (click)="$event.preventDefault(); selectWorkflow()">
-                                {{ 'edit.content.layout.select.workflow.warning.switch' | dm }}
-                            </a>
-                            <span
-                                [innerHTML]="
-                                    ('edit.content.layout.select.workflow.warning.subtitle' | dm) +
-                                    ' '
-                                "></span>
-                        </div>
-                    </div>
-                </ng-template>
-            </p-message>
-        }
-
-        @if (showInvalidMessage) {
-            <p-message severity="error" data-testId="edit-content-layout__lock-warning">
-                <ng-template #container>
-                    <div class="flex w-full items-center gap-3">
-                        <i class="pi pi-times-circle size-4 shrink-0"></i>
-                        <div
-                            class="mr-auto flex items-center gap-1"
-                            data-testId="edit-content-layout__lock-warning-content">
-                            {{ 'edit.content.layout.invalid.message' | dm }}
+                    <div class="flex w-full items-center gap-3 text-(--p-yellow-800)">
+                        <i class="pi pi-eye shrink-0 text-[18px] text-(--p-yellow-700)"></i>
+                        <div class="mr-auto" data-testId="edit-content-layout__read-only-content">
+                            {{ 'edit.content.no.edit.permission' | dm }}
                         </div>
                     </div>
                 </ng-template>
@@ -152,7 +116,6 @@
     @if (view === 'form') {
         <dot-edit-content-form
             data-testId="edit-content-layout__body"
-            (changeValue)="onFormChange($event)"
             class="edit-content-layout__body min-w-0 overflow-x-hidden [grid-area:body]" />
     } @else if (view === 'compare') {
         <dot-edit-content-compare
@@ -174,18 +137,19 @@
     }
 
     <dot-edit-content-sidebar
-        [(showDialog)]="$showDialog"
         [attr.inert]="!showSidebar ? '' : null"
         [attr.aria-hidden]="!showSidebar"
         (workflowActionFired)="onWorkflowActionFired($event)"
         data-testId="edit-content-layout__sidebar"
         class="edit-content-layout__sidebar min-w-0 overflow-x-hidden [grid-area:sidebar]" />
-} @else if ($store.isLoading()) {
-    <!-- The first load, before there is any content to show: the same spinner as a reload. -->
+} @else if ($store.isLoading() || !permissionsSettled) {
+    <!-- The first load, before there is any content to show. The same spinner, in the same
+         place, as the side-panel drawer shows while this component's chunk loads, so opening
+         the panel reads as one continuous loading rather than two. -->
     <div
         class="edit-content-layout__loading flex items-center justify-center"
         data-testId="edit-content-layout__loading">
-        <i class="pi pi-spin pi-spinner text-4xl text-gray-500"></i>
+        <p-progressSpinner styleClass="h-8! w-8!" strokeWidth="4" [ariaLabel]="'Loading' | dm" />
     </div>
 }
 

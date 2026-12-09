@@ -1,13 +1,22 @@
 import { byTestId, createHostFactory, SpectatorHost } from '@openng/spectator/vitest';
-import { vi } from 'vitest';
+import { Mock, vi } from 'vitest';
 
+import { Provider } from '@angular/core';
 import { DeferBlockState } from '@angular/core/testing';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
+import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { WINDOW } from '@dotcms/utils';
 import { createFakeContentlet, createFakeCustomField } from '@dotcms/utils-testing';
 
 import { IframeFieldComponent } from './iframe-field.component';
+
+import {
+    FIELD_INTERACTION_EVENT,
+    FieldInteractionDetail
+} from '../../../../models/dot-edit-content-form.interface';
+import { FIELD_AUTHOR_EVENT_FILTER } from '../../../../utils/field-interaction.util';
+import { CUSTOM_FIELD_LOAD_ERROR, FIELD_LOAD_TIMEOUT_MS } from '../../../shared/field-loading.util';
 
 const MOCK_CONTENT_TYPE_NAME = 'test';
 const MOCK_INODE = 'test-inode';
@@ -146,6 +155,111 @@ describe('IframeFieldComponent', () => {
             expect(spectator.component.$src()).not.toBe('');
             const iframe = spectator.query(byTestId('custom-field-iframe'));
             expect(iframe).toBeTruthy();
+        });
+    });
+
+    describe('Loading state (#38884)', () => {
+        const mountIframe = (field: DotCMSContentTypeField | null) => {
+            const variable = (field ?? CUSTOM_FIELD_WITHOUT_MODAL).variable;
+
+            return createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-iframe-field
+                        [field]="field"
+                        [contentlet]="contentlet"
+                        [contentType]="contentTypeVariable" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            [variable]: new FormControl('')
+                        }),
+                        field,
+                        contentlet: createFakeContentlet({
+                            inode: MOCK_INODE,
+                            [variable]: ''
+                        }),
+                        contentTypeVariable: MOCK_CONTENT_TYPE_NAME
+                    }
+                }
+            );
+        };
+
+        it('should be loading until the inline iframe fires load', () => {
+            spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+            spectator.detectChanges();
+
+            expect(spectator.component.$isLoading()).toBe(true);
+
+            spectator.dispatchFakeEvent(byTestId('custom-field-iframe'), 'load');
+
+            expect(spectator.component.$isLoading()).toBe(false);
+        });
+
+        // #38884 AC7: a page that never fires `load` (hung or blocked) must not keep the field
+        // disabled.
+        describe('when the page never loads', () => {
+            beforeEach(() => vi.useFakeTimers());
+            afterEach(() => vi.useRealTimers());
+
+            it('should stop loading and report the error once the load timeout passes', () => {
+                spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+                spectator.detectChanges();
+
+                vi.advanceTimersByTime(FIELD_LOAD_TIMEOUT_MS - 1);
+                expect(spectator.component.$isLoading()).toBe(true);
+                expect(spectator.component.$loadError()).toBeNull();
+
+                vi.advanceTimersByTime(1);
+
+                expect(spectator.component.$isLoading()).toBe(false);
+                expect(spectator.component.$loadError()).toBe(CUSTOM_FIELD_LOAD_ERROR);
+            });
+
+            it('should clear the error when the page loads late', () => {
+                spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+                spectator.detectChanges();
+                vi.advanceTimersByTime(FIELD_LOAD_TIMEOUT_MS);
+
+                spectator.dispatchFakeEvent(byTestId('custom-field-iframe'), 'load');
+
+                expect(spectator.component.$loadError()).toBeNull();
+            });
+
+            it('should not time out once the page has loaded', () => {
+                spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+                spectator.detectChanges();
+
+                spectator.dispatchFakeEvent(byTestId('custom-field-iframe'), 'load');
+                expect(vi.getTimerCount()).toBe(0);
+                vi.advanceTimersByTime(FIELD_LOAD_TIMEOUT_MS);
+
+                expect(spectator.component.$loadError()).toBeNull();
+            });
+
+            it('should cancel the timeout when the field is destroyed', () => {
+                spectator = mountIframe(CUSTOM_FIELD_WITHOUT_MODAL);
+                spectator.detectChanges();
+                expect(vi.getTimerCount()).toBe(1);
+
+                spectator.fixture.destroy();
+
+                expect(vi.getTimerCount()).toBe(0);
+            });
+        });
+
+        it('should not be loading when the field opens in a modal', () => {
+            spectator = mountIframe(CUSTOM_FIELD_WITH_VARIABLES);
+            spectator.detectChanges();
+
+            expect(spectator.component.$isLoading()).toBe(false);
+        });
+
+        it('should not be loading when there is no iframe to load', () => {
+            spectator = mountIframe(null);
+            spectator.detectChanges();
+
+            expect(spectator.component.$isLoading()).toBe(false);
         });
     });
 
@@ -541,6 +655,122 @@ describe('IframeFieldComponent', () => {
 
             expect(spectator.component.$variables()).toEqual({
                 customFieldOptions: '{"showAsModal": true,"width": "398px", "height": "650px"}'
+            });
+        });
+    });
+
+    // #38858 T-D1b: events inside the iframe never reach the edit-content form, so the field
+    // forwards them on its own element, where the form's per-field latch sees them.
+    describe('Interactions inside the iframe (#38858)', () => {
+        let received: Mock<(detail: FieldInteractionDetail) => void>;
+
+        /**
+         * jsdom can't make a trusted event, and the field forwards only those by default. The
+         * tests of the author's events stand in a filter that accepts the event, as a real one by
+         * the author would be.
+         */
+        const ACCEPT_EVERY_EVENT: Provider = {
+            provide: FIELD_AUTHOR_EVENT_FILTER,
+            useValue: () => true
+        };
+
+        const iframeDocument = () =>
+            (spectator.query(byTestId('custom-field-iframe')) as HTMLIFrameElement)
+                .contentDocument as Document;
+
+        /** An input inside the custom field's own document, as its VTL renders one. */
+        const inputInIframe = (doc: Document = iframeDocument()) => {
+            // jsdom never loads the iframe's `src`, so its document is still empty.
+            const root = doc.documentElement ?? doc.appendChild(doc.createElement('html'));
+            const input = doc.createElement('input');
+            root.appendChild(input);
+
+            return input;
+        };
+
+        /** Renders the field and records what it forwards. */
+        const render = (providers: Provider[] = []) => {
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-iframe-field
+                        [field]="field"
+                        [contentlet]="contentlet"
+                        [contentType]="contentTypeVariable" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            [CUSTOM_FIELD_WITHOUT_MODAL.variable]: new FormControl('')
+                        }),
+                        field: CUSTOM_FIELD_WITHOUT_MODAL,
+                        contentlet: createFakeContentlet({ inode: MOCK_INODE }),
+                        contentTypeVariable: MOCK_CONTENT_TYPE_NAME
+                    },
+                    providers
+                }
+            );
+            spectator.detectChanges();
+
+            received = vi.fn<(detail: FieldInteractionDetail) => void>();
+            spectator.element.addEventListener(FIELD_INTERACTION_EVENT, (event) =>
+                received((event as CustomEvent<FieldInteractionDetail>).detail)
+            );
+        };
+
+        describe('events by the author', () => {
+            beforeEach(() => render([ACCEPT_EVERY_EVENT]));
+
+            it('should forward an input inside the iframe to the field element, bubbling', () => {
+                spectator.component.onIframeLoad();
+
+                inputInIframe().dispatchEvent(new Event('input', { bubbles: true }));
+
+                expect(received).toHaveBeenCalledWith({ type: 'input' });
+            });
+
+            it('should forward the key of a keydown, so navigation keys can be told apart', () => {
+                spectator.component.onIframeLoad();
+
+                inputInIframe().dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'a', bubbles: true })
+                );
+
+                expect(received).toHaveBeenCalledWith({ type: 'keydown', key: 'a' });
+            });
+
+            it('should forward each event once after the iframe loads again', () => {
+                spectator.component.onIframeLoad();
+                spectator.component.onIframeLoad();
+
+                inputInIframe().dispatchEvent(new Event('pointerdown', { bubbles: true }));
+
+                expect(received).toHaveBeenCalledTimes(1);
+            });
+
+            it('should stop forwarding once the field is destroyed', () => {
+                spectator.component.onIframeLoad();
+                const input = inputInIframe();
+
+                spectator.component.ngOnDestroy();
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+
+                expect(received).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('events a script dispatches', () => {
+            beforeEach(() => render());
+
+            // #38858 review: the legacy bridge (field-interceptors.js) dispatches `input` and
+            // `change` after Angular writes a value into the field. That is no edit by the author.
+            it('should not forward an input or change a script dispatched, as the bridge does', () => {
+                spectator.component.onIframeLoad();
+                const input = inputInIframe();
+
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+
+                expect(received).not.toHaveBeenCalled();
             });
         });
     });

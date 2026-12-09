@@ -437,14 +437,14 @@ public class FolderAPIImpl implements FolderAPI  {
 		}
 		if (!permissionAPI.doesUserHavePermission(folder, PermissionAPI.PERMISSION_EDIT, user, respectFrontEndPermissions)) {
 
-			Logger.debug(getClass(), "The user: " + user.getEmailAddress() + " does not have permission for: " + folder );
+			Logger.debug(getClass(), () -> "The user: " + user.getEmailAddress() + " does not have permission for: " + folder );
 			throw new DotSecurityException("User " + (user.getUserId() != null?user.getUserId():BLANK) + " does not have permission to edit Folder " + folder.getPath());
 		}
 
 
 		if(folder != null && FolderAPI.SYSTEM_FOLDER.equals(folder.getInode())) {
 
-			Logger.debug(getClass(), "Cannot delete null folder: " + folder.getInode());
+			Logger.debug(getClass(), () -> "Cannot delete null folder: " + folder.getInode());
 			throw new DotSecurityException("YOU CANNOT DELETE THE SYSTEM FOLDER");
 		}
 
@@ -474,7 +474,7 @@ public class FolderAPIImpl implements FolderAPI  {
 				// re-checks that user's own EDIT/EDIT_PERMISSIONS rights (see the top of this
 				// method), never inherited implicitly from the parent's own check
 				if (Logger.isDebugEnabled(getClass())) {
-					Logger.debug(getClass(), "Deleting the folder " + childFolder.getPath());
+					Logger.debug(getClass(), () -> "Deleting the folder " + childFolder.getPath());
 				}
 				delete(childFolder, user, respectFrontEndPermissions);
 			}
@@ -482,7 +482,7 @@ public class FolderAPIImpl implements FolderAPI  {
 			// delete assets in this folder
 			final String path = folder.getPath();
 			if (Logger.isDebugEnabled(getClass())) {
-				Logger.debug(getClass(), "Deleting the folder assets " + path);
+				Logger.debug(getClass(), () -> "Deleting the folder assets " + path);
 			}
 			_deleteChildrenAssetsFromFolder(folder, user, respectFrontEndPermissions);
 
@@ -492,14 +492,14 @@ public class FolderAPIImpl implements FolderAPI  {
 			if (Logger.isDebugEnabled(getClass())) {
 				Logger.debug(getClass(), "Getting the folder roles for " + path +
 						" roles: " + roles.stream().map(Role::getName).collect(Collectors.toList()));
-				Logger.debug(getClass(), "Removing the folder permissions for " + path);
+				Logger.debug(getClass(), () -> "Removing the folder permissions for " + path);
 			}
 
 			papi.removePermissions(folder);
 
 			//http://jira.dotmarketing.net/browse/DOTCMS-6362
 			if (Logger.isDebugEnabled(getClass())) {
-				Logger.debug(getClass(), "Removing the folder references for " + path);
+				Logger.debug(getClass(), () -> "Removing the folder references for " + path);
 			}
 			contentletAPI.removeFolderReferences(folder);
 
@@ -507,7 +507,7 @@ public class FolderAPIImpl implements FolderAPI  {
 
 			// delete folder itself
 			if (Logger.isDebugEnabled(getClass())) {
-				Logger.debug(getClass(), "Removing the folder itself: " + path);
+				Logger.debug(getClass(), () -> "Removing the folder itself: " + path);
 			}
 			folderFactory.delete(folder);
 
@@ -515,7 +515,7 @@ public class FolderAPIImpl implements FolderAPI  {
 			// in addition will check any match roles to propagate the event.
 			if (Logger.isDebugEnabled(getClass())) {
 				
-				Logger.debug(getClass(), "Pushing async events: " + path);
+				Logger.debug(getClass(), () -> "Pushing async events: " + path);
 			}
 
 			this.systemEventsAPI.pushAsync(SystemEventType.DELETE_FOLDER, new Payload(folder.getMap(), Visibility.EXCLUDE_OWNER,

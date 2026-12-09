@@ -3,6 +3,8 @@
  */
 package com.dotcms.rendering.velocity.services;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject.DefinedScope;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.google.common.collect.ImmutableSet;
 import com.dotmarketing.business.Cachable;
@@ -67,13 +69,44 @@ public class DotResourceCache implements ResourceCache, Cachable {
         
         
     }
-    public void putMacro(String name, String content) {
+    /**
+     * Stores a macro's text, as {@code #macro} defined it, so a server that has not defined it can restore it.
+     *
+     * @param name the macro's name
+     * @param content the macro's {@code #macro ... #end} text
+     * @param scope how the macro runs when called, decided where it was defined (see
+     *              {@link TemplateEditableObject#scopeOfDefinition(String)})
+     */
+    public void putMacro(final String name, final String content, final DefinedScope scope) {
         if (name == null || content == null) {
             Logger.warn(this.getClass(), "Cannot add a null macro to cache:" + name + " / " + content);
             return;
         }
-        String[] rw = {name, content};
+        final String[] rw = {name, content, scope.cacheValue()};
         cache.put(MACRO_PREFIX + name, rw, macroCacheGroup);
+    }
+
+    /**
+     * Stores a macro's text with no record of where it was defined, so it is restored read-only.
+     *
+     * @param name the macro's name
+     * @param content the macro's {@code #macro ... #end} text
+     * @deprecated use {@link #putMacro(String, String, DefinedScope)}, which keeps how the macro runs
+     */
+    @Deprecated
+    public void putMacro(final String name, final String content) {
+        putMacro(name, content, DefinedScope.READ_ONLY);
+    }
+
+    /**
+     * Tells how a cached macro runs when called. An entry with no recorded decision, as servers before this one
+     * stored them, is read-only, since nothing tells where it was defined.
+     *
+     * @param macro an entry {@link #getMacro(String)} returned
+     * @return the decision recorded with the entry
+     */
+    public static DefinedScope scopeOf(final String[] macro) {
+        return DefinedScope.fromCacheValue(macro.length < 3 ? null : macro[2]);
     }
 
     /*
@@ -107,7 +140,7 @@ public class DotResourceCache implements ResourceCache, Cachable {
 
     public void addMiss(Object resourceKey) {
         final VelocityResourceKey key = new VelocityResourceKey(resourceKey);
-        Logger.info(this.getClass(), "velocityMiss:" + key);
+        Logger.debug(this.getClass(), () -> "velocityMiss:" + key);
     }
 
     public boolean isMiss(Object resourceKey) {

@@ -95,7 +95,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 	private void processPingPongQueue () {
 
 		Logger.debug(this,
-				"Processing the session queue at: " + new Date());
+				() -> "Processing the session queue at: " + new Date());
 		final ArrayList<Session> closedSessions = new ArrayList<>();
 		for (final Session session : this.queue) {
 
@@ -117,7 +117,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 		// the browser will send the pong message automatically with the same data we sent on the ping.
 		if (PING_RECEIVED.equals(pongMessage.getApplicationData())) {
 
-			Logger.debug(this, "Pong message received from session: " + session);
+			Logger.debug(this, () -> "Pong message received from session: " + session);
 		}
 	} // onPong.
 
@@ -129,7 +129,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 			// we wait for a N seconds and then send the ping message
 			if (session.isOpen()) {
 
- 				Logger.debug(this, "Doing ping to: " + session + " at " + new Date());
+ 				Logger.debug(this, () -> "Doing ping to: " + session + " at " + new Date());
 				final RemoteEndpoint.Async asyncHandle = session.getAsyncRemote();
 
 				if (this.millisPingTimeOut > 0) {
@@ -139,7 +139,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 				asyncHandle.sendPing(PING_RECEIVED);
 			} else {
 
-				Logger.debug(this, "Couldn't do the ping to: " + session + ", session is closed");
+				Logger.debug(this, () -> "Couldn't do the ping to: " + session + ", session is closed");
 			}
 		} catch (IOException e) {
 
@@ -219,14 +219,14 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 	@OnError
 	public void error(final Session session, final Throwable t) {
-		Logger.debug(this, "Error on the session: " + session + ", error: " + t);
+		Logger.debug(this, () -> "Error on the session: " + session + ", error: " + t);
 		queue.remove(session);
 	}
 
 	@OnClose
 	public void closedConnection(Session session) {
 
-		Logger.debug(this, "Closing the session: " + session);
+		Logger.debug(this, () -> "Closing the session: " + session);
 		queue.remove(session);
 	}
 
@@ -257,7 +257,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 								(this.processEvent(session, event));
 					} else {
 
-						Logger.debug(this, "The event: " + event
+						Logger.debug(this, () -> "The event: " + event
 								+ ", has been filtered for the session: " + session.getId());
 					}
 				}

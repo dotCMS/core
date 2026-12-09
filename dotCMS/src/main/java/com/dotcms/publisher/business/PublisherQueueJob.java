@@ -53,6 +53,7 @@ import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -100,6 +101,14 @@ public class PublisherQueueJob implements StatefulJob {
 	private static final String ENDPOINT_NAME = "EndpointName";
 
 	public static final Integer MAX_NUM_TRIES = Config.getIntProperty("PUBLISHER_QUEUE_MAX_TRIES", 3);
+	/**
+	 * Name of the property that sets how many minutes a bundle may stay in {@link Status#RECEIVED_BUNDLE},
+	 * {@link Status#PUBLISHING_BUNDLE} or {@link Status#WAITING_FOR_PUBLISHING} before it is finalized as
+	 * {@link Status#FAILED_TO_PUBLISH}. The default is 120; a value of 0 or less turns the safety net off.
+	 */
+	public static final String STALLED_TIMEOUT_MINUTES_PROPERTY = "PUBLISHER_QUEUE_STALLED_TIMEOUT_MINUTES";
+	private static final long DEFAULT_STALLED_TIMEOUT_MINUTES = 120;
+
 	public static final int MAX_SIZE_PP_AUDIT_PAYLOAD = Config.getIntProperty("MAX_SIZE_PP_AUDIT_PAYLOAD", 10000);
 
 	private final PublishAuditAPI pubAuditAPI = PublishAuditAPI.getInstance();
@@ -140,13 +149,11 @@ public class PublisherQueueJob implements StatefulJob {
 			if (UtilMethods.isSet(endpoints)) {
 				Logger.debug(PublisherQueueJob.class, "Started PublishQueue Job");
 				if (UtilMethods.isSet(bundles)) {
-					Logger.info(this, "");
-					Logger.info(this, "Found " + bundles.size() + " bundle(s) to process.");
-					Logger.info(this, "");
+					Logger.debug(this, "Found " + bundles.size() + " bundle(s) to process.");
 				}
 				for (final Map<String, Object> bundle : bundles) {
 					final Date publishDate = (Date) bundle.get("publish_date");
-					Logger.info(this, "Processing bundle: ID: " + bundle.get("bundle_id") + ". Status: "
+					Logger.debug(this, () -> "Processing bundle: ID: " + bundle.get("bundle_id") + ". Status: "
 							+ (UtilMethods.isSet(bundle.get("status")) ? bundle.get("status") : "Starting")
 							+ ". Publish Date: " + publishDate);
 					final String tempBundleId = (String) bundle.get("bundle_id");
@@ -241,6 +248,21 @@ public class PublisherQueueJob implements StatefulJob {
 	/**
 	 * Updates the status of a Bundle in the job queue. This method also verifies and limits the number of times a
 	 * Bundle is allowed to attempt to be published in case of errors.
+	 * <p>
+	 * When the status of a bundle cannot be polled from its receiver, the error is logged and the pass moves on
+	 * to the next bundle. If a receiver refused that bundle and it is no longer in the publishing queue, nothing
+	 * will send it again, so the failed poll counts as an attempt; once the attempts reach {@link #MAX_NUM_TRIES}
+	 * the bundle is finalized as {@link Status#FAILED_TO_PUBLISH}.
+	 * <p>
+	 * A bundle can also have no endpoint to ask at all: every endpoint it was sent to was deleted (for example
+	 * with its environment), or is a sending ("Receive from") endpoint, which is never polled. Such a bundle
+	 * can never be confirmed, and would otherwise be read as "publishing everywhere" and dropped from the retry
+	 * queue for good. The pass counts one attempt for it and, once the attempts reach {@link #MAX_NUM_TRIES},
+	 * finalizes it as {@link Status#FAILED_TO_PUBLISH} (#36343). Two cases are left alone: an audit kept by a
+	 * server that is receiving the bundle, which never has endpoints to ask, and a bundle with queue rows
+	 * scheduled for later, whose push would be deleted by finalizing it. A due bundle that a publisher can
+	 * send now (it has an enabled endpoint whose protocol a publisher handles) is also left alone, because
+	 * the send loop counts that attempt itself.
 	 *
 	 * @param bundlesInQueue The list of bundles that are currently in the publishing queue.
 	 *
@@ -256,11 +278,43 @@ public class PublisherQueueJob implements StatefulJob {
 			ThreadContext.put(BUNDLE_ID, BUNDLE_ID + "=" + bundleAudit.getBundleId());
 			try {
 
+				// Checked before polling, so an unreachable receiver cannot keep a stalled bundle alive
+				if (isStalled(bundleAudit)) {
+					finalizeStalledBundle(bundleAudit);
+					continue;
+				}
+
 				// There is no need to keep checking after MAX_NUM_TRIES.
 				if (bundleAudit.getStatusPojo().getNumTries() <= (MAX_NUM_TRIES + 1)) {
 
 					final Map<String, Map<String, EndpointDetail>> endpointTrackingMap =
 							collectEndpointInfoFromRemote(bundleAudit);
+					if (endpointTrackingMap.isEmpty() && !isReceiverSideAudit(bundleAudit.getStatusPojo())) {
+						// No endpoint could be asked, so updateBundleStatus() would read "0 publishing out
+						// of 0 endpoints" as "publishing everywhere" and park the bundle for good (#36343).
+						// A receiving server's own audit is skipped, as it never has endpoints to ask, and
+						// a push scheduled for later is kept, since it is not due to be sent yet. A due bundle
+						// that has an enabled endpoint to be sent to now is left to the send loop below, which
+						// counts its own attempt, so the audit pass does not use up its last one first.
+						if (hasFutureScheduledQueueRows(bundleAudit.getBundleId())) {
+							Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
+									+ "' has no endpoint to poll but is scheduled for later, leaving it as is");
+							continue;
+						}
+						if (isBundleInQueue(bundleAudit.getBundleId(), bundlesInQueue)
+								&& hasRunnablePublisher(bundleAudit.getBundleId())) {
+							Logger.debug(this, () -> "Bundle '" + bundleAudit.getBundleId()
+									+ "' has no endpoint to poll but will be sent this run, leaving it as is");
+							continue;
+						}
+						PushPublishLogger.log(this.getClass(), "Status Update: no endpoint to poll for bundle '"
+								+ bundleAudit.getBundleId() + "' (its endpoints were deleted or are not receivers)");
+						countFailedPoll(bundleAudit);
+						if (bundleAudit.getStatusPojo().getNumTries() >= MAX_NUM_TRIES) {
+							finalizeFailedBundle(bundleAudit);
+						}
+						continue;
+					}
 					final GroupPushStats groupPushStats = getGroupStats(endpointTrackingMap);
 					updateBundleStatus(bundleAudit, endpointTrackingMap, groupPushStats, bundlesInQueue);
 				} else {
@@ -276,6 +330,17 @@ public class PublisherQueueJob implements StatefulJob {
 				Logger.warn(this, String.format("Unable to verify remote status for bundle '%s' " +
 						"(the endpoint may be unreachable): %s", bundleAudit.getBundleId(),
 						ExceptionUtil.getErrorMessage(e)));
+				// A queued bundle will be sent again, and each send counts an attempt. A bundle that is
+				// no longer queued because a receiver refused it (token or licence) is never sent again,
+				// so the failed poll is its only attempt left to count, or it stays pending forever. A
+				// bundle a receiver accepted is left alone: it may still be installed. "Queued" means any
+				// queue row, not only the ones due now, so a refused bundle scheduled again keeps its push (#35764)
+				// The refusal is read from the audit in memory, so it is checked first and the queue is
+				// only queried for bundles that can be counted
+				if (isRefusedByAReceiver(bundleAudit.getStatusPojo())
+						&& !hasQueueRows(bundleAudit.getBundleId())) {
+					countFailedPoll(bundleAudit);
+				}
 				if (bundleAudit.getStatusPojo().getNumTries() >= MAX_NUM_TRIES) {
 					finalizeFailedBundle(bundleAudit);
 				}
@@ -287,25 +352,198 @@ public class PublisherQueueJob implements StatefulJob {
 	}
 
 	/**
+	 * Tells whether a bundle has been in a receiver-pending status ({@link Status#RECEIVED_BUNDLE},
+	 * {@link Status#PUBLISHING_BUNDLE} or {@link Status#WAITING_FOR_PUBLISHING}) for longer than
+	 * {@value #STALLED_TIMEOUT_MINUTES_PROPERTY} minutes, counted from when it entered a pending status (or was
+	 * pushed again); moving between pending statuses does not restart the count. These
+	 * statuses do not use up the bundle's attempts, so without this check a receiver that lost the bundle
+	 * (for example, it restarted while installing) keeps it pending forever (#38109).
+	 *
+	 * @param bundleAudit the audit status of the bundle
+	 * @return {@code true} if the safety net is on and the bundle has been pending for longer than the timeout
+	 */
+	private boolean isStalled(final PublishAuditStatus bundleAudit) {
+		final long timeoutMinutes = Config.getLongProperty(STALLED_TIMEOUT_MINUTES_PROPERTY,
+				DEFAULT_STALLED_TIMEOUT_MINUTES);
+		final Status status = bundleAudit.getStatus();
+		final Date lastUpdate = bundleAudit.getStatusUpdated();
+		return timeoutMinutes > 0 && null != lastUpdate
+				&& (status == Status.RECEIVED_BUNDLE || status == Status.PUBLISHING_BUNDLE
+					|| status == Status.WAITING_FOR_PUBLISHING)
+				&& System.currentTimeMillis() - lastUpdate.getTime() >= TimeUnit.MINUTES.toMillis(timeoutMinutes);
+	}
+
+	/**
+	 * Finalizes a bundle that {@link #isStalled} as {@link Status#FAILED_TO_PUBLISH}, removes it from the
+	 * publishing queue and clears its pushed assets so that a retry sends everything again. The reason is
+	 * written to the Push Publishing log with the bundle id and its last status, once the bundle is
+	 * finalized. If the pushed assets cannot be cleared, the bundle is left pending for the next pass.
+	 *
+	 * @param bundleAudit the audit status of the stalled bundle
+	 */
+	private void finalizeStalledBundle(final PublishAuditStatus bundleAudit) {
+		final String bundleId = bundleAudit.getBundleId();
+		try {
+			for (final Environment environment : APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId)) {
+				APILocator.getPushedAssetsAPI().deletePushedAssets(bundleId, environment.getId());
+			}
+		} catch (final Exception e) {
+			// Finalizing now would leave stale pushed assets behind, and a retry would then skip assets the
+			// receiver never installed. The bundle stays pending, so the next pass tries again
+			Logger.error(this, "Unable to clear the pushed assets of stalled bundle '" + bundleId + "', it will be " +
+					"finalized on a later pass: " + ExceptionUtil.getErrorMessage(e), e);
+			return;
+		}
+		if (finalizeFailedBundle(bundleAudit)) {
+			PushPublishLogger.log(this.getClass(), String.format("Bundle '%s' finalized as FAILED_TO_PUBLISH: it " +
+					"stayed in %s for over %d minutes (%s)", bundleId, bundleAudit.getStatus(),
+					Config.getLongProperty(STALLED_TIMEOUT_MINUTES_PROPERTY, DEFAULT_STALLED_TIMEOUT_MINUTES),
+					STALLED_TIMEOUT_MINUTES_PROPERTY));
+		}
+	}
+
+	/**
+	 * Tells whether the bundle still has rows in the publishing queue, whether they are due now or
+	 * scheduled for later. A bundle refused by a receiver can be given assets again and pushed for a
+	 * later date, and those rows are not in the list of bundles due now. If the queue cannot be read,
+	 * the bundle is treated as queued, so nothing is counted or finalized on a guess.
+	 *
+	 * @param bundleId the bundle to look for
+	 * @return {@code true} if at least one queue row exists for the bundle, or the queue could not be read
+	 */
+	private boolean hasQueueRows(final String bundleId) {
+		try {
+			return !pubAPI.getQueueElementsByBundleId(bundleId).isEmpty();
+		} catch (final Exception e) {
+			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
+					+ ExceptionUtil.getErrorMessage(e));
+			return true;
+		}
+	}
+
+	/**
+	 * Tells whether the audit was created by a server that is receiving the bundle, not by the server that
+	 * pushed it. A receiver keys its audit by the sender's address or user id, used as both the
+	 * environment and the endpoint, whereas a sender keys it by an environment id and an endpoint id, which
+	 * are always different. Such an audit has no endpoint to poll, and it must not be counted as a failed
+	 * push while the import runs.
+	 *
+	 * @param history the local {@link PublishAuditHistory} of the bundle
+	 * @return {@code true} if the audit has entries and every one uses the same key for environment and
+	 *         endpoint
+	 */
+	private boolean isReceiverSideAudit(final PublishAuditHistory history) {
+		final Map<String, Map<String, EndpointDetail>> endpointsMap = history.getEndpointsMap();
+		return UtilMethods.isSet(endpointsMap) && endpointsMap.entrySet().stream()
+				.allMatch(group -> UtilMethods.isSet(group.getValue())
+						&& group.getValue().keySet().stream().allMatch(group.getKey()::equals));
+	}
+
+	/**
+	 * Tells whether the bundle has queue rows that are not due yet: scheduled for a date still to come,
+	 * such as a failed bundle that was pushed again for later, or saved without any publish date (see
+	 * {@link PublisherAPI#saveBundleAssets}), which are never due. Finalizing it now would delete them.
+	 * If the queue cannot be read, the bundle is treated as not due, so nothing is finalized on a guess.
+	 *
+	 * @param bundleId the bundle to look for
+	 * @return {@code true} if a queue row has no publish date or one after now, or the queue could not
+	 *         be read
+	 */
+	private boolean hasFutureScheduledQueueRows(final String bundleId) {
+		try {
+			final Date now = new Date();
+			return pubAPI.getQueueElementsByBundleId(bundleId).stream()
+					.anyMatch(element -> element.getPublishDate() == null || element.getPublishDate().after(now));
+		} catch (final Exception e) {
+			Logger.warn(this, "Unable to read the publishing queue for bundle '" + bundleId + "': "
+					+ ExceptionUtil.getErrorMessage(e));
+			return true;
+		}
+	}
+
+	/**
+	 * Tells whether the send loop has a publisher to send the bundle with right now. The send loop picks
+	 * its publishers from the enabled endpoints of the environments the bundle belongs to at this moment,
+	 * matching each endpoint's protocol to a publisher (see {@link #getPublishersForBundle}), not from the
+	 * endpoints its audit remembers. So a bundle pushed again to a new environment can be sent while its
+	 * audit only tracks endpoints that no longer exist, but an enabled endpoint whose protocol no
+	 * publisher handles gives it nothing to send with, and the send loop would never count an attempt.
+	 * If the publishers cannot be resolved the bundle is treated as having one, so nothing is counted or
+	 * finalized on a guess: a failed lookup says nothing about whether it can be sent.
+	 *
+	 * @param bundleId the bundle to look for
+	 * @return {@code true} if at least one publisher can send the bundle, or the lookup failed
+	 */
+	private boolean hasRunnablePublisher(final String bundleId) {
+		try {
+			return !resolvePublishersForBundle(bundleId).isEmpty();
+		} catch (final Exception e) {
+			Logger.warn(this, "Unable to resolve the publishers of bundle '" + bundleId + "': "
+					+ ExceptionUtil.getErrorMessage(e));
+			return true;
+		}
+	}
+
+	/**
+	 * Tells whether a receiver refused the bundle: an endpoint answered the send with a wrong token
+	 * ({@link Status#INVALID_TOKEN}) or a licence error ({@link Status#LICENSE_REQUIRED}). Such a
+	 * bundle is taken out of the publishing queue and is never sent again.
+	 *
+	 * @param history the local {@link PublishAuditHistory} of the bundle
+	 * @return {@code true} if at least one endpoint refused the bundle
+	 */
+	private boolean isRefusedByAReceiver(final PublishAuditHistory history) {
+		return history.getEndpointsMap().values().stream()
+				.flatMap(endpoints -> endpoints.values().stream())
+				.anyMatch(detail -> detail.getStatus() == Status.INVALID_TOKEN.getCode()
+						|| detail.getStatus() == Status.LICENSE_REQUIRED.getCode());
+	}
+
+	/**
+	 * Counts a failed status poll as one more attempt for the bundle and saves it, so a bundle whose
+	 * receiver can never be asked still runs out of attempts and is finalized (#35764). Any failure is
+	 * logged rather than propagated, to keep the audit pass resilient.
+	 *
+	 * @param bundleAudit The audit status of the bundle whose poll failed.
+	 */
+	private void countFailedPoll(final PublishAuditStatus bundleAudit) {
+		try {
+			bundleAudit.getStatusPojo().addNumTries();
+			pubAuditAPI.updatePublishAuditStatus(bundleAudit.getBundleId(), bundleAudit.getStatus(),
+					bundleAudit.getStatusPojo());
+		} catch (final Exception e) {
+			Logger.error(this, "Unable to count the failed status poll of bundle '" + bundleAudit.getBundleId()
+					+ "': " + ExceptionUtil.getErrorMessage(e), e);
+		}
+	}
+
+	/**
 	 * Marks a bundle as a terminal failure ({@link Status#FAILED_TO_PUBLISH}) and removes it from the
 	 * publishing queue. Used when the bundle has exhausted its retries but the remote endpoint cannot
 	 * be reached to confirm its status, so {@link #updateBundleStatus} never gets the chance to
-	 * finalize it. Any failure is logged rather than propagated, to keep the audit pass resilient.
+	 * finalize it. Like the normal failure path, it also clears the bundle's pushed-asset records, so a
+	 * later bundle does not leave out dependencies that were never delivered. Any failure is logged
+	 * rather than propagated, to keep the audit pass resilient.
 	 *
 	 * @param bundleAudit The audit status of the bundle to finalize.
+	 *
+	 * @return {@code true} if the bundle was finalized, {@code false} if it could not be and is still pending.
 	 */
-	private void finalizeFailedBundle(final PublishAuditStatus bundleAudit) {
+	private boolean finalizeFailedBundle(final PublishAuditStatus bundleAudit) {
 		try {
 			PushPublishLogger.log(this.getClass(), "Status Update: Failed to publish");
 			LocalTransaction.wrapReturn(() -> {
 				pubAuditAPI.updatePublishAuditStatus(bundleAudit.getBundleId(),
 						PublishAuditStatus.Status.FAILED_TO_PUBLISH, bundleAudit.getStatusPojo());
 				pubAPI.deleteElementsFromPublishQueueTable(bundleAudit.getBundleId());
+				APILocator.getPushedAssetsAPI().deletePushedAssetsByBundleId(bundleAudit.getBundleId());
 				return null;
 			});
+			return true;
 		} catch (final Exception e) {
 			Logger.error(this, "Unable to finalize bundle '" + bundleAudit.getBundleId() +
 					"' as FAILED_TO_PUBLISH: " + ExceptionUtil.getErrorMessage(e), e);
+			return false;
 		}
 	}
 
@@ -612,14 +850,13 @@ public class PublisherQueueJob implements StatefulJob {
 			pubAuditAPI.updatePublishAuditStatus(auditedBundleId, bundleStatus, localHistory);
 		}
 
-		Logger.info(this, "===========================================================");
-		Logger.info(this, String.format("For bundle '%s':", auditedBundleId));
-		Logger.info(this, String.format("-> Status             : %s [%d]", bundleStatus.toString(), bundleStatus.getCode()));
+		Logger.debug(this, () -> String.format("For bundle '%s':", auditedBundleId));
+		Logger.debug(this, () -> String.format("-> Status             : %s [%d]", bundleStatus.toString(), bundleStatus.getCode()));
 		if (!bundleStatus.equals(PublishAuditStatus.Status.PUBLISHING_BUNDLE) && !bundleStatus.equals
                 (PublishAuditStatus.Status.WAITING_FOR_PUBLISHING) && !bundleStatus
                 .equals(Status.SUCCESS) && !bundleStatus.equals(Status.SUCCESS_WITH_WARNINGS)) {
 			final int totalAttemptsFromHistory = localHistory.getNumTries();
-			Logger.info(this, String.format("-> Re-publish attempts: %d out of %d", totalAttemptsFromHistory,
+			Logger.debug(this, () -> String.format("-> Re-publish attempts: %d out of %d", totalAttemptsFromHistory,
 					MAX_NUM_TRIES));
 
 			if(!UtilMethods.isSet(bundlesInQueue)) {
@@ -632,12 +869,11 @@ public class PublisherQueueJob implements StatefulJob {
 				// When a bundle has been marked as "failed" but its attempts of re-publishing have NOT reached
 				// MAX_NUM_TRIES, it might indicate a data consistency problem as a failed bundle MUST have
 				// met such a condition.
-				Logger.info(this, String.format("-> NOTE               : Bundle ID '%s' is stalled and its Audit History " +
+				Logger.debug(this, () -> String.format("-> NOTE               : Bundle ID '%s' is stalled and its Audit History " +
 						"will NOT be updated properly. You can safely ignore this status, or you can delete its Audit " +
 						"History directly from the database.", auditedBundleId));
 			}
 		}
-		Logger.info(this, "===========================================================");
 
 		//Growl Notification
 		if(UtilMethods.isSet(notificationMessage)) {
@@ -741,7 +977,10 @@ public class PublisherQueueJob implements StatefulJob {
 					if (status == Status.SUCCESS_WITH_WARNINGS.getCode()) {
 						groupPushStats.increaseCountGroupWithWarnings();
 					}
-				} else if (status == Status.PUBLISHING_BUNDLE.getCode()) {
+				} else if (status == Status.PUBLISHING_BUNDLE.getCode()
+						|| status == Status.RECEIVED_BUNDLE.getCode()) {
+					// A receiver that only reports RECEIVED_BUNDLE is still working on it as far as the sender
+					// knows; the stalled timeout ends the wait if it never moves on (#38109)
 					groupPushStats.increaseCountGroupPublishing();
 				} else if (status == Status.FAILED_TO_PUBLISH.getCode() || status == Status.FAILED_TO_SENT.getCode()
 						|| status == Status.INVALID_TOKEN.getCode() || status == Status.LICENSE_REQUIRED.getCode()) {
@@ -816,56 +1055,71 @@ public class PublisherQueueJob implements StatefulJob {
 	 *
 	 * @param bundleId
 	 *            - The Id of the generated bundle.
-	 * @return The {@link Publisher} classes for the specified bundle.
+	 * @return The {@link Publisher} classes for the specified bundle, or none if they could not be
+	 *         resolved (the error is logged).
 	 */
 	private Set<Class<? extends IPublisher>> getPublishersForBundle(String bundleId){
+		try {
+			return resolvePublishersForBundle(bundleId);
+		} catch (final Exception e) {
+			Logger.error(this, String.format("Error trying to get publishers from bundle ID '%s': %s", bundleId, ExceptionUtil.getErrorMessage(e)), e);
+			return new LinkedHashSet<>();
+		}
+	}
+
+	/**
+	 * Resolves the publishers of a bundle exactly as {@link #getPublishersForBundle} does, but lets a
+	 * failed lookup propagate, so a caller can tell "no publisher can send it" from "it could not be
+	 * checked".
+	 *
+	 * @param bundleId the Id of the bundle
+	 * @return the {@link Publisher} classes for the specified bundle, in the fixed order described there
+	 * @throws Exception the environments, endpoints or publishers could not be read
+	 */
+	private Set<Class<? extends IPublisher>> resolvePublishersForBundle(final String bundleId) throws Exception {
 
 		final Set<Class<? extends IPublisher>> publishersClasses = new LinkedHashSet<>();
 
-		try{
-			Map<String, Class<? extends IPublisher>> protocolPublisherMap = Maps.newConcurrentMap();
-			//TODO: for OSGI we need to get this list from implementations of IPublisher or something else.
-			final Set<Class<?>> publishers = new LinkedHashSet<>(List.of(
-					AWSS3Publisher.class,
-					StaticPublisher.class,
-					PushPublisher.class));
+		Map<String, Class<? extends IPublisher>> protocolPublisherMap = Maps.newConcurrentMap();
+		//TODO: for OSGI we need to get this list from implementations of IPublisher or something else.
+		final Set<Class<?>> publishers = new LinkedHashSet<>(List.of(
+				AWSS3Publisher.class,
+				StaticPublisher.class,
+				PushPublisher.class));
 
-			//Fill protocolPublisherMap with protocol -> publisher.
-			for (final Class publisherClass : publishers) {
-				final Publisher publisher = (Publisher) publisherClass.getDeclaredConstructor().newInstance();
-				for (String protocol : publisher.getProtocols()) {
-					protocolPublisherMap.put(protocol, publisherClass);
+		//Fill protocolPublisherMap with protocol -> publisher.
+		for (final Class publisherClass : publishers) {
+			final Publisher publisher = (Publisher) publisherClass.getDeclaredConstructor().newInstance();
+			for (String protocol : publisher.getProtocols()) {
+				protocolPublisherMap.put(protocol, publisherClass);
+			}
+		}
+
+		//For each environment in the bundle we need to get the end-points.
+		final Set<Class<? extends IPublisher>> needed = new HashSet<>();
+		List<Environment> environments = this.environmentAPI.findEnvironmentsByBundleId(bundleId);
+
+		for (Environment environment : environments) {
+			//For each end-point we choose if run static or dynamic process (Static = AWSS3Publisher, Dynamic = PushPublisher)
+			List<PublishingEndPoint> endpoints = this.publisherEndPointAPI.findSendingEndPointsByEnvironment(environment.getId());
+
+			//For each end-point we need include the Publisher depending on the type.
+			for (PublishingEndPoint endpoint : endpoints) {
+				//Only if the end-point is enabled.
+				if (endpoint.isEnabled() && protocolPublisherMap.containsKey(endpoint.getProtocol())){
+					needed.add(protocolPublisherMap.get(endpoint.getProtocol()));
+
 				}
 			}
+		}
 
-			//For each environment in the bundle we need to get the end-points.
-			final Set<Class<? extends IPublisher>> needed = new HashSet<>();
-			List<Environment> environments = this.environmentAPI.findEnvironmentsByBundleId(bundleId);
-
-			for (Environment environment : environments) {
-				//For each end-point we choose if run static or dynamic process (Static = AWSS3Publisher, Dynamic = PushPublisher)
-				List<PublishingEndPoint> endpoints = this.publisherEndPointAPI.findSendingEndPointsByEnvironment(environment.getId());
-
-				//For each end-point we need include the Publisher depending on the type.
-				for (PublishingEndPoint endpoint : endpoints) {
-					//Only if the end-point is enabled.
-					if (endpoint.isEnabled() && protocolPublisherMap.containsKey(endpoint.getProtocol())){
-						needed.add(protocolPublisherMap.get(endpoint.getProtocol()));
-
-					}
+		// Keep the declaration order above, whatever order the endpoints were created in
+		for (final Class<?> publisherClass : publishers) {
+			for (final Class<? extends IPublisher> neededClass : needed) {
+				if (neededClass.equals(publisherClass)) {
+					publishersClasses.add(neededClass);
 				}
 			}
-
-			// Keep the declaration order above, whatever order the endpoints were created in
-			for (final Class<?> publisherClass : publishers) {
-				for (final Class<? extends IPublisher> neededClass : needed) {
-					if (neededClass.equals(publisherClass)) {
-						publishersClasses.add(neededClass);
-					}
-				}
-			}
-		} catch (final Exception e){
-			Logger.error(this, String.format("Error trying to get publishers from bundle ID '%s': %s", bundleId, ExceptionUtil.getErrorMessage(e)), e);
 		}
 
 		return publishersClasses;

@@ -269,7 +269,7 @@ public class DefaultTransformStrategy extends AbstractTransformStrategy<Contentl
             binaries.forEach(field -> 
                 map.remove(field.variable())
             );
-            Logger.info(DefaultTransformStrategy.class,
+            Logger.debug(DefaultTransformStrategy.class,
                     () -> "Transformer was instructed to exclude binaries.");
             return;
         }
@@ -326,7 +326,7 @@ public class DefaultTransformStrategy extends AbstractTransformStrategy<Contentl
                     final String focalPoint = Try.of(() ->
                             metadata.getCustomMeta().getOrDefault(FocalPointAPI.FOCAL_POINT, "0.0").toString()
                     ).onFailure(e -> Logger.debug(this,
-                            "Unable to read focal point for field '" + velocityVarName + "': "
+                            () -> "Unable to read focal point for field '" + velocityVarName + "': "
                                     + e.getMessage()))
                             .getOrElse("0.0");
                     metaMap.put(FocalPointAPI.FOCAL_POINT, focalPoint);

@@ -443,6 +443,18 @@ public class UtilMethods {
         return (x != null);
     }
 
+    /**
+     * Returns a copy of a date, for a value that is put in a Velocity context but belongs to a task or a content
+     * item, such as a workflow context's {@code $modDate}. Velocity that runs with nothing editable, such as a field's
+     * value, can call {@code setTime} on a date it is handed, so the context must not hold the object's own date.
+     *
+     * @param date the date, may be {@code null}
+     * @return a copy of the date, or {@code null}
+     */
+    public static Date detached(final Date date) {
+        return date == null ? null : (Date) date.clone();
+    }
+
     public static boolean isSet(Object x) {
         return (x != null);
     }
@@ -1288,7 +1300,7 @@ public class UtilMethods {
 				 html.append(body);
 			 }
 		 } catch (Exception e) {
-			 Logger.debug(UtilMethods.class, "Browser class failed to get page: " + URI + " - " + e, e);
+			 Logger.debug(UtilMethods.class, e, () -> "Browser class failed to get page: " + URI + " - " + e);
 			 Logger.warn(UtilMethods.class, "Browser class failed to get page: " + URI + " - " + e);
 		 }
 
@@ -1609,7 +1621,7 @@ public class UtilMethods {
             else
                 return null;
         } catch (Exception e) {
-            Logger.debug(UtilMethods.class, "Error evaluating velocity code: " + vtl, e);
+            Logger.debug(UtilMethods.class, e, () -> "Error evaluating velocity code: " + vtl);
             return "Syntax Error: " + UtilMethods.htmlLineBreak(e.getMessage());
         }
     }
@@ -2393,7 +2405,7 @@ public class UtilMethods {
         cal2.set(GregorianCalendar.MINUTE, 0);
         cal2.set(GregorianCalendar.SECOND, 0);
         cal2.set(GregorianCalendar.MILLISECOND, 0);
-        Logger.debug(UtilMethods.class, "cal1:" + cal1.getTime().toString() + " - cal2:" + cal2.getTime().toString());
+        Logger.debug(UtilMethods.class, () -> "cal1:" + cal1.getTime().toString() + " - cal2:" + cal2.getTime().toString());
         return cal1.compareTo(cal2);
     }
 

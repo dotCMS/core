@@ -2,6 +2,7 @@ package com.dotmarketing.portlets.workflows.business;
 
 import static com.dotmarketing.portlets.contentlet.util.ContentletUtil.isHost;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.ai.workflow.DotEmbeddingsActionlet;
 import com.dotcms.ai.workflow.OpenAIAutoTagActionlet;
 import com.dotcms.ai.workflow.OpenAIContentPromptActionlet;
@@ -2304,6 +2305,15 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		return fireWorkflowPreCheckin(contentlet, user, null);
 	}
 
+	/**
+	 * Runs the pre-checkin step of each actionlet of the action being fired. While an actionlet runs,
+	 * its Velocity may change the content the action is processing.
+	 *
+	 * @param contentlet the content the action is fired on
+	 * @param user the user firing the action
+	 * @param context values shared with the actionlets, may be {@code null}
+	 * @return the processor carrying the action's state
+	 */
 	private WorkflowProcessor fireWorkflowPreCheckin(final Contentlet contentlet, final User user, final ConcurrentMap<String,Object> context) throws DotDataException,DotWorkflowException, DotContentletValidationException{
 		WorkflowProcessor processor = new WorkflowProcessor(contentlet, user, context);
 		if(!processor.inProcess()){
@@ -2331,7 +2341,9 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
                                     new Object[]{actionlet.getName(), params});
 
 
-					actionlet.executePreAction(processor, params);
+					try (TemplateEditableObject ignored = TemplateEditableObject.open(processor.getContentlet())) {
+						actionlet.executePreAction(processor, params);
+					}
 					//if we should stop processing further actionlets
 					if(actionlet.stopProcessing()){
 						break;
@@ -2372,7 +2384,9 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 						batchable.preBatchAction(processor, actionClass, params);
 						//gather data to run in batch later
 					} else {
-						actionlet.executeAction(processor, params);
+						try (TemplateEditableObject ignored = TemplateEditableObject.open(processor.getContentlet())) {
+							actionlet.executeAction(processor, params);
+						}
 					}
 
 					//if we should stop processing further actionlets
@@ -2388,12 +2402,12 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 				if (UtilMethods.isSet(processor.getContentlet()) && processor.getContentlet().needsReindex()) {
 
-					Logger.info(this, "Needs reindex, adding the contentlet to the index at the end of the workflow execution");
+					Logger.debug(this, "Needs reindex, adding the contentlet to the index at the end of the workflow execution");
 				    final Contentlet content = processor.getContentlet();
 				    final ThreadContext threadContext = ThreadContextUtil.getOrCreateContext();
 					final boolean includeDependencies = null != threadContext && threadContext.isIncludeDependencies();
 					this.contentletIndexAPI.addContentToIndex(content, includeDependencies);
-					Logger.info(this, "Added contentlet to the index at the end of the workflow execution, dependencies: " + includeDependencies);
+					Logger.debug(this, () -> "Added contentlet to the index at the end of the workflow execution, dependencies: " + includeDependencies);
 				}
 			}
 		} catch (final Exception e) {
@@ -2593,7 +2607,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 		final List<WorkflowStep> steps = findStepsByContentlet(contentlet, false);
 
-		Logger.debug(this, "#findAvailableActions: for content: "   + contentlet.getIdentifier()
+		Logger.debug(this, () -> "#findAvailableActions: for content: "   + contentlet.getIdentifier()
 				+ ", isNew: "    + isNew
 				+ ", canLock: "        + canLock + ", isLocked: " + isLocked);
 
@@ -3152,8 +3166,8 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		final int partitionSize = Math
 				.max((contentlets.size() / maxThreads), 10);
 
-		Logger.info(getClass(),
-				String.format(
+		Logger.debug(getClass(),
+				() -> String.format(
 						"Number of threads is limited to %d. Number of Contentlets to process is %d. Load will be distributed in groups of %d ",
 						maxThreads, contentlets.size(),
 						partitionSize)
@@ -3344,7 +3358,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		if (null != processor.getContentlet()) {
 			processor.getContentlet().setProperty(Contentlet.WORKFLOW_IN_PROGRESS, Boolean.FALSE);
 		} else {
-            Logger.info(this, String.format("Workflow Action '%s' was not executed on Contentlet with ID '%s'", (null
+            Logger.debug(this, () -> String.format("Workflow Action '%s' was not executed on Contentlet with ID '%s'", (null
                     != contentlet ? contentlet.getActionId() : "Unknown"), (null != contentlet ? contentlet.getIdentifier()
                     : "Unknown")));
         }

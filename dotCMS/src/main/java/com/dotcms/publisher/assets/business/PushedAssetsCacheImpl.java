@@ -25,7 +25,7 @@ public class PushedAssetsCacheImpl implements PushedAssetsCache, Cachable {
 			asset = (PushedAsset) cache.get(assetId + "|" + environmentId, cacheGroup);
 		}
 		catch(DotCacheException e) {
-			Logger.debug(this, "PublishingEndPoint cache entry not found for: " + assetId + "|" + environmentId);
+			Logger.debug(this, () -> "PublishingEndPoint cache entry not found for: " + assetId + "|" + environmentId);
 		}
 		return asset;
 	}

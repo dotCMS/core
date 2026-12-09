@@ -21,7 +21,6 @@
       <form-bean name="FileUploadForm" type="com.dotmarketing.portlets.fileupload.struts.FileForm"></form-bean>
       <form-bean name="WorkflowTaskForm" type="com.dotmarketing.portlets.workflows.struts.WorkflowTaskForm"></form-bean>
 	    <form-bean name="VirtualLinkForm" type="com.dotmarketing.portlets.virtuallinks.struts.VirtualLinkForm"></form-bean>
-      <form-bean name="LanguageForm" type="com.dotmarketing.portlets.languagesmanager.struts.LanguageForm"></form-bean>
       <form-bean name="EventForm" type="com.dotmarketing.portlets.events.struts.EventForm"></form-bean>
       <form-bean name="RecuranceForm" type="com.dotmarketing.portlets.events.struts.RecuranceForm"></form-bean>
       <form-bean name="CmsMaintenanceForm" type="com.dotmarketing.portlets.cmsmaintenance.struts.CmsMaintenanceForm"></form-bean>
@@ -170,19 +169,6 @@
       <!-- File Upload Management -->
 
 
-      <!-- Language Manager -->
-      <action path="/ext/languages_manager/view_languages_manager" type="com.dotmarketing.portlets.languagesmanager.action.ViewLanguageAction">
-         <forward name="portlet.ext.languagesmanager.view" path="portlet.ext.languages_manager.view" />
-         <forward name="portlet.ext.languagesmanager.view_languages" path="portlet.ext.languages_manager.view_languages" />
-      </action>
-      <action path="/ext/languages_manager/edit_language_keys" type="com.dotmarketing.portlets.languagesmanager.action.EditLanguageKeysAction" name="LanguageForm">
-         <forward name="portlet.ext.languagesmanager.edit_language_keys" path="portlet.ext.languages_manager.edit_language_keys"></forward>
-      </action>
-      <action path="/ext/languages_manager/edit_language" type="com.dotmarketing.portlets.languagesmanager.action.EditLanguageAction" name="LanguageForm" scope="request" input="portlet.ext.languagemanager.edit_language" validate="false">
-         <forward name="portlet.ext.languagesmanager.edit_language" path="portlet.ext.languages_manager.edit_language"></forward>
-      </action>
-
-      <!-- Language Manager -->
 
 
 
@@ -255,16 +241,6 @@
       
       
 
-      <!-- User Admin -->
-      <action path="/ext/useradmin/view_users" type="com.dotmarketing.portlets.useradmin.action.ViewUsersAction" name="" validate="false" scope="request">
-         <forward name="portlet.ext.useradmin.view_users" path="portlet.ext.useradmin.view_users" />
-      </action>
-
-      <!-- Role Admin -->
-      <action path="/ext/roleadmin/view_roles" type="com.dotmarketing.portlets.roleadmin.action.ViewRolesAction" name="" validate="false" scope="request">
-         <forward name="portlet.ext.roleadmin.view_roles" path="portlet.ext.roleadmin.view_roles" />
-      </action>
-
       <!-- User Filter -->
       <action path="/ext/userfilter/edit_userfilter" type="com.dotmarketing.portlets.userfilter.action.EditUserFilterAction" name="UserManagerListSearchForm" input="portlet.ext.userfilter.edit_userfilter" validate="false" scope="request">
          <forward name="portlet.ext.userfilter.edit_userfilter" path="portlet.ext.userfilter.edit_userfilter"></forward>
@@ -303,7 +279,6 @@
          <forward name="portlet.ext.dashboard.view_host_report" path="portlet.ext.dashboard.view_host_report" />
          <forward name="portlet.ext.dashboard.view_workstream" path="portlet.ext.dashboard.view_workstream" />
          <forward name="portlet.ext.browser.view_browser" path="portlet.ext.browser.view_browser" />
-         <forward name="portlet.ext.htmlpages.view_htmlpages" path="portlet.ext.htmlpages.view_htmlpages" />
          <forward name="portlet.ext.files.view_files" path="portlet.ext.files.view_files" />
       </action>
 

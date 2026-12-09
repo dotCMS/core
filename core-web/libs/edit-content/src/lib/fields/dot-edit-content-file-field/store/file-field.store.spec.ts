@@ -1,5 +1,5 @@
 import { SpyObject, mockProvider } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 
@@ -254,6 +254,16 @@ describe('FileFieldStore', () => {
             });
         });
 
+        it('should be loading, not uploading, while the stored asset is fetched (#38884)', () => {
+            service.getContentById.mockReturnValue(new Subject());
+
+            store.getAssetData('id');
+
+            expect(store.fileStatus()).toBe('loading');
+            expect(store.isLoading()).toBe(true);
+            expect(store.isUploading()).toBe(false);
+        });
+
         it('should set state properly with an error calling getAssetData', () => {
             service.getContentById.mockReturnValue(throwError(() => 'error'));
 
@@ -261,6 +271,7 @@ describe('FileFieldStore', () => {
 
             expect(service.getContentById).toHaveBeenCalledWith('id');
             expect(store.fileStatus()).toBe('init');
+            expect(store.isLoading()).toBe(false);
             expect(store.uiMessage()).toEqual(getUiMessage('SERVER_ERROR'));
         });
     });

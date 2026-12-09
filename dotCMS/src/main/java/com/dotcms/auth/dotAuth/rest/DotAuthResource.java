@@ -42,6 +42,7 @@ import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -519,6 +520,15 @@ public class DotAuthResource {
         }
     }
 
+    /**
+     * Imports an encrypted export of dotAuth app secrets. The password that encrypted the file
+     * is sent in a JSON part named {@code json}.
+     *
+     * @param request the current request
+     * @param response the current response
+     * @param form the export file and its password
+     * @return how many secrets were imported
+     */
     @POST
     @Path("/import")
     @JSONP
@@ -540,6 +550,12 @@ public class DotAuthResource {
     })
     public final Response importDotAuthSecrets(@Context final HttpServletRequest request,
                                                @Context final HttpServletResponse response,
+                                               @RequestBody(
+                                                       description = DotAuthSecretsImportSchema.DESCRIPTION,
+                                                       required = true,
+                                                       content = @Content(
+                                                               mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                               schema = @Schema(implementation = DotAuthSecretsImportSchema.class)))
                                                final FormDataMultiPart form) {
         try {
             final User user = initUser(request, response);
@@ -932,7 +948,7 @@ public class DotAuthResource {
             final File parent = file.getParentFile();
             if (!file.delete()) {
                 Logger.debug(DotAuthResource.class,
-                        "Unable to remove uploaded dotAuth import file `" + file.getAbsolutePath() + "`");
+                        () -> "Unable to remove uploaded dotAuth import file `" + file.getAbsolutePath() + "`");
             }
             if (parent != null && parent.isDirectory() && parent.getName().startsWith("tmp_upload")) {
                 parent.delete();

@@ -20,6 +20,7 @@ import com.dotcms.rest.annotation.SwaggerCompliant;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.rest.tag.RestTag;
+import com.dotcms.rest.tag.TagImportFileSchema;
 import com.dotcms.rest.tag.TagsResourceHelper;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DoesNotExistException;
@@ -123,6 +124,7 @@ public class TagResource {
      * @param filter   Tag name filter (LIKE search).
      * @param global   Include system/global tags.
      * @param site     Filter by site (ID, name, or SYSTEM_HOST).
+     * @param includePersonas Include the tags that belong to a Persona, which are left out by default.
      * @param page     Page number.
      * @param perPage  Items per page.
      * @param orderBy  Sort field.
@@ -138,7 +140,8 @@ public class TagResource {
                       "on both sides (e.g., \"market\" matches \"Marketing\", \"marketplace\", \"supermarket\"). " +
                       "When using the filter, results are ordered by match length " +
                       "(shortest first) to prioritize exact matches. " +
-                      "The site parameter accepts either a site ID or site name for filtering by specific sites."
+                      "The site parameter accepts either a site ID or site name for filtering by specific sites. " +
+                      "Tags that belong to a Persona are left out unless includePersonas is true."
     )
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200",
@@ -172,6 +175,8 @@ public class TagResource {
         @Parameter(description = "Filter by site (ID, name, or SYSTEM_HOST)",
                    example = "48190c8c-42c4-46af-8d1a-0cd5db894797")
         @QueryParam("site") final String site,
+        @Parameter(description = "Include the tags that belong to a Persona (left out by default)", example = "false")
+        @QueryParam("includePersonas") @DefaultValue("false") final Boolean includePersonas,
         @Parameter(description = "Page number", example = "1")
         @QueryParam("page") @DefaultValue("1") final Integer page,
         @Parameter(description = "Items per page", example = "25")
@@ -192,11 +197,11 @@ public class TagResource {
         // 2. Resolve site parameter
         final String resolvedSiteId = helper.resolveSiteParameter(site, user, request);
 
-        Logger.debug(this, UtilMethods.isSet(filter)
-                ? String.format("Filtering Tag(s) '%s' from Site '%s', global=%s, page=%d, perPage=%s",
-                                filter, resolvedSiteId, global, page, perPage)
-                : String.format("Listing ALL Tags from Site '%s', global=%s, page=%d, perPage=%s",
-                                resolvedSiteId, global, page, perPage));
+        Logger.debug(this, () -> UtilMethods.isSet(filter)
+                ? String.format("Filtering Tag(s) '%s' from Site '%s', global=%s, includePersonas=%s, page=%d, perPage=%s",
+                                filter, resolvedSiteId, global, includePersonas, page, perPage)
+                : String.format("Listing ALL Tags from Site '%s', global=%s, includePersonas=%s, page=%d, perPage=%s",
+                                resolvedSiteId, global, includePersonas, page, perPage));
 
         // 3. Use PaginationUtil with TagsPaginator
         final PaginationUtil paginationUtil = new PaginationUtil(new TagsPaginator());
@@ -206,6 +211,7 @@ public class TagResource {
         extraParams.put(TagsPaginator.FILTER_PARAM, filter);
         extraParams.put(TagsPaginator.SITE_ID_PARAM, resolvedSiteId);
         extraParams.put(TagsPaginator.GLOBAL_PARAM, global);
+        extraParams.put(TagsPaginator.INCLUDE_PERSONAS_PARAM, includePersonas);
 
         // 5. Build pagination parameters - let PaginationUtil handle validation and defaults
         final PaginationUtilParams<RestTag, List<RestTag>> params = new PaginationUtilParams.Builder<RestTag, List<RestTag>>()
@@ -337,12 +343,12 @@ public class TagResource {
             final boolean persona = (form.getPersona() != null) ? form.getPersona() : false;
             final Tag tag = tagAPI.getTagAndCreate(form.getName(), form.getOwnerId(), siteId, persona, false);
 
-            Logger.debug(TagResource.class, String.format("Saving Tag '%s'", tag.getTagName()));
+            Logger.debug(TagResource.class, () -> String.format("Saving Tag '%s'", tag.getTagName()));
 
             if (UtilMethods.isSet(form.getOwnerId())) {
                 tagAPI.addUserTagInode(tag, form.getOwnerId());
                 Logger.debug(TagResource.class,
-                        String.format("Tag '%s' is now bound to user '%s'", tag.getTagName(), form.getOwnerId()));
+                        () -> String.format("Tag '%s' is now bound to user '%s'", tag.getTagName(), form.getOwnerId()));
             }
 
             if (existing != null && UtilMethods.isSet(existing.getTagId())) {
@@ -540,7 +546,7 @@ public class TagResource {
 
         final InitDataObject initDataObject = getInitDataObject(request, response);
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is requesting tags owned by User '%s'",user.getUserId(), userId));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is requesting tags owned by User '%s'",user.getUserId(), userId));
         checkCanEditUserTags(user, userId);
 
         final List<Tag> tags = Try.of(() -> tagAPI.getTagsForUserByUserId(userId)).getOrElse(List.of());
@@ -823,7 +829,7 @@ public class TagResource {
 
         final InitDataObject initDataObject = getInitDataObject(request, response);
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is linking Tag '%s' with inode '%s'",user.getUserId(), nameOrId, inode));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is linking Tag '%s' with inode '%s'",user.getUserId(), nameOrId, inode));
         if (!tagAPI.canEditTagInodes(user, inode)) {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to change the tags of this inode", user.getUserId()));
@@ -831,7 +837,7 @@ public class TagResource {
         final List<Tag> tags = new ArrayList<>();
         if (isUUID(nameOrId)){
 
-            Logger.debug(TagResource.class, String.format("Trying to look up tag `%s` by name or id",nameOrId));
+            Logger.debug(TagResource.class, () -> String.format("Trying to look up tag `%s` by name or id",nameOrId));
             final Tag tag = Try.of(()->tagAPI.getTagByTagId(nameOrId)).getOrNull();
             if(null != tag) {
 
@@ -840,7 +846,7 @@ public class TagResource {
         } else {
 
             final List<Tag> tagsByName = Try.of(()->tagAPI.getTagsByName(nameOrId)).getOrNull();
-            Logger.debug(TagResource.class, String.format("There are `%d` tags found under `%s`",tagsByName.size(), nameOrId));
+            Logger.debug(TagResource.class, () -> String.format("There are `%d` tags found under `%s`",tagsByName.size(), nameOrId));
             tags.addAll(tagsByName);
         }
 
@@ -904,7 +910,7 @@ public class TagResource {
 
         final InitDataObject initDataObject = getInitDataObject(request, response);
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is requesting tags by inode '%s'",user.getUserId(), inode));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is requesting tags by inode '%s'",user.getUserId(), inode));
         if (!tagAPI.canReadTagInodes(user, inode)) {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to see the tags of this inode", user.getUserId()));
@@ -961,7 +967,7 @@ public class TagResource {
 
         final InitDataObject initDataObject = getInitDataObject(request, response);
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is deleting Tags by inode '%s'",user.getUserId(), inode));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is deleting Tags by inode '%s'",user.getUserId(), inode));
         if (!tagAPI.canDeleteTagInodesByInode(user, inode)) {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to remove the tags of inode '%s'", user.getUserId(), inode));
@@ -977,7 +983,7 @@ public class TagResource {
             throw new ForbiddenException(String.format(
                     "User '%s' lacks permission to remove the tags of inode '%s'", user.getUserId(), inode));
         }
-        Logger.debug(TagResource.class, String.format("Tags with inode '%s' were removed successfully",inode));
+        Logger.debug(TagResource.class, () -> String.format("Tags with inode '%s' were removed successfully",inode));
 
         return new ResponseEntityBooleanView(true);
     }
@@ -1067,15 +1073,17 @@ public class TagResource {
     public final ResponseEntityTagOperationView importTags(
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response,
-            @RequestBody(description = "CSV file with tag data in format: tag_name,host_id",
+            @RequestBody(description = TagImportFileSchema.DESCRIPTION,
                     required = true,
-                    content = @Content(mediaType = "multipart/form-data"))
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA,
+                            schema = @Schema(implementation = TagImportFileSchema.class)))
             final FormDataMultiPart form
     ) throws DotDataException, IOException, DotSecurityException {
         final InitDataObject initDataObject = getInitDataObject(request, response);
 
         final User user = initDataObject.getUser();
-        Logger.debug(TagResource.class, String.format("User '%s' is importing Tags from CSV file.", user.getUserId()));
+        Logger.debug(TagResource.class, () -> String.format("User '%s' is importing Tags from CSV file.", user.getUserId()));
 
         // Get detailed import results
         final TagsResourceHelper.TagImportResult result = helper.importTags(form, user, request);

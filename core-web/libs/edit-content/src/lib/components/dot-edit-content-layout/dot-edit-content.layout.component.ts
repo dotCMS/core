@@ -4,23 +4,18 @@ import {
     computed,
     effect,
     inject,
-    model,
     signal,
     untracked,
     viewChild
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { ConfirmationService, ConfirmEventType, MenuItem } from 'primeng/api';
+import { ConfirmationService, MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import {
-    DialogService,
-    DynamicDialog,
-    DynamicDialogModule,
-    DynamicDialogRef
-} from 'primeng/dynamicdialog';
+import { DialogService, DynamicDialogModule } from 'primeng/dynamicdialog';
 import { MessageModule } from 'primeng/message';
+import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { ToastModule } from 'primeng/toast';
 
 import {
@@ -32,10 +27,9 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { DotCMSWorkflowAction, DotContentletDepths } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotCMSWorkflowAction, DotContentletDepths } from '@dotcms/dotcms-models';
 import { DotCollapseBreadcrumbComponent, DotMessagePipe } from '@dotcms/ui';
 
-import { FormValues } from '../../models/dot-edit-content-form.interface';
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import {
     EDIT_CONTENT_HOST,
@@ -43,6 +37,7 @@ import {
 } from '../../services/host/edit-content-host.model';
 import { DotRelatedContentNavigationStore } from '../../store/dot-related-content-navigation.store';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { unsavedChangesConfirmation } from '../../utils/unsaved-changes-confirmation';
 import { DotEditContentCompareComponent } from '../dot-edit-content-compare/dot-edit-content-compare.component';
 import { DotEditContentFormComponent } from '../dot-edit-content-form/dot-edit-content-form.component';
 import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-edit-content-sidebar.component';
@@ -71,6 +66,7 @@ import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-
         ButtonModule,
         ToastModule,
         MessageModule,
+        ProgressSpinnerModule,
         DynamicDialogModule,
         DotEditContentFormComponent,
         DotEditContentSidebarComponent,
@@ -104,10 +100,8 @@ import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotEditContentLayoutComponent {
-    /**
-     * Controls the visibility of the workflow selection dialog.
-     */
-    readonly $showDialog = model<boolean>(false);
+    /** Top-bar banners are flat strips; the top bar draws the lines between and under them. */
+    protected readonly bannerTokens = { root: { borderWidth: '0', borderRadius: '0' } };
 
     /**
      * The store instance for managing component state.
@@ -151,6 +145,17 @@ export class DotEditContentLayoutComponent {
      */
     readonly #reloadWait = signal(false);
 
+    /**
+     * Whether the editor has been rendered at least once. The "hold the loading screen
+     * until `_canlock` has answered" rule (#38724 R4) is for the FIRST load only, so the
+     * form never shows enabled and then flips to read-only; once something is on screen the
+     * editor stays mounted while the permission is re-checked — after the first save in the
+     * dialog (the saved contentlet lands directly in LOADED, no reload), or after an in-place
+     * reload (under its overlay). Unmounting would flash the spinner and reset the sidebar tab.
+     */
+    readonly #editorShown = signal(false);
+    protected readonly $editorShown = this.#editorShown.asReadonly();
+
     /** Whether the in-place reload overlay should be shown. */
     readonly $showReloadOverlay = computed(() => this.#reloadWait());
 
@@ -188,26 +193,9 @@ export class DotEditContentLayoutComponent {
         });
     });
 
-    /**
-     * Present when rendered inside a PrimeNG DynamicDialog; null otherwise (e.g.
-     * full-screen). Used to intercept dialog close events for the dirty-content guard.
-     */
-    readonly #dialogRef = inject(DynamicDialogRef, { optional: true });
-
-    /**
-     * The DynamicDialog host component. Injected optionally to access its inner
-     * p-dialog instance (via `dialog`) so we can override `p-dialog.close()` and
-     * prevent the hide animation from starting when there are unsaved changes.
-     */
-    readonly #dynamicDialog = inject(DynamicDialog, { optional: true });
-
     readonly $editContentForm = viewChild(DotEditContentFormComponent);
 
     constructor() {
-        if (this.#dialogRef) {
-            this.#interceptDirtyClose();
-        }
-
         // In-place hosts (dialog) request related-content navigation without a
         // route change; reload the editor here, confirming unsaved changes first.
         const inPlaceNavigation$ = this.#host.inPlaceNavigation$;
@@ -257,6 +245,8 @@ export class DotEditContentLayoutComponent {
         // editor no longer branches on a "dialog mode".
         this.$store.initialize();
 
+        this.#offerRequestedTranslation();
+
         // Hold the in-place reload overlay until BOTH the new content and the
         // sidebar's data have loaded. Arm when a reload starts (`isReloading`), and
         // disarm only once everything has settled (`isFullyLoaded`) — the window in
@@ -271,6 +261,13 @@ export class DotEditContentLayoutComponent {
             }
         });
 
+        // Latch once the editor has rendered with its permission known (see `#editorShown`).
+        effect(() => {
+            if (this.$store.isLoaded() && this.$store.isPermissionsSettled()) {
+                untracked(() => this.#editorShown.set(true));
+            }
+        });
+
         // After a successful save: mark the form pristine so the navigation
         // guard does not re-prompt, and clear the signal so the same contentlet
         // can trigger another save event.
@@ -280,94 +277,82 @@ export class DotEditContentLayoutComponent {
                 return;
             }
 
-            this.markFormPristine();
+            // Untracked: marking the form saved reads and writes the store's form state, which
+            // must not become a dependency of this effect.
+            untracked(() => {
+                this.markFormPristine();
 
-            // Report the save to the host: full-screen ignores it (URL is the
-            // source of truth), the dialog forwards it to whoever opened it.
-            this.#host.reportSaved(success);
+                // Report the save to the host: full-screen ignores it (URL is the
+                // source of truth), the dialog forwards it to whoever opened it.
+                this.#host.reportSaved(success);
 
-            this.$store.clearWorkflowActionSuccess();
+                this.$store.clearWorkflowActionSuccess();
+            });
         });
     }
 
     /**
-     * Sets up two intercepts for dirty-content confirmation when rendered inside a dialog:
+     * Offers the translation into the language the opener asked for, when the content has no
+     * version in it (#38303, T178). The opener then hands the editor the content in another
+     * language with the asked one on the request: the UVE's "create a new language version", or a
+     * link naming a language (`editContentLang`). The editor switches to that locale as its own
+     * locale selector does, so the author chooses to copy the content or start from scratch, and
+     * the first save creates the translation.
      *
-     * 1. pDialog.close override — catches all UI-triggered closes (X button, ESC
-     *    key, mask click). p-dialog.close() sets _visible = false synchronously
-     *    before emitting visibleChange, so we must intercept here — before the
-     *    internal state changes — to prevent the hide animation from starting.
-     *
-     * 2. dialogRef.close override — catches programmatic closes (dialogRef.close()
-     *    called directly from code, e.g. DotEditContentDialogComponent.closeDialog()).
+     * Decided once, when the content's locales first load: a later locale switch, or the locales
+     * loading again, does not offer it again. Nothing happens when the request names no language,
+     * the content's own, or one the content has.
      */
-    #interceptDirtyClose(): void {
-        const dialogRef = this.#dialogRef!;
-        const originalClose = dialogRef.close.bind(dialogRef);
+    #offerRequestedTranslation(): void {
+        let decided = false;
 
-        // --- Programmatic close path ---
-        dialogRef.close = (value?: unknown) => {
-            if (!this.hasUnsavedChanges() || this.$store.workflowActionSuccess()) {
-                originalClose(value);
+        effect(() => {
+            const contentlet = this.$store.contentlet();
+            const locales = this.$store.locales();
+            const loaded = this.$store.localesStatus().status === ComponentStatus.LOADED;
 
+            if (
+                decided ||
+                !loaded ||
+                !contentlet?.identifier ||
+                this.$store.currentIdentifier() !== contentlet.identifier
+            ) {
                 return;
             }
 
-            this.#confirmIfDirty(
-                () => originalClose(value),
-                () => undefined
-            );
-        };
+            decided = true;
 
-        // --- UI close path (X button, ESC, mask click) ---
-        // Access p-dialog directly via DynamicDialog.dialog to intercept close()
-        // before it sets _visible = false and starts the hide animation.
-        const pDialog = this.#dynamicDialog?.dialog;
-        if (pDialog) {
-            const originalPDialogClose = pDialog.close.bind(pDialog);
-            pDialog.close = (event: Event) => {
-                if (!this.hasUnsavedChanges() || this.$store.workflowActionSuccess()) {
-                    originalPDialogClose(event);
+            untracked(() => {
+                const { languageId } = this.#host.resolveIdentity();
+                const locale =
+                    languageId && languageId !== contentlet.languageId
+                        ? locales?.find(({ id }) => id === languageId)
+                        : undefined;
 
-                    return;
+                if (locale && !locale.translated) {
+                    this.$store.switchLocale(locale);
                 }
-
-                event?.preventDefault();
-                this.#confirmIfDirty(
-                    () => originalPDialogClose(event),
-                    () => undefined
-                );
-            };
-        }
+            });
+        });
     }
 
     /**
-     * Shows the unsaved-changes confirmation dialog.
-     * Calls onConfirm when the user chooses "Discard changes",
-     * calls onCancel when the user chooses "Keep editing" or dismisses.
+     * Shows the unsaved-changes prompt (see {@link unsavedChangesConfirmation}). "Discard changes"
+     * marks the form saved and runs `onConfirm`; "Keep editing", X or Escape runs `onCancel`.
+     *
+     * @param onConfirm Runs when the author discards the changes
+     * @param onCancel Runs when the author keeps editing
      */
     #confirmIfDirty(onConfirm: () => void, onCancel: () => void): void {
-        this.confirmationService.confirm({
-            header: this.#dotMessageService.get('edit.content.unsaved.changes.title'),
-            message: this.#dotMessageService.get('edit.content.unsaved.changes.message'),
-            acceptLabel: this.#dotMessageService.get('edit.content.unsaved.changes.keep'),
-            rejectLabel: this.#dotMessageService.get('edit.content.unsaved.changes.discard'),
-            acceptIcon: 'hidden',
-            rejectIcon: 'hidden',
-            rejectButtonStyleClass: 'p-button-outlined',
-            // "Keep editing" → cancel action
-            accept: () => onCancel(),
-            reject: (type?: ConfirmEventType) => {
-                if (type === ConfirmEventType.REJECT) {
-                    // "Discard changes" → proceed
+        this.confirmationService.confirm(
+            unsavedChangesConfirmation(this.#dotMessageService, {
+                onDiscard: () => {
                     this.markFormPristine();
                     onConfirm();
-                } else {
-                    // X / ESC on the confirm dialog itself → keep editing
-                    onCancel();
-                }
-            }
-        });
+                },
+                onKeep: onCancel
+            })
+        );
     }
 
     /**
@@ -403,12 +388,22 @@ export class DotEditContentLayoutComponent {
         }
     }
 
+    /**
+     * Whether the form holds values that differ from the saved ones. Read from the store, which
+     * decides dirty by value, never from the FormGroup's `dirty` flag (load-time writes set it).
+     *
+     * @returns True when the author has unsaved edits
+     */
     hasUnsavedChanges(): boolean {
-        return this.$editContentForm()?.form?.dirty ?? false;
+        return this.$store.isFormDirty();
     }
 
+    /**
+     * Makes the form's current values the saved ones: after a save lands, or when the author
+     * chooses "Discard changes".
+     */
     markFormPristine(): void {
-        this.$editContentForm()?.form?.markAsPristine();
+        this.$store.markFormSaved();
     }
 
     /**
@@ -424,9 +419,8 @@ export class DotEditContentLayoutComponent {
      */
     confirmClose(onProceed: () => void): void {
         // While the content is still loading/saving the form is disabled, so the user cannot have
-        // edited anything — close without prompting. (Async field CVAs that transiently mark the
-        // form dirty during load are already handled by the form's `#userTouched` gate, which keeps
-        // it pristine until a real interaction.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
+        // edited anything — close without prompting. (Load-time writes from async field CVAs never
+        // make the form dirty: the store adopts them as the baseline.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
         // which also waits on the sidebar and would leave a window where the form is visible and
         // editable but the guard is still bypassed, discarding a real edit silently.
         if (
@@ -463,13 +457,6 @@ export class DotEditContentLayoutComponent {
     }
 
     /**
-     * Opens the workflow selection dialog.
-     */
-    selectWorkflow() {
-        this.$showDialog.set(true);
-    }
-
-    /**
      * Handles a workflow action fired from the sidebar by delegating to the form.
      *
      * Builds the workflow action params from the current store state and forwards
@@ -490,15 +477,6 @@ export class DotEditContentLayoutComponent {
             languageId: currentLocale ? currentLocale.id.toString() : '',
             identifier: this.$store.currentIdentifier()
         });
-    }
-
-    /**
-     * Handles form value changes and updates the store.
-     *
-     * @param value - The updated form values
-     */
-    onFormChange(value: FormValues) {
-        this.$store.onFormChange(value);
     }
 
     /**

@@ -198,7 +198,7 @@ public class OAuthWebInterceptor implements WebInterceptor {
 
         final String authUrl = provider.buildAuthorizationUrl(
                 state, nonce, codeChallenge, callbackUrl, config.scopes);
-        Logger.info(this, "OAuth: redirecting to provider authorization URL");
+        Logger.debug(this, "OAuth: redirecting to provider authorization URL");
         response.sendRedirect(authUrl);
         return Result.SKIP_NO_CHAIN;
     }
@@ -329,7 +329,7 @@ public class OAuthWebInterceptor implements WebInterceptor {
         } catch (final Exception e) {
             Logger.error(this, "OAuth callback failed: " + e.getMessage(), e);
             Try.run(() -> APILocator.getLoginServiceAPI().doActionLogout(request, response))
-                    .onFailure(ex -> Logger.debug(this, "cleanup logout failed: " + ex.getMessage()));
+                    .onFailure(ex -> Logger.debug(this, () -> "cleanup logout failed: " + ex.getMessage()));
             final HttpSession staleSession = request.getSession(false);
             if (staleSession != null) {
                 Try.run(staleSession::invalidate);

@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import {
     Spectator,
     byTestId,
@@ -8,33 +6,33 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { FormsModule } from '@angular/forms';
-
 import { ButtonModule } from 'primeng/button';
-import { DialogModule } from 'primeng/dialog';
-import { SelectModule } from 'primeng/select';
-import { SkeletonModule } from 'primeng/skeleton';
 
 import { DotMessageService } from '@dotcms/data-access';
-import { DotMessagePipe } from '@dotcms/utils-testing';
+import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
+import { DotMessagePipe, mockWorkflowsActions } from '@dotcms/utils-testing';
 
 import { DotEditContentSidebarWorkflowComponent } from './dot-edit-content-sidebar-workflow.component';
 
-import { WORKFLOW_MOCKS, WORKFLOW_SELECTION_MOCK } from '../../../../utils/mocks';
+import { DotWorkflowState } from '../../../../models/dot-edit-content.model';
+import { WORKFLOW_MOCKS } from '../../../../utils/mocks';
 
+/** The card's inputs, by alias. */
+type CardInputs = {
+    workflow?: DotWorkflowState | null;
+    resetWorkflowAction?: DotCMSWorkflowAction | null;
+};
+
+/**
+ * The Workflow card of the sidebar Info tab. It only shows the workflow; picking or switching
+ * a scheme happens in the Actions tab (#38648), so the card has no dialog, link or pencil.
+ */
 describe('DotEditContentSidebarWorkflowComponent', () => {
     let spectator: Spectator<DotEditContentSidebarWorkflowComponent>;
 
     const createComponent = createComponentFactory({
         component: DotEditContentSidebarWorkflowComponent,
-        imports: [
-            DotMessagePipe,
-            SkeletonModule,
-            ButtonModule,
-            DialogModule,
-            SelectModule,
-            FormsModule
-        ],
+        imports: [DotMessagePipe, ButtonModule],
         providers: [
             mockProvider(DotMessageService, {
                 get: (key: string) => key
@@ -42,30 +40,27 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         ]
     });
 
+    /**
+     * Sets the card's inputs by alias. Spectator types `setInput` by class field (`$workflow`),
+     * not by alias (`workflow`), so the one cast lives here and the callers stay typed.
+     */
+    const setCardInputs = (inputs: CardInputs) => spectator.setInput(inputs as never);
+
+    const expectNoWayToPickAScheme = () => {
+        expect(spectator.query(byTestId('select-workflow-link'))).toBeNull();
+        expect(spectator.query(byTestId('edit-workflow-button'))).toBeNull();
+        expect(spectator.query('p-dialog')).toBeNull();
+    };
+
     beforeEach(() => {
         spectator = createComponent({ detectChanges: false });
     });
 
-    describe('Initial State and Loading', () => {
-        it('should show loading skeletons when isLoading is true', () => {
-            spectator.setInput({
-                isLoading: true,
-                workflow: WORKFLOW_MOCKS.EXISTING,
-                workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-            } as any);
-            spectator.detectChanges();
-
-            expect(spectator.queryAll('p-skeleton').length).toBeGreaterThan(0);
-        });
-    });
-
     describe('Workflow Display', () => {
         beforeEach(() => {
-            spectator.setInput({
-                isLoading: false,
-                workflow: WORKFLOW_MOCKS.EXISTING,
-                workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-            } as any);
+            setCardInputs({
+                workflow: WORKFLOW_MOCKS.EXISTING
+            });
             spectator.detectChanges();
         });
 
@@ -81,173 +76,59 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
         it('should display assignee when task exists', () => {
             const workflowAssigned = spectator.query(byTestId('workflow-assigned'));
-            expect(workflowAssigned.textContent.trim()).toBe(
+            expect(workflowAssigned?.textContent?.trim()).toBe(
                 WORKFLOW_MOCKS.EXISTING.task?.assignedTo
             );
         });
     });
 
-    describe('Workflow Selection', () => {
-        it('should show select workflow link when no workflow is selected', () => {
-            spectator.setInput({
-                isLoading: false,
-                workflow: WORKFLOW_MOCKS.NEW,
-                workflowSelection: WORKFLOW_SELECTION_MOCK.NO_WORKFLOW
-            } as any);
+    describe('Scheme selected on new content with several schemes', () => {
+        beforeEach(() => {
+            setCardInputs({
+                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined }
+            });
             spectator.detectChanges();
-
-            const selectLink = spectator.query(byTestId('select-workflow-link'));
-            expect(selectLink).toBeTruthy();
         });
 
-        it('should emit selected workflow when workflow is selected', () => {
-            const selectSpy = vi.spyOn(spectator.component.onSelectWorkflow, 'emit');
-
-            spectator.setInput({
-                workflow: WORKFLOW_MOCKS.NEW,
-                workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-            } as any);
-            spectator.detectChanges();
-
-            spectator.component.$selectedWorkflow.set(
-                WORKFLOW_SELECTION_MOCK.WITH_OPTIONS.schemeOptions[0]
+        it('should show the scheme name with no pencil to switch it', () => {
+            expect(spectator.query(byTestId('workflow-name'))).toHaveText(
+                WORKFLOW_MOCKS.NEW.scheme.name
             );
-            spectator.component.selectWorkflow();
-
-            expect(selectSpy).toHaveBeenCalledWith('1');
+            expectNoWayToPickAScheme();
         });
     });
 
-    describe('Workflow Display States', () => {
-        it('should show loading skeleton when isLoading is true', () => {
-            spectator.setInput({
-                isLoading: true,
-                workflow: WORKFLOW_MOCKS.NEW,
-                workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-            } as any);
+    describe('Reset', () => {
+        it('should show reset button when resetAction is available', () => {
+            setCardInputs({
+                workflow: WORKFLOW_MOCKS.EXISTING
+            });
             spectator.detectChanges();
 
-            expect(spectator.query('p-skeleton')).toBeTruthy();
-            expect(spectator.query(byTestId('select-workflow-link'))).toBeFalsy();
-            expect(spectator.query(byTestId('edit-workflow-button'))).toBeFalsy();
-            expect(spectator.query(byTestId('reset-workflow-button'))).toBeFalsy();
+            expect(spectator.query(byTestId('reset-workflow-button'))).toExist();
         });
 
-        describe('No Workflow Selected', () => {
-            beforeEach(() => {
-                spectator.setInput({
-                    isLoading: false,
-                    workflow: WORKFLOW_MOCKS.NEW,
-                    workflowSelection: {
-                        ...WORKFLOW_SELECTION_MOCK.WITH_OPTIONS,
-                        isWorkflowSelected: true
-                    }
-                } as any);
+        it('should not show reset button when resetAction is not available', () => {
+            setCardInputs({
+                workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined }
             });
+            spectator.detectChanges();
 
-            it('should show select workflow link', () => {
-                const selectLink = spectator.query(byTestId('select-workflow-link'));
-
-                expect(selectLink).toBeTruthy();
-                expect(selectLink).toHaveText('edit.content.sidebar.workflow.select.workflow');
-            });
-
-            it('should open dialog when select workflow link is clicked', () => {
-                const selectLink = spectator.query(byTestId('select-workflow-link'));
-                spectator.click(selectLink);
-                expect(spectator.component.$showDialog()).toBeTruthy();
-            });
+            expect(spectator.query(byTestId('reset-workflow-button'))).toBeNull();
         });
 
-        describe('Workflow Selected', () => {
-            it('should show workflow name when workflow is selected', () => {
-                spectator.setInput({
-                    isLoading: false,
-                    workflow: WORKFLOW_MOCKS.NEW,
-                    workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-                } as any);
-
-                const workflowName = spectator.query(byTestId('workflow-name'));
-                expect(workflowName).toHaveText(WORKFLOW_MOCKS.NEW.scheme.name);
+        it('should emit reset action with correct ID when reset button is clicked', () => {
+            const resetSpy = vi.spyOn(spectator.component.onResetWorkflow, 'emit');
+            setCardInputs({
+                workflow: {
+                    ...WORKFLOW_MOCKS.EXISTING,
+                    resetAction: { ...mockWorkflowsActions[0], id: '123' }
+                }
             });
+            spectator.detectChanges();
 
-            it('should show edit button when workflow selection is available', () => {
-                spectator.setInput({
-                    isLoading: false,
-                    workflow: WORKFLOW_MOCKS.NEW,
-                    workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-                } as any);
-
-                const editButton = spectator.query(byTestId('edit-workflow-button'));
-                expect(editButton).toBeTruthy();
-            });
-
-            it('should not show edit button when workflow selection is not available', () => {
-                spectator.setInput({
-                    isLoading: false,
-                    workflow: WORKFLOW_MOCKS.NEW,
-                    workflowSelection: {
-                        ...WORKFLOW_SELECTION_MOCK.WITH_OPTIONS,
-                        schemeOptions: []
-                    }
-                } as any);
-                spectator.detectChanges();
-
-                const editButton = spectator.query(byTestId('edit-workflow-button'));
-                expect(editButton).toBeFalsy();
-            });
-
-            it('should show reset button when resetAction is available', () => {
-                spectator.setInput({
-                    isLoading: false,
-                    workflow: WORKFLOW_MOCKS.EXISTING,
-                    workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-                } as any);
-
-                const resetButton = spectator.query(byTestId('reset-workflow-button'));
-                expect(resetButton).toBeTruthy();
-            });
-
-            it('should not show reset button when resetAction is not available', () => {
-                spectator.setInput({
-                    isLoading: false,
-                    workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: null },
-                    workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-                } as any);
-
-                const resetButton = spectator.query(byTestId('reset-workflow-button'));
-                expect(resetButton).toBeFalsy();
-            });
-        });
-
-        describe('Button Actions', () => {
-            it('should open dialog when edit button is clicked', () => {
-                spectator.setInput({
-                    isLoading: false,
-                    workflow: WORKFLOW_MOCKS.NEW,
-                    workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-                } as any);
-
-                const editButton = spectator.query(byTestId('edit-workflow-button'));
-                spectator.click(editButton);
-                expect(spectator.component.$showDialog()).toBeTruthy();
-            });
-
-            it('should emit reset action with correct ID when reset button is clicked', () => {
-                const resetSpy = vi.spyOn(spectator.component.onResetWorkflow, 'emit');
-                spectator.setInput({
-                    isLoading: false,
-                    workflow: {
-                        ...WORKFLOW_MOCKS.EXISTING,
-                        resetAction: { id: '123' }
-                    },
-                    workflowSelection: WORKFLOW_SELECTION_MOCK.WITH_OPTIONS
-                } as any);
-
-                const resetButton = spectator.query(byTestId('reset-workflow-button'));
-                spectator.click(resetButton);
-                expect(resetSpy).toHaveBeenCalledWith('123');
-            });
+            spectator.click(spectator.query(byTestId('reset-workflow-button')) ?? undefined);
+            expect(resetSpy).toHaveBeenCalledWith('123');
         });
     });
 });

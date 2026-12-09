@@ -316,6 +316,12 @@
                               14.8 GB under 6144, while 3072 makes it die with a real V8 heap
                               error. Lowering that ceiling buys nothing here and breaks the suite;
                               the number of concurrent coordinators is the lever that works.
+
+                              Streams each project's output as it runs. Nx's CI default
+                              (static-failures-only) holds a task's output until the task ends,
+                              so a Vitest run that never ends left no trace: the logs only showed
+                              which projects had finished, never which spec files of the running
+                              one had. Streamed, a hang shows the last spec file that completed.
                             -->
                             <arguments>
                                 <argument>exec</argument>
@@ -326,6 +332,7 @@
                                 <argument>--base=${git.origin.branch}</argument>
                                 <argument>--exclude=tag:skip:test</argument>
                                 <argument>--parallel=1</argument>
+                                <argument>--output-style=stream</argument>
                             </arguments>
                         </configuration>
                     </execution>
@@ -556,18 +563,25 @@
                                     -->
                                     <useMavenLogger>false</useMavenLogger>
                                     <!--
-                                      3 minutes. Measured runtime is 8.4-9.4s typical, 12s at the
-                                      tail, against the 10s budget the spike set. This ceiling is
-                                      ~15x the tail, so a slow-but-healthy run can never reach it;
-                                      only a pathological case can, chiefly the harness's
-                                      unshallow git-fetch fallback when the base ref cannot be
-                                      resolved (a full fetch here is ~1.1GB / ~20min). Timing out
-                                      fails the build through the plugin's watchdog, which throws
-                                      directly and never consults successCodes at all - so adding
-                                      a success code to "allow timeouts" would have no effect. An
-                                      unfinished check is not a passing one.
+                                      10 minutes. Runtime scales with the number of project configs
+                                      the diff touches: the harness type-checks each selected
+                                      config in sequence, with a full program per config. A usual
+                                      pull request touches a few configs and finishes in 8-12s. A
+                                      pull request that touches 29 configs (#38305, 280 core-web
+                                      files) took 133s on one runner and was killed at 180s on
+                                      others (run 45274008584, 4 of 4 attempts). The old 3-minute
+                                      ceiling was ~15x the tail for a usual pull request and about
+                                      1x for a large one.
+
+                                      The pathological case this ceiling still has to catch is the
+                                      harness's unshallow git-fetch fallback when the base ref
+                                      cannot be resolved (a full fetch here is ~1.1GB / ~20min).
+                                      Timing out fails the build through the plugin's watchdog,
+                                      which throws directly and never consults successCodes at
+                                      all - so adding a success code to "allow timeouts" would
+                                      have no effect. An unfinished check is not a passing one.
                                     -->
-                                    <timeout>180000</timeout>
+                                    <timeout>600000</timeout>
                                     <arguments>
                                         <argument>exec</argument>
                                         <argument>node</argument>

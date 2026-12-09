@@ -22,6 +22,7 @@ import com.dotcms.rendering.velocity.services.PageRenderUtil;
 import com.dotcms.rest.PATCH;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.rest.InitDataObject;
+import com.dotcms.rest.Pagination;
 import com.dotcms.rest.ResponseEntityPaginatedDataView;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.ResponseEntityListMapView;
@@ -41,6 +42,7 @@ import com.dotcms.util.diff.DiffItem;
 import com.dotcms.util.diff.DiffResult;
 import com.dotcms.util.pagination.ContentTypesPaginator;
 import com.dotcms.util.pagination.OrderDirection;
+import com.dotcms.util.pagination.Paginator;
 import com.dotcms.workflow.helper.WorkflowHelper;
 import com.dotmarketing.beans.ContainerStructure;
 import com.dotmarketing.beans.Host;
@@ -97,6 +99,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
@@ -133,6 +136,13 @@ public class ContentTypeResource implements Serializable {
 
 	private static final String MAP_KEY_WORKFLOWS = "workflows";
 	private static final String MAP_KEY_SYSTEM_ACTION_MAPPINGS = "systemActionMappings";
+	/**
+	 * Query parameters of {@code GET /v1/contenttype/page} that its pagination Link header must
+	 * repeat but its paginator must not read: the search was already applied when the page's types
+	 * were chosen, and the paginator would treat {@code type} as a second base-type filter.
+	 */
+	private static final Set<String> PAGE_LINK_ONLY_PARAMETERS = Set.of("pagePathOrId", "language",
+			PaginationUtil.FILTER, ContentTypesPaginator.TYPE_PARAMETER_NAME);
 
 	private final WebResource 		webResource;
 	private final ContentTypeHelper contentTypeHelper;
@@ -315,7 +325,7 @@ public class ContentTypeResource implements Serializable {
 		} catch (final IllegalArgumentException e) {
 			final String errorMsg = String.format("Missing required information when copying Content Type " +
 					"'%s': %s", baseVariableName, ExceptionUtil.getErrorMessage(e));
-			Logger.error(this, errorMsg, e);
+			Logger.debug(this, errorMsg, e);
 			response = ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotStateException | DotDataException e) {
 			final String errorMsg = String.format("Failed to copy Content Type '%s': %s",
@@ -323,7 +333,7 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, errorMsg, e);
 			response = ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to copy Content Type " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to copy Content Type " +
 					"'%s'", user.getUserId(), baseVariableName), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -499,8 +509,10 @@ public class ContentTypeResource implements Serializable {
 														   "- `folder` *(string)* — folder identifier UUID or the literal `SYSTEM_FOLDER` (defaults to `SYSTEM_FOLDER`)\n" +
 														   "- `description` *(string)*\n" +
 														   "- `workflow` *(array of workflow scheme UUIDs)* — e.g. `[\"d61a59e1-a49c-46f2-a929-db2b4bfa88b2\"]` for System Workflow. " +
-														   "⚠️ **Note:** this is `workflow` (singular) in the request. GET responses return `workflows` (plural, array of objects) — " +
-														   "clients round-tripping an object must rename this key.\n" +
+														   "GET responses return `workflows` (plural, array of scheme objects); that key is read-only and ignored " +
+														   "on write, so send `workflow` to set the schemes. Accepted values: an array of scheme ids, variable names " +
+														   "or scheme objects; a string with one id or variable name, or several comma-separated; " +
+														   "`null` or `[]` for no schemes. Any other type is rejected with a 400.\n" +
 														   "- `fields` *(array of field objects)* — see field schema below (`ContentTypeFieldView`)\n" +
 														   "- `metadata` *(object)* — known keys: `CONTENT_EDITOR2_ENABLED` (boolean), `DOT_STYLE_EDITOR_SCHEMA` (JSON string)\n" +
 														   "- `systemActionMappings` *(object)* — maps system actions (`NEW`, `EDIT`, `PUBLISH`, `UNPUBLISH`, `ARCHIVE`, `UNARCHIVE`, `DELETE`, `DESTROY`) to workflow action UUIDs\n\n" +
@@ -578,6 +590,8 @@ public class ContentTypeResource implements Serializable {
 						.rejectWhenNoUser(true)
 						.init();
 		final User user = initData.getUser();
+		// Outside the try so the 400 is not turned into a 500 by the catch-all below.
+		ContentTypeHelper.checkWorkflowShape(null == form ? null : form.getRequestJson());
 		try {
 			checkNotNull(form, "The 'form' parameter is required");
 			Logger.debug(this, ()->String.format("Creating Content Type(s): %s", form.getRequestJson()));
@@ -618,14 +632,14 @@ public class ContentTypeResource implements Serializable {
 		} catch (final IllegalArgumentException e) {
 			final String errorMsg = String.format("Missing required information when creating Content Type(s): " +
 					"%s", ExceptionUtil.getErrorMessage(e));
-			Logger.error(this, errorMsg, e);
+			Logger.debug(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		}catch (final DotStateException | DotDataException e) {
 			final String errorMsg = String.format("Failed to create Content Type(s): %s", ExceptionUtil.getErrorMessage(e));
 			Logger.error(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to create " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to create " +
 					"Content Type(s)", user.getUserId()), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -657,13 +671,18 @@ public class ContentTypeResource implements Serializable {
 			operationId = "putContentTypeUpdate",
 			summary = "Updates a content type",
 			description = "Updates the content type based on the given ID or Velocity variable name.\n\n" +
-			"⚠️ **Destructive semantics.** (with one exception). This endpoint treats the request body as the full desired state. " +
+			"⚠️ **Destructive semantics.** (with two exceptions). This endpoint treats the request body as the full desired state. " +
 			"Any editable property (including items in `fields[]`) absent from the body will be removed. " +
 			"**Exception: `metadata`** — if the `metadata` key is absent from the request body, the server " +
 			"preserves the existing metadata unchanged. To explicitly clear all metadata, send `\"metadata\": null`.\n\n" +
+			"**Exception: workflow schemes** — only `workflow` (array of scheme UUIDs or scheme objects) sets them. " +
+			"If `workflow` is absent, the existing schemes are preserved unchanged; the `workflows` array GET returns is " +
+			"read-only and ignored on write. Accepted `workflow` values: an array of scheme ids, variable names or scheme objects; " +
+			"a string with one id or variable name, or several comma-separated (`\"a,b\"`); `null` or `[]` to remove every scheme. " +
+			"Any other type (number, boolean, object) is rejected with a 400.\n\n" +
 			"**Recommended update pattern:**\n" +
 			"1. `GET /api/v1/contenttype/id/{idOrVar}` to fetch the current object.\n" +
-			"2. Mutate the returned object in place. Rename `workflows` (array of objects) → `workflow` (array of UUIDs) before sending.\n" +
+			"2. Mutate the returned object in place. To change the schemes, send `workflow` (see accepted values above); editing `workflows` has no effect.\n" +
 			"3. PUT the entire mutated object back.\n\n" +
 			"This is also the only supported way to add, remove, or modify individual fields — " +
 			"the `/api/v1/contenttype/{typeId}/fields/**` family is deprecated in favor of this full-CT PUT.\n\n" +
@@ -738,8 +757,11 @@ public class ContentTypeResource implements Serializable {
 												"[Default Workflow Actions](https://www.dotcms.com/docs/latest/managing-" +
 												"workflows#DefaultActions) (as keys) " +
 												"to workflow action identifiers (as values) for this content type.|\n" +
-												"| `workflow` | List of Strings | A list of identifiers of workflow " +
-												"schemes to be associated with the content type.",
+												"| `workflow` | List of Strings, String or null | A list of identifiers of workflow " +
+												"schemes to be associated with the content type. When absent, the current " +
+												"schemes are kept; `workflows` (the scheme objects GET returns) is ignored. " +
+												"Also accepts a single id or variable name, a comma-separated string of them, " +
+												"or `null` (no schemes); any other type is rejected with a 400.|",
 										required = true,
 										content = @Content(
 												schema = @Schema(implementation = ContentTypeRequestView.class),
@@ -776,21 +798,27 @@ public class ContentTypeResource implements Serializable {
 						.init();
 		final User user = initData.getUser();
 		final ContentTypeAPI contentTypeAPI = APILocator.getContentTypeAPI(user, true);
+		// Outside the try so the 400 is not turned into a 500 by the catch-all below.
+		ContentTypeHelper.checkWorkflowShape(null == form ? null : form.getRequestJson());
 		try {
 			checkNotNull(form, "The 'form' parameter is required");
 			ContentType contentType = contentTypeHelper.evaluateContentTypeRequest(
 					idOrVar, form.getContentType(), user, false
 			);
-			Logger.debug(this, String.format("Updating content type: '%s'", form.getRequestJson()));
+			Logger.debug(this, () -> String.format("Updating content type: '%s'", form.getRequestJson()));
 			checkNotEmpty(contentType.id(), BadRequestException.class,
 					"Content Type 'id' attribute must be set");
 
 			contentType = contentTypeHelper.preserveMetadataIfAbsent(
 					contentType, form.getRequestJson(), contentTypeAPI);
+			// Like metadata above: a body without a `workflow` key leaves the schemes as they are.
+			final List<WorkflowFormEntry> workflows =
+					ContentTypeHelper.requestContainsWorkflow(form.getRequestJson())
+							? form.getWorkflows() : null;
 
 			final Tuple2<ContentType, List<SystemActionWorkflowActionMapping>> tuple2 =
 					this.saveContentTypeAndDependencies(contentType, user,
-							form.getWorkflows(), form.getSystemActions(),
+							workflows, form.getSystemActions(),
 							contentTypeAPI, false);
 			final ImmutableMap.Builder<String, Object> builderMap =
 					ImmutableMap.<String, Object>builder()
@@ -804,7 +832,7 @@ public class ContentTypeResource implements Serializable {
 											mapping -> mapping)));
 			return Response.ok(new ResponseEntityContentTypeDetailView(builderMap.build())).build();
 		} catch (final NotFoundInDbException e) {
-			Logger.error(this, String.format("Content Type with ID or var name '%s' was not found", idOrVar), e);
+			Logger.debug(this, e, () -> String.format("Content Type with ID or var name '%s' was not found", idOrVar));
 			return ExceptionMapperUtil.createResponse(e, Response.Status.NOT_FOUND);
 		} catch (final IllegalArgumentException e) {
 			return ExceptionMapperUtil.createResponse(null, e.getMessage());
@@ -814,7 +842,7 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to update Content Type with ID or var name " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to update Content Type with ID or var name " +
 					"'%s'", user.getUserId(), idOrVar), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -830,8 +858,8 @@ public class ContentTypeResource implements Serializable {
 	 *
 	 * @param contentType          The {@link ContentType} to save.
 	 * @param user                 The {@link User} executing this action.
-	 * @param workflows            The {@link Set} of Workflow IDs to associate to the Content
-	 *                             Type.
+	 * @param workflows            The Workflow Schemes to associate to the Content Type, or
+	 *                             {@code null} to leave its current schemes untouched.
 	 * @param systemActionMappings The {@link List} of {@link Tuple2} containing the
 	 *                             {@link WorkflowAPI.SystemAction} and the {@link String}
 	 *                             representing the Workflow Action ID.
@@ -849,13 +877,15 @@ public class ContentTypeResource implements Serializable {
 	@WrapInTransaction
 	private Tuple2<ContentType, List<SystemActionWorkflowActionMapping>> saveContentTypeAndDependencies (final ContentType contentType,
 																								   final User user,
-																								   final List<WorkflowFormEntry> workflows,
+																								   @Nullable final List<WorkflowFormEntry> workflows,
 																								   final List<Tuple2<WorkflowAPI.SystemAction,String>> systemActionMappings,
 																								   final ContentTypeAPI contentTypeAPI,
 																								   final boolean isNew) throws DotSecurityException, DotDataException, UniqueFieldValueDuplicatedException {
 
 		ContentType contentTypeSaved = contentTypeAPI.save(contentType);
-		this.contentTypeHelper.saveSchemesByContentType(contentTypeSaved, workflows);
+		if (null != workflows) {
+			this.contentTypeHelper.saveSchemesByContentType(contentTypeSaved, workflows);
+		}
 
 		if (!isNew) {
 			this.handleFields(contentTypeSaved.id(), contentType.fieldMap(
@@ -942,13 +972,13 @@ public class ContentTypeResource implements Serializable {
 			final List<DiffItem> fieldVariableList = diffPartition.get(Boolean.TRUE);  // field variable diffs
 			final List<DiffItem> fieldList         = diffPartition.get(Boolean.FALSE); // field diffs
 			if (UtilMethods.isSet(fieldList)) {
-				Logger.debug(this, "Updating the field : " + entry.getValue().variable() + " diff: "
+				Logger.debug(this, () -> "Updating the field : " + entry.getValue().variable() + " diff: "
 						+ fieldList);
 				fieldToUpdate.add(entry.getValue());
 			}
 
 			if (UtilMethods.isSet(fieldVariableList)) {
-				Logger.debug(this, "Updating the field - field Variables : " + entry.getValue().variable() + " diff: " + fieldVariableList);
+				Logger.debug(this, () -> "Updating the field - field Variables : " + entry.getValue().variable() + " diff: " + fieldVariableList);
 				fieldVariableToUpdate.add(Tuple.of(entry.getValue(), fieldVariableList));
 			}
 		}
@@ -1094,6 +1124,20 @@ public class ContentTypeResource implements Serializable {
 		}
 	}
 
+	/**
+	 * Returns a Content Type by its ID or Velocity variable name. Requests without a user follow
+	 * the anonymous access setting for the content APIs.
+	 *
+	 * @param idOrVar    The ID or Velocity variable name of the Content Type.
+	 * @param req        The current instance of the {@link HttpServletRequest}.
+	 * @param res        The current instance of the {@link HttpServletResponse}.
+	 * @param languageId The Language ID, used for internationalization purposes.
+	 * @param paramLive  Whether live versions of language variables are used.
+	 *
+	 * @return The Content Type in its JSON format.
+	 *
+	 * @throws DotDataException An error occurred when interacting with the database.
+	 */
 	@GET
 	@Path("/id/{idOrVar}")
 	@JSONP
@@ -1179,9 +1223,27 @@ public class ContentTypeResource implements Serializable {
 			@QueryParam("live") @Parameter(
 					description = "Determines whether live versions of language variables are used in the returned object.",
 					schema = @Schema(type = "boolean")) final Boolean paramLive) throws DotDataException {
-		return retrieveContentType(req, res, idOrVar, languageId, paramLive, false, null);
+		final InitDataObject initData = this.webResource.init(null, req, res, false, null);
+		return retrieveContentType(initData, req, idOrVar, languageId, paramLive, false, null);
 	}
 
+	/**
+	 * Returns a Content Type with the Velocity code of its Custom Fields rendered, as the back-end
+	 * content editor shows them. Requires a logged-in back-end user.
+	 *
+	 * @param idOrVar         The ID or Velocity variable name of the Content Type.
+	 * @param req             The current instance of the {@link HttpServletRequest}.
+	 * @param res             The current instance of the {@link HttpServletResponse}.
+	 * @param languageId      The Language ID, used for internationalization purposes.
+	 * @param paramLive       Whether live versions of language variables are used.
+	 * @param contentletInode Optional contentlet inode whose values are available to the Custom
+	 *                        Fields while they are rendered.
+	 *
+	 * @return The Content Type in its JSON format, with a {@code rendered} attribute on each
+	 * rendered Custom Field.
+	 *
+	 * @throws DotDataException An error occurred when interacting with the database.
+	 */
 	@GET
 	@Path("/render/id/{idOrVar}")
 	@JSONP
@@ -1191,7 +1253,8 @@ public class ContentTypeResource implements Serializable {
 			operationId = "getContentTypeRenderedCustomFieldIdVar",
 			summary = "Retrieves a single content type with their rendered custom fields",
 			description = "Returns a content type based on the provided ID or Velocity variable " +
-					"name. Additionally, the Velocity code in all of its custom fields will be parsed.",
+					"name. Additionally, the Velocity code in all of its custom fields will be parsed. " +
+					"Requires a logged-in back-end user.",
 			tags = {"Content Type"},
 			responses = {
 					@ApiResponse(responseCode = "200", description = "Content type retrieved successfully",
@@ -1242,6 +1305,7 @@ public class ContentTypeResource implements Serializable {
 									}
 							)
 					),
+					@ApiResponse(responseCode = "401", description = "Unauthorized"),
 					@ApiResponse(responseCode = "403", description = "Forbidden"),
 					@ApiResponse(responseCode = "404", description = "Not Found"),
 					@ApiResponse(responseCode = "500", description = "Internal Server Error")
@@ -1266,17 +1330,24 @@ public class ContentTypeResource implements Serializable {
 								  "Velocity variables ($inode, $identifier, $lang, etc.) will be " +
 								  "available when rendering Custom Fields.",
 					schema = @Schema(type = "string")) final String contentletInode) throws DotDataException {
+		final InitDataObject initData = new WebResource.InitBuilder(this.webResource)
+				.requestAndResponse(req, res)
+				.requiredBackendUser(true)
+				.rejectWhenNoUser(true)
+				.init();
 		req.setAttribute("contentTypeId", idOrVar);
-		return retrieveContentType(req, res, idOrVar, languageId, paramLive, true, contentletInode);
+		return retrieveContentType(initData, req, idOrVar, languageId, paramLive, true, contentletInode);
 	}
 
 	/**
-	 * Retrieves a content type based on the provided ID or Velocity variable name.
+	 * Retrieves a content type based on the provided ID or Velocity variable name, for a request
+	 * that the calling endpoint has already initialized and authorized.
 	 *
+	 * @param initData           The request data from the calling endpoint, holding the user the
+	 *                           Content Type is retrieved for.
 	 * @param idOrVar            The ID or Velocity variable name of the {@link ContentType} to
 	 *                           retrieve.
-	 * @param httpRequest                The current instance of the {@link HttpServletRequest}.
-	 * @param httpResponse                The current instance of the {@link HttpServletResponse}.
+	 * @param httpRequest        The current instance of the {@link HttpServletRequest}.
 	 * @param languageId         The Language ID, used for internationalization purposes.
 	 * @param paramLive          Determines whether live versions of language variables are used in
 	 *                           the returned object.
@@ -1289,12 +1360,11 @@ public class ContentTypeResource implements Serializable {
 	 *
 	 * @throws DotDataException An error occurred when interacting with the database.
 	 */
-	private Response retrieveContentType(final HttpServletRequest httpRequest,
-										 final HttpServletResponse httpResponse, final String idOrVar,
+	private Response retrieveContentType(final InitDataObject initData,
+										 final HttpServletRequest httpRequest, final String idOrVar,
 										 final Long languageId, final Boolean paramLive,
 										 final boolean renderCustomFields,
 										 final String contentletInode) throws DotDataException {
-		final InitDataObject initData = this.webResource.init(null, httpRequest, httpResponse, false, null);
 		final User user = initData.getUser();
 		final ContentTypeAPI tapi = APILocator.getContentTypeAPI(user, true);
 		Response response = Response.status(404).build();
@@ -1829,20 +1899,21 @@ public class ContentTypeResource implements Serializable {
 	 *
 	 * @param httpRequest  The current instance of the {@link HttpServletRequest}.
 	 * @param httpResponse The current instance of the {@link HttpServletResponse}.
-	 * @param filter       Filtering parameter used to pass down the Content Types name, Velocity
-	 *                     Variable Name, or Inode. You can pass down part of the characters.
+	 * @param filter       Text that a Content Type's name or Velocity Variable Name must contain,
+	 *                     ignoring case and taken literally; leave blank to keep every type.
 	 * @param page         The selected results page, for pagination purposes.
 	 * @param perPage      The number of results to return per page, for pagination purposes.
 	 * @param orderByParam The column name that will be used to sort the paginated results. For
 	 *                     reference, please check
 	 *                     {@link com.dotmarketing.common.util.SQLUtil#ORDERBY_WHITELIST}.
 	 * @param direction    The direction of the sorting. It can be either "ASC" or "DESC".
-	 * @param type         The Velocity variable name of the Content Type  to retrieve.
+	 * @param types        The base types to keep, as repeated {@code type} parameters or one
+	 *                     comma-separated value (the form the Link header's URLs use).
 	 * @param siteId       The identifier of the Site where the requested Content Types live.
-	 * @param sites        A comma-separated list of Site identifiers or Site Keys where the
-	 *                     requested Content Types live.
 	 *
-	 * @return A JSON response with the paginated list of Content Types.
+	 * @return A JSON response with the paginated list of Content Types. Its Link header URLs repeat
+	 *         the page, language, search text and base types, so following one returns another
+	 *         page of the same search.
 	 *
 	 * @throws DotDataException An error occurred when retrieving information from the database.
 	 */
@@ -1980,18 +2051,24 @@ public class ContentTypeResource implements Serializable {
 		final Host site = getSite(siteId, user, pageMode.respectAnonPerms); // wondering if this should be current or default
 		final String orderBy = this.getOrderByRealName(orderByParam);
 		final boolean isUsage = "usage".equalsIgnoreCase(orderBy);
-        final Collection<BaseContentType> baseContentTypes = UtilMethods.isSet(types) ? BaseContentType.fromNames(types) : BaseContentType.allBaseTypes();
+        // A Link header URL carries the base types as one comma-separated "type" value
+        final List<String> baseTypeNames = UtilMethods.isSet(types)
+                ? types.stream().flatMap(names -> Arrays.stream(names.split(","))).collect(Collectors.toList())
+                : List.of();
+        final Collection<BaseContentType> baseContentTypes = baseTypeNames.isEmpty() ? BaseContentType.allBaseTypes() : BaseContentType.fromNames(baseTypeNames);
         final List<ContentType> contentTypes = findPageContainersContentTypesVarNamesByPathOrIdAndFilter(pagePathOrId, site, languageId, pageMode, user, filter);
         //Curated list of varNames ensures they belong into the passed BaseTypes
-        List<String> typeVarNames = contentTypes.stream()
+        final List<String> typeVarNames = contentTypes.stream()
                 .filter(contentType -> baseContentTypes.contains(contentType.baseType()))
                 // Excludes system contentTypes
                 .filter(contentType -> !contentType.system())
                 .map(ContentType::variable)
                 .collect(Collectors.toList());
 
+		// Parameters only the paginator reads; the Link header URLs never carry them
+		final Map<String, Object> paginatorParams = new HashMap<>();
 		if (isUsage && UtilMethods.isSet(typeVarNames)) {
-			typeVarNames = doUsage(page, siteId, perPage, direction, user, typeVarNames, extraParams);
+			doUsage(siteId, direction, user, typeVarNames, paginatorParams);
 		}
 
 		if (UtilMethods.isSet(siteId)) {
@@ -2004,17 +2081,34 @@ public class ContentTypeResource implements Serializable {
 					" with languageId: " + languageId + " and pageMode: " + pageMode +
 					" with types: " + typeVarNames);
             //Types param (in plural) is used to filter concrete content-types, This param must be a List
-            extraParams.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, typeVarNames);
+            paginatorParams.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, typeVarNames);
             //unfortunately, if we mix both params "Type" and "Types", the search results get broader not narrower,
             //so we need to filter the results by a curated list that includes only content-types within the BaseTypes constraints
 		}
 
+        // No filter goes to the paginator: typeVarNames already holds only the matching types, and
+        // the paginator doubles the filter's apostrophes before its parameterized LIKE, so a name
+        // with one ("Editor's Pick") would never match again (#38742). The Link header copies
+        // extraParams into its URLs unchanged, so the search and the page go there instead, for a
+        // "next" link to repeat this search; the paginator below drops them. They go in as
+        // one-element lists because PaginationUtil passes every String extra parameter through
+        // SQLUtil.sanitizeParameter, which logs an error for ordinary text such as "News and
+        // Events", and these values never reach SQL.
+        extraParams.put("pagePathOrId", List.of(pagePathOrId));
+        extraParams.put("language", List.of(language));
+        if (UtilMethods.isSet(filter)) {
+            extraParams.put(PaginationUtil.FILTER, List.of(filter));
+        }
+        if (!baseTypeNames.isEmpty()) {
+            extraParams.put(ContentTypesPaginator.TYPE_PARAMETER_NAME, baseTypeNames);
+        }
         final Builder<Map<String, Object>, PaginatedArrayList<?>> builder = new Builder<>();
         builder.withRequest(httpRequest)
                 .withResponse(httpResponse)
-                .withFilter(filter)
                 .withDirection(OrderDirection.valueOf(direction))
                 .withPerPage(perPage)
+                .withPage(page)
+                .withOrderBy(orderBy)
                 .withUser(user)
                 .withExtraParams(extraParams);
         if (typeVarNames.isEmpty()) {
@@ -2025,14 +2119,24 @@ public class ContentTypeResource implements Serializable {
             );
         }
 
-        final PaginationUtil util = new PaginationUtil(new ContentTypesPaginator(APILocator.getContentTypeAPI(user)));
-        if(isUsage){
-            builder.withPage(PaginationUtil.FIRST_PAGE_INDEX)
-                   .withOrderBy(SQLUtil.DOT_NOT_SORT);
-        } else {
-            builder.withPage(page)
-                   .withOrderBy(orderBy);
-        }
+        final ContentTypesPaginator paginator = new ContentTypesPaginator(APILocator.getContentTypeAPI(user));
+        final PaginationUtil util = new PaginationUtil((usr, limit, offset, params) -> {
+            params.keySet().removeAll(PAGE_LINK_ONLY_PARAMETERS);
+            params.putAll(paginatorParams);
+            if (!isUsage) {
+                return paginator.getItems(usr, limit, offset, params);
+            }
+            // Usage is not a column: typeVarNames is already sorted by usage, so this page is cut
+            // from it and its types are fetched unsorted, while the total stays the whole list
+            final List<String> pageVarNames = paginate(typeVarNames, offset / limit + 1, limit);
+            params.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, pageVarNames);
+            params.put(Paginator.ORDER_BY_PARAM_NAME, SQLUtil.DOT_NOT_SORT);
+            final PaginatedArrayList<Map<String, Object>> items = pageVarNames.isEmpty()
+                    ? new PaginatedArrayList<>()
+                    : paginator.getItems(usr, limit, 0, params);
+            items.setTotalResults(typeVarNames.size());
+            return items;
+        });
         return util.getPageView(builder.build());
 	}
 
@@ -2148,25 +2252,31 @@ public class ContentTypeResource implements Serializable {
 				APILocator.getHostAPI().findDefaultHost(user, respectAnonPerms);
 	}
 
-	private List<String> doUsage(final int page,
-								 final String siteId,
-								 final int perPage,
-								 final String direction,
-								 final User user, List<String> typeVarNames,
-								 final Map<String, Object> extraParams) {
+	/**
+	 * Sorts the whole list of type variable names by how many contents each type has, and puts
+	 * those counts and the matching comparator into the paginator's parameters, so the types of a
+	 * page come back in the same order. The list is sorted in place; pages are cut from it later.
+	 *
+	 * @param siteId          the site whose contents are counted, or {@code null} for all of them
+	 * @param direction       {@code ASC} for the least used first, otherwise the most used first
+	 * @param user            the user the counts are read as
+	 * @param typeVarNames    the variable names to sort
+	 * @param paginatorParams the parameters given to the paginator, never to the Link header
+	 */
+	private void doUsage(final String siteId,
+						 final String direction,
+						 final User user, final List<String> typeVarNames,
+						 final Map<String, Object> paginatorParams) {
 
 		final boolean isAscending =  OrderDirection.ASC.name().equalsIgnoreCase(direction);
 		final Map<String, Long> entriesByContentTypes = APILocator.getContentTypeAPI
 				(user, true).getEntriesByContentTypes(siteId);
-		// here are filtered and sorted, but we need to paginate them.
 		this.sort(typeVarNames, isAscending, user, entriesByContentTypes);
-		typeVarNames = this.paginate(typeVarNames, page, perPage);
-		extraParams.put(ContentTypesPaginator.ENTRIES_BY_CONTENT_TYPES, entriesByContentTypes);
+		paginatorParams.put(ContentTypesPaginator.ENTRIES_BY_CONTENT_TYPES, entriesByContentTypes);
 		final Comparator<Map<String, Object>> comparator = Comparator
 				.comparing((Map<String, Object> contentTypeMap) ->
 						ConversionUtils.toLong(contentTypeMap.getOrDefault(ContentTypesPaginator.N_ENTRIES_FIELD_NAME, -1L),-1L));
-		extraParams.put(ContentTypesPaginator.COMPARATOR, isAscending?comparator:comparator.reversed());
-		return typeVarNames;
+		paginatorParams.put(ContentTypesPaginator.COMPARATOR, isAscending?comparator:comparator.reversed());
 	}
 
 	public List<String> paginate(final List<String> typeVarNames, final int page, final int perPage) {
@@ -2192,9 +2302,21 @@ public class ContentTypeResource implements Serializable {
 		typeVarNames.sort(ascending ? comparator : comparator.reversed());
 	}
 
-	/*
-	 * This method retrieves the page by path or ID, then extracts the content types from the containers
-	 * Matching the filter criteria and removing the repeated ones and the ones from the blacklist.
+	/**
+	 * Finds the content types the page's containers accept, without repeats and without the
+	 * types hidden from the content palette, keeping those whose name or variable contains the
+	 * filter, ignoring case. The name counts as well as the variable because the palette is
+	 * searched by the name it shows, and a variable drops the spaces and punctuation a name
+	 * keeps (#38742).
+	 *
+	 * @param pagePathOrId the page's path, identifier or inode; a URL-mapped detail path also works
+	 * @param site         the site to resolve a path against
+	 * @param languageId   the page's language
+	 * @param pageMode     the mode the page is read in (live or working)
+	 * @param user         the user reading the page
+	 * @param filter       the text to search for; {@code null} keeps every type
+	 * @return the matching content types the page's containers accept
+	 * @throws BadRequestException when no page matches {@code pagePathOrId}
 	 */
 	private List<ContentType> findPageContainersContentTypesVarNamesByPathOrIdAndFilter(final String pagePathOrId,
 																				   final Host site,
@@ -2261,9 +2383,105 @@ public class ContentTypeResource implements Serializable {
 				.filter(Objects::nonNull)
 				.filter(Predicate.not(this.contentPaletteHiddenTypes.get()::contains))
                 .distinct()
-				.filter(varName -> filter == null || varName.toLowerCase().contains(filter.toLowerCase()))
                 .map(varName -> Try.of(()->contentTypeAPI.find(varName)).getOrNull() )
                 .filter(Objects::nonNull)
+				.filter(contentType -> filter == null
+						|| contentType.name().toLowerCase().contains(filter.toLowerCase())
+						|| contentType.variable().toLowerCase().contains(filter.toLowerCase()))
 				.collect(Collectors.toList());
 	} // findPageContainersContentTypesVarnamesByPathOrIdAndFilter
+
+    /** Page size of {@code GET /_writable} when none is asked for, as {@code GET /} uses. */
+    static final int DEFAULT_WRITABLE_PER_PAGE = 40;
+
+    /**
+     * Lists, a page at a time, the content types the current user can write to, sorted by name.
+     * For a selector that must not offer types the user can only read: Content Drive's CSV import
+     * uses it, leaving out Host, to list what a user can import into (#37896).
+     *
+     * @param request  the HTTP servlet request
+     * @param response the HTTP servlet response
+     * @param filter   text the name or variable must contain, ignoring case; optional
+     * @param page     the page to return, starting at 1; defaults to 1
+     * @param perPage  how many content types a page holds; defaults to 40
+     * @param exclude  comma-separated variables of content types to leave out; optional
+     * @return the page of writable content types, with the page, its size and the total number of
+     *         matching types
+     * @throws DotDataException     if the content types or their permissions can't be read
+     * @throws DotSecurityException if the user can't list content types
+     */
+    @GET
+    @Path("/_writable")
+    @JSONP
+    @NoCache
+    @Produces({MediaType.APPLICATION_JSON})
+    @Operation(
+            operationId = "getWritableContentTypes",
+            summary = "Lists the content types the user can write to",
+            description = "Returns, a page at a time, the content types the current user has WRITE "
+                    + "permission on, sorted by name, in a short form (id, variable, name, base "
+                    + "type, icon). Unlike the general listing, which filters by READ, it only "
+                    + "offers types the user can create content in. The permission rule and the "
+                    + "exclusions are applied before paging, so the total counts matching types "
+                    + "exactly.",
+            tags = {"Content Type"},
+            responses = {
+                    @ApiResponse(
+                            responseCode = "200",
+                            description = "A page of the content types the user can write to (possibly empty).",
+                            content = @Content(
+                                    mediaType = MediaType.APPLICATION_JSON,
+                                    schema = @Schema(implementation = ResponseEntityContentTypeSummaryListView.class)
+                            )
+                    ),
+                    @ApiResponse(responseCode = "400", description = "Bad Request: page or per_page is below 1."),
+                    @ApiResponse(responseCode = "401", description = "Unauthorized: Invalid or missing user authentication."),
+                    @ApiResponse(responseCode = "500", description = "Internal Server Error: The content types could not be read.")
+            }
+    )
+    public ResponseEntityContentTypeSummaryListView getWritableContentTypes(
+            @Context final HttpServletRequest request,
+            @Context final HttpServletResponse response,
+            @Parameter(description = "Text the content type's name or variable must contain, ignoring case.")
+            @QueryParam("filter") final String filter,
+            @Parameter(description = "The page to return, starting at 1.",
+                    schema = @Schema(type = "integer", defaultValue = "1"))
+            @QueryParam("page") final Integer page,
+            @Parameter(description = "How many content types a page holds.",
+                    schema = @Schema(type = "integer", defaultValue = "40"))
+            @QueryParam("per_page") final Integer perPage,
+            @Parameter(description = "Comma-separated variables of content types to leave out, "
+                    + "ignoring case (for example `Host`).")
+            @QueryParam("exclude") final String exclude)
+            throws DotDataException, DotSecurityException {
+
+        final InitDataObject initData = new WebResource.InitBuilder(this.webResource)
+                .requiredBackendUser(true)
+                .requiredFrontendUser(false)
+                .requestAndResponse(request, response)
+                .rejectWhenNoUser(true)
+                .init();
+
+        final int pageNumber = page == null ? 1 : page;
+        final int pageSize = perPage == null ? DEFAULT_WRITABLE_PER_PAGE : perPage;
+        if (pageNumber < 1 || pageSize < 1) {
+            throw new BadRequestException("page and per_page must be 1 or more");
+        }
+
+        final List<String> excluded = UtilMethods.isSet(exclude)
+                ? Arrays.stream(exclude.split(",")).map(String::trim)
+                        .filter(UtilMethods::isSet).collect(Collectors.toList())
+                : List.of();
+        final List<ContentTypeSummaryView> types = this.contentTypeHelper
+                .getWritableContentTypes(initData.getUser(), filter, excluded);
+        final int from = (int) Math.min((long) (pageNumber - 1) * pageSize, types.size());
+        final int to = (int) Math.min((long) from + pageSize, types.size());
+
+        return new ResponseEntityContentTypeSummaryListView(types.subList(from, to),
+                new Pagination.Builder()
+                        .currentPage(pageNumber)
+                        .perPage(pageSize)
+                        .totalEntries(types.size())
+                        .build());
+    }
 }

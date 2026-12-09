@@ -72,6 +72,7 @@ import { DotFormFileEditorComponent } from './../dot-form-file-editor/dot-form-f
 import { DotFormImportUrlComponent } from './../dot-form-import-url/dot-form-import-url.component';
 
 import { INPUT_TYPES, UploadedFile } from '../../../../models/dot-edit-content-file.model';
+import { DotFieldLoadingOverlayComponent } from '../../../dot-card-field/components/dot-field-loading-overlay/dot-field-loading-overlay.component';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
 import { IMAGE_EDITOR_LAUNCHER } from '../../../shared/image-editor-launcher';
 
@@ -87,6 +88,7 @@ const SVG_MIME_TYPE = 'image/svg+xml';
         DotSpinnerComponent,
         DotFileFieldUiMessageComponent,
         DotFileFieldPreviewComponent,
+        DotFieldLoadingOverlayComponent,
         TooltipModule
     ],
     providers: [
@@ -109,7 +111,9 @@ const SVG_MIME_TYPE = 'image/svg+xml';
         // a dropzone and buttons. The widget is the named thing. No aria-required — ARIA defines it
         // on radiogroup, not on a plain group.
         role: 'group',
-        '[attr.aria-labelledby]': '$labelledBy() || null'
+        '[attr.aria-labelledby]': '$labelledBy() || null',
+        // Here, not on `dot-card-field`: the widget also renders outside the editor's fields.
+        '[attr.aria-busy]': '$isLoading() || null'
     },
     changeDetection: ChangeDetectionStrategy.OnPush
 })
@@ -321,6 +325,16 @@ export class DotFileFieldComponent
         initialValue: false
     });
 
+    /** Whether the stored asset is still loading. */
+    override readonly $isLoading = this.store.isLoading;
+
+    /** The overlay's message; neutral, since the field may turn out to be empty. */
+    protected readonly $loadingMessageKey = computed(() =>
+        this.$field()?.fieldType === INPUT_TYPES.Image
+            ? 'dot.edit.content.field.loading.image'
+            : 'dot.edit.content.field.loading.file'
+    );
+
     /**
      * Computed property that returns the tooltip text for the AI button.
      * If the AI plugin is not installed, it retrieves the tooltip message from the dotMessageService.
@@ -530,7 +544,7 @@ export class DotFileFieldComponent
      * @memberof DotFileFieldComponent
      */
     onEditImage() {
-        if (this.$isDisabled() || !this.$canEditImage()) {
+        if (this.$isInteractionDisabled() || !this.$canEditImage()) {
             return;
         }
 
@@ -550,12 +564,20 @@ export class DotFileFieldComponent
         // unsaved draft that has no uploaded file yet fall back to the parent.
         const inode =
             uploaded?.source === 'contentlet' ? uploaded.file.inode : this.$contentlet()?.inode;
-        // For a standalone contentlet (e.g. AI-generated image) the image lives in
-        // its own field (titleImage), not in the parent binary field variable.
+        // A saved Binary field is hydrated with the PARENT contentlet, tagged with the
+        // field it was loaded for (`fieldVariable`, see FileFieldStore.setFileFromContentlet).
+        // That tag wins: the parent's `titleImage` names the item's title image, which on a
+        // type with several image fields is a different field than the one clicked.
+        // Without the tag the contentlet is a standalone asset (dotAsset / AI-generated
+        // image) whose binary lives in its own field, named by its `titleImage`.
         // The JSP uses this as fieldName to load /contentAsset/image/{inode}/{field}/.
+        const hydratedField =
+            uploaded?.source === 'contentlet' && typeof uploaded.file['fieldVariable'] === 'string'
+                ? (uploaded.file['fieldVariable'] as string)
+                : undefined;
         const editorVariable =
             uploaded?.source === 'contentlet'
-                ? String(uploaded.file['titleImage'] ?? variable)
+                ? (hydratedField ?? String(uploaded.file['titleImage'] ?? variable))
                 : variable;
 
         // Prefer the new Angular image editor when its launcher is provided (Angular
@@ -570,7 +592,7 @@ export class DotFileFieldComponent
             // exposes it on assetMetaData/fileAssetMetaData; an inline binary temp on metaData.
             const focalPoint = parseFocalPoint(
                 uploaded?.source === 'contentlet'
-                    ? focalPointFromContentlet(uploaded.file)
+                    ? focalPointFromContentlet(uploaded.file, hydratedField)
                     : focalPointFromMetadata(metadata)
             );
 
@@ -616,7 +638,7 @@ export class DotFileFieldComponent
      * @return {void}
      */
     handleFileDrop({ validity, file }: DropZoneFileEvent): void {
-        if (this.$isDisabled() || !file) {
+        if (this.$isInteractionDisabled() || !file) {
             return;
         }
 
@@ -640,7 +662,7 @@ export class DotFileFieldComponent
      * @return {void}
      */
     fileSelected(files: FileList | null) {
-        if (this.$isDisabled() || !files || files.length === 0) {
+        if (this.$isInteractionDisabled() || !files || files.length === 0) {
             return;
         }
 
@@ -670,6 +692,20 @@ export class DotFileFieldComponent
     }
 
     /**
+     * Opens the browser's file picker from the "Choose file" button; nothing while the field is
+     * disabled or loading.
+     *
+     * @param input The hidden file input the picker fills
+     */
+    chooseFile(input: HTMLInputElement): void {
+        if (this.$isInteractionDisabled()) {
+            return;
+        }
+
+        input.click();
+    }
+
+    /**
      * Shows the import from URL dialog.
      *
      * If the field is disabled, nothing happens.
@@ -682,7 +718,7 @@ export class DotFileFieldComponent
      * @return {void}
      */
     showImportUrlDialog() {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -729,7 +765,7 @@ export class DotFileFieldComponent
      * @private
      */
     showAIImagePromptDialog() {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -811,7 +847,7 @@ export class DotFileFieldComponent
      *
      */
     showFileEditorDialog(uploadedFile: UploadedFile | null = this.store.uploadedFile()) {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -873,7 +909,7 @@ export class DotFileFieldComponent
      * @memberof DotEditContentFileFieldComponent
      */
     showSelectExistingFileDialog() {
-        if (this.$isDisabled() || this.#assetPickerPending) {
+        if (this.$isInteractionDisabled() || this.#assetPickerPending) {
             return;
         }
 

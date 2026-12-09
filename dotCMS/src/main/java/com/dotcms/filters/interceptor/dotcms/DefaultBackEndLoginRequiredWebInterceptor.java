@@ -40,7 +40,7 @@ public class DefaultBackEndLoginRequiredWebInterceptor implements WebInterceptor
     // (/|$) -> a servlet mapped as /name/* also answers the bare /name
     private static final String DEFAULT_REQUIRED_URLS = "\\A/html/,\\A/c(/|$),\\A/servlets/," +
             "\\A/categoriesservlet(/|$),\\A/dwr(/|$),\\A/dotajaxdirector," +
-            "\\A/dotscheduledjobs,\\A/dotadmin/#/c/,\\A/jsontags(/|$),\\A/edit/," +
+            "\\A/dotscheduledjobs,\\A/dotadmin/#/c/,\\A/edit/," +
             "\\A/dotadmin/c/,\\A/servlet/";
 
     private UserWebAPI userWebAPI;

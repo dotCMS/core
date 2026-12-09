@@ -1,0 +1,104 @@
+@let state = $state();
+
+<div class="flex flex-col gap-3" data-testId="sidebar-workflow-selector-content">
+    <!-- Switching a current scheme needs no notice: the select alone is shown. -->
+    @if (!$selectedSchemeId()) {
+        <!-- Soft red only when the server refused the assign; a denial known up front stays a
+             yellow warning. -->
+        <dot-edit-content-sidebar-notice
+            icon="warning"
+            [severity]="state === 'assign-denied' && $assignRejected() ? 'error' : 'warning'"
+            data-testId="sidebar-workflow-selector-notice">
+            @switch (state) {
+                @case ('assign') {
+                    {{ 'edit.content.sidebar.workflow.assign.message' | dm: [$contentTypeName()] }}
+                }
+                @case ('assign-denied') {
+                    {{ 'edit.content.sidebar.workflow.assign.denied' | dm }}
+                }
+                @case ('select') {
+                    {{ 'edit.content.sidebar.workflow.select.message' | dm }}
+                }
+                @case ('no-actions') {
+                    <!-- Only users who can open the Workflows portlet get the link; the message
+                         places it where its {0} is. The pieces are bound with textContent, so the
+                         formatter's whitespace never reaches the sentence (Angular drops the
+                         whitespace-only text between elements): no space before the full stop. -->
+                    @if ($canAccessWorkflowSchemes()) {
+                        @let parts = $noActionsAdminParts();
+                        <span [textContent]="parts[0]"></span>
+                        <a
+                            class="underline"
+                            [href]="workflowSchemesUrl"
+                            [textContent]="'edit.content.sidebar.workflow.no.actions.link' | dm"
+                            data-testId="sidebar-workflow-schemes-link"></a>
+                        <span [textContent]="parts[1]"></span>
+                    } @else {
+                        {{ 'edit.content.sidebar.workflow.no.actions' | dm }}
+                    }
+                }
+            }
+        </dot-edit-content-sidebar-notice>
+    }
+
+    <!-- Assign schemes to a content type that has none. A user who may not edit content types
+         (known up front, or from a 403) sees the controls disabled, next to the "contact your
+         admin" notice. -->
+    @if (state === 'assign' || state === 'assign-denied') {
+        <div class="form">
+            <div class="field">
+                <!-- No visible label (the notice above says what to do); the name is kept for
+                     screen readers. -->
+                <p-multiSelect
+                    [ariaLabel]="'edit.content.sidebar.workflow.assign.label' | dm"
+                    class="w-full"
+                    appendTo="body"
+                    optionLabel="name"
+                    dataKey="id"
+                    [maxSelectedLabels]="3"
+                    [options]="$assignOptions()"
+                    [loading]="$assignOptionsLoading()"
+                    [disabled]="state === 'assign-denied' || $assigning()"
+                    [placeholder]="'edit.content.sidebar.workflow.assign.placeholder' | dm"
+                    [ngModel]="$selectedSchemes()"
+                    (ngModelChange)="$selectedSchemes.set($event)"
+                    (onPanelShow)="assignOptionsRequested.emit()"
+                    data-testId="sidebar-workflow-assign-select" />
+            </div>
+        </div>
+
+        <button
+            pButton
+            type="button"
+            [fluid]="true"
+            [label]="'edit.content.sidebar.workflow.assign.button' | dm"
+            [loading]="$assigning()"
+            [disabled]="state === 'assign-denied' || $assigning() || !$selectedSchemes().length"
+            (click)="onAssign()"
+            data-testId="sidebar-workflow-assign-button"></button>
+    }
+
+    <!-- Pick one of the content's schemes, or switch the current one; picking it is the action,
+         no button. -->
+    @if (state === 'select') {
+        <div class="form">
+            <div class="field">
+                <label id="workflow-select-label">
+                    {{ 'edit.content.sidebar.workflow.actions.label' | dm }}
+                </label>
+                <p-select
+                    ariaLabelledBy="workflow-select-label"
+                    class="w-full"
+                    appendTo="body"
+                    optionLabel="label"
+                    optionValue="value"
+                    [options]="$selectOptions()"
+                    [placeholder]="'edit.content.sidebar.workflow.select.placeholder' | dm"
+                    [disabled]="$disabled()"
+                    [ngModel]="$selectedSchemeId()"
+                    (onChange)="schemeSelected.emit($event.value)"
+                    data-testId="sidebar-workflow-select" />
+            </div>
+        </div>
+    }
+</div>

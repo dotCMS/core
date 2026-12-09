@@ -118,6 +118,21 @@ public abstract class HealthCheckBase implements HealthCheck {
     }
     
     /**
+     * Keeps framework-generated DOWN results, including timeouts and pending checks, non-blocking in monitor mode.
+     */
+    public final HealthCheckResult applyMonitorMode(final HealthCheckResult result) {
+        if (result.status() != HealthStatus.DOWN || getMode() != HealthCheckMode.MONITOR_MODE) {
+            return result;
+        }
+
+        return HealthCheckResult.builder()
+            .from(result)
+            .status(HealthStatus.DEGRADED)
+            .monitorModeApplied(true)
+            .build();
+    }
+
+    /**
      * Subclasses implement this method to perform the actual health check.
      * No need to handle timing, safety modes, or error formatting.
      */
@@ -344,7 +359,7 @@ public abstract class HealthCheckBase implements HealthCheck {
         if (eventManager != null) {
             HealthCheckResult cachedResult = eventManager.getLastResult();
             if (cachedResult != null) {
-                Logger.debug(this, String.format(
+                Logger.debug(this, () -> String.format(
                     "Using cached result from event manager for '%s': %s", 
                     getName(), cachedResult.status()
                 ));

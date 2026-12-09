@@ -325,7 +325,7 @@ public class UserServiceFactory implements Serializable {
 
 				if (Logger.isDebugEnabled(this.getClass())) {
 
-					Logger.debug(this, "Finding an user by companyId: " + companyId +
+					Logger.debug(this, () -> "Finding an user by companyId: " + companyId +
 							", emailAddress: " + emailAddress);
 				}
 
@@ -353,7 +353,7 @@ public class UserServiceFactory implements Serializable {
 
 				if (Logger.isDebugEnabled(this.getClass())) {
 
-					Logger.debug(this, "Updating the user: " + user.getUserId());
+					Logger.debug(this, () -> "Updating the user: " + user.getUserId());
 				}
 
 				userUpdated = UserUtil.update(user);

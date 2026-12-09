@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    inject,
+    input,
+    output,
+    viewChild
+} from '@angular/core';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
 import { DialogService } from 'primeng/dynamicdialog';
@@ -21,6 +28,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadingOf } from '../shared/field-loading.util';
 
 @Component({
     selector: 'dot-edit-content-file-field',
@@ -94,4 +102,8 @@ export class DotEditContentFileFieldComponent extends BaseWrapperField<
 
         this.valueUpdated.emit(event);
     }
+
+    protected readonly $fileField = viewChild(DotFileFieldComponent);
+
+    protected override readonly $isLoading = loadingOf(this.$fileField);
 }

@@ -20,6 +20,8 @@ import { NG_VALUE_ACCESSOR } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
 import { IconFieldModule } from 'primeng/iconfield';
+import { InputGroupModule } from 'primeng/inputgroup';
+import { InputGroupAddonModule } from 'primeng/inputgroupaddon';
 import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
 import { Popover, PopoverModule } from 'primeng/popover';
@@ -53,6 +55,8 @@ import { HostFolderFiledStore } from '../../store/host-folder-field.store';
 @Component({
     selector: 'dot-host-folder-field',
     imports: [
+        InputGroupModule,
+        InputGroupAddonModule,
         PopoverModule,
         ScrollerModule,
         SkeletonModule,
@@ -69,7 +73,11 @@ import { HostFolderFiledStore } from '../../store/host-folder-field.store';
     ],
     templateUrl: './host-folder-field.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'flex items-center w-full' },
+    host: {
+        class: 'flex items-center w-full',
+        // Here, not on `dot-card-field`: the picker also renders outside the editor's fields.
+        '[attr.aria-busy]': '$isLoading() || null'
+    },
     providers: [
         HostFolderFiledStore,
         {
@@ -139,6 +147,9 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * This store is used to manage the state and actions related to the host folder field.
      */
     readonly store = inject(HostFolderFiledStore);
+
+    /** Whether the sites and folder tree are still loading; ends on error too. */
+    override readonly $isLoading = this.store.showTriggerLoading;
 
     /**
      * Whether the path was just copied, used to briefly show a check icon on the copy button.
@@ -257,7 +268,7 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * flag in sync (the overlay panel drives visibility; the store drives icon state).
      */
     toggleOverlay(event: Event): void {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 

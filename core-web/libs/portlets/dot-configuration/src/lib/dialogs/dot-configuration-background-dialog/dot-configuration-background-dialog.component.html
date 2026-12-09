@@ -65,7 +65,10 @@
         [chooseLabel]="'configuration.background-dialog.upload' | dm"
         [disabled]="$uploading()"
         (onSelect)="onFileSelect($event)"
-        data-testid="configuration-background-upload" />
+        data-testid="configuration-background-upload">
+        <!-- Replaces the native "No file chosen" label: the chosen image shows up as a tile. -->
+        <ng-template #filelabel></ng-template>
+    </p-fileupload>
 
     <div class="flex gap-2">
         <p-button

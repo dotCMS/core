@@ -36,6 +36,7 @@ import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.business.web.WebAPILocator;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
@@ -54,6 +55,8 @@ import com.dotmarketing.portlets.rules.model.Rule;
 import com.dotmarketing.portlets.structure.model.Structure;
 import com.dotmarketing.portlets.templates.design.bean.TemplateLayout;
 import com.dotmarketing.portlets.templates.model.Template;
+import com.dotmarketing.util.ActivityLogger;
+import com.dotmarketing.util.AdminLogger;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PaginatedArrayList;
@@ -137,6 +140,9 @@ public class UserResource implements Serializable {
 	public static final String USER_WITH_USER_ID_MSG = "User with userId '";
 	/** Item key carrying whether the User is a CMS Administrator; returned to Role administrators. */
 	private static final String ADMIN_ITEM_KEY = "admin";
+	/** Values of the {@code status} query parameter of {@link #filter}, declared once in {@code FilteringParams}. */
+	private static final String STATUS_ACTIVE = UserAPI.FilteringParams.STATUS_ACTIVE;
+	private static final String STATUS_INACTIVE = UserAPI.FilteringParams.STATUS_INACTIVE;
 	/**
 	 * The session attributes a Login As writes ({@link #updateLoginAsSessionInfo}, {@link #setImpersonatedUserSite}).
 	 * {@link #loginAs} reads them before it starts, so a request that does not complete can put them back.
@@ -418,7 +424,8 @@ public class UserResource implements Serializable {
 	 * @param includeAnonymous If the Anonymous User must be included in the results, set this to {@code true}.
 	 * @param includeDefault   If the Default User must be included in the results, set this to {@code true}.
 	 * @param assetInode       The Inode of a specific asset, if you're querying Users that have a specific permission
-	 *                         on it.
+	 *                         on it. That query cannot filter by role or status, so {@code roleKey}, {@code roleId}
+	 *                         and {@code status} are rejected (400) when it is set.
 	 * @param permission       The permission type that Users may have on the previous asset.
 	 * @param roleKeys         Optional Role keys -- repeatable and/or comma-separated -- that restrict the results to
 	 *                         Users holding any of them, e.g. {@code roleKey=DOTCMS_BACK_END_USER}. Keys are matched
@@ -437,12 +444,20 @@ public class UserResource implements Serializable {
 	 *                         Administrator, or access to both the Roles and the Users portlets; otherwise 403.
 	 *                         <p>Each item's {@code admin} flag (whether the User is a CMS Administrator) is only
 	 *                         returned to callers with that same privilege; for anyone else the key is left out.</p>
+	 * @param status           Optional account status the results are restricted to: {@code active} (can sign in)
+	 *                         or {@code inactive} (deactivated), in any letter case. Omitted or blank, both are
+	 *                         returned, as before this parameter existed. Requires being a CMS Administrator or
+	 *                         having the Users portlet -- the callers who already see each item's {@code active}
+	 *                         flag; otherwise 403, whatever the value.
 	 *
 	 * @return A {@link Response} containing the list of dotCMS users that match the filtering criteria.
 	 *
 	 * @throws ForbiddenException  If {@code includeRoles}, a {@code roleKey} or a {@code roleId} is requested without
-	 *                             the privilege described above.
-	 * @throws BadRequestException If a {@code roleKey} or {@code roleId} matches no Role.
+	 *                             the privilege described above, or a {@code status} by a user who is neither a CMS
+	 *                             Administrator nor has the Users portlet.
+	 * @throws BadRequestException If a {@code roleKey} or {@code roleId} matches no Role, {@code status} is neither
+	 *                             {@code active} nor {@code inactive}, or {@code roleKey}, {@code roleId} or
+	 *                             {@code status} is sent together with {@code assetinode}/{@code permission}.
 	 * @throws DotDataException    An error occurred when resolving the User's portlet access.
 	 */
 	@Operation(
@@ -460,7 +475,8 @@ public class UserResource implements Serializable {
 				+ "flag the payload is unchanged. Results can be restricted to users directly holding any of the "
 				+ "given roles through `roleKey` and/or `roleId`; filtering by role requires that same privilege. The "
 				+ "`admin` flag on each item is only returned to callers with that same privilege; for anyone else "
-				+ "it is left out."
+				+ "it is left out. Results can also be restricted by account status through `status` (`active` or "
+				+ "`inactive`); filtering by status requires being a CMS Administrator or having the Users portlet."
 	)
 	@io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
 		@ApiResponse(responseCode = "200",
@@ -468,13 +484,13 @@ public class UserResource implements Serializable {
 					content = @Content(mediaType = "application/json",
 									  schema = @Schema(implementation = ResponseEntityListUserView.class))),
 		@ApiResponse(responseCode = "400",
-					description = "Bad request - a provided roleKey or roleId does not match any existing Role",
+					description = "Bad request - a provided roleKey or roleId does not match any existing Role, or status is neither active nor inactive, or roleKey/roleId/status is combined with assetinode/permission",
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "401",
 					description = "Unauthorized - authentication required",
 					content = @Content(mediaType = "application/json")),
 		@ApiResponse(responseCode = "403",
-					description = "Forbidden - insufficient permissions, or includeRoles=true / a role filter requested without CMS Administrator / Roles+Users portlet access",
+					description = "Forbidden - insufficient permissions, or includeRoles=true / a role filter requested without CMS Administrator / Roles+Users portlet access, or a status filter requested without CMS Administrator / Users portlet access",
 					content = @Content(mediaType = "application/json"))
 	})
 	@GET
@@ -490,11 +506,12 @@ public class UserResource implements Serializable {
 						   @Parameter(description = "Sorting direction: ASC or DESC") @DefaultValue("ASC") @QueryParam(PaginationUtil.DIRECTION) String direction,
 						   @Parameter(description = "Include anonymous user in results") @QueryParam(UserPaginator.INCLUDE_ANONYMOUS) boolean includeAnonymous,
 						   @Parameter(description = "Include default user in results") @QueryParam(UserPaginator.INCLUDE_DEFAULT) boolean includeDefault,
-						   @Parameter(description = "Asset inode for permission-based filtering") @QueryParam(UserPaginator.ASSET_INODE_PARAM) String assetInode,
+						   @Parameter(description = "Asset inode for permission-based filtering: with `permission`, lists the users who hold that permission on the asset. Cannot be combined with `roleKey`, `roleId` or `status` (400)") @QueryParam(UserPaginator.ASSET_INODE_PARAM) String assetInode,
 						   @Parameter(description = "Permission type for asset-based filtering") @QueryParam(UserPaginator.PERMISSION_PARAM) int permission,
 						   @Parameter(description = "Role key(s) to restrict results to users holding any of them; repeatable and/or comma-separated, e.g. roleKey=DOTCMS_BACK_END_USER (exact match). Requires CMS Administrator or Roles+Users portlet access (403 otherwise)") @QueryParam(UserPaginator.ROLE_KEY_PARAM) final List<String> roleKeys,
 						   @Parameter(description = "Role ID(s) to restrict results to users directly holding any of them, combined with roleKey; repeatable and/or comma-separated. Also matches roles created without a key. Requires CMS Administrator or Roles+Users portlet access (403 otherwise)") @QueryParam(UserPaginator.ROLE_ID_PARAM) final List<String> roleIds,
-						   @Parameter(description = "When true, each user carries a `roles` array of its directly assigned roles as {id, name, roleKey}; inherited roles and the user's personal role are excluded. Requires CMS Administrator or Roles+Users portlet access (403 otherwise). Defaults to false (payload unchanged)") @DefaultValue("false") @QueryParam(UserPaginator.INCLUDE_ROLES_PARAM) final boolean includeRoles)
+						   @Parameter(description = "When true, each user carries a `roles` array of its directly assigned roles as {id, name, roleKey}; inherited roles and the user's personal role are excluded. Requires CMS Administrator or Roles+Users portlet access (403 otherwise). Defaults to false (payload unchanged)") @DefaultValue("false") @QueryParam(UserPaginator.INCLUDE_ROLES_PARAM) final boolean includeRoles,
+						   @Parameter(description = "Restrict results to users with this account status: `active` (can sign in) or `inactive` (deactivated), case-insensitive. Omit to include both. Requires CMS Administrator or Users portlet access (403 otherwise); any other value returns 400", schema = @Schema(type = "string", allowableValues = {UserAPI.FilteringParams.STATUS_ACTIVE, UserAPI.FilteringParams.STATUS_INACTIVE})) @QueryParam(UserAPI.FilteringParams.STATUS_PARAM) final String status)
 			throws DotDataException {
 		final InitDataObject initData = new WebResource.InitBuilder(webResource)
 				.requiredBackendUser(true)
@@ -518,6 +535,7 @@ public class UserResource implements Serializable {
 		if (!requestedRoleKeys.isEmpty() || !requestedRoleIds.isEmpty()) {
 			// Filtering by role reveals who holds it: same privilege as includeRoles
 			requireRoleAdministrator(user, roleAdministrator, "filter users by role");
+			rejectWithAssetPermissionQuery(assetInode, "roleKey/roleId");
 		}
 		final List<Role> roles = new ArrayList<>(this.resolveRoleKeys(requestedRoleKeys));
 		roles.addAll(this.resolveRoleIds(requestedRoleIds));
@@ -532,6 +550,18 @@ public class UserResource implements Serializable {
 			extraParams.put(UserPaginator.INCLUDE_ROLES_PARAM, true);
 		}
 
+		// Only set when requested, so the Link header of every other caller stays the same; stored as the normalized
+		// query value under the query parameter's name, so the Link header's page URLs keep the filter
+		// Absent or blank means no status filter; any other text, the word "null" included, is validated below
+		if (status != null && !status.isBlank()) {
+			// Authorization before the value, so a caller without the privilege gets 403 whatever it sends. The
+			// privilege is the one that already shows each item's active flag (UserPaginator#canReadFullProfile), so
+			// the filter never tells a caller which accounts are inactive when the list would not
+			requireUsersPortletOrAdministrator(user, "filter users by status");
+			rejectWithAssetPermissionQuery(assetInode, "status");
+			extraParams.put(UserAPI.FilteringParams.STATUS_PARAM, parseStatus(status));
+		}
+
 		// Validated last so an invalid direction never changes the status a rejected request already gets above.
 		// UserPaginator reads ordering from the FilteringParams keys, not from the PaginationUtil orderBy/direction
 		// arguments, so the direction is passed here too (same wiring as RoleResource#loadUsersByRoleId).
@@ -542,6 +572,66 @@ public class UserResource implements Serializable {
 				roleAdministrator ? null : UserResource::withoutAdminFlag;
 		return this.paginationUtil.getPage(request, user, filter, page, perPage, orderBy, orderDirection, extraParams,
 				itemsFunction);
+	}
+
+	/**
+	 * Rejects the request unless the user is a CMS Administrator or has the Users portlet, recording the refusal in
+	 * the security log.
+	 *
+	 * @param user   The user making the request.
+	 * @param action What the user tried to do, for the log and the error message.
+	 *
+	 * @throws ForbiddenException If the user is neither a CMS Administrator nor has the Users portlet.
+	 * @throws DotDataException   If the user's portlet access cannot be read.
+	 */
+	private static void requireUsersPortletOrAdministrator(final User user, final String action)
+			throws DotDataException {
+		if (!user.isAdmin() && !APILocator.getLayoutAPI().doesUserHaveAccessToUsersPortlet(user)) {
+			final String message = USER_MSG + user.getUserId() + " must be a CMS Administrator or have the Users portlet to "
+					+ action;
+			SecurityLogger.logInfo(UserResource.class, message);
+			throw new ForbiddenException(message);
+		}
+	}
+
+	/**
+	 * Rejects a list filter sent together with {@code assetinode}/{@code permission}. With those two parameters
+	 * {@link UserPaginator} answers "users with this permission on this asset" through a different query that
+	 * cannot filter by role or status, so the rows would ignore the filter while the total applied it. The
+	 * condition matches the paginator's: the asset-permission query runs whenever {@code assetinode} is sent.
+	 *
+	 * @param assetInode The {@code assetinode} query parameter, or {@code null} when absent.
+	 * @param filterName The list filter that was sent with it, for the error message.
+	 *
+	 * @throws BadRequestException If {@code assetinode} is present.
+	 */
+	private static void rejectWithAssetPermissionQuery(final String assetInode, final String filterName) {
+		if (null != assetInode) {
+			throw new BadRequestException(String.format(
+					"The %s filter cannot be combined with assetinode/permission", filterName));
+		}
+	}
+
+	/**
+	 * Validates the {@code status} query parameter of {@link #filter} and normalizes its letter case.
+	 *
+	 * @param status {@code active} or {@code inactive}, in any letter case.
+	 *
+	 * @return {@code "active"} or {@code "inactive"}, lower case.
+	 *
+	 * @throws BadRequestException If the value is neither.
+	 */
+	private static String parseStatus(final String status) {
+		final String value = status.trim();
+		if (STATUS_ACTIVE.equalsIgnoreCase(value)) {
+			return STATUS_ACTIVE;
+		}
+		if (STATUS_INACTIVE.equalsIgnoreCase(value)) {
+			return STATUS_INACTIVE;
+		}
+		// The rejected value is not echoed back
+		throw new BadRequestException(String.format("Invalid status: allowed values are '%s' and '%s'",
+				STATUS_ACTIVE, STATUS_INACTIVE));
 	}
 
 	/**
@@ -559,10 +649,9 @@ public class UserResource implements Serializable {
 
 	/**
 	 * Tells whether the given User may administer Roles and Users: a CMS Administrator, or a User with access to
-	 * both a Roles screen ({@code roles} or {@code roles-legacy}) and a Users screen ({@code users} or
-	 * {@code users-legacy}). The rule itself lives in {@link com.dotmarketing.business.RoleAPI#canReadRoleMembership(User)},
-	 * which {@code GET /v1/roles/users/{userIdOrEmail}} and the legacy DWR role listings apply too, so the
-	 * screens can never disagree about who may read role membership.
+	 * both the Roles and the Users portlets. The rule itself lives in {@link com.dotmarketing.business.RoleAPI#canReadRoleMembership(User)},
+	 * which {@code GET /v1/roles/users/{userIdOrEmail}} applies too, so the endpoints can never disagree
+	 * about who may read role membership.
 	 *
 	 * @param user The calling {@link User}.
 	 *
@@ -1133,7 +1222,9 @@ public class UserResource implements Serializable {
 	@Operation(
 	    operationId = "createUser",
 	    summary = "Create user",
-	    description = "Creates a new user. Requires a CMS Administrator. FirstName, LastName, Email and Password are required"
+	    description = "Creates a new user. Requires a CMS Administrator. FirstName, LastName, Email and Password are required. "
+	            + "The optional active flag sets the new user's status; omit it to create an active user. "
+	            + "The optional male flag is applied the same way; omit it to take the default."
 	)
 	@ApiResponses(value = {
 	    @ApiResponse(responseCode = "200",
@@ -1258,8 +1349,16 @@ public class UserResource implements Serializable {
 		}
 
 		user.setPassword(new String(createUserForm.getPassword()));
-		user.setMale(createUserForm.isMale());
+		// On create there is no stored value to leave alone, so an absent flag keeps the value this
+		// endpoint has always stored — false — rather than the true UserAPI#createUser seeds a new
+		// user with. Only the update path reads absence as "do not touch".
+		user.setMale(Boolean.TRUE.equals(createUserForm.getMale()));
 		user.setCreateDate(new Date());
+
+		// absent = the status UserAPI#createUser gives a new user; an explicit value wins over it
+		if (null != createUserForm.getActive()) {
+			user.setActive(createUserForm.getActive());
+		}
 
 		if (UtilMethods.isSet(createUserForm.getAdditionalInfo())) {
 			user.setAdditionalInfo(createUserForm.getAdditionalInfo());
@@ -1315,7 +1414,10 @@ public class UserResource implements Serializable {
 					"individual role) are never modified, keys that resolve to no role are ignored, and null " +
 					"or blank entries are rejected with 400. Note that roles without a key cannot be " +
 					"expressed in this list — manage those through the role-centric /v1/roles/{roleId}/users " +
-					"endpoints instead.",
+					"endpoints instead. The optional active flag activates or deactivates the user; omit it to " +
+					"leave the status untouched. Deactivating a user invalidates their login tokens and ends " +
+					"their sessions, which is why deactivating your own account is refused with a 400. The " +
+					"optional male flag follows the same rule: omit it to leave the stored value untouched.",
 			responses = {
 					@ApiResponse(
 							responseCode = "200",
@@ -1341,7 +1443,7 @@ public class UserResource implements Serializable {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ResponseSiteVariablesEntityView.class)),
-							description = "If the user information is not valid"),
+							description = "If the user information is not valid, or the payload asks to deactivate the calling user's own account"),
 			})
 	@PUT
 	@JSONP
@@ -1447,8 +1549,14 @@ public class UserResource implements Serializable {
                 throw new NoSuchUserException("User with id " + userId + " does not exist");
             }
 
+            final boolean wasActive = userToUpdated.isActive();
             userToUpdated.setActive(true);
             this.userAPI.save(userToUpdated, modUser, false);
+
+            if (!wasActive) {
+
+                this.logStatusChange(modUser, userToUpdated);
+            }
 
             return new ResponseUserMapEntityView(Map.of(USER_ID, userToUpdated.getUserId(),
                     "user", userToUpdated.toMap())); // 200
@@ -1467,6 +1575,8 @@ public class UserResource implements Serializable {
      * @throws Exception
      */
     @Operation(operationId = "deactivateUser", summary = "Deactivate an existing user.",
+            description = "Deactivates a user, which invalidates their login tokens and ends their "
+                    + "sessions. Deactivating your own account is refused with a 400.",
             responses = {
                     @ApiResponse(
                             responseCode = "200",
@@ -1491,7 +1601,7 @@ public class UserResource implements Serializable {
                             content = @Content(mediaType = "application/json",
                                     schema = @Schema(implementation =
                                             ResponseUserMapEntityView.class)),
-                            description = "If the user information is not valid"),
+                            description = "If the user id is the calling user's own, which cannot be deactivated"),
             })
     @PATCH
     @Path("/deactivate/{userId}")
@@ -1526,8 +1636,23 @@ public class UserResource implements Serializable {
                 throw new NoSuchUserException("User with id " + userId + " does not exist");
             }
 
+            // same refusal the legacy Users portlet gives, and the same one PUT /v1/users gives:
+            // deactivating yourself takes your own tokens and session away, and on an instance with
+            // a single administrator nobody is left who could undo it
+            if (userToUpdated.getUserId().equals(modUser.getUserId())) {
+
+                throw new BadRequestException(LanguageUtil.get(modUser.getLocale(),
+                        "deactivate-your-own-user-error"));
+            }
+
+            final boolean wasActive = userToUpdated.isActive();
             userToUpdated.setActive(false);
             this.userAPI.save(userToUpdated, modUser, false);
+
+            if (wasActive) {
+
+                this.logStatusChange(modUser, userToUpdated);
+            }
 
             return new ResponseUserMapEntityView(Map.of(USER_ID, userToUpdated.getUserId(),
                     "user", userToUpdated.toMap())); // 200
@@ -1536,6 +1661,37 @@ public class UserResource implements Serializable {
         throw new ForbiddenException(USER_MSG + modUser.getUserId() + " does not have permissions to update users");
     } // deactivate.
 
+    /**
+     * Writes the audit trail for a change of a user's account status, in the format the removed
+     * legacy Users screen used, so that enabling or disabling an account through the REST API
+     * leaves the same trace and the existing log readers keep working. Unlike the legacy entry,
+     * this one names the user whose status changed as well as the user who changed it.
+     *
+     * On the update path this runs from a commit listener, so it must not throw: an exception
+     * escaping a sync listener reaches the caller as a failure for a change that is already
+     * committed. A log that cannot be written is worth a warning, not a failed request, so the
+     * writes are guarded here. The activate and deactivate endpoints call it directly, after
+     * {@code UserAPI#save} has committed a transaction of its own.
+     *
+     * @param modUser The user performing the request.
+     * @param changed The user whose status changed, already carrying the new value.
+     */
+    private void logStatusChange(final User modUser, final User changed) {
+
+        final String message = "Updating User Additional Info. 'Is User Enabled' was set to: "
+                + changed.isActive() + " for User:" + changed.getUserId();
+        final String detail = "Date: " + DateUtil.getCurrentDate() + "; User:" + modUser.getUserId();
+
+        try {
+
+            ActivityLogger.logInfo(this.getClass(), message, detail);
+            AdminLogger.log(this.getClass(), message, detail);
+        } catch (final Exception e) {
+
+            Logger.warn(this, "The status change of user " + changed.getUserId()
+                    + " could not be written to the audit log: " + e.getMessage(), e);
+        }
+    }
 
 	/**
 	 * Updates a user from the payload and, when the payload has a {@code roles} field, reconciles the
@@ -1547,6 +1703,12 @@ public class UserResource implements Serializable {
 	 * hashed, and the login tokens issued to the user before the change are invalidated (both done by
 	 * {@link UserAPI#save(User, User, boolean, boolean)}). Without a password, the stored one is left
 	 * as it is.
+	 * <p>
+	 * When the payload has an {@code active} flag, the user's status is set from it, and making a
+	 * user inactive invalidates their login tokens and ends their sessions (again through
+	 * {@link UserAPI#save(User, User, boolean, boolean)}). Without the flag, the status is left as it is.
+	 * Deactivating the calling user's own account is refused with a 400, the same refusal the legacy
+	 * Users portlet gives, because it would take the caller's own session away.
 	 *
 	 * @param modUser        The user performing the request.
 	 * @param request        The current request.
@@ -1581,6 +1743,17 @@ public class UserResource implements Serializable {
 
 		final User userToSave = (User)userRecovery.clone();
 
+		// Refusing to let a caller switch their own account off is what the removed legacy Users
+		// screen did. Deactivating takes the caller's own login tokens
+		// and session away, so on an instance with a single administrator nobody is left who could
+		// undo it. Checked before anything is written, so a refused request changes nothing.
+		if (Boolean.FALSE.equals(updateUserForm.getActive())
+				&& userRecovery.getUserId().equals(modUser.getUserId())) {
+
+			throw new BadRequestException(LanguageUtil.get(modUser.getLocale(),
+					"deactivate-your-own-user-error"));
+		}
+
 		validateMaximumLength(updateUserForm.getFirstName(),updateUserForm.getLastName(),updateUserForm.getEmail(),
 				updateUserForm.getMiddleName(),updateUserForm.getNickName(),updateUserForm.getBirthday());
 
@@ -1614,7 +1787,20 @@ public class UserResource implements Serializable {
 			userToSave.setTimeZoneId(updateUserForm.getTimeZoneId());
 		}
 
-		userToSave.setMale(updateUserForm.isMale());
+		// An absent flag (null) leaves the stored value as it is. The Users (Beta) portlet never
+		// sends this field, so reading the omission as false overwrote the stored value on every save.
+		if (null != updateUserForm.getMale()) {
+			userToSave.setMale(updateUserForm.getMale());
+		}
+
+		// An absent flag (null) leaves the status as it is; an explicit value activates or
+		// deactivates the user. No extra privilege check is needed here: this endpoint already
+		// requires a Role administrator, the very caller the activate/deactivate endpoints require.
+		// The deactivation itself takes effect in UserAPI#save, which is what invalidates the
+		// user's login tokens and ends their tracked sessions.
+		if (null != updateUserForm.getActive()) {
+			userToSave.setActive(updateUserForm.getActive());
+		}
 
 		if (UtilMethods.isSet(updateUserForm.getAdditionalInfo())) {
 			userToSave.setAdditionalInfo(updateUserForm.getAdditionalInfo());
@@ -1644,6 +1830,17 @@ public class UserResource implements Serializable {
 			Logger.debug(this,  ()-> USER_WITH_USER_ID_MSG + userId + "' and email '" +
 					updateUserForm.getEmail() + "' has been updated.");
 
+			// only an actual change is worth an audit entry: resending the status the user already
+			// has is not one. Written from a commit listener because the role update below can still
+			// fail and roll this whole method back, and an inline write would leave the audit trail
+			// claiming a status change that never happened. Sync rather than async, so the entry is
+			// on disk before the caller gets its 200 — the same listener UserAPIImpl uses to end the
+			// sessions of a user it just deactivated.
+			if (userRecovery.isActive() != userToSave.isActive()) {
+
+				HibernateUtil.addSyncCommitListener(() -> this.logStatusChange(modUser, userToSave));
+			}
+
             if (null != roleChanges) {
                 this.applyRoleChanges(roleChanges, userToSave);
                 Logger.debug(this,  ()-> USER_WITH_USER_ID_MSG + userId + "' and email '" +
@@ -1671,7 +1868,7 @@ public class UserResource implements Serializable {
 
     /**
      * Works out how the {@code roles} list sent in the payload changes the user's role memberships,
-     * mirroring the legacy Users portlet behavior (DWR {@code UserAjax#updateUserRoles}): only
+     * keeping the behavior of the removed legacy Users screen: only
      * user-assignable roles ({@code editUsers = true}) are added or removed. System-managed
      * memberships — the user's individual role, the default role — are never touched. Nothing is
      * written here; see {@link #applyRoleChanges(RoleChanges, User)}.

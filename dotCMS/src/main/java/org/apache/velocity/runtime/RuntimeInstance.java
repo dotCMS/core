@@ -421,7 +421,7 @@ public class RuntimeInstance implements RuntimeConstants, RuntimeServices
 
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"Default Properties File: " +
+                Logger.debug(this,() -> "Default Properties File: " +
                     new File(DEFAULT_RUNTIME_PROPERTIES).getPath());
             }
 
@@ -933,7 +933,7 @@ public class RuntimeInstance implements RuntimeConstants, RuntimeServices
         {
             String directiveClass = (String) directiveClasses.nextElement();
             loadDirective(directiveClass);
-            Logger.debug(this,"Loaded System Directive: " + directiveClass);
+            Logger.debug(this,() -> "Loaded System Directive: " + directiveClass);
         }
 
         /*

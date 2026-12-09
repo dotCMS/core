@@ -14,14 +14,13 @@ import {
     DotCMSContentlet,
     DotCMSContentType,
     ContentTypeRelationshipField,
-    DotLanguage,
-    FeaturedFlags
+    DotLanguage
 } from '@dotcms/dotcms-models';
-import { withFlags } from '@dotcms/store';
 
 import { RelationshipFieldService } from './relationship-field.service';
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
+import { getRelationshipFromContentlet } from '../../../utils/relationshipFromContentlet';
 import { STATIC_COLUMNS } from '../dot-edit-content-relationship-field.constants';
 import { RelationshipDescriptor, SelectionMode, TableColumn } from '../models/relationship.models';
 
@@ -92,9 +91,6 @@ const initialState: RelationshipFieldState = {
  */
 export const RelationshipFieldStore = signalStore(
     withState(initialState),
-    // Side-panel feature flag, batch-fetched once on init and exposed as `flags()`. The component
-    // reads it when creating related content to choose the slide-in panel vs. the centered dialog.
-    withFlags([FeaturedFlags.FEATURE_FLAG_EDIT_CONTENT_SIDE_PANEL] as const),
     withComputed((state) => ({
         /**
          * The rows to render — a prefix of `data`, never a page of it.
@@ -111,6 +107,11 @@ export const RelationshipFieldStore = signalStore(
          * Below that there is nothing to expand and nothing to collapse.
          */
         $canToggleAll: computed(() => state.data().length > RELATED_PAGE_SIZE),
+        /**
+         * Whether the stored related items are loading for the first time; ends on error too.
+         * Later re-inits keep the status they had, so this stays false for them.
+         */
+        isLoading: computed(() => state.status() === ComponentStatus.LOADING),
         /**
          * Checks if the create new content button is disabled based on the selection mode and the number of items.
          * @returns {boolean} True if the button is disabled, false otherwise.
@@ -176,12 +177,51 @@ export const RelationshipFieldStore = signalStore(
                     // Capture existing items before the reset so manual-translation mode can reuse them.
                     // contentlet is null in manual translation, so prepareField returns [] — without this
                     // capture there would be nothing to resolve against the target language.
-                    map((params) => ({ ...params, existingData: store.data() })),
-                    tap(() => patchState(store, initialState)),
+                    // The stored items are read here, once, and handed to `prepareField`.
+                    map((params) => {
+                        const existingData = store.data();
+                        const storedItems =
+                            params.contentlet != null
+                                ? getRelationshipFromContentlet({
+                                      contentlet: params.contentlet,
+                                      variable: params.field?.variable
+                                  })
+                                : existingData;
+
+                        return { ...params, existingData, storedItems };
+                    }),
+                    // Only the first load (nothing has settled yet) resets the state and shows
+                    // LOADING. A re-init after a save, a workflow action or a reload keeps the
+                    // current rows until the new ones arrive, so the table doesn't flash
+                    // skeletons and the value isn't blanked under the form. LOADING only when
+                    // there are related items to show (stored or carried into a translation).
+                    tap(({ storedItems }) => {
+                        const status = store.status();
+                        const hasSettled =
+                            status === ComponentStatus.LOADED || status === ComponentStatus.ERROR;
+
+                        if (hasSettled) {
+                            return;
+                        }
+
+                        patchState(store, {
+                            ...initialState,
+                            status: storedItems.length
+                                ? ComponentStatus.LOADING
+                                : ComponentStatus.INIT
+                        });
+                    }),
                     switchMap(
-                        ({ field, contentlet, targetLanguageId, targetLanguage, existingData }) => {
+                        ({
+                            field,
+                            contentlet,
+                            targetLanguageId,
+                            targetLanguage,
+                            existingData,
+                            storedItems
+                        }) => {
                             return relationshipFieldService
-                                .prepareField({ field, contentlet })
+                                .prepareField({ field, contentlet, data: storedItems })
                                 .pipe(
                                     switchMap((newState) => {
                                         // When contentlet is null (manual translation) prepareField returns [].

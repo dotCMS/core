@@ -30,7 +30,7 @@ public class RequestTrackingInterceptor implements WebInterceptor {
             ShutdownCoordinator.incrementActiveRequests();
             request.setAttribute(REQUEST_COUNTED_FLAG, true);
         } catch (Exception e) {
-            Logger.debug(this, "Failed to increment request count, continuing without tracking: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to increment request count, continuing without tracking: " + e.getMessage());
         }
         return Result.NEXT;
     }
@@ -41,7 +41,7 @@ public class RequestTrackingInterceptor implements WebInterceptor {
             try {
                 ShutdownCoordinator.decrementActiveRequests();
             } catch (Exception e) {
-                Logger.debug(this, "Failed to decrement request count: " + e.getMessage());
+                Logger.debug(this, () -> "Failed to decrement request count: " + e.getMessage());
             }
         }
         return true;

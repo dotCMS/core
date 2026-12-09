@@ -1,5 +1,10 @@
-import { createComponentFactory, mockProvider, Spectator } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import {
+    byTestId,
+    createComponentFactory,
+    mockProvider,
+    Spectator
+} from '@openng/spectator/vitest';
+import { of, Subject } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -15,7 +20,7 @@ import {
     DotSiteService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
-import { DotGeneratedAIImage, DotSite, PromptType } from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotGeneratedAIImage, DotSite, PromptType } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import {
     ASSET_PICKER_LAUNCHER,
@@ -28,6 +33,7 @@ import { DotFileFieldComponent } from './dot-file-field.component';
 
 import { BINARY_FIELD_MOCK, FILE_FIELD_MOCK, IMAGE_FIELD_MOCK } from '../../../../utils/mocks';
 import { IMAGE_EDITOR_LAUNCHER } from '../../../shared/image-editor-launcher';
+import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
 import {
     LegacyDialogImageEditorLauncher,
     LegacyDojoImageEditorLauncher
@@ -226,6 +232,89 @@ describe('DotFileFieldComponent', () => {
             } as never);
             spectator.detectChanges();
         };
+
+        it('should edit the clicked binary field, not the title image, when the parent has two image fields', () => {
+            mockImageEditorLauncher.isAvailable.mockReturnValue(true);
+
+            // Saved item with two image binaries. `imageOne` is the title image and carries
+            // its own focal point; the field under test (`binaryField`) carries another one.
+            const parent = createFakeContentlet({
+                inode: 'parent-inode',
+                titleImage: 'imageOne',
+                imageOne: 'one.png',
+                imageOneMetaData: {
+                    isImage: true,
+                    contentType: 'image/png',
+                    name: 'one.png',
+                    focalPoint: '0.2,0.3'
+                },
+                [BINARY_FIELD_MOCK.variable]: 'two.png',
+                [`${BINARY_FIELD_MOCK.variable}MetaData`]: {
+                    isImage: true,
+                    contentType: 'image/png',
+                    name: 'two.png',
+                    focalPoint: '0.7,0.8'
+                }
+            });
+
+            spectator = createComponent({
+                props: { field: BINARY_FIELD_MOCK, contentlet: parent, hasError: false } as never
+            });
+            // ngAfterViewInit hydrates the preview from the parent contentlet
+            // (FileFieldStore.setFileFromContentlet) tagged with the field it belongs to.
+            spectator.detectChanges();
+            vi.spyOn(spectator.component.store, 'applyEditedImage').mockImplementation(
+                () => undefined
+            );
+
+            spectator.component.onEditImage();
+
+            expect(mockImageEditorLauncher.open).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    inode: 'parent-inode',
+                    variable: BINARY_FIELD_MOCK.variable,
+                    fieldName: BINARY_FIELD_MOCK.variable,
+                    focalPoint: { x: 0.7, y: 0.8 }
+                })
+            );
+        });
+
+        it('should keep editing a standalone dotAsset through its own titleImage field', () => {
+            mockImageEditorLauncher.isAvailable.mockReturnValue(true);
+            setupBinaryWithImage();
+
+            // "Select existing file" / AI image: the previewed contentlet is the dotAsset
+            // itself, whose binary lives in the field named by its `titleImage`.
+            spectator.component.store.setPreviewFile({
+                source: 'contentlet',
+                file: {
+                    ...createFakeContentlet({}),
+                    inode: 'asset-inode',
+                    titleImage: 'asset',
+                    assetMetaData: {
+                        isImage: true,
+                        contentType: 'image/png',
+                        name: 'asset.png',
+                        focalPoint: '0.4,0.6'
+                    }
+                }
+            } as never);
+            spectator.detectChanges();
+            vi.spyOn(spectator.component.store, 'applyEditedImage').mockImplementation(
+                () => undefined
+            );
+
+            spectator.component.onEditImage();
+
+            expect(mockImageEditorLauncher.open).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    inode: 'asset-inode',
+                    variable: 'asset',
+                    fieldName: 'asset',
+                    focalPoint: { x: 0.4, y: 0.6 }
+                })
+            );
+        });
 
         it('should open the new Angular editor when its launcher is available', () => {
             mockImageEditorLauncher.isAvailable.mockReturnValue(true);
@@ -473,6 +562,139 @@ describe('DotFileFieldComponent', () => {
             spectator.detectChanges();
             const container = spectator.query('[data-testid="file-field-container"]');
             expect(container).toHaveClass('dot-file-field__container--vertical');
+        });
+    });
+    describe('Loading state', () => {
+        let asset$: Subject<DotCMSContentlet>;
+
+        const container = () => spectator.query(byTestId('file-field-container'));
+        const fileInput = () => {
+            const input = spectator.query<HTMLInputElement>(byTestId('file-field__file-input'));
+
+            expect(input, 'the file input renders').toBeTruthy();
+
+            return input as HTMLInputElement;
+        };
+        /** The "Import from URL" action's button. */
+        const importFromUrl = () => {
+            const button = spectator
+                .query(byTestId('action-import-from-url'))
+                ?.querySelector('button');
+
+            expect(button, 'the Import from URL action renders').toBeTruthy();
+
+            return button as HTMLButtonElement;
+        };
+        /** The widget's loading state: its own `aria-busy`, the empty state inert under glass. */
+        const glass = (busy: boolean, inert = true) => ({
+            busy,
+            busyOn: spectator.element,
+            overlay: true,
+            inert: inert ? ['.dot-file-field__drop-zone', '.dot-file-field__actions'] : []
+        });
+
+        const startLoading = (field = IMAGE_FIELD_MOCK) => {
+            spectator.setInput('field' as never, field);
+            spectator.detectChanges();
+            asset$ = new Subject<DotCMSContentlet>();
+            vi.spyOn(
+                spectator.inject(DotFileFieldUploadService, true),
+                'getContentById'
+            ).mockReturnValue(asset$);
+            spectator.component.writeValue('asset-identifier');
+            spectator.flushEffects();
+            spectator.detectChanges();
+        };
+
+        describe('while the stored asset loads', () => {
+            beforeEach(() => startLoading());
+
+            it('should show the empty state, inert and busy, under the overlay', () => {
+                expectFieldLoading(spectator, glass(true));
+                expect(spectator.query(byTestId('loading'))).toBeNull();
+                expect(spectator.query(byTestId('preview'))).toBeNull();
+                expect(spectator.component.$isLoading()).toBe(true);
+            });
+
+            it('should not look disabled or uploading', () => {
+                expect(container()).toHaveClass('dot-file-field__container--loading');
+                expect(container()).not.toHaveClass('dot-file-field__container--disabled');
+                expect(container()).not.toHaveClass('dot-file-field__container--uploading');
+            });
+
+            it('should say it is checking for an image, without promising one', () => {
+                expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
+                    'dot.edit.content.field.loading.image'
+                );
+            });
+
+            it('should show the preview once the asset arrives', () => {
+                asset$.next(createFakeContentlet({ identifier: 'asset-identifier' }));
+                spectator.detectChanges();
+
+                expectFieldLoading(spectator, glass(false, false));
+                expect(spectator.query(byTestId('preview'))).toBeTruthy();
+            });
+
+            it('should leave the loading state, empty and usable, when the request fails', () => {
+                asset$.error(new Error('boom'));
+                spectator.detectChanges();
+
+                expectFieldLoading(spectator, glass(false));
+                expect(spectator.component.$isLoading()).toBe(false);
+            });
+
+            // AC3: the controls under the glass are inert in a browser; a click that still
+            // reaches them (jsdom has no `inert`) must not start anything either.
+            it('should not open the file picker or the URL import from a click', () => {
+                const pickerClick = vi.spyOn(fileInput(), 'click');
+
+                spectator.click(byTestId('choose-file-btn'));
+                spectator.click(importFromUrl());
+
+                expect(pickerClick).not.toHaveBeenCalled();
+                expect(spectator.inject(DialogService).open).not.toHaveBeenCalled();
+            });
+
+            it('should open both from the same clicks once the request settles', () => {
+                asset$.error(new Error('boom'));
+                spectator.detectChanges();
+                (spectator.inject(DialogService).open as Mock).mockReturnValue({
+                    onClose: of(null),
+                    close: vi.fn()
+                });
+                const pickerClick = vi.spyOn(fileInput(), 'click');
+
+                spectator.click(byTestId('choose-file-btn'));
+                spectator.click(importFromUrl());
+
+                expect(pickerClick).toHaveBeenCalledTimes(1);
+                expect(spectator.inject(DialogService).open).toHaveBeenCalledTimes(1);
+            });
+        });
+
+        it('should say it is checking for a file on a File field', () => {
+            startLoading(FILE_FIELD_MOCK);
+
+            expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
+                'dot.edit.content.field.loading.file'
+            );
+        });
+
+        it('should not load for content without a stored file', () => {
+            spectator.detectChanges();
+
+            expectFieldLoading(spectator, glass(false));
+        });
+
+        it('should look like today when ready and the form is disabled', () => {
+            spectator.detectChanges();
+            spectator.component.setDisabledState(true);
+            spectator.detectChanges();
+
+            expectFieldLoading(spectator, glass(false));
+            expect(container()).toHaveClass('dot-file-field__container--disabled');
+            expect(container()).not.toHaveClass('dot-file-field__container--loading');
         });
     });
 });
