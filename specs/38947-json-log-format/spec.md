@@ -1,0 +1,399 @@
+# Feature Specification: Optional JSON Log Format with ECS Field Names
+
+**Feature Branch**: `issue-38947-json-log-format`
+
+**Created**: 2026-12-09
+
+**Status**: Draft
+
+**Type**: New Feature
+
+**Input**: dotCMS can write its application log as one JSON object per line, with field names from the Elastic
+Common Schema (ECS), so that log collectors read the fields directly instead of parsing text. One setting turns it
+on; it is off by default (dotCMS/core#38947).
+
+## Background
+
+dotCMS writes its application log as plain text lines, to standard output and, in the Docker image, also to a log
+file (`dotcms.log`). A log collector (for example Grafana Alloy, an OpenTelemetry collector, Fluent Bit or an
+operator's own forwarder) has to parse those lines with patterns to get the time, level, logger and message out of
+them, and a stack trace spreads over many physical lines that the collector must stitch back together with
+multi-line rules. Those patterns break when the text format changes, and a missed multi-line rule splits one error
+into dozens of unrelated records.
+
+This feature adds an optional JSON format for the same entries. Each entry becomes one JSON object on one line, with
+field names from ECS, a schema that log collectors and search tools already understand. A stack trace stays inside
+its entry. Nothing about what is logged, or when, changes: only the way each entry is written.
+
+It fits with two pieces of related work:
+
+- The structured audit events stream (dotCMS/core#38764) writes one JSON object per line with ECS 9.4 field names and
+  `event.dataset` set to `dotcms.audit`. Application log lines in the same shape let one collector pipeline handle
+  both streams, told apart by that one field. It also removes a known difficulty recorded in that plan: on standard
+  output, an audit line can today follow an unfinished piece of a long text application line on the same physical
+  line, so a collector cannot recognise audit lines by their start. With this feature on, every line on standard
+  output written by the logging system is a whole JSON object.
+- The Observability portlet's Log viewer (dotCMS/core#38932) takes structured entries from the logging system
+  directly, as they are logged, rather than reading the text output. It therefore works the same with either format,
+  and neither feature depends on the other.
+
+The roles used below are:
+
+- **Platform operator**: the person who deploys and configures dotCMS and its log collection, for a self-hosted
+  installation or a hosted environment.
+- **Log consumer**: anyone who reads the collected logs in a search or monitoring tool, such as a developer, a support
+  engineer or an on-call engineer.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Turn on JSON logs and have a collector read the fields (Priority: P1)
+
+As a platform operator, I set one setting and restart, and from the first line onward the application log on standard
+output and in the log file is written as one JSON object per line, so that my collector reads the time, level,
+logger and message as fields without any parsing pattern.
+
+**Why this priority**: This is the feature. Every other story refines it.
+
+**Independent Test**: Start dotCMS with the setting on, use the product briefly, stop it, and feed standard output
+and the log file to a JSON line parser. Every line written by the logging system parses as one JSON object carrying
+the fields listed under Key Entities, and the values match the entries that were logged.
+
+**Acceptance Scenarios**:
+
+1. **Given** the setting is on, **When** dotCMS starts, **Then** the first entry the logging system writes, and every
+   entry after it, is one JSON object on one line on standard output.
+2. **Given** the setting is on and the installation writes a log file, **When** entries are logged, **Then** the log
+   file receives the same JSON lines.
+3. **Given** a JSON line, **When** a collector reads it, **Then** it finds the time as `@timestamp`, the level as
+   `log.level`, the logger as `log.logger`, the message as `message`, the thread as `process.thread.name`, and the
+   ECS version as `ecs.version`.
+4. **Given** the setting is on, **When** an administrator changes a logger's level at runtime (for example through the
+   Observability portlet or the existing logging tools), **Then** entries keep being written as JSON.
+5. **Given** the setting is on, **When** the operator reads the product documentation, **Then** it says how to turn
+   the format on, which destinations it applies to, and shows a sample line with every field explained.
+
+---
+
+### User Story 2 - A stack trace stays inside its own entry (Priority: P1)
+
+As a log consumer, I see an error and its stack trace as one record in my search tool, so that I can read the whole
+failure in one place and count errors correctly.
+
+**Why this priority**: Split stack traces are the main reason text logs are hard to collect, and errors are the
+entries people search for most.
+
+**Independent Test**: With the setting on, log an error with an exception that has a cause and a suppressed
+exception, and log a message that contains line breaks. Each produces exactly one line, and the line holds the whole
+message and stack trace.
+
+**Acceptance Scenarios**:
+
+1. **Given** an entry logged with an exception, **When** it is written, **Then** the line carries the exception's type
+   as `error.type`, its message as `error.message`, and the full stack trace, including every cause and suppressed
+   exception, as `error.stack_trace`, all inside the same JSON object.
+2. **Given** a message containing line breaks, tabs or other control characters, **When** it is written, **Then** they
+   are escaped inside the JSON string and the entry is still one physical line.
+3. **Given** the stack-trace filtering an installation has configured today (framework packages collapsed to a
+   "suppressed lines" note), **When** an exception is written as JSON, **Then** the same filtering applies to
+   `error.stack_trace`.
+
+---
+
+### User Story 3 - Off by default, and turning it off restores text (Priority: P1)
+
+As a platform operator who does not turn the setting on, I see no change at all after upgrading, and as one who did
+turn it on, I can return to text output by turning it off and restarting.
+
+**Why this priority**: Most installations, and every collector already set up for the text format, depend on the
+current output. Changing it silently would break their log collection.
+
+**Independent Test**: Start the new release without the setting and compare its output with the previous release's
+output for the same start-up: the lines have the same format. Then turn the setting on, restart, turn it off, restart,
+and confirm text output returns.
+
+**Acceptance Scenarios**:
+
+1. **Given** the setting is absent, **When** dotCMS runs, **Then** standard output and the log file are written
+   exactly in today's text formats, including any custom patterns the installation sets through the existing logging
+   environment variables.
+2. **Given** the setting was on, **When** it is turned off and dotCMS restarts, **Then** output returns to the text
+   format with no other action needed.
+3. **Given** the setting has a value that is not recognised (for example a misspelling), **When** dotCMS starts,
+   **Then** the output stays in text format and one warning at start names the value that was ignored and the values
+   that are accepted.
+
+---
+
+### User Story 4 - Tell lines from several nodes, and from the audit stream, apart (Priority: P2)
+
+As a log consumer looking at logs collected from a cluster, I can see which node and which release wrote each line,
+and I can separate application log lines from audit event lines with one field, so that one collector pipeline
+handles everything.
+
+**Why this priority**: Combined logs from several nodes are the normal case in a hosted cluster, but a single-node
+installation gets full value from Stories 1 to 3 without this.
+
+**Independent Test**: Run two nodes with the setting on and the audit stream's standard-output copy on, collect both
+nodes' standard output into one place, and filter by node name, by release and by dataset.
+
+**Acceptance Scenarios**:
+
+1. **Given** lines from several nodes in one place, **When** a consumer filters on `service.node.name`, **Then** they
+   see only one node's lines; `service.version` names the release that wrote each line.
+2. **Given** application log lines and audit event lines on the same standard output, **When** a collector routes on
+   `event.dataset`, **Then** application lines carry `dotcms.log` and audit lines carry `dotcms.audit`.
+3. **Given** a node writes both streams, **When** the two are compared, **Then** every field present in both
+   (`@timestamp` format, `ecs.version`, `service.node.name`, `service.version`) has the same name and, for the same
+   node and start, the same value.
+4. **Given** the setting is on and audit lines are also written to standard output, **When** long application entries
+   with large stack traces are written at the same time as audit lines, **Then** every physical line on standard
+   output written by the logging system is one whole JSON object, so a collector can match audit lines from the start
+   of a line.
+
+---
+
+### User Story 5 - A custom logging configuration is left alone (Priority: P2)
+
+As a platform operator who supplies my own logging configuration file, I keep exactly the output my file defines,
+whether or not the setting is present, so that this feature can never override choices I made deliberately.
+
+**Why this priority**: Fewer installations do this, but for them an unexpected change in output would be a
+regression they did not ask for.
+
+**Independent Test**: Start dotCMS with an installation-supplied logging configuration and the setting on, and
+confirm the output is exactly what the supplied configuration defines.
+
+**Acceptance Scenarios**:
+
+1. **Given** an installation that replaces the shipped logging configuration with its own, **When** the setting is on,
+   **Then** the output is defined only by the installation's configuration.
+2. **Given** an installation that wants JSON with its own configuration, **When** its operator reads the
+   documentation, **Then** it describes what the shipped configuration does when the setting is on, so they can
+   reproduce it in their own file.
+
+---
+
+### Edge Cases
+
+- **Very long messages and stack traces**: a message or stack trace longer than its maximum length (see Assumptions)
+  is cut at that length, never in the middle of a character, and the line lists the names of the fields that were
+  cut. The entry is still written. Without a bound a single entry could exceed the line limits of common container log
+  drivers and collectors and be split into fragments.
+- **Characters that are not valid text or are control characters**: unpaired surrogate characters are replaced with
+  the Unicode replacement character; control characters, including line breaks and the Unicode line and paragraph
+  separators, are escaped. The line is valid JSON, in valid UTF-8, and never contains a raw line break before its end.
+- **Messages that contain JSON or look like log lines**: the text is written as an escaped string value of `message`.
+  It is never merged into the line's own fields, so a message cannot add, replace or forge fields.
+- **Exceptions with causes and suppressed exceptions**: all of them appear in `error.stack_trace`, in the same order
+  and with the same filtering as the text format. `error.type` and `error.message` describe the outermost exception.
+- **An exception whose message or description cannot be produced**: if reading the exception's message, or rendering
+  the stack trace, fails, the entry is still written with what could be read and a note that the rest could not.
+- **Message arguments or thread context values that cannot be turned into text**: a value whose conversion to text
+  fails, or that refers back to itself, is replaced with a short placeholder; the rest of the entry is written.
+- **Thread context values (MDC)**: dotCMS and plugins can attach key and value pairs to the current thread (push
+  publishing does this today for the bundle and endpoint). These appear under `labels`, one string per key, so they
+  can never collide with or replace an ECS field. Keys that are not valid field names are written with the invalid
+  characters replaced.
+- **Asynchronous logging**: dotCMS writes log entries on a background thread. The values on each line (time, thread
+  name, message, thread context) are those at the moment the entry was logged, not the moment it was written, exactly
+  as with the text format. What happens when the background queue is full is unchanged.
+- **Output that does not go through the logging system**: text the Java runtime or the servlet container prints
+  directly to standard output (for example before the web application starts) is not changed by this feature. The
+  documentation tells operators that their collector must tolerate an occasional line that is not JSON.
+- **Entries logged during start-up, before the product's configuration has loaded**: these are written as JSON too,
+  because the setting is read before logging starts. Every field that is always present has its value from the first
+  line.
+- **The setting placed where logging cannot read it**: a value set in the properties files or in the System table has
+  no effect, because logging starts before those are read. The documentation says where the setting must be placed.
+- **The node name cannot be determined**: the field carries `unknown`, the same fallback the audit stream uses.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Switching the format**
+
+- **FR-001**: The product MUST offer one setting that chooses between the text format (today's output) and the JSON
+  format for the application log. The setting MUST default to the text format.
+- **FR-002**: The setting MUST be readable before the product's own configuration has loaded, so that it applies from
+  the first entry written at start. It MUST be settable as an environment variable and as a Java system property.
+- **FR-003**: The setting MUST apply to every destination the shipped logging configuration writes to: standard output
+  and, where the installation writes one, the log file. Both destinations use the same format.
+- **FR-004**: Accepted values MUST be matched without regard to letter case or surrounding spaces. Any other value
+  MUST leave the text format in place and produce one warning at start that names the ignored value and the accepted
+  values.
+- **FR-005**: The setting MUST be read once, at start. Changing it MUST require a restart, and changing logger levels
+  at runtime MUST NOT change the format.
+- **FR-006**: With the setting absent or set to text, the output on every destination MUST be identical in format to
+  the previous release, including the patterns, stack-trace filtering and control-character handling an installation
+  sets through the existing logging environment variables.
+- **FR-007**: An installation that supplies its own logging configuration in place of the shipped one MUST NOT have
+  its output changed by the setting, whatever its value.
+
+**Line format**
+
+- **FR-008**: In the JSON format, each log entry MUST be written as exactly one JSON object followed by a line end,
+  with no other text before or after it on that line.
+- **FR-009**: Field names MUST follow the Elastic Common Schema 9.4, written as nested objects (for example
+  `{"log":{"level":"INFO"}}`), the same version and form the audit events stream uses. Every line MUST carry
+  `ecs.version` with the value `9.4.0`.
+- **FR-010**: Every line MUST carry `@timestamp` (the time the entry was logged, in UTC, with exactly three fraction
+  digits and a `Z`, the same format as the audit stream), `log.level`, `log.logger`, `message` and
+  `process.thread.name`.
+- **FR-011**: Every line MUST carry `event.dataset` with the value `dotcms.log`, so application log lines are told
+  apart from audit event lines (`dotcms.audit`) by one field.
+- **FR-012**: Every line MUST carry `service.node.name` and `service.version`. For the same node and start, their
+  values MUST equal those the audit events stream writes: the node name is the configured audit node name when one is
+  set, otherwise the host name read once at start, otherwise `unknown`; the version is the running release.
+- **FR-013**: An entry logged with an exception MUST carry `error.type` (the outermost exception's class name),
+  `error.message` (its message, when it has one) and `error.stack_trace` (the full trace including every cause and
+  suppressed exception), with the same stack-trace filtering the text format applies.
+- **FR-014**: Thread context values attached to an entry MUST be written under `labels`, one string value per key, and
+  MUST NOT appear anywhere else in the line. An entry with no thread context values MUST NOT carry `labels`.
+- **FR-015**: Every string value MUST be escaped so that no value can end the line, start a new line, or add or change
+  any other field. Unpaired surrogate characters MUST be replaced with U+FFFD, and the line MUST be valid UTF-8.
+- **FR-016**: `message` and `error.stack_trace` MUST each be cut at a maximum length, measured in characters and never
+  cutting a character in two, and each `labels` value at a shorter maximum. When any value is cut, the line MUST carry
+  `dotcms.log.truncated_fields`, listing the names of the cut fields.
+- **FR-017**: Where a field exists in both the application log and the audit stream, its name, JSON type and value
+  format MUST be the same in both.
+
+**Robustness and performance**
+
+- **FR-018**: A value that cannot be turned into text or serialised (a failing conversion, a value that refers to
+  itself, an exception whose message cannot be read) MUST NOT stop the entry being written: the value is replaced with
+  a placeholder and every other field is written.
+- **FR-019**: If an entry cannot be written as JSON for any reason not covered by FR-018, the product MUST still write
+  that entry, as a minimal JSON line carrying at least `@timestamp`, `ecs.version`, `event.dataset`, `log.level`,
+  `log.logger` and a note that the entry could not be written in full, rather than drop it.
+- **FR-020**: On standard output, no other output written through the logging system (including the audit stream's
+  standard-output copy) MUST be able to land inside an application log line, so that every line the logging system
+  writes starts at the start of a physical line.
+- **FR-021**: Writing an entry in the JSON format MUST NOT be more than 1.5 times as costly as writing the same entry
+  in the text format (see SC-005), and MUST NOT change how entries are queued, ordered or dropped by asynchronous
+  logging.
+
+**Documentation**
+
+- **FR-022**: The product documentation MUST state how to turn the format on and where the setting must be placed (and
+  that the properties files and the System table do not work for it), which destinations it covers, that a custom
+  logging configuration is not affected, every field with its meaning, the maximum lengths, how to route application
+  and audit lines apart, and at least one sample line with and one without a stack trace.
+
+### Out of Scope
+
+- **Shipping logs**: sending logs anywhere other than standard output and the log file, or bundling or configuring a
+  collector.
+- **Changing what is logged**: messages, levels, loggers, the set of entries, and the default log levels stay as they
+  are. Rewriting existing log statements to add structured fields is separate work.
+- **The audit events stream**: its content, file and settings belong to dotCMS/core#38764. This feature only keeps
+  the shared fields identical and gives application lines their own dataset.
+- **A setting in the admin interface or an API**: the format is chosen when the installation is deployed, like other
+  logging settings. No portlet, System table entry or REST endpoint changes it.
+- **Choosing a different format per destination**: one setting covers standard output and the log file together.
+- **Making JSON the default**, for dotCMS Cloud or elsewhere: a later decision once collectors are set up for it.
+- **Other output formats** (for example logfmt or other schemas) and tracing fields such as trace or span ids.
+- **Other log files**: files written by separately configured loggers, if an installation adds any, are covered only
+  if they use the shipped configuration's destinations.
+
+### Key Entities
+
+- **Application log line**: one JSON object per log entry, with these fields (dotted names are paths in nested
+  objects):
+  - `@timestamp` (always): the time the entry was logged, UTC, three fraction digits, `Z`.
+  - `ecs.version` (always): `9.4.0`.
+  - `event.dataset` (always): `dotcms.log`.
+  - `log.level` (always): the level, for example `INFO` or `ERROR`.
+  - `log.logger` (always): the full logger name.
+  - `message` (always): the formatted message; may be empty.
+  - `process.thread.name` (always): the thread that logged the entry.
+  - `service.node.name` (always): the node, identical to the audit stream's value.
+  - `service.version` (always): the running release, identical to the audit stream's value.
+  - `error.type`, `error.message`, `error.stack_trace` (when an exception was logged; `error.message` only when the
+    exception has a message).
+  - `labels.<key>` (when thread context values are present): one string per key.
+  - `dotcms.log.truncated_fields` (when any value was cut): the names of the cut fields.
+- **Format setting**: one value, read once at start from the environment or a Java system property, choosing text
+  (default) or JSON for the shipped logging configuration.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: With the setting on, 100% of the lines the logging system writes to standard output and to the log file
+  during a run from start to orderly stop, including the product's own start-up and shutdown entries, parse as exactly
+  one JSON object each and carry every always-present field.
+- **SC-002**: A collector configured only to parse JSON lines, with no text pattern and no multi-line rule, recovers
+  the time, level, logger, message and complete stack trace of 100% of entries in a test of at least 1,000 entries,
+  of which at least 100 carry exceptions with causes and suppressed exceptions.
+- **SC-003**: With the setting absent, the output of a start-up and a fixed sequence of logged entries differs from
+  the previous release's output for the same sequence only in the times and the content of the messages, never in
+  format.
+- **SC-004**: In a test of at least 10,000 entries that includes every edge case above (very long values, control
+  characters, invalid characters, messages containing JSON, values that cannot be converted to text, exceptions whose
+  message cannot be read), 0 entries are lost and 100% of lines are valid JSON.
+- **SC-005**: On the same machine, writing a set of at least 100,000 typical entries (of which 1% carry a stack trace)
+  takes no more than 1.5 times as long in the JSON format as in the text format, and the time to serve requests under
+  a fixed load test differs by no more than 2% between the two formats.
+- **SC-006**: With 16 threads writing entries with stack traces of at least 100 KB while the audit stream's
+  standard-output copy is on, 0 lines on standard output written by the logging system fail to parse as one whole
+  JSON object.
+- **SC-007**: For a node that writes both streams, the shared fields (`@timestamp` format, `ecs.version`,
+  `service.node.name`, `service.version`) have the same values in 100% of the compared lines of the same start.
+- **SC-008**: An operator who has not used the feature before can turn it on and confirm a parsed sample line in under
+  10 minutes using only the product documentation.
+
+## Legacy Considerations *(dotCMS-specific — mandatory)*
+
+- **Existing behavior touched**: the shipped logging configuration, which in a plain installation writes text to
+  standard output only, and the configuration the Docker image installs at every container start, which writes text to
+  standard output and to a rolling `dotcms.log` file. Both take their text patterns and stack-trace filtering from
+  environment variables today (the `CMS_LOG4J_*` variables), which is also the existing way logging settings are
+  passed before the product's configuration loads; the new setting follows that route. The servlet container's start
+  script selects asynchronous logging for the whole process, and this feature keeps that.
+- **Backward-compatibility expectations**: with the setting absent nothing changes, including installations that set
+  custom text patterns. Installations that replace the shipped logging configuration with their own (for example by
+  pointing the container at a different configuration file) keep their output whatever the setting says. When the
+  setting is on, the text pattern variables no longer apply to the destinations written as JSON, and the
+  documentation says so. The Maintenance portlet's log file viewer shows the log file as it is written, so with the
+  setting on it shows JSON lines; the Observability portlet's Log viewer is unaffected because it takes entries from
+  the logging system, not from the output. Rollback is turning the setting off and restarting, which restores text
+  output; a release rollback needs nothing either, since the setting stores nothing and older releases ignore it. No
+  data, schema, index or API contract changes.
+- **Known related decisions**: the audit events plan (dotCMS/core#38764) fixes ECS 9.4 with `ecs.version` on every
+  line, `event.dataset` to separate streams, `service.node.name` from the host name rather than the per-start server
+  id, one JSON object per line with escaped line breaks, settings read once at start, and that a value which cannot be
+  serialised never stops a line being written (availability before completeness). This feature follows each of those
+  for consistency. The same plan's open question about audit lines not starting a physical line on standard output
+  (its Q-09) is resolved for installations that turn this format on. The plan phase will consult
+  `dotCMS/platform-adrs`.
+
+## Assumptions
+
+- **Setting name**: proposed as the environment variable `DOT_LOG_FORMAT` (system property `DOT_LOG_FORMAT`), with
+  values `text` (default) and `json`. It is a choice between formats rather than a feature toggle or a security
+  default, so neither the `FEATURE_FLAG_` constant convention nor the `<AREA>_..._ENABLED` convention fits; and the
+  `FeatureFlagName` constants are read through the product's configuration, which loads after logging. The `DOT_`
+  prefix keeps the name consistent with how the product's configuration reads environment variables, so the same name
+  can also be reported by the product once it has started. The plan decides the final name.
+- **One setting for both destinations**: a collector reads either standard output or the file, rarely both, and two
+  settings would multiply the combinations to document and test. A developer who wants readable output locally simply
+  leaves the setting off.
+- **Dataset value**: `dotcms.log` follows the ECS logging libraries' convention of `<service>.log` for application
+  logs, and sits beside `dotcms.audit`.
+- **Maximum lengths**: proposed as 32,768 characters for `message`, 65,536 for `error.stack_trace` and 1,024 for each
+  `labels` value, which keeps a line well under the size collectors handle by default while leaving room for typical
+  stack traces after the existing framework-frame filtering. The text format has no limit today; the plan confirms
+  the values against real stack traces from a running node.
+- **Node name**: the audit stream lets an operator set the node name; the application log uses the same value when it
+  is set in the environment, since the properties files are not readable when logging starts. The plan decides how
+  the value is shared, so both streams always agree.
+- **ECS version**: 9.4.0, matching the audit stream; the two move together if either changes.
+- **Character encoding**: lines are valid UTF-8. Whether characters outside ASCII are written as escapes, as the audit
+  stream does, is left to the plan, since both forms are valid JSON and parse identically.
+- **Log level names**: written as the logging system names them (`TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`),
+  which ECS allows, since `log.level` holds the level as the source wrote it.
+- **The Log viewer in the Observability portlet** (dotCMS/core#38932) needs no change, as it reads entries before they
+  are formatted.
+- **The logging library in use already supports JSON output through an optional module that is not a dependency
+  today**; adding a module for this, or writing the format another way, is a plan decision.
