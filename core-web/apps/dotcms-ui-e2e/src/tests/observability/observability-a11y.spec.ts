@@ -13,8 +13,7 @@ const WCAG_21_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /**
  * Colour contrast is left out: the colours come from the shared theme and the configured brand
- * colour, not from this portlet, and the defaults fall just short of 4.5:1. See the follow-up
- * issue on theme contrast.
+ * colour, not from this portlet, and some of the defaults fall below 4.5:1. See #38954.
  */
 const RULES_OUTSIDE_THE_PORTLET = ['color-contrast'];
 
