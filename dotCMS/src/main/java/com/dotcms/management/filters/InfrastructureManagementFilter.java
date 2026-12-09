@@ -41,6 +41,15 @@ public class InfrastructureManagementFilter implements Filter {
     /**
      * Creates the filter as the container does, reading the process environment and the JVM
      * system properties.
+     *
+     * <p>These two lookups read {@link System#getenv(String)} and
+     * {@link System#getProperty(String)} directly, a deliberate exception to reading settings
+     * through {@link Config}. The filter must use the value Tomcat binds the management connector
+     * to, and Tomcat reads only these two sources, the environment first. {@link Config} also
+     * reads the dotCMS configuration, and
+     * {@link com.dotmarketing.util.EnvironmentVariablesService} lets system properties override the
+     * environment, so either could name a different port than the connector's. Only
+     * {@code CMS_MANAGEMENT_PORT} is read this way (see {@link #getManagementPortFromEnvironment()}).</p>
      */
     public InfrastructureManagementFilter() {
         this(System::getenv, System::getProperty);
