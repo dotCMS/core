@@ -129,6 +129,15 @@ describe('DotObservabilityOverviewComponent', () => {
             expect(listed[0]).toContainText('Search cluster did not answer within 750 ms');
         });
 
+        it('should show the technical name of a listed check with a way to copy it', () => {
+            const listed = spectator.queryAll(byTestId('overview-attention-check'));
+
+            expect(listed[0].querySelector('[data-testid="copy-name-technical"]')).toHaveText(
+                'elasticsearch'
+            );
+            expect(listed[0].querySelector('[data-testid="copy-name-button"]')).not.toBeNull();
+        });
+
         it('should not list a switched-off check as needing attention', () => {
             expect(spectator.query(byTestId('overview-health'))).not.toContainText('Threads');
         });

@@ -58,7 +58,9 @@
                             <li
                                 class="flex flex-wrap items-center gap-2"
                                 data-testid="overview-attention-check">
-                                <span class="font-medium">{{ check.label }}</span>
+                                <dot-observability-copy-name
+                                    [label]="check.label"
+                                    [technicalName]="check.name" />
                                 <dot-observability-status-tag [status]="check.status" />
                                 @if (check.message) {
                                     <span class="text-gray-700">{{ check.message }}</span>

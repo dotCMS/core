@@ -4,7 +4,7 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -42,6 +42,7 @@ import { ObservabilityStore } from '../../store/observability.store';
 export class DotObservabilityHealthComponent {
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
+    readonly #formatDate = inject(DotFormatDateService);
 
     protected readonly filterText = signal('');
     protected readonly attentionOnly = signal(false);
@@ -66,6 +67,13 @@ export class DotObservabilityHealthComponent {
                         check.label.toLowerCase().includes(filter))
             );
     });
+
+    /** A duration in milliseconds, formatted for the admin UI locale ("1,500" in en-US). */
+    protected duration(durationMs: number): string {
+        return new Intl.NumberFormat(this.#formatDate.localeOptions?.locale?.code).format(
+            durationMs
+        );
+    }
 
     /** The sentence that says when a failure of this check shows as Down. */
     protected tolerance(check: ObservabilityHealthCheck): string {

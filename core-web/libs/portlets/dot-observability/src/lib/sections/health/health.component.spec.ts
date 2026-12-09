@@ -139,6 +139,16 @@ describe('DotObservabilityHealthComponent', () => {
             expect(within(search, 'health-check-duration')).toHaveText('752 ms');
         });
 
+        it('should format the duration for the locale', () => {
+            setLoadedHealth(
+                store,
+                createHealth({ checks: [createHealthCheck({ name: 'cache', durationMs: 1500 })] })
+            );
+            spectator.detectChanges();
+
+            expect(within(row('cache'), 'health-check-duration')).toHaveText('1,500 ms');
+        });
+
         it('should say "Never" for a check that has not run', () => {
             expect(within(row('threads'), 'health-check-last-run')).toContainText('Never');
         });
