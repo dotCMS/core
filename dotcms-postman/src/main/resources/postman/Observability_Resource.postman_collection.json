@@ -1114,6 +1114,123 @@
 			]
 		},
 		{
+			"name": "metrics",
+			"item": [
+				{
+					"name": "Administrator reads the metrics",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"packages": {},
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"const entity = pm.response.json().entity;",
+									"",
+									"pm.test(\"The answer names the node and when it was built\", function () {",
+									"    pm.expect(entity.node.serverId).to.be.a('string');",
+									"    pm.expect(entity.generatedAt).to.be.a('string');",
+									"    pm.expect(['ENABLED', 'SWITCHED_OFF']).to.include(entity.collection);",
+									"    pm.expect(entity.configurationManaged).to.be.a('boolean');",
+									"});",
+									"",
+									"pm.test(\"Every metric states its unit, period and state, and has no value unless OK\", function () {",
+									"    pm.expect(entity.metrics).to.be.an('array').that.is.not.empty;",
+									"    entity.metrics.forEach(function (metric) {",
+									"        pm.expect(metric.key).to.be.a('string');",
+									"        pm.expect(metric.headline).to.be.a('boolean');",
+									"        pm.expect(['OK', 'NOT_REPORTED', 'NOT_ENOUGH_DATA', 'NO_TRAFFIC', 'NOT_APPLICABLE']).to.include(metric.state);",
+									"        pm.expect(['COUNT', 'PER_MINUTE', 'PERCENT', 'MILLISECONDS', 'BYTES', 'STATE']).to.include(metric.unit);",
+									"        pm.expect(['CURRENT', 'LAST_INTERVAL', 'SINCE_START', 'AS_OF_CHECK']).to.include(metric.period);",
+									"        if (metric.state !== 'OK') {",
+									"            pm.expect(metric.value, metric.key).to.be.null;",
+									"            pm.expect(metric.text, metric.key).to.be.null;",
+									"        }",
+									"    });",
+									"});",
+									"",
+									"pm.test(\"The health-check figures are always listed\", function () {",
+									"    const keys = entity.metrics.map(function (metric) { return metric.key; });",
+									"    ['search.reachable', 'search.clusterState', 'cache.invalidations.dropped', 'cache.invalidations.failed']",
+									"        .forEach(function (key) { pm.expect(keys).to.include(key); });",
+									"    if (entity.collection === 'ENABLED') {",
+									"        pm.expect(keys).to.have.lengthOf(17);",
+									"    } else {",
+									"        pm.expect(keys).to.have.lengthOf(4);",
+									"    }",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/metrics",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"metrics"
+							]
+						},
+						"description": "An administrator reads the node's key figures."
+					},
+					"response": []
+				},
+				{
+					"name": "Anonymous caller is rejected",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"packages": {},
+								"exec": [
+									"pm.test(\"Status code is 401\", function () {",
+									"    pm.response.to.have.status(401);",
+									"});",
+									"",
+									"pm.test(\"No node data is returned\", function () {",
+									"    pm.expect(pm.response.text()).to.not.include('metrics');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/metrics",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"metrics"
+							]
+						},
+						"description": "A request with no credentials is rejected with 401."
+					},
+					"response": []
+				}
+			]
+		},
+		{
 			"name": "Cleanup: remove the users, the role and the layout",
 			"item": [
 				{
