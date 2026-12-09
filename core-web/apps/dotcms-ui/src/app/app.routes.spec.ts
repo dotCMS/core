@@ -91,6 +91,42 @@ describe('appRoutes', () => {
         });
     });
 
+    describe('Observability portlet', () => {
+        const observabilityRoutes = allRoutes.filter(
+            (route) => route.path === 'observability-beta'
+        );
+
+        it('should be registered exactly once', () => {
+            expect(observabilityRoutes).toHaveLength(1);
+        });
+
+        it('should be guarded by MenuGuardService on activation and child activation', () => {
+            // The path is the portlet id `observability-beta`; the guard matches it against the
+            // menu, so the route only resolves for a user whose layout holds the portlet.
+            expect(observabilityRoutes[0].canActivate).toContain(MenuGuardService);
+            expect(observabilityRoutes[0].canActivateChild).toContain(MenuGuardService);
+        });
+
+        it('should not force `reuseRoute: false` on its subtree', () => {
+            // The sections are child routes of one shell that holds the portlet's store. Route
+            // `data` is inherited, so this flag would rebuild the shell and its store, and reload
+            // every area, on each section switch.
+            expect(observabilityRoutes[0].data?.['reuseRoute']).toBeUndefined();
+        });
+
+        it('should lazily load the routes of @dotcms/portlets/dot-observability/portlet', async () => {
+            const { dotObservabilityRoutes } =
+                await import('@dotcms/portlets/dot-observability/portlet');
+            const loadChildren = observabilityRoutes[0].loadChildren;
+            expect(loadChildren).toBeDefined();
+
+            const loaded = await (loadChildren as () => Promise<Routes>)();
+
+            expect(loaded).toBe(dotObservabilityRoutes);
+            expect(loaded.some((route) => route.path === '')).toBe(true);
+        });
+    });
+
     describe('Query Tool portlet', () => {
         const queryToolRoutes = allRoutes.filter((route) => route.path === 'query-tool');
 
