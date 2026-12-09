@@ -348,8 +348,7 @@ describe('GraphQL Parser', () => {
             graphqlResponse.page as unknown as DotCMSGraphQLPage
         );
         const contentlets =
-            pageEntity?.containers['//demo.dotcms.com/application/containers/default/']
-                .contentlets;
+            pageEntity?.containers['//demo.dotcms.com/application/containers/default/'].contentlets;
 
         expect(contentlets?.['uuid-1']).toEqual([
             { identifier: 'a', title: 'A' },
