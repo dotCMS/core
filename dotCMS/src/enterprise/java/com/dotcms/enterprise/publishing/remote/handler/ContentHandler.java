@@ -398,6 +398,24 @@ public class ContentHandler implements IHandler {
 		WORKFLOW_FIRED.remove(bundleId);
 	}
 
+	private String versionKeyOf(final String identifier, final long languageId, final String variantId) {
+		return identifier + "_" + languageId + "_" + variantId;
+	}
+
+	/**
+	 * The receiver's working and live inodes of an item, joined as {@code working|live}, or
+	 * {@code null} when the receiver has no version info for it.
+	 *
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the content's language
+	 * @param variantId  the content's variant
+	 * @return the two inodes, or {@code null}
+	 */
+	private String receiverVersionsOf(final String identifier, final long languageId, final String variantId) {
+		return this.versionableAPI.getContentletVersionInfo(identifier, languageId, variantId)
+				.map(v -> v.getWorkingInode() + "|" + v.getLiveInode()).orElse(null);
+	}
+
 	/**
 	 * Tells whether the receiver holds a live version of the content (same language and variant),
 	 * read from its version info rather than from the content's own state flags, which a received
@@ -483,6 +501,9 @@ public class ContentHandler implements IHandler {
     	try{
 	        final XStream xstream = XStreamHandler.newXStreamInstance();
 			final Set<Pair<String,Long>> pushedIdsToIgnore = new HashSet<>();
+			// the receiver's working and live inodes of each item before the first pass saves it, so the
+			// second pass can tell a redelivery from a new version (flag on only)
+			final Map<String, String> receiverVersionsBefore = new HashMap<>();
             for (final File contentFile : contents) {
                 workingOn=contentFile;
 
@@ -562,6 +583,10 @@ public class ContentHandler implements IHandler {
 					final String contentInode = content.getInode();
 					final long languageId = content.getLanguageId();
 					if(wrapper.getOperation().equals(PushPublisherConfig.Operation.PUBLISH) && !isPushedContentArchived) {
+						if (this.useDefaultWorkflow) {
+							receiverVersionsBefore.put(this.versionKeyOf(contentId, languageId, content.getVariantId()),
+									this.receiverVersionsOf(contentId, languageId, content.getVariantId()));
+						}
 						// This operation (PUBLISH) publishes/un-publishes a Content that is NOT archived. The un-publishing
 						// is taken care of at the end of this handleContents() method
 						saveContent(content, folderOut, systemUser, wrapper, isHost,remoteLocalLanguages);
@@ -722,10 +747,12 @@ public class ContentHandler implements IHandler {
                                 ((!InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())) ||
                                         (InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())
                                                 && !local.get().getLiveInode().equals(info.getLiveInode())));
-                        if (this.useDefaultWorkflow && local.isPresent() && InodeUtils.isSet(info.getLiveInode())
-                                && info.getLiveInode().equals(local.get().getLiveInode())) {
-                            // the receiver already holds this live version, so nothing is published and no
-                            // action fires: the step it holds stays, as it was after the first delivery
+                        // the receiver already holds this very version, working and live, so nothing is
+                        // published and no action fires: the step it holds stays, as after the first delivery
+                        if (this.useDefaultWorkflow && InodeUtils.isSet(info.getLiveInode())
+                                && Objects.equals(receiverVersionsBefore.get(this.versionKeyOf(
+                                        content.getIdentifier(), info.getLang(), info.getVariant())),
+                                        info.getWorkingInode() + "|" + info.getLiveInode())) {
                             this.markWorkflowFired(content);
                         }
                     }

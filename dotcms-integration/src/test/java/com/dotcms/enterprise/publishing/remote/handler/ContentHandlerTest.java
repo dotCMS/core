@@ -23,6 +23,7 @@ import com.dotcms.datagen.FilterDescriptorDataGen;
 import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.datagen.VariantDataGen;
+import com.dotcms.variant.VariantAPI;
 import com.dotcms.variant.model.Variant;
 import com.dotcms.datagen.WorkflowActionClassDataGen;
 import com.dotcms.datagen.WorkflowActionDataGen;
@@ -1250,6 +1251,16 @@ public class ContentHandlerTest {
     private static void writeStateBundle(final File bundleFolder, final Contentlet source,
             final boolean live, final boolean archived, final PushPublisherConfig.Operation operation)
             throws Exception {
+        writeStateBundle(bundleFolder, source, live, archived, operation, null, null);
+    }
+
+    /**
+     * Same as above, but the version info carries the given working and live inodes when they are
+     * not {@code null}, as a sender that holds a newer draft would send them.
+     */
+    private static void writeStateBundle(final File bundleFolder, final Contentlet source,
+            final boolean live, final boolean archived, final PushPublisherConfig.Operation operation,
+            final String workingInode, final String liveInode) throws Exception {
         final ContentletVersionInfo stored = APILocator.getVersionableAPI()
                 .getContentletVersionInfo(source.getIdentifier(), source.getLanguageId(),
                         source.getVariantId()).orElseThrow();
@@ -1257,8 +1268,8 @@ public class ContentHandlerTest {
         info.setIdentifier(stored.getIdentifier());
         info.setLang(stored.getLang());
         info.setVariant(stored.getVariant());
-        info.setWorkingInode(stored.getWorkingInode());
-        info.setLiveInode(live ? stored.getWorkingInode() : null);
+        info.setWorkingInode(null != workingInode ? workingInode : stored.getWorkingInode());
+        info.setLiveInode(null != liveInode ? liveInode : (live ? stored.getWorkingInode() : null));
         info.setDeleted(archived);
         info.setVersionTs(stored.getVersionTs());
         final PushContentWrapper wrapper = new PushContentWrapper();
@@ -1371,6 +1382,11 @@ public class ContentHandlerTest {
      */
     private static void ingestWithTask(final Contentlet item, final boolean live,
             final String taskStep) throws Exception {
+        ingestWithTask(item, live, taskStep, null, null);
+    }
+
+    private static void ingestWithTask(final Contentlet item, final boolean live,
+            final String taskStep, final String workingInode, final String liveInode) throws Exception {
         final File bundleFolder = newBundleFolder();
         final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
         try {
@@ -1391,7 +1407,8 @@ public class ContentHandlerTest {
             taskWrapper.setHistory(new ArrayList<>());
             taskWrapper.setComments(new ArrayList<>());
 
-            writeStateBundle(bundleFolder, item, live, false, PushPublisherConfig.Operation.PUBLISH);
+            writeStateBundle(bundleFolder, item, live, false, PushPublisherConfig.Operation.PUBLISH,
+                    workingInode, liveInode);
             new File(bundleFolder, "assets").mkdirs();
             FileUtils.writeStringToFile(new File(bundleFolder, "working/1/" + item.getLanguageId()
                     + "/" + item.getIdentifier() + ContentBundler.CONTENT_WORKFLOW_EXTENSION),
@@ -1744,6 +1761,38 @@ public class ContentHandlerTest {
             ContentTypeDataGen.remove(contentType);
             APILocator.getVariantAPI().archive(variant.name());
             APILocator.getVariantAPI().delete(variant.name());
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)} followed by
+     * {@link ContentWorkflowHandler#handle(File)}.
+     * Given scenario: The flag is on, the receiver holds a live version in the Published step, and
+     * the sender pushes the same live version together with a newer draft and its task, which holds
+     * the step the sender has the draft in.
+     * Expected Result: The newer draft is not a redelivery, so the bundled step is imported.
+     */
+    @Test
+    public void TEST_FLAG_ON_A_NEWER_DRAFT_WITH_THE_SAME_LIVE_VERSION_IMPORTS_THE_BUNDLED_STEP()
+            throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String senderStep = stepIdOf(item);
+            ingestWithTask(item, true, senderStep);
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+
+            final Contentlet liveVersion = freshOf(item);
+            final Contentlet draft = ContentletDataGen.createNewVersion(liveVersion,
+                    VariantAPI.DEFAULT_VARIANT, null);
+            // the receiver never saw the draft: put its working version back
+            APILocator.getVersionableAPI().setWorking(liveVersion);
+
+            ingestWithTask(draft, true, senderStep, draft.getInode(), liveVersion.getInode());
+
+            assertEquals(senderStep, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
         }
     }
 

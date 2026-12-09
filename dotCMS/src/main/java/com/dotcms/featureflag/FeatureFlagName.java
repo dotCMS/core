@@ -283,7 +283,9 @@ public interface FeatureFlagName {
      * <p>Not affected either way: saving received content (check-in keeps workflow disabled),
      * removals that destroy the content, the sender, and the bundle format. Because the actionlets of
      * the default action run on the receiver, enable it only when those actionlets are safe there
-     * (notifications, external calls, onward push publishing). Delivering the same live version again
+     * (notifications, external calls, onward push publishing). Publishing a page this way also
+     * publishes the unpublished content and template the page uses, including any that are not in
+     * the bundle, exactly as publishing it through the workflow does on the sender. Delivering the same live version again
      * fires nothing; a new version pushed while the workflow offers the action runs the actionlets
      * again.
      *
