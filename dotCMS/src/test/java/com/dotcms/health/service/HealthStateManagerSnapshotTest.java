@@ -256,6 +256,24 @@ public class HealthStateManagerSnapshotTest {
     }
 
     /**
+     * Given Scenario: the manager has shut down, so its executor rejects new work.
+     * Expected Result: the re-run ends at once instead of throwing, and the next re-run starts a
+     * new run rather than joining one that never ends.
+     */
+    @Test
+    public void testRerunAll_WhenExecutorRejectsWork_ShouldEndAndAllowTheNextRun() throws Exception {
+        healthStateManager.registerHealthCheck(new ScriptedCheck("passing", true));
+        healthStateManager.shutdown();
+
+        final CompletableFuture<Void> first = healthStateManager.rerunAll();
+        first.get(1, TimeUnit.SECONDS);
+        final CompletableFuture<Void> second = healthStateManager.rerunAll();
+
+        assertNotSame(first, second);
+        second.get(1, TimeUnit.SECONDS);
+    }
+
+    /**
      * Given Scenario: a re-run.
      * Expected Result: it does not go through the blocking refresh paths, which can stall with
      * more checks than threads.

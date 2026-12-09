@@ -10,6 +10,7 @@ import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
+import com.dotcms.health.api.HealthCheck;
 import com.dotcms.health.checks.SystemHealthCheck;
 import com.dotcms.health.checks.ThreadHealthCheck;
 import com.dotcms.health.service.HealthStateManager;
@@ -30,7 +31,9 @@ import com.dotmarketing.util.Logger;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.core.Response;
@@ -51,6 +54,8 @@ public class ObservabilityResourceIntegrationTest {
     private static final String DETAILED_AUTH = "health.detailed.authentication.required";
 
     private static final Map<String, String> previous = new HashMap<>();
+    /** Checks this class registered, removed again in {@link #cleanUp()}. */
+    private static final List<String> addedChecks = new ArrayList<>();
     private static Layout observabilityLayout;
     private static Role observabilityRole;
     private static User portletOnlyUser;
@@ -63,10 +68,10 @@ public class ObservabilityResourceIntegrationTest {
         previous.put(THREADS_MODE, Config.getStringProperty(THREADS_MODE, null));
         previous.put(DETAILED_AUTH, Config.getStringProperty(DETAILED_AUTH, null));
         Config.setProperty(THREADS_MODE, "DISABLED");
-        HealthStateManager.getInstance().registerHealthCheck(new ThreadHealthCheck());
+        register(new ThreadHealthCheck());
         // The probe servlet registers the checks at web-app start, which this JVM never runs: register one
         // switched-on check so a re-run has something to run.
-        HealthStateManager.getInstance().registerHealthCheck(new SystemHealthCheck());
+        register(new SystemHealthCheck());
 
         final Role backendRole = TestUserUtils.getBackendRole();
         observabilityLayout = new LayoutDataGen().portletIds("observability-beta").nextPersisted();
@@ -90,6 +95,7 @@ public class ObservabilityResourceIntegrationTest {
     @AfterClass
     public static void cleanUp() throws Exception {
         previous.forEach(Config::setProperty);
+        addedChecks.forEach(HealthStateManager.getInstance()::unregisterHealthCheck);
         removeUser(adminUser);
         removeUser(backendUser);
         removeUser(portletOnlyUser);
@@ -109,6 +115,20 @@ public class ObservabilityResourceIntegrationTest {
         APILocator.getRoleAPI().loadBackEndUserRole();
         APILocator.getRoleAPI().loadFrontEndUserRole();
         APILocator.getRoleAPI().loadCMSAdminRole();
+    }
+
+    /**
+     * Registers a check in the shared health manager unless one with that name is already there, and remembers it
+     * so {@link #cleanUp()} removes only what this class added.
+     *
+     * @param check the check to register
+     */
+    private static void register(final HealthCheck check) {
+        final HealthStateManager manager = HealthStateManager.getInstance();
+        if (manager.settings().stream().noneMatch(settings -> check.getName().equals(settings.name()))) {
+            manager.registerHealthCheck(check);
+            addedChecks.add(check.getName());
+        }
     }
 
     /**
