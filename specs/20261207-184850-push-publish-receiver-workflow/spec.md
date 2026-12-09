@@ -74,19 +74,23 @@ present.
 - Removals that destroy content stay as they are. Only unpublish, archive and unarchive fire
   the default action.
 - The default action is resolved and fired as the system user, which is the user the receiver
-  handler already runs as. Re-delivery of the same bundle may run the actionlets again; the
-  receiver admin who enables the flag accepts that (no actionlet is skipped).
+  handler already runs as. Delivering the same live version again issues no publish on the
+  receiver, so nothing fires and nothing warns; a new version pushed while the default action is
+  not offered from the content's step falls back with a warning. If the workflow does offer the
+  action again, it runs again, which the receiver admin who enables the flag accepts.
 
 ## Fix Scope & Non-Goals *(mandatory)*
 
 **In scope**:
 
-- A new opt-in configuration flag, suggested name `PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER`,
+- A new opt-in configuration flag, name `FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER`,
   default off, so receivers behave exactly as today unless it is enabled.
-- With the flag on, the receiver resolves the content type's default action for the applicable
-  system action (`PUBLISH`, `UNPUBLISH`, `ARCHIVE`, `UNARCHIVE`) with the same logic as
-  `PUT /api/v1/workflow/actions/default/fire/{systemAction}`, and fires it through the workflow API.
-  The default action is only used when it is available from the content's current step.
+- With the flag on, the receiver lets the content API resolve and fire the content type's default
+  action for the applicable system action (`PUBLISH`, `UNPUBLISH`, `ARCHIVE`, `UNARCHIVE`), by
+  lifting the receiver's "workflow disabled" marker for those four state changes. The content API
+  uses the same resolution as `PUT /api/v1/workflow/actions/default/fire/{systemAction}` and fires
+  the action through the workflow API. The default action is only used when it is available from
+  the content's current step; the state change runs on the receiver's own version of the content.
 - If the content type has no default action for that system action, it is not available from
   the content's current step, or the system user is not allowed to fire it, the receiver falls back to today's direct call and logs a warning.
 
@@ -126,10 +130,12 @@ present.
 - **AC-005**: A bundle with several contents, languages or content types does not change the
   state or step of content it does not contain.
 - **AC-006**: Ingesting the same bundle a second time leaves the content in the same state and
-  step as after the first ingest, with no error and no loop. If the default action is not
-  available from the step the content is now in, the receiver falls back to the direct call
-  with a warning (AC-003) and the actionlets do not run again; if the workflow does offer it
-  from that step, it runs again, which is accepted and documented for the flag.
+  step as after the first ingest, with no error and no loop. Delivering the same live version
+  again issues no publish on the receiver, so no default action fires and no warning is logged.
+  A new version pushed while the default action is not available from the content's current step
+  falls back to the direct call with a warning (AC-003) and the actionlets do not run. If the
+  workflow does offer the action from that step, it runs, which is accepted and documented for
+  the flag.
 - **Verification method**: Integration tests extending the existing
   `ContentHandlerTest` (`-Dit.test=ContentHandlerTest`) for AC-001 to AC-006, plus a manual
   two-environment check of the reproduction steps.
