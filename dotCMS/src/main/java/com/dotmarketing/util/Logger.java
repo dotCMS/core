@@ -618,7 +618,11 @@ public class Logger {
     }
 
     /**
-     * Set the Level of the logger; if the logger does not exists or can not set, return null
+     * Set the Level of the logger; if the logger does not exists or can not set, return null.
+     * <p>This changes one logger instance only: a package name reaches none of the classes below it, and the next
+     * {@code LoggerContext.updateLoggers()} resets the instance to its configured level. Level changes that must
+     * last and reach a package go through
+     * {@link com.dotcms.observability.logging.LoggingChangeService#setLevel}.</p>
      * 
      * @param loggerName {@link String} logger name
      * @param level {@link String} logger level

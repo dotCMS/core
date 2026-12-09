@@ -1,5 +1,7 @@
 package com.dotmarketing.init;
 
+import com.dotcms.cdi.CDIUtils;
+import com.dotcms.observability.logging.LoggingStateReconciler;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.featureflag.FeatureFlagName;
@@ -351,6 +353,8 @@ public class DotInitScheduler {
 				// Enabling the System Events Job
 				addSystemEventsJob();
 			}
+			// apply the stored logging changes and keep them in step with the other nodes
+			startLoggingStateReconciler();
 			// start the server heartbeat job
 			addServerHeartbeatJob();
 			// Enabling the Delete Old System Events Job
@@ -420,6 +424,18 @@ public class DotInitScheduler {
 		}
 
 	} // addDeleteOldSystemEvents.
+
+	/**
+	 * Applies the stored logging changes on this node and starts their periodic reconcile, which also ends changes
+	 * at their end time and refreshes the running-node list the observability portlet uses.
+	 */
+	private static void startLoggingStateReconciler() {
+		try {
+			CDIUtils.getBeanThrows(LoggingStateReconciler.class).start();
+		} catch (final Exception e) {
+			Logger.error(DotInitScheduler.class, "Could not start the logging state reconciler: " + e.getMessage(), e);
+		}
+	}
 
 	private static void addSystemEventsJob () {
 

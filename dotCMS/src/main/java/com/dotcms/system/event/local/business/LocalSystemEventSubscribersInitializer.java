@@ -15,6 +15,10 @@ import com.dotcms.rest.api.v1.asset.bulkduplicate.FolderBulkDuplicateCompletionL
 import com.dotcms.rest.api.v1.asset.bulkupload.BulkUploadCompletionListener;
 import com.dotcms.rest.api.v1.content.dotimport.ImportContentletsCompletionListener;
 import com.dotcms.rest.api.v1.content.bulkrefresh.BulkRefreshCompletionListener;
+import com.dotcms.cdi.CDIUtils;
+import com.dotcms.observability.logging.ChangeLoggerLevelEventSubscriber;
+import com.dotcms.observability.logging.LoggingStateChangedEvent;
+import com.dotcms.observability.logging.LoggingStateReconciler;
 import com.dotcms.rest.api.v1.system.logger.ChangeLoggerLevelEvent;
 import com.dotcms.security.apps.AppSecretSavedEvent;
 import com.dotcms.security.apps.AppsKeyResetEventListener;
@@ -60,19 +64,25 @@ public class LocalSystemEventSubscribersInitializer implements DotInitializer {
 
         APILocator.getLocalSystemEventsAPI().subscribe(CompanyKeyResetEvent.class,    AppsKeyResetEventListener.INSTANCE.get());
 
-        APILocator.getLocalSystemEventsAPI().subscribe(ChangeLoggerLevelEvent.class, new EventSubscriber<ChangeLoggerLevelEvent>() {
+        // Kept for rolling upgrades only: an older node still sends this event. It is applied as a transient
+        // layer of the level engine, never on a single logger instance.
+        APILocator.getLocalSystemEventsAPI().subscribe(ChangeLoggerLevelEvent.class,
+                new ChangeLoggerLevelEventSubscriber());
 
-            @Override
-            public String getId() {
-                return Logger.class.getName();
-            }
+        // Another node changed the logging state: re-read it. The reconciler is looked up when the event arrives.
+        APILocator.getLocalSystemEventsAPI().subscribe(LoggingStateChangedEvent.class,
+                new EventSubscriber<LoggingStateChangedEvent>() {
 
-            @Override
-            public void notify(final ChangeLoggerLevelEvent event) {
+                    @Override
+                    public String getId() {
+                        return LoggingStateReconciler.class.getName();
+                    }
 
-                Logger.onChangeLoggerLevelEventHandler (event);
-            }
-        });
+                    @Override
+                    public void notify(final LoggingStateChangedEvent event) {
+                        CDIUtils.getBean(LoggingStateReconciler.class).ifPresent(r -> r.onEvent(event));
+                    }
+                });
 
         APILocator.getLocalSystemEventsAPI().subscribe(APILocator.getTemplateAPI());
         APILocator.getLocalSystemEventsAPI().subscribe(APILocator.getContainerAPI());
