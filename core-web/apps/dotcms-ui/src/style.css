@@ -15,6 +15,19 @@
     --bar-engagement-not-engaged-foreground: var(--p-gray-700);
 }
 
+/*
+ * The shell paints its own canvas. Without this, html and body are transparent and the page shows
+ * the host's base color, which is not white in embedded webviews: dark text over a dark canvas.
+ *
+ * Here rather than in libs/dotcms-scss/angular/styles.scss: that sheet is also bundled into the
+ * block editor, whose CSS is loaded by legacy JSP pages. The #fff fallback covers the loading
+ * screen, painted before PrimeNG injects its tokens.
+ */
+html {
+    background-color: var(--p-surface-0, #fff);
+    color-scheme: light;
+}
+
 a {
     @apply text-primary-500 underline;
 }
