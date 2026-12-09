@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -29,6 +30,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -257,20 +260,29 @@ public class HealthStateManagerSnapshotTest {
 
     /**
      * Given Scenario: the manager has shut down, so its executor rejects new work.
-     * Expected Result: the re-run ends at once instead of throwing, and the next re-run starts a
-     * new run rather than joining one that never ends.
+     * Expected Result: the re-run fails at once with the rejection instead of throwing or claiming
+     * the checks ran, and the next re-run starts a new run rather than joining one that never ends.
      */
     @Test
-    public void testRerunAll_WhenExecutorRejectsWork_ShouldEndAndAllowTheNextRun() throws Exception {
+    public void testRerunAll_WhenExecutorRejectsWork_ShouldFailAndAllowTheNextRun() throws Exception {
         healthStateManager.registerHealthCheck(new ScriptedCheck("passing", true));
         healthStateManager.shutdown();
 
         final CompletableFuture<Void> first = healthStateManager.rerunAll();
-        first.get(1, TimeUnit.SECONDS);
+        assertRejected(first);
         final CompletableFuture<Void> second = healthStateManager.rerunAll();
 
         assertNotSame(first, second);
-        second.get(1, TimeUnit.SECONDS);
+        assertRejected(second);
+    }
+
+    private static void assertRejected(final CompletableFuture<Void> rerun) throws Exception {
+        try {
+            rerun.get(1, TimeUnit.SECONDS);
+            fail("A re-run that could not start must not complete normally");
+        } catch (final ExecutionException e) {
+            assertTrue(e.getCause() instanceof RejectedExecutionException);
+        }
     }
 
     /**
