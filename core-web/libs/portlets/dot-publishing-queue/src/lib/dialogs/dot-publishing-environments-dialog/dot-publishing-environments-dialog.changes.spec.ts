@@ -494,6 +494,35 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             expect(spectator.query(byTestId('pe-env-context-menu'))).toBeFalsy();
             expect(dialogRef.close).not.toHaveBeenCalled();
         });
+
+        it('returns focus to the environment it was opened on when Escape closes it (FR-026)', () => {
+            rightClick(1);
+
+            spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(spectator.queryAll(byTestId('pe-env-item'))[1]);
+        });
+    });
+
+    describe('menus give focus back when Escape closes them (FR-026)', () => {
+        it('the environment menu, to its button', () => {
+            click('pe-env-menu-btn');
+
+            spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(button('pe-env-menu-btn'));
+        });
+
+        it("an endpoint's row menu, to its button", () => {
+            click('pe-endpoint-menu-btn');
+
+            spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(button('pe-endpoint-menu-btn'));
+        });
     });
 
     describe('a click outside (FR-026)', () => {

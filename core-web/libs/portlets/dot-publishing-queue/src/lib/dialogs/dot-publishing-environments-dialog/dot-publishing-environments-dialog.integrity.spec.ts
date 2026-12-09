@@ -287,5 +287,11 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
 
             expect(storeStub.closeConflicts).toHaveBeenCalled();
         });
+
+        it('returns focus to the menu button of the endpoint they belong to (FR-026)', () => {
+            click('pe-integrity-close');
+
+            expect(document.activeElement).toBe(button('pe-endpoint-menu-btn'));
+        });
     });
 });

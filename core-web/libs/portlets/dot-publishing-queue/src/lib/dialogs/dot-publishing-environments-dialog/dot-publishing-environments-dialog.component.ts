@@ -397,9 +397,18 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         });
     }
 
-    /** Closes the integrity results. */
+    /**
+     * Closes the integrity results and gives focus to the row menu button of the endpoint they
+     * belong to: the Check Integrity item that started the check closed with its menu (FR-026).
+     */
     closeConflicts(): void {
+        const endpointId = this.store.conflicts()?.endpointId;
         this.store.closeConflicts();
+        if (endpointId) {
+            this.#focusButton(
+                `[data-endpoint-id="${endpointId}"] [data-testid="pe-endpoint-menu-btn"]`
+            );
+        }
     }
 
     /** Runs the confirmed action and closes the confirmation. */
@@ -571,14 +580,19 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
             }
         } else if (this.$environmentForm()) {
             this.cancelEnvironmentForm();
-        } else if (
-            this.$environmentMenuOpen() ||
-            this.$endpointMenuId() ||
-            this.$environmentContextMenu()
-        ) {
-            this.$environmentMenuOpen.set(false);
-            this.$endpointMenuId.set(null);
+        } else if (this.$environmentContextMenu()) {
+            const menu = this.$environmentContextMenu();
             this.$environmentContextMenu.set(null);
+            menu?.opener.focus();
+        } else if (this.$environmentMenuOpen()) {
+            this.$environmentMenuOpen.set(false);
+            this.#focusButton('[data-testid="pe-env-menu-btn"]');
+        } else if (this.$endpointMenuId()) {
+            const endpointId = this.$endpointMenuId();
+            this.$endpointMenuId.set(null);
+            this.#focusButton(
+                `[data-endpoint-id="${endpointId}"] [data-testid="pe-endpoint-menu-btn"]`
+            );
         } else {
             return false;
         }
@@ -607,6 +621,17 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     #askConfirm(state: DotConfirmState, opener: EventTarget | null): void {
         this.#pushOpener(opener);
         this.$confirm.set(state);
+    }
+
+    /**
+     * Focuses the button found by a selector inside the dialog; the test id may sit on PrimeNG's
+     * host or on the button itself.
+     *
+     * @param selector where to find it
+     */
+    #focusButton(selector: string): void {
+        const found = this.#host.nativeElement.querySelector<HTMLElement>(selector);
+        (found?.matches('button') ? found : found?.querySelector('button'))?.focus();
     }
 
     /** Remembers the button that opened a layer. */
