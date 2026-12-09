@@ -245,11 +245,21 @@ const PORTLETS_ANGULAR: Route[] = [
             import('@dotcms/portlets/dot-agents/portlet').then((m) => m.dotAgentsRoutes)
     },
     {
-        // A browser-side tool-calling agent over /api/inference/v1. No MenuGuardService, like
-        // `agents` above: reachable by URL for any logged-in user, with no portlet
-        // registration. loadChildren rather than loadComponent, so the AI SDK stays out of the
-        // chunk the dotAI portlet above loads (see dotAgentRoutes).
+        // A browser-side tool-calling agent over /api/inference/v1.
+        //
+        // Must stay literally `dot-agent`: DotRouterService.getPortletId matches the first URL
+        // segment against /api/v1/menu, where the portlet id is `dot-agent`.
+        //
+        // Opt-in, like `experiments` below: declared in portlet.xml, but no UpgradeTask adds it
+        // to a layout. Unlike `experiments` it keeps MenuGuardService, so the screen opens only
+        // for users whose menu has it; an admin adds it to a layout in Roles & Tools. Until
+        // then the guard sends the URL to the first portlet in the menu.
+        //
+        // loadChildren rather than loadComponent, so the AI SDK stays out of the chunk the
+        // dotAI portlet above loads (see dotAgentRoutes).
         path: 'dot-agent',
+        canActivate: [MenuGuardService],
+        canActivateChild: [MenuGuardService],
         loadChildren: () => import('@dotcms/portlets/dot-ai/portlet').then((m) => m.dotAgentRoutes)
     },
     {
