@@ -189,7 +189,7 @@ describe('AddRelationshipsSiteChipComponent with the real folder browser', () =>
     const setScope = vi.fn((scope: { hostname: string; path?: string }) =>
         assetPath.set(`//${scope.hostname}${scope.path ?? '/'}`)
     );
-    const level1Folder = TREE_SELECT_MOCK[0].children[0];
+    const level1Folder = TREE_SELECT_MOCK[0].children![0];
 
     const createComponent = createComponentFactory({
         component: AddRelationshipsSiteChipComponent,
@@ -224,9 +224,19 @@ describe('AddRelationshipsSiteChipComponent with the real folder browser', () =>
         ]
     });
 
+    /** The real folder browser the chip renders; fails the test if it is not there. */
+    const queryBrowser = (): DotHostFolderFieldComponent => {
+        const browser = spectator.query(DotHostFolderFieldComponent);
+        if (!browser) {
+            throw new Error('The chip did not render dot-host-folder-field');
+        }
+
+        return browser;
+    };
+
     /** What the browser's Select button does with a folder the editor highlighted. */
     const chooseLevel1Folder = () => {
-        const browser = spectator.query(DotHostFolderFieldComponent);
+        const browser = queryBrowser();
         browser.store.setPendingNode(level1Folder);
         browser.store.commit();
         spectator.detectChanges();
@@ -263,8 +273,6 @@ describe('AddRelationshipsSiteChipComponent with the real folder browser', () =>
 
         resetDialog();
 
-        expect(spectator.query(DotHostFolderFieldComponent).store.pathToSave()).toBe(
-            'demo.dotcms.com:/'
-        );
+        expect(queryBrowser().store.pathToSave()).toBe('demo.dotcms.com:/');
     });
 });

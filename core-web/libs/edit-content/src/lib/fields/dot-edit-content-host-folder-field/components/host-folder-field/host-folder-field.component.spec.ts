@@ -132,7 +132,7 @@ describe('DotHostFolderFieldComponent', () => {
      */
     describe('writeValue after the editor browsed to another node', () => {
         const ROOT = 'demo.dotcms.com:/';
-        const level1Folder = TREE_SELECT_MOCK[0].children[0];
+        const level1Folder = TREE_SELECT_MOCK[0].children![0];
 
         beforeEach(() => {
             service.buildTreeByPaths.mockReturnValue(
