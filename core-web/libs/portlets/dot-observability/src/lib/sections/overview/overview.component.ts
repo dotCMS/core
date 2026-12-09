@@ -7,6 +7,7 @@ import { DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
+import { DotObservabilityCopyNameComponent } from '../../components/copy-name/copy-name.component';
 import { DotObservabilityNodeLineComponent } from '../../components/node-line/node-line.component';
 import { DotObservabilityStatusTagComponent } from '../../components/status-tag/status-tag.component';
 import { checkLabel, needsAttention } from '../../models/observability.models';
@@ -22,6 +23,7 @@ import { ObservabilityStore } from '../../store/observability.store';
         ButtonModule,
         SkeletonModule,
         DotMessagePipe,
+        DotObservabilityCopyNameComponent,
         DotObservabilityNodeLineComponent,
         DotObservabilityStatusTagComponent
     ],

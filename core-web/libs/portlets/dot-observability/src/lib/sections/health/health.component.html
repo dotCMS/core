@@ -112,7 +112,7 @@
                                     @if (check.durationMs !== null) {
                                         {{
                                             'observability.health.duration.ms'
-                                                | dm: [check.durationMs + '']
+                                                | dm: [duration(check.durationMs)]
                                         }}
                                     }
                                 </td>
