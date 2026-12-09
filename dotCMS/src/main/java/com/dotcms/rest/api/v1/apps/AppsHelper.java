@@ -44,6 +44,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.security.Key;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -776,13 +777,16 @@ class AppsHelper {
     }
 
     /**
-     * Secrets export
-     * @param form
-     * @param user
-     * @return
-     * @throws DotSecurityException
-     * @throws IOException
-     * @throws DotDataException
+     * Exports the selected Apps entries to an encrypted file and opens it for the response. The
+     * file is deleted as soon as the returned stream is closed, which happens once the response
+     * has been written.
+     *
+     * @param form the export request: the password and the entries to export
+     * @param user the user requesting the export
+     * @return a stream over the export file, which removes the file when closed
+     * @throws DotSecurityException if the user may not export
+     * @throws IOException if the file cannot be written or opened
+     * @throws DotDataException if the entries cannot be read or encrypted
      */
     InputStream exportSecrets(final ExportSecretForm form, final User user)
             throws DotSecurityException, IOException, DotDataException {
@@ -791,7 +795,8 @@ class AppsHelper {
         final Key key = AppsUtil.generateKey(AppsUtil.loadPass(form::getPassword));
         try {
             return Files.newInputStream(appsAPI
-                    .exportSecrets(key, form.isExportAll(), form.getAppKeysBySite(), user));
+                    .exportSecrets(key, form.isExportAll(), form.getAppKeysBySite(), user),
+                    StandardOpenOption.DELETE_ON_CLOSE);
         } finally {
             securityLoggerAPI.logInfo(this.getClass(),
                     String.format("User `%s` exported secrets for `%s` ", user, form));
