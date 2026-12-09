@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, OnInit } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, OnInit, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
@@ -22,8 +22,8 @@ import { AddRelationshipsStore } from '../../store/add-relationships.store';
  *
  * **Scope is not a filter**, which is why this writes to the picker store instead of
  * `DOT_FILTER_FACADE`: Content Drive keeps its browsed folder outside the filter bag for the same
- * reason — "Clear all" returns the *filters* to their defaults and leaves the editor where they
- * were browsing.
+ * reason. This dialog's reset button still returns the scope to the site root along with the
+ * filters (the store's `reset()`), so the chip follows the store's scope rather than owning it.
  */
 @Component({
     selector: 'dot-add-relationships-site-chip',
@@ -41,12 +41,30 @@ export class AddRelationshipsSiteChipComponent implements OnInit {
     /** The site actually being searched, as the chip's applied selection. */
     protected readonly $selections = computed(() => [this.#picker.scopeLabel()]);
 
-    ngOnInit(): void {
-        // Seeded in the browser's own `hostname:/path/` vocabulary, not in the chip's display text.
-        // `writeValue` feeds that straight into `loadSites`, so a value in any other shape leaves
-        // the overlay with no sites to render — it opens empty.
-        this.scopeControl.setValue(toBrowserValue(this.#picker.assetPath()), { emitEvent: false });
+    /**
+     * Keeps the browser on the scope the store is searching, including when the scope changes
+     * without this chip — "Clear all" calls the store's `reset()`, which goes back to the site root.
+     *
+     * Seeding the control once was not enough: after a reset the browser stayed on the folder the
+     * editor had picked, and picking that folder again did nothing (#38302).
+     *
+     * The value uses the browser's `hostname:/path/` format, not the chip's display text:
+     * `writeValue` passes it straight to `loadSites`, and a value in any other format opens the
+     * overlay with no sites in it. The write is silent, so following the store never calls
+     * `setScope` again.
+     */
+    protected readonly followStoreScope = effect(() => {
+        const value = toBrowserValue(this.#picker.assetPath());
 
+        untracked(() => {
+            if (this.scopeControl.value !== value) {
+                this.scopeControl.setValue(value, { emitEvent: false });
+            }
+        });
+    });
+
+    /** Forwards the editor's choice in the browser to the store as the new search scope. */
+    ngOnInit(): void {
         this.scopeControl.valueChanges
             .pipe(takeUntilDestroyed(this.#destroyRef))
             .subscribe((value) => {

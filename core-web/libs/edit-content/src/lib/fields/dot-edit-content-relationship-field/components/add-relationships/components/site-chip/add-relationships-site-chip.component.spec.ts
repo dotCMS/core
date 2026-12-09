@@ -2,6 +2,8 @@ import { Spectator, createComponentFactory, mockProvider } from '@openng/spectat
 import { MockComponent } from 'ng-mocks';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { signal } from '@angular/core';
+
 import { AddRelationshipsSiteChipComponent } from './add-relationships-site-chip.component';
 
 import { DotHostFolderFieldComponent } from '../../../../../dot-edit-content-host-folder-field/components/host-folder-field/host-folder-field.component';
@@ -17,6 +19,9 @@ import { AddRelationshipsStore } from '../../store/add-relationships.store';
  */
 describe('AddRelationshipsSiteChipComponent', () => {
     let spectator: Spectator<AddRelationshipsSiteChipComponent>;
+    const ROOT_ASSET_PATH = '//demo.dotcms.com/';
+    // Writable, so a spec can move the store's scope the way `setScope` and `reset()` do.
+    const assetPath = signal(ROOT_ASSET_PATH);
     const setScope = vi.fn();
 
     const createComponent = createComponentFactory({
@@ -24,7 +29,7 @@ describe('AddRelationshipsSiteChipComponent', () => {
         providers: [
             mockProvider(AddRelationshipsStore, {
                 scopeLabel: () => 'demo.dotcms.com',
-                assetPath: () => '//demo.dotcms.com/',
+                assetPath,
                 setScope
             })
         ],
@@ -42,6 +47,7 @@ describe('AddRelationshipsSiteChipComponent', () => {
     });
 
     beforeEach(() => {
+        assetPath.set(ROOT_ASSET_PATH);
         setScope.mockClear();
         spectator = createComponent();
         spectator.detectChanges();
@@ -107,6 +113,57 @@ describe('AddRelationshipsSiteChipComponent', () => {
             expect(setScope).toHaveBeenCalledWith({
                 hostname: 'demo.dotcms.com',
                 path: '/blog/'
+            });
+        });
+    });
+
+    /**
+     * #38302 — "Clear all" calls the store's `reset()`, which returns the scope to the site root.
+     * The control used to be seeded once, so it kept the folder the editor had browsed to: the
+     * browser stayed on that folder and choosing it again was a no-op that never re-scoped.
+     */
+    describe('when the store scope moves without the chip', () => {
+        const ES_FOLDER = 'demo.dotcms.com:/es/';
+
+        const chooseEsFolder = () => {
+            spectator.component['scopeControl'].setValue(ES_FOLDER);
+            // What the real store's `setScope` does with that choice.
+            assetPath.set('//demo.dotcms.com/es/');
+            spectator.detectChanges();
+        };
+
+        const resetDialog = () => {
+            assetPath.set(ROOT_ASSET_PATH);
+            spectator.detectChanges();
+        };
+
+        it('puts the browser back on the scope the store reset to', () => {
+            chooseEsFolder();
+
+            resetDialog();
+
+            expect(spectator.component['scopeControl'].value).toBe('demo.dotcms.com:/');
+        });
+
+        it('does not re-scope while following the store', () => {
+            chooseEsFolder();
+            setScope.mockClear();
+
+            resetDialog();
+
+            expect(setScope).not.toHaveBeenCalled();
+        });
+
+        it('re-scopes to the same folder after each reset', () => {
+            for (let round = 0; round < 3; round++) {
+                chooseEsFolder();
+                resetDialog();
+            }
+
+            expect(setScope).toHaveBeenCalledTimes(3);
+            expect(setScope).toHaveBeenLastCalledWith({
+                hostname: 'demo.dotcms.com',
+                path: '/es/'
             });
         });
     });

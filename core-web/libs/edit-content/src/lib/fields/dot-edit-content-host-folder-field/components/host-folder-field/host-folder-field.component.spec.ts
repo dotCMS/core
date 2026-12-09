@@ -124,6 +124,45 @@ describe('DotHostFolderFieldComponent', () => {
         expect(service.getSitesPage).toHaveBeenCalled();
     });
 
+    /**
+     * #38302 — the relationship dialog's "Clear all" puts its scope back to the site root by
+     * writing that root into this field. Picking a folder here moves the confirmed node but not the
+     * value the form last wrote, so writing that same value again used to change nothing: the tree
+     * stayed on the old folder and choosing it again emitted nothing.
+     */
+    describe('writeValue after the editor browsed to another node', () => {
+        const ROOT = 'demo.dotcms.com:/';
+        const level1Folder = TREE_SELECT_MOCK[0].children[0];
+
+        beforeEach(() => {
+            service.buildTreeByPaths.mockReturnValue(
+                of({ node: null, tree: { path: '', folders: [] }, pagination: undefined })
+            );
+            spectator.component.writeValue(ROOT);
+            spectator.detectChanges();
+        });
+
+        it('moves the browser back to the written value', () => {
+            patchState(unprotected(store), { confirmedNode: level1Folder });
+            expect(store.pathToSave()).toBe('demo.dotcms.com:/level1/');
+
+            spectator.component.writeValue(ROOT);
+            spectator.detectChanges();
+
+            expect(store.pathToSave()).toBe(ROOT);
+        });
+
+        it('does not reload when the browser already shows the written value', () => {
+            expect(store.pathToSave()).toBe(ROOT);
+            service.getSitesPage.mockClear();
+
+            spectator.component.writeValue(ROOT);
+            spectator.detectChanges();
+
+            expect(service.getSitesPage).not.toHaveBeenCalled();
+        });
+    });
+
     it('should not toggle the overlay when disabled', () => {
         spectator.component.setDisabledState(true);
 

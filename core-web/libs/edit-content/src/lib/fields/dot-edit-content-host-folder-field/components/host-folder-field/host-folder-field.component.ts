@@ -244,6 +244,27 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
     }
 
     /**
+     * Shows the value the form writes, even when it is the value the form wrote last time.
+     *
+     * The base class only stores the value, and the tree reloads when that stored value changes.
+     * Picking a folder in the browser changes the selected node but not the stored value, so a
+     * form writing back its previous value (a reset after the editor picked another folder) used
+     * to leave the old folder selected. Choosing that folder again then emitted nothing, because
+     * the selection had not changed (#38302).
+     *
+     * @param value The `hostname:/path/` value from the form.
+     */
+    override writeValue(value: string): void {
+        if (value === this.$value() && value !== this.store.pathToSave()) {
+            this.store.loadSites({ path: value, isRequired: this.$isRequired() });
+
+            return;
+        }
+
+        super.writeValue(value);
+    }
+
+    /**
      * Activates a **projected** trigger from the keyboard.
      *
      * Needed because a projected trigger need not be a native `<button>`. The filter chip the
