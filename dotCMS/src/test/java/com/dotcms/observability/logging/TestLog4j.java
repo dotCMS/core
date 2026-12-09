@@ -75,13 +75,16 @@ final class TestLog4j {
      *
      * @param appender  the appender to attach to the root
      * @param rootLevel the root level of the configuration
-     * @return the configuration, not started
+     * @return the configuration, initialized but not started
      */
     static Configuration configuration(final CapturingAppender appender, final Level rootLevel) {
         final ConfigurationBuilder<BuiltConfiguration> builder = ConfigurationBuilderFactory.newConfigurationBuilder();
         builder.setConfigurationName("engine-test");
         builder.add(builder.newRootLogger(rootLevel));
         final BuiltConfiguration configuration = builder.build(false);
+        // Initialize before attaching: starting an uninitialized configuration rebuilds each logger's appenders from
+        // its appender refs, which would drop an appender attached directly.
+        configuration.initialize();
         configuration.addAppender(appender);
         configuration.getRootLogger().addAppender(appender, null, null);
         return configuration;
