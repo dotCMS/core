@@ -1,0 +1,109 @@
+import AxeBuilder from '@axe-core/playwright';
+import { ObservabilityPage } from '@pages';
+import { expect, Page, test } from '@playwright/test';
+import { ensurePortletInMenu } from '@requests/menu';
+
+import { degradedResponse, emptyResponse } from './helpers/health-responses';
+
+/**
+ * axe with the WCAG 2.1 A and AA rules on every section in each of its states, with mocked
+ * responses (SC-006). Each later phase adds its section here.
+ */
+const WCAG_21_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+/** Scans only the portlet, so findings in the surrounding admin shell do not fail this spec. */
+async function expectNoViolations(page: Page): Promise<void> {
+    const results = await new AxeBuilder({ page })
+        .include('dot-observability-shell')
+        .withTags(WCAG_21_AA)
+        .analyze();
+
+    expect(results.violations).toEqual([]);
+}
+
+test.describe('Observability accessibility', () => {
+    test.beforeEach(async ({ request }) => {
+        await ensurePortletInMenu(request, 'observability-beta');
+    });
+
+    test('shell has no WCAG 2.1 AA violations', async ({ page }) => {
+        const observability = new ObservabilityPage(page);
+        await observability.mockHealth(degradedResponse());
+        await observability.goto();
+        await expect(observability.tab('overview')).toBeVisible();
+
+        await expectNoViolations(page);
+    });
+
+    test('access message has no WCAG 2.1 AA violations', async ({ page }) => {
+        // The gate reads the current user; answering "not an administrator" shows the message
+        // without creating a user.
+        await page.route('**/api/v1/users/current/', (route) =>
+            route.fulfill({
+                json: { admin: false, userId: 'someone', email: 'someone@dotcms.test' }
+            })
+        );
+        const observability = new ObservabilityPage(page);
+        await observability.goto();
+        await expect(observability.accessDenied).toBeVisible();
+
+        await expectNoViolations(page);
+    });
+
+    for (const section of ['overview', 'health'] as const) {
+        test.describe(`${section} section`, () => {
+            test('loading state has no WCAG 2.1 AA violations', async ({ page }) => {
+                const observability = new ObservabilityPage(page);
+                const release = await observability.holdHealth();
+                await observability.goto(section);
+                await expect(
+                    page.getByTestId(
+                        section === 'overview' ? 'overview-health-loading' : 'health-loading'
+                    )
+                ).toBeVisible();
+
+                await expectNoViolations(page);
+                release();
+            });
+
+            test('loaded state has no WCAG 2.1 AA violations', async ({ page }) => {
+                const observability = new ObservabilityPage(page);
+                await observability.mockHealth(degradedResponse());
+                await observability.goto(section);
+                await expect(
+                    section === 'overview'
+                        ? observability.overviewHealthSummary
+                        : observability.healthRows.first()
+                ).toBeVisible();
+
+                await expectNoViolations(page);
+            });
+
+            test('empty state has no WCAG 2.1 AA violations', async ({ page }) => {
+                const observability = new ObservabilityPage(page);
+                await observability.mockHealth(emptyResponse());
+                await observability.goto(section);
+                await expect(
+                    page.getByTestId(
+                        section === 'overview' ? 'overview-health-empty' : 'health-empty'
+                    )
+                ).toBeVisible();
+
+                await expectNoViolations(page);
+            });
+
+            test('error state has no WCAG 2.1 AA violations', async ({ page }) => {
+                const observability = new ObservabilityPage(page);
+                await observability.mockHealthFailure(500);
+                await observability.goto(section);
+                await expect(
+                    page.getByTestId(
+                        section === 'overview' ? 'overview-health-error' : 'health-error'
+                    )
+                ).toBeVisible();
+
+                await expectNoViolations(page);
+            });
+        });
+    }
+});
