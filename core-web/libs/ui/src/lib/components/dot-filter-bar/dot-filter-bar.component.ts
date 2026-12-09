@@ -53,7 +53,7 @@ export class DotFilterBarComponent {
      *
      * Defaults to Content Drive's "Clear all". A surface whose reset does more than clear passes
      * its own wording: the Add Relationships dialog goes back to the locale and site it opened
-     * with, so it says "Reset to defaults".
+     * with, so it says "Reset".
      */
     readonly $clearAllLabel = input<string>('content-drive.filters.clear-all', {
         alias: 'clearAllLabel'

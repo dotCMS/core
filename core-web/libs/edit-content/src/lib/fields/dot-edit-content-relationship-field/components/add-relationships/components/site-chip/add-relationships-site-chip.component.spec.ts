@@ -232,7 +232,7 @@ describe('AddRelationshipsSiteChipComponent with the real folder browser', () =>
         spectator.detectChanges();
     };
 
-    /** What "Reset to defaults" does to the scope, through the store's `reset()`. */
+    /** What "Reset" does to the scope, through the store's `reset()`. */
     const resetDialog = () => {
         assetPath.set(ROOT_ASSET_PATH);
         spectator.detectChanges();

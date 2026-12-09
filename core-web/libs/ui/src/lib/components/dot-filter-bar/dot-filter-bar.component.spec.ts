@@ -21,7 +21,7 @@ describe('DotFilterBarComponent', () => {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
                     'content-drive.filters.clear-all': 'Clear all',
-                    'some.surface.reset': 'Reset to defaults'
+                    'some.surface.reset': 'Reset'
                 })
             }
         ]
@@ -129,7 +129,7 @@ describe('DotFilterBarComponent', () => {
         it('should use the label a surface passes in', () => {
             setup(true, '', 'clearAllLabel="some.surface.reset"');
 
-            expect(spectator.query(byTestId('clear-all-filters'))).toHaveText('Reset to defaults');
+            expect(spectator.query(byTestId('clear-all-filters'))).toHaveText('Reset');
         });
     });
 
