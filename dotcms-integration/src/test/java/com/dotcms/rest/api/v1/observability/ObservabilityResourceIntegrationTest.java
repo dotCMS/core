@@ -1,0 +1,266 @@
+package com.dotcms.rest.api.v1.observability;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import com.dotcms.datagen.LayoutDataGen;
+import com.dotcms.datagen.RoleDataGen;
+import com.dotcms.datagen.TestUserUtils;
+import com.dotcms.datagen.UserDataGen;
+import com.dotcms.health.checks.ThreadHealthCheck;
+import com.dotcms.health.service.HealthStateManager;
+import com.dotcms.mock.request.MockAttributeRequest;
+import com.dotcms.mock.request.MockHeaderRequest;
+import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
+import com.dotcms.mock.request.MockSessionRequest;
+import com.dotcms.mock.response.MockHttpResponse;
+import com.dotcms.rest.api.v1.health.HealthResource;
+import com.dotcms.rest.exception.SecurityException;
+import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.Layout;
+import com.dotmarketing.business.Role;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.util.Config;
+import com.dotmarketing.util.Logger;
+import com.liferay.portal.model.User;
+import com.liferay.portal.util.WebKeys;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import javax.servlet.http.HttpServletRequest;
+import javax.ws.rs.core.Response;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+/**
+ * Who may read node health through the observability endpoints, and what they get, with real users, roles and
+ * layouts: a CMS Administrator gets the health with switched-off checks listed as such; an anonymous caller, a back-end
+ * user, and a back-end user whose layout holds the {@code observability-beta} portlet all get 401 (FR-001, SC-008).
+ * The re-run records newer results (FR-009), and the read-only health settings are for administrators whatever
+ * {@code health.detailed.authentication.required} says (FR-007).
+ */
+public class ObservabilityResourceIntegrationTest {
+
+    private static final String THREADS_MODE = "health.check.threads.mode";
+    private static final String DETAILED_AUTH = "health.detailed.authentication.required";
+
+    private static final Map<String, String> previous = new HashMap<>();
+    private static Layout observabilityLayout;
+    private static Role observabilityRole;
+    private static User portletOnlyUser;
+    private static User backendUser;
+    private static User adminUser;
+
+    @BeforeClass
+    public static void prepare() throws Exception {
+        IntegrationTestInitService.getInstance().init();
+        previous.put(THREADS_MODE, Config.getStringProperty(THREADS_MODE, null));
+        previous.put(DETAILED_AUTH, Config.getStringProperty(DETAILED_AUTH, null));
+        Config.setProperty(THREADS_MODE, "DISABLED");
+        HealthStateManager.getInstance().registerHealthCheck(new ThreadHealthCheck());
+
+        final Role backendRole = TestUserUtils.getBackendRole();
+        observabilityLayout = new LayoutDataGen().portletIds("observability-beta").nextPersisted();
+        observabilityRole = new RoleDataGen().layout(observabilityLayout).nextPersisted();
+
+        portletOnlyUser = new UserDataGen().nextPersisted();
+        APILocator.getRoleAPI().addRoleToUser(backendRole, portletOnlyUser);
+        APILocator.getRoleAPI().addRoleToUser(observabilityRole, portletOnlyUser);
+
+        backendUser = new UserDataGen().nextPersisted();
+        APILocator.getRoleAPI().addRoleToUser(backendRole, backendUser);
+
+        adminUser = new UserDataGen().roles(APILocator.getRoleAPI().loadCMSAdminRole(), backendRole).nextPersisted();
+    }
+
+    /**
+     * Puts the configuration back and removes the users, role and layout created for these tests, newest first.
+     * Deleting a user or a role empties the role cache, so the system roles are loaded back for the classes that run
+     * next.
+     */
+    @AfterClass
+    public static void cleanUp() throws Exception {
+        previous.forEach(Config::setProperty);
+        removeUser(adminUser);
+        removeUser(backendUser);
+        removeUser(portletOnlyUser);
+        if (null != observabilityRole) {
+            RoleDataGen.remove(observabilityRole);
+        }
+        if (null != observabilityLayout) {
+            try {
+                final Layout storedLayout = APILocator.getLayoutAPI().findLayout(observabilityLayout.getId());
+                if (null != storedLayout) {
+                    APILocator.getLayoutAPI().removeLayout(storedLayout);
+                }
+            } catch (final Exception e) {
+                Logger.error(ObservabilityResourceIntegrationTest.class, "Unable to remove the test layout", e);
+            }
+        }
+        APILocator.getRoleAPI().loadBackEndUserRole();
+        APILocator.getRoleAPI().loadFrontEndUserRole();
+        APILocator.getRoleAPI().loadCMSAdminRole();
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getHealth}
+     * Given scenario: a CMS Administrator, with the {@code threads} check switched off.
+     * Expected result: the health names the node and lists {@code threads} as SWITCHED_OFF.
+     */
+    @Test
+    public void getHealth_cmsAdministrator_listsSwitchedOffCheck() {
+        final var view = new ObservabilityResource().getHealth(requestFor(adminUser), new MockHttpResponse())
+                .getEntity();
+
+        assertNotNull(view.node().serverId());
+        assertNotNull(view.generatedAt());
+        final var threads = view.checks().stream()
+                .filter(check -> "threads".equals(check.name()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("threads check not listed"));
+        assertEquals("SWITCHED_OFF", String.valueOf(threads.status()));
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getHealth}
+     * Given scenario: no signed-in user.
+     * Expected result: 401.
+     */
+    @Test
+    public void getHealth_anonymous_isRejected() {
+        assertUnauthorized(() -> new ObservabilityResource().getHealth(requestFor(null), new MockHttpResponse()));
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getHealth}
+     * Given scenario: a back-end user who is not a CMS Administrator.
+     * Expected result: 401.
+     */
+    @Test
+    public void getHealth_backendUser_isRejected() {
+        assertUnauthorized(() -> new ObservabilityResource().getHealth(requestFor(backendUser),
+                new MockHttpResponse()));
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getHealth}
+     * Given scenario: a back-end user whose role layout holds {@code observability-beta}, and who is not a CMS
+     * Administrator.
+     * Expected result: 401; holding the portlet does not grant access to node data.
+     */
+    @Test
+    public void getHealth_userWithPortletInLayout_isRejected() {
+        assertUnauthorized(() -> new ObservabilityResource().getHealth(requestFor(portletOnlyUser),
+                new MockHttpResponse()));
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#rerunHealth}
+     * Given scenario: a CMS Administrator, a second after the last results were read.
+     * Expected result: the re-run answers with results whose last-run times are newer than before.
+     */
+    @Test
+    public void rerunHealth_cmsAdministrator_recordsNewerResults() throws Exception {
+        final ObservabilityResource resource = new ObservabilityResource();
+        final Instant before = Instant.now();
+        Thread.sleep(1_000);
+
+        final var view = resource.rerunHealth(requestFor(adminUser), new MockHttpResponse()).getEntity();
+
+        assertTrue(view.rerun().completed());
+        final var ranChecks = view.checks().stream().filter(check -> check.lastChecked() != null).toList();
+        assertFalse("no check has run", ranChecks.isEmpty());
+        ranChecks.forEach(check -> assertTrue(check.name() + " was not re-run",
+                check.lastChecked().isAfter(before)));
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#rerunHealth}
+     * Given scenario: a back-end user whose role layout holds {@code observability-beta}.
+     * Expected result: 401.
+     */
+    @Test
+    public void rerunHealth_userWithPortletInLayout_isRejected() {
+        assertUnauthorized(() -> new ObservabilityResource().rerunHealth(requestFor(portletOnlyUser),
+                new MockHttpResponse()));
+    }
+
+    /**
+     * Method to test: {@link HealthResource#getHealthSettings}
+     * Given scenario: a CMS Administrator.
+     * Expected result: the settings list {@code threads} as switched off.
+     */
+    @Test
+    public void getHealthSettings_cmsAdministrator_listsSettings() {
+        final var settings = new HealthResource().getHealthSettings(requestFor(adminUser), new MockHttpResponse())
+                .getEntity();
+
+        assertTrue(settings.stream().anyMatch(check -> "threads".equals(check.name()) && check.switchedOff()));
+    }
+
+    /**
+     * Method to test: {@link HealthResource#getHealthSettings}
+     * Given scenario: {@code health.detailed.authentication.required} is false, and the caller is a back-end user or
+     * anonymous.
+     * Expected result: 401 for both; the property does not open this endpoint.
+     */
+    @Test
+    public void getHealthSettings_detailedAuthenticationOff_stillRequiresAdministrator() {
+        Config.setProperty(DETAILED_AUTH, "false");
+        try {
+            assertUnauthorized(() -> new HealthResource().getHealthSettings(requestFor(backendUser),
+                    new MockHttpResponse()));
+            assertUnauthorized(() -> new HealthResource().getHealthSettings(requestFor(null),
+                    new MockHttpResponse()));
+        } finally {
+            Config.setProperty(DETAILED_AUTH, previous.get(DETAILED_AUTH));
+        }
+    }
+
+    private static void assertUnauthorized(final org.junit.function.ThrowingRunnable call) {
+        final SecurityException refusal = assertThrows(SecurityException.class, call);
+        assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), refusal.getResponse().getStatus());
+    }
+
+    /**
+     * Removes a user created for these tests. Deleting a user looks up the role of the system user, which it reaches
+     * only while the {@link Role#SYSTEM} role is in the role cache, so the role is loaded back first.
+     *
+     * @param user the user to remove; {@code null} is ignored
+     */
+    private static void removeUser(final User user) {
+        if (null != user) {
+            try {
+                APILocator.getRoleAPI().loadRoleByKey(Role.SYSTEM);
+            } catch (final DotDataException e) {
+                Logger.error(ObservabilityResourceIntegrationTest.class, "Unable to load the System role", e);
+            }
+            UserDataGen.remove(user);
+        }
+    }
+
+    /**
+     * Builds a request on the observability path, signed in as the given user.
+     *
+     * @param user the signed-in user, or {@code null} for an anonymous request
+     * @return the request
+     */
+    private static HttpServletRequest requestFor(final User user) {
+        final MockHeaderRequest request = new MockHeaderRequest(
+                new MockSessionRequest(
+                        new MockAttributeRequest(
+                                new MockHttpRequestIntegrationTest("localhost", "/api/v1/observability/health")
+                                        .request())
+                                .request())
+                        .request());
+        if (null != user) {
+            request.setAttribute(WebKeys.USER, user);
+        }
+        return request;
+    }
+}
