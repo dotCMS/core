@@ -103,7 +103,7 @@ health.check.interval-seconds=30
 # Per-check settings (health.check.{check-name}.{property})
 health.check.database.mode=PRODUCTION
 health.check.database.timeout.seconds=2
-health.check.elasticsearch.mode=PRODUCTION
+health.check.elasticsearch.mode=MONITOR_MODE
 ```
 
 ### Environment Variables
@@ -188,6 +188,11 @@ public class DatabaseHealthCheck implements HealthCheck {
 ```
 
 ### Elasticsearch Health Check
+
+The Search check uses the active backend's cluster health summary, not node statistics. Failures are reported as `DEGRADED` and do not fail pod probes, even if `health.check.elasticsearch.mode` is set to `PRODUCTION`. `DISABLED` skips the check.
+
+The client defaults to 750 ms for connection, pool acquisition, and response timeouts (`CLUSTER_SEARCH_HEALTH_TIMEOUT_MILLIS`). Retries and migration fallback can take longer.
+
 ```java
 @ApplicationScoped
 public class ElasticsearchHealthCheck implements HealthCheck {
@@ -204,13 +209,13 @@ public class ElasticsearchHealthCheck implements HealthCheck {
             // com.dotcms.health.checks.cdi.ElasticsearchHealthCheck for the
             // full version (it extends HealthCheckBase for timing/tolerance)
             var esAPI = APILocator.getESIndexAPI();
-            var clusterStats = esAPI.getClusterStats();
-            
-            if (clusterStats == null) {
+            var clusterHealth = esAPI.getClusterHealthSummary();
+
+            if (clusterHealth == null || clusterHealth.timedOut()) {
                 return HealthCheckResult.builder()
                     .name(getName())
                     .status(HealthStatus.DOWN)
-                    .message("Elasticsearch cluster is RED")
+                    .message("Search cluster health request did not complete")
                     .build();
             }
             

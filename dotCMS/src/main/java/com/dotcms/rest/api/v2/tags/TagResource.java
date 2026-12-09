@@ -124,6 +124,7 @@ public class TagResource {
      * @param filter   Tag name filter (LIKE search).
      * @param global   Include system/global tags.
      * @param site     Filter by site (ID, name, or SYSTEM_HOST).
+     * @param includePersonas Include the tags that belong to a Persona, which are left out by default.
      * @param page     Page number.
      * @param perPage  Items per page.
      * @param orderBy  Sort field.
@@ -139,7 +140,8 @@ public class TagResource {
                       "on both sides (e.g., \"market\" matches \"Marketing\", \"marketplace\", \"supermarket\"). " +
                       "When using the filter, results are ordered by match length " +
                       "(shortest first) to prioritize exact matches. " +
-                      "The site parameter accepts either a site ID or site name for filtering by specific sites."
+                      "The site parameter accepts either a site ID or site name for filtering by specific sites. " +
+                      "Tags that belong to a Persona are left out unless includePersonas is true."
     )
     @ApiResponses(value = {
         @ApiResponse(responseCode = "200",
@@ -173,6 +175,8 @@ public class TagResource {
         @Parameter(description = "Filter by site (ID, name, or SYSTEM_HOST)",
                    example = "48190c8c-42c4-46af-8d1a-0cd5db894797")
         @QueryParam("site") final String site,
+        @Parameter(description = "Include the tags that belong to a Persona (left out by default)", example = "false")
+        @QueryParam("includePersonas") @DefaultValue("false") final Boolean includePersonas,
         @Parameter(description = "Page number", example = "1")
         @QueryParam("page") @DefaultValue("1") final Integer page,
         @Parameter(description = "Items per page", example = "25")
@@ -194,10 +198,10 @@ public class TagResource {
         final String resolvedSiteId = helper.resolveSiteParameter(site, user, request);
 
         Logger.debug(this, () -> UtilMethods.isSet(filter)
-                ? String.format("Filtering Tag(s) '%s' from Site '%s', global=%s, page=%d, perPage=%s",
-                                filter, resolvedSiteId, global, page, perPage)
-                : String.format("Listing ALL Tags from Site '%s', global=%s, page=%d, perPage=%s",
-                                resolvedSiteId, global, page, perPage));
+                ? String.format("Filtering Tag(s) '%s' from Site '%s', global=%s, includePersonas=%s, page=%d, perPage=%s",
+                                filter, resolvedSiteId, global, includePersonas, page, perPage)
+                : String.format("Listing ALL Tags from Site '%s', global=%s, includePersonas=%s, page=%d, perPage=%s",
+                                resolvedSiteId, global, includePersonas, page, perPage));
 
         // 3. Use PaginationUtil with TagsPaginator
         final PaginationUtil paginationUtil = new PaginationUtil(new TagsPaginator());
@@ -207,6 +211,7 @@ public class TagResource {
         extraParams.put(TagsPaginator.FILTER_PARAM, filter);
         extraParams.put(TagsPaginator.SITE_ID_PARAM, resolvedSiteId);
         extraParams.put(TagsPaginator.GLOBAL_PARAM, global);
+        extraParams.put(TagsPaginator.INCLUDE_PERSONAS_PARAM, includePersonas);
 
         // 5. Build pagination parameters - let PaginationUtil handle validation and defaults
         final PaginationUtilParams<RestTag, List<RestTag>> params = new PaginationUtilParams.Builder<RestTag, List<RestTag>>()

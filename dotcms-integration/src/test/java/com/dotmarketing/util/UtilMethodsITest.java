@@ -52,7 +52,9 @@ public class UtilMethodsITest {
             final Date OctSix22at2am = new SimpleDateFormat("yyyy-MM-dd H:mm:ss aa")
                     .parse("2022-10-06 1:00:00 AM");
             PrincipalThreadLocal.setName(APILocator.systemUser().getUserId());
-            CompanyManagerUtil.updateUsers("en_US", "US/Pacific",
+            // Canonical IANA name: the legacy alias "US/Pacific" ships only in Debian's
+            // tzdata-legacy package, which Debian 13 based PostgreSQL images leave out.
+            CompanyManagerUtil.updateUsers("en_US", "America/Los_Angeles",
                     null, false, false, null);
 
             final String parsedDate = UtilMethods.dateToHTMLDate(OctSix22at2am);

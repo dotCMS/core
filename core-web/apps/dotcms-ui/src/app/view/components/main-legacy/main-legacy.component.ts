@@ -38,10 +38,11 @@ import { DotToolbarComponent } from '../dot-toolbar/dot-toolbar.component';
 })
 export class MainComponentLegacyComponent implements OnInit {
     ngOnInit(): void {
-        document.body.style.backgroundColor = '';
-        document.body.style.backgroundImage = '';
-        document.body.style.backgroundPosition = '';
-        document.body.style.backgroundRepeat = '';
-        document.body.style.backgroundSize = '';
+        // Clears the login background, which DotLoginPageComponent sets on the root element.
+        document.documentElement.style.backgroundColor = '';
+        document.documentElement.style.backgroundImage = '';
+        document.documentElement.style.backgroundPosition = '';
+        document.documentElement.style.backgroundRepeat = '';
+        document.documentElement.style.backgroundSize = '';
     }
 }

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, viewChild } from '@angular/core';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
@@ -13,6 +13,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadingOf } from '../shared/field-loading.util';
 
 /**
  * @class
@@ -55,4 +56,8 @@ export class DotEditContentCategoryFieldComponent extends BaseWrapperField {
      * @description DotCMSContentlet input representing a DotCMS contentlet.
      */
     $contentlet = input.required<DotCMSContentlet>({ alias: 'contentlet' });
+
+    protected readonly $categoryField = viewChild(DotCategoryFieldComponent);
+
+    protected override readonly $isLoading = loadingOf(this.$categoryField);
 }

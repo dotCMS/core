@@ -4,11 +4,13 @@ import {
     SpectatorService,
     SpyObject
 } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
+import { HttpErrorResponse } from '@angular/common/http';
+
 import { DotHttpErrorManagerService } from '@dotcms/data-access';
-import { ComponentStatus } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotCMSContentlet } from '@dotcms/dotcms-models';
 
 import { CategoryFieldStore } from './content-category-field.store';
 
@@ -56,6 +58,43 @@ describe('CategoryFieldStore', () => {
         expect(store.dialog.selected()).toEqual(EMPTY_ARRAY);
         expect(store.dialog.state()).toEqual('closed');
         expect(store.mode()).toEqual('list');
+    });
+
+    // #38884: `isLoadingSelected` is the field's own loading state, separate from `state`.
+    describe('isLoadingSelected', () => {
+        it('should be loading while the stored categories load, and stop once they arrive', () => {
+            const hierarchy$ = new Subject<typeof CATEGORY_HIERARCHY_MOCK>();
+            categoriesService.getSelectedHierarchy.mockReturnValue(hierarchy$);
+
+            store.load({ field: CATEGORY_FIELD_MOCK, contentlet: CATEGORY_FIELD_CONTENTLET_MOCK });
+
+            expect(store.isLoadingSelected()).toBe(true);
+
+            hierarchy$.next(CATEGORY_HIERARCHY_MOCK);
+
+            expect(store.isLoadingSelected()).toBe(false);
+            expect(store.state()).toEqual(ComponentStatus.LOADED);
+        });
+
+        it('should stop loading when the request fails', () => {
+            categoriesService.getSelectedHierarchy.mockReturnValue(
+                throwError(() => new HttpErrorResponse({ status: 500 }))
+            );
+
+            store.load({ field: CATEGORY_FIELD_MOCK, contentlet: CATEGORY_FIELD_CONTENTLET_MOCK });
+
+            expect(store.isLoadingSelected()).toBe(false);
+            expect(store.state()).toEqual(ComponentStatus.ERROR);
+        });
+
+        it('should not load, nor call the server, when the contentlet has no categories', () => {
+            store.load({ field: CATEGORY_FIELD_MOCK, contentlet: {} as DotCMSContentlet });
+
+            expect(store.isLoadingSelected()).toBe(false);
+            expect(store.state()).toEqual(ComponentStatus.LOADED);
+            expect(store.selected()).toEqual([]);
+            expect(categoriesService.getSelectedHierarchy).not.toHaveBeenCalled();
+        });
     });
 
     describe('withMethods', () => {

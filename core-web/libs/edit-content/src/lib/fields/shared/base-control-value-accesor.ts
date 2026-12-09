@@ -1,5 +1,7 @@
-import { InputSignal, signal } from '@angular/core';
+import { computed, InputSignal, Signal, signal } from '@angular/core';
 import { ControlValueAccessor } from '@angular/forms';
+
+import { DotFieldLoadable } from './field-loading.util';
 
 /**
  * Base class for all control value accesor components that provides common functionality
@@ -7,9 +9,19 @@ import { ControlValueAccessor } from '@angular/forms';
  *
  * Note: Child components must define the $value and $isDisabled signals.
  */
-export abstract class BaseControlValueAccessor<T> implements ControlValueAccessor {
+export abstract class BaseControlValueAccessor<T>
+    implements ControlValueAccessor, DotFieldLoadable
+{
     $value = signal<T>(null);
     $isDisabled = signal<boolean>(false);
+
+    /** Whether the widget is still loading; overriding widgets must end it on failure too. */
+    readonly $isLoading: Signal<boolean> = signal(false).asReadonly();
+
+    /** Whether the author can't act on the widget: disabled or still loading. */
+    protected readonly $isInteractionDisabled = computed(
+        () => this.$isDisabled() || this.$isLoading()
+    );
     abstract $hasError?: InputSignal<boolean>;
 
     protected onChange: (value: unknown) => void = () => {

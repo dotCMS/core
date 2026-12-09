@@ -22,7 +22,12 @@ import {
 } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
 import { DotCMSContentlet, DotFunctionInfo } from '@dotcms/dotcms-models';
-import { DotSidePanelEntry, DotSidePanelRef, DotSidePanelService } from '@dotcms/ui';
+import {
+    DotCollapseBreadcrumbComponent,
+    DotSidePanelEntry,
+    DotSidePanelRef,
+    DotSidePanelService
+} from '@dotcms/ui';
 import { createFakeContentlet } from '@dotcms/utils-testing';
 
 import { DotLegacyEditorSidePanelComponent } from './dot-legacy-editor-side-panel.component';
@@ -933,6 +938,69 @@ describe('DotLegacyEditorSidePanelComponent', () => {
             open({ ...EDIT_REQUEST, inode: 'other-inode' });
 
             expect(spinner()).toBeTruthy();
+        });
+    });
+
+    /**
+     * Related content a new editor panel stacks here carries its trail, so this panel shows the
+     * same "Relating content" breadcrumb (#38664).
+     */
+    describe('Relating content breadcrumb', () => {
+        const TRAIL = [
+            { inode: 'origin', title: 'Origin' },
+            { inode: 'parent', title: 'Parent' },
+            { inode: 'abc', title: 'My legacy content' }
+        ];
+
+        const banner = () =>
+            spectator.query(byTestId('legacy-editor-relating-content'), { root: true });
+        const crumbs = () => spectator.query(DotCollapseBreadcrumbComponent)?.$model() ?? [];
+
+        it('shows no breadcrumb for a request without a trail', () => {
+            open();
+
+            expect(banner()).toBeNull();
+        });
+
+        it('shows no breadcrumb for a trail of one, as the new editor does', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: [TRAIL[2]] });
+
+            expect(banner()).toBeNull();
+        });
+
+        it('shows the trail, labelled, ending with the content in this panel', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: TRAIL });
+
+            expect(banner()?.textContent).toContain('edit.content.relating.content');
+            expect(crumbs().map((item) => item.label)).toEqual([
+                'Origin',
+                'Parent',
+                'My legacy content'
+            ]);
+        });
+
+        it('makes only the panel underneath a link; this content and older ones are labels', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: TRAIL });
+
+            expect(crumbs().map((item) => !!item.command)).toEqual([false, true, false]);
+        });
+
+        it('closes this panel when the author clicks the panel underneath', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: TRAIL });
+
+            crumbs()[1].command?.({});
+
+            expect(panel.close).toHaveBeenCalledTimes(1);
+        });
+
+        it('asks before closing when the author has unsaved changes', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: TRAIL });
+            const { doc } = loadFrame();
+            sendLegacyEvent(doc, { name: 'edit-contentlet-data-updated', payload: true });
+
+            crumbs()[1].command?.({});
+
+            expect(panel.close).not.toHaveBeenCalled();
         });
     });
 
