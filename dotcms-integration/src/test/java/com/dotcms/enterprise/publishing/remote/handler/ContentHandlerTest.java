@@ -1693,6 +1693,69 @@ public class ContentHandlerTest {
     }
 
     /**
+     * Method to test: {@link ContentHandler#handle(File)} followed by
+     * {@link ContentWorkflowHandler#handle(File)}.
+     * Given scenario: The flag is on and the same live version is delivered twice, each time with
+     * a bundled task holding the step the sender had it in (not the Published step).
+     * Expected Result: The second delivery publishes nothing, so the item stays in the Published
+     * step the first one left it in: importing the bundled task must not move it back.
+     */
+    @Test
+    public void TEST_FLAG_ON_REDELIVERY_WITH_A_BUNDLED_TASK_KEEPS_THE_RECEIVER_STEP() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String senderStep = stepIdOf(item);
+
+            ingestWithTask(item, true, senderStep);
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+
+            ingestWithTask(freshOf(item), true, senderStep);
+
+            assertTrue("The item must stay live", isLive(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the receiver holds a variant of the item live but not its
+     * default variant, and the sender pushes that same live version of the variant.
+     * Expected Result: Nothing is published again, so no default action fires: the workflow
+     * history of the item does not grow.
+     */
+    @Test
+    public void TEST_FLAG_ON_REDELIVERY_OF_A_LIVE_VARIANT_PUBLISHES_NOTHING() throws Exception {
+        final ContentType contentType = titleContentType();
+        final Variant variant = new VariantDataGen().nextPersisted();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final Contentlet variantVersion = ContentletDataGen.createNewVersion(item, variant, null);
+            variantVersion.setProperty(Contentlet.DISABLE_WORKFLOW, true);
+            APILocator.getContentletAPI().publish(variantVersion, APILocator.systemUser(), false);
+            final int historyBefore = historySizeOf(item);
+
+            ingestWithFlag(true, variantVersion, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertEquals(historyBefore, historySizeOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            APILocator.getVariantAPI().archive(variant.name());
+            APILocator.getVariantAPI().delete(variant.name());
+        }
+    }
+
+    /**
+     * How many workflow history entries the item's task has.
+     */
+    private static int historySizeOf(final Contentlet item) throws Exception {
+        final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(freshOf(item));
+        return null == task ? 0 : APILocator.getWorkflowAPI().findWorkflowHistory(task).size();
+    }
+
+    /**
      * How many workflow comments on the item contain {@code text}.
      */
     private static long commentsWith(final Contentlet item, final String text) throws Exception {

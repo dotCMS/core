@@ -330,6 +330,11 @@ public class ContentHandler implements IHandler {
 		final Contentlet workflowTarget = new Contentlet(target);
 		workflowTarget.setVariantId(target.getVariantId());
 		workflowTarget.getMap().remove(Contentlet.DISABLE_WORKFLOW);
+		// the receiver's copy lacks the marker that keeps the ingest from validating (for example an
+		// expiry date already in the past), which the received content carries
+		if (null != content.getMap().get(Contentlet.DONT_VALIDATE_ME)) {
+			workflowTarget.setProperty(Contentlet.DONT_VALIDATE_ME, true);
+		}
 		final String taskBefore = this.taskStampOf(target);
 		change.apply(workflowTarget);
 		// the content API only fires the action when it carries the matching actionlet; firing
@@ -371,12 +376,13 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
-	 * Tells whether a default workflow action moved the step of the content in the given bundle.
+	 * Tells whether the receiver's step of the content must be kept in the given bundle: a default
+	 * action moved it, or the receiver already held the bundle's live version so nothing changed.
 	 *
 	 * @param bundleId   the id of the bundle being received
 	 * @param identifier the receiver's content identifier
 	 * @param languageId the content's language
-	 * @return {@code true} if this handler fired a default action for it
+	 * @return {@code true} if the receiver's workflow step must not be overwritten for it
 	 */
 	static boolean wasWorkflowFired(final String bundleId, final String identifier, final long languageId) {
 		final Set<String> fired = WORKFLOW_FIRED.get(bundleId);
@@ -708,11 +714,20 @@ public class ContentHandler implements IHandler {
                         // publish or not publish the content
                         implicitPublish = wrapper.getInfo().getWorkingInode().equals(wrapper.getInfo().getLiveInode());
                     } else {
-                        final Optional<ContentletVersionInfo> local = APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang());
+                        // with the flag on the received variant is the one compared; off keeps the previous lookup
+                        final Optional<ContentletVersionInfo> local = this.useDefaultWorkflow
+                                ? APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang(), info.getVariant())
+                                : APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang());
                         implicitPublish = local.isPresent() && InodeUtils.isSet(local.get().getIdentifier()) &&
                                 ((!InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())) ||
                                         (InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())
                                                 && !local.get().getLiveInode().equals(info.getLiveInode())));
+                        if (this.useDefaultWorkflow && local.isPresent() && InodeUtils.isSet(info.getLiveInode())
+                                && info.getLiveInode().equals(local.get().getLiveInode())) {
+                            // the receiver already holds this live version, so nothing is published and no
+                            // action fires: the step it holds stays, as it was after the first delivery
+                            this.markWorkflowFired(content);
+                        }
                     }
 
                     /*
