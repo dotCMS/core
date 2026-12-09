@@ -88,6 +88,7 @@ import com.dotmarketing.tag.business.TagAPI;
 import com.dotmarketing.tag.model.Tag;
 import com.dotmarketing.tag.model.TagInode;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI.SystemAction;
+import com.dotmarketing.portlets.workflows.model.WorkflowStep;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.Logger;
@@ -117,6 +118,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -194,7 +196,14 @@ public class ContentHandler implements IHandler {
 	    if(LicenseUtil.getLevel() < LicenseLevel.PROFESSIONAL.level) {
 			throw new RuntimeException("need an enterprise pro license to run this");
 		}
-		handle(bundleFolder, false);
+		// whatever a failed earlier attempt of this bundle left behind must not outlive it
+		clearWorkflowFired(this.config.getId());
+		try {
+			handle(bundleFolder, false);
+		} catch (final Exception e) {
+			clearWorkflowFired(this.config.getId());
+			throw e;
+		}
 	}
 
 	/**
@@ -323,8 +332,24 @@ public class ContentHandler implements IHandler {
 		final Contentlet workflowTarget = new Contentlet(target);
 		workflowTarget.setVariantId(target.getVariantId());
 		workflowTarget.getMap().remove(Contentlet.DISABLE_WORKFLOW);
+		final String stepBefore = this.stepIdOf(target);
 		change.apply(workflowTarget);
-		this.markWorkflowFired(content);
+		// the content API only fires the action when it carries the matching actionlet; the step
+		// tells whether anything moved, and only then must the bundled task not overwrite it
+		if (!Objects.equals(stepBefore, this.stepIdOf(target))) {
+			this.markWorkflowFired(content);
+		}
+	}
+
+	private String stepIdOf(final Contentlet content) {
+		try {
+			final WorkflowStep step = APILocator.getWorkflowAPI().findStepByContentlet(content);
+			return null == step ? null : step.getId();
+		} catch (final DotDataException e) {
+			Logger.debug(this, () -> "Could not read the workflow step of " + content.getIdentifier()
+					+ ": " + e.getMessage());
+			return null;
+		}
 	}
 
 	/**
