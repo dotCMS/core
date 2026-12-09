@@ -3,6 +3,8 @@ package com.dotcms.health.util;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
+import com.dotcms.health.checks.cdi.ElasticsearchHealthCheck;
+import com.dotcms.health.config.HealthCheckConfig.HealthCheckMode;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthStatus;
 import com.dotmarketing.util.Config;
@@ -26,6 +28,52 @@ public class HealthCheckBaseTest {
     public void tearDown() {
         // Reset any config changes
         Config.setProperty("health.check.test.mode", "PRODUCTION");
+        Config.setProperty("health.check.elasticsearch.mode", "PRODUCTION");
+    }
+
+    /**
+     * Given Scenario: a check whose mode is set to DISABLED in configuration.
+     * Expected Result: {@code currentMode()} reports DISABLED, so the portlet can list it as switched off.
+     */
+    @Test
+    public void testCurrentMode_WhenDisabledInConfig_ShouldReportDisabled() {
+        Config.setProperty("health.check.test.mode", "DISABLED");
+
+        assertEquals(HealthCheckMode.DISABLED, healthCheck.currentMode());
+    }
+
+    /**
+     * Given Scenario: a check with no mode configured.
+     * Expected Result: {@code currentMode()} reports the check's default, PRODUCTION.
+     */
+    @Test
+    public void testCurrentMode_WhenNotConfigured_ShouldReportDefault() {
+        Config.setProperty("health.check.test.mode", "PRODUCTION");
+
+        assertEquals(HealthCheckMode.PRODUCTION, healthCheck.currentMode());
+    }
+
+    /**
+     * Given Scenario: the search check, which forces MONITOR_MODE whatever the configuration says
+     * unless it is disabled.
+     * Expected Result: {@code currentMode()} reports the forced mode, not the configured one.
+     */
+    @Test
+    public void testCurrentMode_WhenModeIsForced_ShouldReportForcedMode() {
+        Config.setProperty("health.check.elasticsearch.mode", "PRODUCTION");
+
+        assertEquals(HealthCheckMode.MONITOR_MODE, new ElasticsearchHealthCheck().currentMode());
+    }
+
+    /**
+     * Given Scenario: the search check disabled in configuration.
+     * Expected Result: {@code currentMode()} reports DISABLED; the forced mode does not hide it.
+     */
+    @Test
+    public void testCurrentMode_WhenForcedModeCheckIsDisabled_ShouldReportDisabled() {
+        Config.setProperty("health.check.elasticsearch.mode", "DISABLED");
+
+        assertEquals(HealthCheckMode.DISABLED, new ElasticsearchHealthCheck().currentMode());
     }
 
     @Test
