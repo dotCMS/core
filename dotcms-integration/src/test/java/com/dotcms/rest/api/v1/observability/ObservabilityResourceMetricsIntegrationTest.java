@@ -36,7 +36,7 @@ import org.junit.Test;
  * health cases and its suite registration belong to the branch that introduces the resource; when
  * the two meet, these cases move into that class unchanged.</p>
  */
-public class ObservabilityResourceIT {
+public class ObservabilityResourceMetricsIntegrationTest {
 
     private static final String PORTLET_ID = "observability-beta";
 
