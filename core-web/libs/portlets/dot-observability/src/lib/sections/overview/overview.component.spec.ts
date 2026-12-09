@@ -173,6 +173,25 @@ describe('DotObservabilityOverviewComponent', () => {
             );
         });
 
+        it('should not call the checks healthy when every check is switched off', () => {
+            setLoadedHealth(
+                store,
+                createHealth({
+                    overall: createOverallHealth({
+                        status: 'UNKNOWN',
+                        switchedOnCount: 0,
+                        attentionCount: 0,
+                        switchedOffCount: 12
+                    })
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-health-summary'))).toHaveText(
+                'Every check is switched off.'
+            );
+        });
+
         it('should show its own error state when health could not be loaded', () => {
             store.health.set(null);
             store.healthStatus.set(ComponentStatus.ERROR);

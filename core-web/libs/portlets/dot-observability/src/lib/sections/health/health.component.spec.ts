@@ -171,7 +171,7 @@ describe('DotObservabilityHealthComponent', () => {
 
         it('should build the tolerance explanation from the seconds and the failures in a row', () => {
             expect(within(row('database'), 'health-check-tolerance')).toHaveText(
-                'A failure shows as Degraded at first and as Down after 30 seconds of failures or 3 failed runs in a row.'
+                'A failure shows as Degraded at first and as Down after at most 30 seconds of failures or 3 failed runs in a row. Some checks go Down sooner.'
             );
         });
 

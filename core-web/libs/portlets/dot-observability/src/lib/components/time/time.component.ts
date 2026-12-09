@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    DestroyRef,
+    inject,
+    input,
+    NgZone,
+    signal
+} from '@angular/core';
 
 import { DotFormatDateService } from '@dotcms/data-access';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -11,6 +20,9 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
     ['minute', 60],
     ['second', 1]
 ];
+
+/** How often the relative time is worked out again, so it ages while the time stays the same. */
+const TICK_MS = 15_000;
 
 const EXACT_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
 
@@ -37,6 +49,16 @@ export class DotObservabilityTimeComponent {
     readonly value = input<string | null>(null);
 
     readonly #formatDate = inject(DotFormatDateService);
+    readonly #now = signal(Date.now());
+
+    constructor() {
+        // Outside the zone so the timer does not keep the app from settling; the signal still
+        // marks the view for checking.
+        const timer = inject(NgZone).runOutsideAngular(() =>
+            setInterval(() => this.#now.set(Date.now()), TICK_MS)
+        );
+        inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    }
 
     protected readonly relative = computed(() => {
         const value = this.value();
@@ -44,7 +66,7 @@ export class DotObservabilityTimeComponent {
             return '';
         }
 
-        const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
+        const seconds = Math.round((new Date(value).getTime() - this.#now()) / 1000);
         const [unit, size] =
             UNITS.find(([, unitSeconds]) => Math.abs(seconds) >= unitSeconds) ?? UNITS[5];
 

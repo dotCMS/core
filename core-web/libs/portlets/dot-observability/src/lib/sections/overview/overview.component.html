@@ -34,7 +34,9 @@
                         <dot-observability-status-tag [status]="health.overall.status" />
                     </span>
                     <p class="m-0" data-testid="overview-health-summary">
-                        @if (health.overall.attentionCount === 0) {
+                        @if (health.overall.switchedOnCount === 0) {
+                            {{ 'observability.overview.health.none-switched-on' | dm }}
+                        } @else if (health.overall.attentionCount === 0) {
                             {{
                                 'observability.overview.health.all-healthy'
                                     | dm: [health.overall.switchedOnCount + '']
