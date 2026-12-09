@@ -37,7 +37,6 @@ import {
 
 import { DotEditContentMonacoEditorControlComponent } from '../../shared/dot-edit-content-monaco-editor-control/dot-edit-content-monaco-editor-control.component';
 import { DotEditContentStore } from '../../store/edit-content.store';
-import { FormReadOnlyReason } from '../../store/features/form-editability/form-editability.feature';
 import { expectFieldLoading, mockAnimationFrames } from '../shared/testing/field-loading.testing';
 
 const mockScrollIntoView = () => {
@@ -199,11 +198,12 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
         /**
          * The dropdown follows the store's `isFormEditable` (no permission, permission pending,
          * loading or saving). The language-variable selector is hidden only for a user without
-         * permission (`readOnlyReason` 'no-permission'), so it doesn't flicker on every save.
+         * permission (`isReadOnly`), so it doesn't flicker on every save. While permission is
+         * pending `isReadOnly` is still false: only `isFormEditable` reflects it.
          */
         const render = (
             isFormEditable: boolean,
-            readOnlyReason: FormReadOnlyReason | null,
+            isReadOnly: boolean,
             controlDisabled = !isFormEditable
         ) => {
             spectator = createHost(
@@ -228,7 +228,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
                             useValue: {
                                 setFieldLoading: vi.fn(),
                                 isFormEditable: signal(isFormEditable),
-                                readOnlyReason: signal(readOnlyReason),
+                                isReadOnly: signal(isReadOnly),
                                 hasAttemptedSubmit: signal(false)
                             }
                         }
@@ -239,21 +239,15 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
         };
 
         it('should disable the dropdown and hide the language-variable selector without permission', () => {
-            render(false, 'no-permission');
+            render(false, true);
 
             expect(spectator.query(Select)?.disabled()).toBe(true);
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeNull();
         });
 
-        it('should disable the dropdown but keep the selector while saving', () => {
-            render(false, null);
-
-            expect(spectator.query(Select)?.disabled()).toBe(true);
-            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
-        });
-
-        it('should disable the dropdown but keep the selector while permission is pending', () => {
-            render(false, 'permissions-pending');
+        // Saving and a pending permission look the same to the field: not editable, not read-only.
+        it('should disable the dropdown but keep the selector while saving or permission is pending', () => {
+            render(false, false);
 
             expect(spectator.query(Select)?.disabled()).toBe(true);
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
@@ -288,7 +282,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
         };
 
         it('should enable the dropdown and show the selector when the form is editable', () => {
-            render(true, null);
+            render(true, false);
             initEditor();
 
             expect(spectator.query(Select)?.disabled()).toBe(false);
@@ -301,7 +295,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
             spectator.query(DotLanguageVariableSelectorComponent)?.$disabled();
 
         describe('while the editor loads its settings', () => {
-            beforeEach(() => render(true, null));
+            beforeEach(() => render(true, false));
 
             it('should disable the dropdown and the language variables', () => {
                 expect(spectator.query(Select)?.disabled()).toBe(true);
@@ -323,7 +317,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
 
         // #38884 AC7: a failed settings request never blocks the author.
         it('should say the default editor is in use, and stay usable, when its settings fail to load', () => {
-            render(true, null);
+            render(true, false);
             expect(spectator.query(byTestId('field-load-error'))).toBeNull();
 
             spectator
@@ -343,7 +337,7 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
         });
 
         it('should look like today when the editor is ready and the form is disabled', () => {
-            render(false, null);
+            render(false, false);
             initEditor();
 
             expect(spectator.query(Select)?.disabled()).toBe(true);

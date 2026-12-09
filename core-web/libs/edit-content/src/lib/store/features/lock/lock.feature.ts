@@ -46,8 +46,9 @@ export function withLock() {
     return signalStoreFeature(
         {
             state: type<EditContentState>(),
-            // From withContent and withUI: the lock opens the sidebar once the content is loaded.
-            props: type<{ isLoaded: Signal<boolean> }>(),
+            // From withContent and withUI: the lock opens the sidebar once the content is loaded,
+            // and the form is not editable while the content loads or saves.
+            props: type<{ isLoaded: Signal<boolean>; isLoadingOrSaving: Signal<boolean> }>(),
             methods: type<{ openSidebarTemporarily(): void }>()
         },
 
@@ -157,6 +158,36 @@ export function withLock() {
                 lockedByName: computed((): string | null => otherLocker()?.displayName || null)
             };
         }),
+
+        withComputed((store) => ({
+            /**
+             * The single permission model for the edit-content form: whether the fields that are
+             * not read-only on the content type may be edited right now. Every reader that
+             * decides whether a field may be edited (the form's enable/disable,
+             * `BaseWrapperField`) reads this instead of combining loading and permission flags on
+             * its own. True when the edit permission is known (`isPermissionsSettled`), the user
+             * has it (`isReadOnly` is false) and the content is not loading or saving
+             * (`isLoadingOrSaving`), since the response would overwrite any edit.
+             *
+             * A lock or unlock (`isLocking`) and the workflow-actions refetch
+             * (`isLoadingActions`) are left out on purpose: they don't change field values, and
+             * counting them would disable and re-enable the whole form on every lock toggle,
+             * which makes async field CVAs re-emit and mark the form dirty (#35754). The lock
+             * button and the workflow buttons have their own guards.
+             *
+             * Viewing a historical version (`isViewingHistoricalVersion`) is not part of it yet:
+             * not every field has a disabled state, so disabling the form for it would leave some
+             * fields editable and others not. It will be added once they all do.
+             *
+             * @returns boolean - True when the form must be enabled.
+             */
+            isFormEditable: computed(
+                (): boolean =>
+                    store.isPermissionsSettled() &&
+                    !store.isReadOnly() &&
+                    !store.isLoadingOrSaving()
+            )
+        })),
 
         withMethods(
             (

@@ -707,7 +707,7 @@ describe('DotFormComponent', () => {
                 );
                 // A fresh contentlet object, as a real response is: re-initializing with the same
                 // reference doesn't re-run the `_canlock` check, so edit permission would stay
-                // pending and the form disabled (`readOnlyReason` 'permissions-pending').
+                // pending and the form disabled (`isPermissionsSettled` false).
                 dotEditContentService.getContentById.mockReturnValue(
                     of({ ...MOCK_CONTENTLET_1_OR_2_TABS })
                 );

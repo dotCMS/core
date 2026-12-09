@@ -27,7 +27,6 @@ import {
 
 import { DotEditContentMonacoEditorControlComponent } from '../../shared/dot-edit-content-monaco-editor-control/dot-edit-content-monaco-editor-control.component';
 import { DotEditContentStore } from '../../store/edit-content.store';
-import { FormReadOnlyReason } from '../../store/features/form-editability/form-editability.feature';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (global as any).monaco = monacoMock;
@@ -78,11 +77,12 @@ describe('DotEditContentTextAreaComponent', () => {
         /**
          * The dropdown follows the store's `isFormEditable` (no permission, permission pending,
          * loading or saving). The language-variable selector is hidden only for a user without
-         * permission (`readOnlyReason` 'no-permission'), so it doesn't flicker on every save.
+         * permission (`isReadOnly`), so it doesn't flicker on every save. While permission is
+         * pending `isReadOnly` is still false: only `isFormEditable` reflects it.
          */
         const render = (
             isFormEditable: boolean,
-            readOnlyReason: FormReadOnlyReason | null,
+            isReadOnly: boolean,
             controlDisabled = !isFormEditable
         ) => {
             spectator = createHost(
@@ -105,7 +105,7 @@ describe('DotEditContentTextAreaComponent', () => {
                             provide: DotEditContentStore,
                             useValue: {
                                 isFormEditable: signal(isFormEditable),
-                                readOnlyReason: signal(readOnlyReason),
+                                isReadOnly: signal(isReadOnly),
                                 hasAttemptedSubmit: signal(false)
                             }
                         }
@@ -116,28 +116,22 @@ describe('DotEditContentTextAreaComponent', () => {
         };
 
         it('should disable the dropdown and hide the language-variable selector without permission', () => {
-            render(false, 'no-permission');
+            render(false, true);
 
             expect(spectator.query(Select)?.disabled()).toBe(true);
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeNull();
         });
 
-        it('should disable the dropdown but keep the selector while saving', () => {
-            render(false, null);
-
-            expect(spectator.query(Select)?.disabled()).toBe(true);
-            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
-        });
-
-        it('should disable the dropdown but keep the selector while permission is pending', () => {
-            render(false, 'permissions-pending');
+        // Saving and a pending permission look the same to the field: not editable, not read-only.
+        it('should disable the dropdown but keep the selector while saving or permission is pending', () => {
+            render(false, false);
 
             expect(spectator.query(Select)?.disabled()).toBe(true);
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
         });
 
         it('should enable the dropdown and show the selector when the form is editable', () => {
-            render(true, null);
+            render(true, false);
 
             expect(spectator.query(Select)?.disabled()).toBe(false);
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();

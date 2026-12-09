@@ -45,9 +45,14 @@ describe('LockFeature', () => {
             withState({
                 ...initialRootState
             }),
-            // The content feature's `isLoaded`, which the lock feature waits for.
+            // The content feature's `isLoaded` and `isLoadingOrSaving`, which the lock feature reads.
             withComputed((store) => ({
-                isLoaded: computed(() => store.state() === ComponentStatus.LOADED)
+                isLoaded: computed(() => store.state() === ComponentStatus.LOADED),
+                isLoadingOrSaving: computed(
+                    () =>
+                        store.state() === ComponentStatus.LOADING ||
+                        store.state() === ComponentStatus.SAVING
+                )
             })),
             withMethods((store) => ({
                 updateContent: (contentlet: DotCMSContentlet) => {
@@ -435,6 +440,86 @@ describe('LockFeature', () => {
                 patchState(store, { contentlet: null, canLock: null });
 
                 expect(store.isPermissionsSettled()).toBe(true);
+            });
+        });
+
+        describe('isFormEditable', () => {
+            /**
+             * A saved item whose `_canlock` answer is `canLock` (null = not answered yet), with
+             * workflow actions unless `hasActions` is false, and the content in `state`.
+             */
+            const setScenario = ({
+                state = ComponentStatus.LOADED,
+                canLock = true as boolean | null,
+                hasActions = true
+            } = {}) => {
+                // The onInit hook re-checks `_canlock` on every contentlet change; never answers
+                // here so the patched `canLock` is the one the computeds see.
+                dotContentletService.canLock.mockReturnValue(new Subject<DotContentletCanLock>());
+                patchState(store, {
+                    contentlet: {
+                        inode: 'inode-1',
+                        identifier: 'id-1',
+                        locked: false
+                    } as DotCMSContentlet,
+                    contentletMode: 'existing',
+                    state,
+                    canLock,
+                    actionsByScheme: hasActions
+                        ? ({ scheme: [{ id: 'publish', name: 'Publish' }] } as any)
+                        : {}
+                });
+            };
+
+            it.each([
+                ComponentStatus.LOADED,
+                ComponentStatus.INIT,
+                ComponentStatus.ERROR,
+                ComponentStatus.IDLE
+            ])('should be true when the user may edit and the content is %s', (state) => {
+                setScenario({ state });
+
+                expect(store.isFormEditable()).toBe(true);
+            });
+
+            it.each([ComponentStatus.LOADING, ComponentStatus.SAVING])(
+                'should be false while the content is %s',
+                (state) => {
+                    setScenario({ state });
+
+                    expect(store.isFormEditable()).toBe(false);
+                }
+            );
+
+            it('should be false while the edit permission is pending', () => {
+                setScenario({ canLock: null });
+
+                expect(store.isPermissionsSettled()).toBe(false);
+                expect(store.isFormEditable()).toBe(false);
+            });
+
+            it('should be false for a read-only user', () => {
+                setScenario({ canLock: false, hasActions: false });
+
+                expect(store.isReadOnly()).toBe(true);
+                expect(store.isFormEditable()).toBe(false);
+            });
+
+            // #35754: toggling the lock must not disable and re-enable the whole form.
+            it('should stay true while a lock or unlock request is in flight', () => {
+                setScenario();
+                patchState(store, { lockStatus: ComponentStatus.LOADING });
+
+                expect(store.isLocking()).toBe(true);
+                expect(store.isFormEditable()).toBe(true);
+            });
+
+            it('should come back after a failed save (SAVING -> LOADED)', () => {
+                setScenario({ state: ComponentStatus.SAVING });
+                expect(store.isFormEditable()).toBe(false);
+
+                patchState(store, { state: ComponentStatus.LOADED });
+                expect(store.isFormEditable()).toBe(true);
             });
         });
 

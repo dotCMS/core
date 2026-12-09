@@ -120,10 +120,6 @@ _(sin computed)_
 - `lockNoticeMessage` (c)
 - `isLockedByAnotherUser` (c)
 - `lockedByName` (c)
-
-## `withFormEditability`
-- `isBusy` (c)
-- `readOnlyReason` (c)
 - `isFormEditable` (c)
 
 ## `withWorkflowSelection`
