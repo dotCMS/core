@@ -52,14 +52,16 @@ public class CategoryImporter {
     }
 
     /**
-     * Reads a text cell of the file: surrounding whitespace removed, then the value the export
-     * wrote into the cell (see {@link CategoryCsvCells#fromCell(String)}).
+     * Reads a text cell of the file. A cell the export wrote with a leading apostrophe (see
+     * {@link CategoryCsvCells#fromCell(String)}) gives back the exported value exactly, whitespace
+     * included; any other cell is returned with surrounding whitespace removed, as before.
      *
      * @param cell the cell as the CSV reader returns it
      * @return the value to store
      */
     private static String readCell(final String cell) {
-        return CategoryCsvCells.fromCell(cell.trim()).trim();
+        final String value = CategoryCsvCells.fromCell(cell);
+        return value.length() < cell.length() ? value : cell.trim();
     }
 
     private static boolean hasRequiredHeaders(final CsvReader csvreader) throws IOException {

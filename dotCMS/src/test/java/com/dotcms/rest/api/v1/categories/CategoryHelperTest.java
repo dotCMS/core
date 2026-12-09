@@ -321,7 +321,8 @@ public class CategoryHelperTest {
 
     /**
      * A file written with {@link CategoryCsvCells#toCell(String)}, as the export writes it, is read
-     * back with the original names, keys and variables.
+     * back with the original names, keys and variables, exactly, a leading tab or carriage return
+     * and trailing spaces included.
      */
     @Test
     public void testImporter_readsBackExportedCells() throws IOException {
@@ -329,6 +330,7 @@ public class CategoryHelperTest {
                 {"=1+1", "a\"b", "-x"},
                 {"@y", "'=z", "+w\"v"},
                 {"'plain", "Plain", "\tTab"},
+                {"=x ", "\rRet", "-y"},
         };
         final String[] rows = new String[values.length];
         for (int i = 0; i < values.length; i++) {
@@ -343,7 +345,7 @@ public class CategoryHelperTest {
         for (int i = 0; i < values.length; i++) {
             assertEquals(values[i][0], result.get(i).getCategoryName());
             assertEquals(values[i][1], result.get(i).getKey());
-            assertEquals(values[i][2].trim(), result.get(i).getCategoryVelocityVarName());
+            assertEquals(values[i][2], result.get(i).getCategoryVelocityVarName());
             assertEquals(String.valueOf(i), result.get(i).getSortOrder());
         }
     }
