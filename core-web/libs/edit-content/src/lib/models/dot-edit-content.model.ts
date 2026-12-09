@@ -29,6 +29,15 @@ export interface DotWorkflowActionParams {
 export type ContentletMode = 'new' | 'existing' | 'reset' | 'copy';
 
 /**
+ * How the translation being created was started, as the author picked it:
+ * - `populate`: prefilled from the version in the locale we came from.
+ * - `manual`: started empty.
+ *
+ * `null` unless a translation is being created (`contentletMode` is `'copy'`).
+ */
+export type TranslationMode = 'populate' | 'manual' | null;
+
+/**
  * What the workflow area of the sidebar Actions tab shows (#38648). The store resolves it in
  * this order, first match wins:
  *

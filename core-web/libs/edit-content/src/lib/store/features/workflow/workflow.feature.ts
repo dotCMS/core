@@ -285,6 +285,8 @@ export function withWorkflow() {
                                                 state: ComponentStatus.LOADED,
                                                 error: null,
                                                 savedContentlet: contentlet,
+                                                // Saved: no longer a translation being created.
+                                                translationMode: null,
                                                 // The saved content, as loading it would read it: a
                                                 // host that does not reload (the dialog) must not
                                                 // keep treating it as new, a copy or reset (#38648).

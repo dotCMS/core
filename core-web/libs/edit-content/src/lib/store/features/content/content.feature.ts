@@ -199,6 +199,7 @@ export function withContent() {
                                             ),
                                             state: ComponentStatus.LOADED,
                                             contentletMode: 'new',
+                                            translationMode: null,
                                             error: null,
                                             hiddenFields: {},
                                             // New content has no lock: a sidebar opened only for
@@ -381,6 +382,7 @@ export function withContent() {
                                             // No scheme or no step: the content is 'reset'
                                             contentletMode:
                                                 getContentletModeFromStatus(workflowStatus),
+                                            translationMode: null,
                                             hiddenFields: {}
                                         });
                                     },

@@ -23,13 +23,11 @@ import {
     DotCMSResponse,
     DotCMSContentlet
 } from '@dotcms/dotcms-models';
-import { createFakeLanguage } from '@dotcms/utils-testing';
 
 import {
     withHistory,
     DEFAULT_VERSIONS_PER_PAGE,
     DEFAULT_PUSH_PUBLISH_HISTORY_PER_PAGE,
-    DEFAULT_LOCALE_ISO_KEY,
     HISTORY_SIDEBAR_TAB_INDEX
 } from './history.feature';
 
@@ -1919,76 +1917,5 @@ describe('HistoryFeature', () => {
             expect(store.compareContentlet()).toEqual(currentCompare);
             expect(store.uiState().view).toBe('compare');
         }));
-    });
-
-    describe('compareData', () => {
-        const compareContent = { ...mockContentlet, inode: 'compare-inode', title: 'Compare' };
-
-        beforeEach(() => {
-            patchState(store, { compareContentlet: compareContent });
-        });
-
-        it('should build the language key from languageCode and countryCode for a non-default locale', () => {
-            patchState(store, {
-                currentLocale: createFakeLanguage({
-                    id: 2,
-                    language: 'Spanish',
-                    languageCode: 'es',
-                    countryCode: 'ES'
-                })
-            });
-
-            expect(store.compareData()).toEqual({
-                inode: 'compare-inode',
-                identifier: mockContentlet.identifier,
-                language: 'es-es'
-            });
-        });
-
-        it('should use only the languageCode when the locale has no country code', () => {
-            patchState(store, {
-                currentLocale: createFakeLanguage({
-                    id: 3,
-                    language: 'Italian',
-                    languageCode: 'it',
-                    countryCode: ''
-                })
-            });
-
-            expect(store.compareData().language).toBe('it');
-        });
-
-        it('should normalize a mixed-case isoCode to lowercase when present', () => {
-            patchState(store, {
-                currentLocale: createFakeLanguage({
-                    id: 2,
-                    language: 'Spanish',
-                    languageCode: 'es',
-                    countryCode: 'ES',
-                    isoCode: 'ES-es'
-                })
-            });
-
-            expect(store.compareData().language).toBe('es-es');
-        });
-
-        it('should fall back to the default locale key when there is no current locale', () => {
-            patchState(store, { currentLocale: null });
-
-            expect(store.compareData().language).toBe(DEFAULT_LOCALE_ISO_KEY);
-        });
-
-        it('should keep resolving en-us for the default en-US locale (regression)', () => {
-            patchState(store, {
-                currentLocale: createFakeLanguage({
-                    id: 1,
-                    language: 'English',
-                    languageCode: 'en',
-                    countryCode: 'US'
-                })
-            });
-
-            expect(store.compareData().language).toBe('en-us');
-        });
     });
 });

@@ -1,17 +1,10 @@
 import { tapResponse } from '@ngrx/operators';
-import {
-    patchState,
-    signalStoreFeature,
-    type,
-    withMethods,
-    withHooks,
-    withComputed
-} from '@ngrx/signals';
+import { patchState, signalStoreFeature, type, withMethods, withHooks } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { of, pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { inject, effect, untracked, computed } from '@angular/core';
+import { inject, effect, untracked } from '@angular/core';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
 
@@ -46,12 +39,6 @@ export const DEFAULT_VERSIONS_PER_PAGE = 40;
 export const DEFAULT_PUSH_PUBLISH_HISTORY_PER_PAGE = 40;
 
 /**
- * Version-map key of the system default locale, used as compare fallback
- * before the current locale is loaded.
- */
-export const DEFAULT_LOCALE_ISO_KEY = 'en-us';
-
-/**
  * Index of the History tab in the sidebar tab list. A compare session only
  * makes sense while this tab is active — leaving it exits compare view.
  */
@@ -63,30 +50,6 @@ export const HISTORY_SIDEBAR_TAB_INDEX = 1;
 export function withHistory() {
     return signalStoreFeature(
         { state: type<EditContentState>() },
-        withComputed((store) => ({
-            compareData: computed(() => {
-                // Derive the version-map key from the currently selected locale so the
-                // "current" side of the diff reflects the active locale, not the default one.
-                // Matches backend Language.getIsoCode(): lowercase `languageCode-countryCode`
-                // (or just `languageCode` when there is no country code).
-                const compareContentlet = store.compareContentlet();
-                const locale = store.currentLocale();
-                const language = locale
-                    ? (
-                          locale.isoCode ||
-                          (locale.countryCode
-                              ? `${locale.languageCode}-${locale.countryCode}`
-                              : locale.languageCode)
-                      ).toLowerCase()
-                    : DEFAULT_LOCALE_ISO_KEY;
-
-                return {
-                    inode: compareContentlet?.inode,
-                    identifier: compareContentlet?.identifier,
-                    language
-                };
-            })
-        })),
         withMethods(
             (
                 store,

@@ -3459,8 +3459,8 @@ describe('DotFormComponent', () => {
             spectator.detectChanges();
         });
 
-        it('should toggle $shouldRenderFields false then back to true when isManualTranslation is true', fakeAsync(() => {
-            patchState(store, { contentletMode: 'copy', isManualTranslation: true });
+        it('should toggle $shouldRenderFields false then back to true when translationMode is manual', fakeAsync(() => {
+            patchState(store, { contentletMode: 'copy', translationMode: 'manual' });
             spectator.detectChanges();
 
             expect(component.$shouldRenderFields()).toBe(false);
@@ -3470,8 +3470,8 @@ describe('DotFormComponent', () => {
             expect(component.$shouldRenderFields()).toBe(true);
         }));
 
-        it('should toggle $shouldRenderFields false then back to true when isManualTranslation is false (populate)', fakeAsync(() => {
-            patchState(store, { contentletMode: 'copy', isManualTranslation: false });
+        it('should toggle $shouldRenderFields false then back to true when translationMode is populate', fakeAsync(() => {
+            patchState(store, { contentletMode: 'copy', translationMode: 'populate' });
             spectator.detectChanges();
 
             expect(component.$shouldRenderFields()).toBe(false);

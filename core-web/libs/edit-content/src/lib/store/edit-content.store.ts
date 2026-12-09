@@ -11,7 +11,7 @@ import { inject, Signal } from '@angular/core';
 
 import { ComponentStatus, DotContentletDepths } from '@dotcms/dotcms-models';
 
-import { EditContentQueryParams, EditContentState } from './edit-content.store.model';
+import { EditContentState } from './edit-content.store.model';
 import { withActivities } from './features/activities/activities.feature';
 import { withContent } from './features/content/content.feature';
 import { withFieldVisibility } from './features/field-visibility/field-visibility.feature';
@@ -80,7 +80,7 @@ export const initialRootState: EditContentState = {
     currentLocale: null,
     currentIdentifier: null,
     localesStatus: { status: ComponentStatus.INIT, error: null },
-    isManualTranslation: false,
+    translationMode: null,
     translationSourceInode: null,
 
     // Activities state
@@ -106,8 +106,8 @@ export const initialRootState: EditContentState = {
     // Field visibility state (controlled by BridgeAPI)
     hiddenFields: {},
 
-    // Query params from URL
-    queryParams: {},
+    // Host or Folder pre-fill path from the host identity
+    folderPath: null,
 
     // Experiment variant from the host identity
     variantName: null
@@ -148,20 +148,16 @@ export const DotEditContentStore = signalStore(
          * route params in full-screen, the dialog config in overlay mode. This is
          * the single, presentation-agnostic entry point (there is no separate
          * route-vs-dialog path). Called once by the layout after the store exists. The experiment
-         * variant, when the host names one, is kept so every save fires in it.
+         * variant, when the host names one, is kept so every save fires in it, and the folder path,
+         * when given, is kept as `folderPath` to pre-fill the Host or Folder field.
          */
         initialize(): void {
             const { inode, contentTypeId, folderPath, variantName } = host.resolveIdentity();
 
-            // Store query params first (synchronous) so they are available when the
-            // async content initialization completes and the form reads them.
-            const supportedQueryParams: EditContentQueryParams = {};
-            if (folderPath) {
-                supportedQueryParams.folderPath = folderPath;
-            }
-
+            // Store the folder path first (synchronous) so it is available when the
+            // async content initialization completes and the form reads it.
             patchState(store, {
-                queryParams: supportedQueryParams,
+                folderPath: folderPath || null,
                 variantName: variantName ?? null
             });
 

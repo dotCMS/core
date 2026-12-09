@@ -31,7 +31,7 @@ import {
     DotBinaryOptionSelectorComponent
 } from '@dotcms/ui';
 
-import { ContentletMode } from '../../../models/dot-edit-content.model';
+import { ContentletMode, TranslationMode } from '../../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import {
@@ -208,7 +208,7 @@ export function withLocales() {
                                     .pipe(
                                         tapResponse({
                                             next: (contentlet) => {
-                                                patchState(store, { isManualTranslation: false });
+                                                patchState(store, { translationMode: null });
 
                                                 // The host reloads the editor: a route change in
                                                 // full-screen (guard handles the dirty check) or an
@@ -295,7 +295,7 @@ export function withLocales() {
                                             }
                                         }),
                                         filter((value) => value),
-                                        switchMap((copyType) => {
+                                        switchMap((copyType: Exclude<TranslationMode, null>) => {
                                             return workflowActionService
                                                 .getDefaultActions(store.contentType()?.variable)
                                                 .pipe(map((schemes) => ({ copyType, schemes })));
@@ -318,7 +318,7 @@ export function withLocales() {
                                             ),
                                             state: ComponentStatus.LOADED,
                                             contentletMode: 'copy',
-                                            isManualTranslation: copyType === 'manual',
+                                            translationMode: copyType,
                                             error: null,
                                             // A new translation starts on the first tab (#38858).
                                             activeTab: 0,

@@ -226,6 +226,15 @@ describe('WorkflowFeature', () => {
                     expect(store.contentletMode()).toBe('existing');
                 }));
 
+                it('should no longer be a translation being created once saved', fakeAsync(() => {
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+                    patchState(store, { translationMode: 'manual' });
+
+                    fireOn('copy');
+
+                    expect(store.translationMode()).toBeNull();
+                }));
+
                 it('should be existing for reset content now in a workflow step', fakeAsync(() => {
                     dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
 

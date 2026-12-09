@@ -16,7 +16,7 @@ Todo el estado se declara en un solo `withState` del store principal, así que *
 - `compareContentlet` (s)
 - `schemes` (s)
 - `initialContentletState` (s)
-- `isManualTranslation` (s)
+- `translationMode` (s)
 
 **Workflow**
 - `currentSchemeId` (s)
@@ -72,7 +72,7 @@ Todo el estado se declara en un solo `withState` del store principal, así que *
 
 **Otros**
 - `hiddenFields` (s)
-- `queryParams` (s)
+- `folderPath` (s)
 - `variantName` (s)
 
 ## `withUser`
@@ -136,4 +136,4 @@ _(sin computed)_
 _(sin computed)_
 
 ## `withHistory`
-- `compareData` (c)
+_(sin computed; `compareData` pasó a `$compareData` en `DotEditContentCompareComponent`)_

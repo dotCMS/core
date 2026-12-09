@@ -120,7 +120,7 @@ describe('DotEditContentFormResolutions', () => {
             expect(result).toBe('default value');
         });
 
-        it('should return null when contentlet is null and isManualTranslation is true', () => {
+        it('should return null when contentlet is null and isTranslatingManually is true', () => {
             const result = resolutionValue[DotCMSFieldTypes.TEXTAREA](
                 null,
                 mockTextAreaField,
@@ -152,29 +152,29 @@ describe('DotEditContentFormResolutions', () => {
             variable: string;
             resolve: (
                 contentlet: DotCMSContentlet | null,
-                isManualTranslation?: boolean
+                isTranslatingManually?: boolean
             ) => ResolvedFormValue;
         }> = [
             {
                 fieldType: checkboxField.fieldType,
                 variable: checkboxField.variable,
-                resolve: (contentlet, isManualTranslation) =>
+                resolve: (contentlet, isTranslatingManually) =>
                     resolutionValue[DotCMSFieldTypes.CHECKBOX](
                         contentlet,
                         checkboxField,
                         undefined,
-                        isManualTranslation
+                        isTranslatingManually
                     )
             },
             {
                 fieldType: multiSelectField.fieldType,
                 variable: multiSelectField.variable,
-                resolve: (contentlet, isManualTranslation) =>
+                resolve: (contentlet, isTranslatingManually) =>
                     resolutionValue[DotCMSFieldTypes.MULTI_SELECT](
                         contentlet,
                         multiSelectField,
                         undefined,
-                        isManualTranslation
+                        isTranslatingManually
                     )
             }
         ];
@@ -227,7 +227,7 @@ describe('DotEditContentFormResolutions', () => {
             expect(result).toBe('default value');
         });
 
-        it('should return null when contentlet is null and isManualTranslation is true', () => {
+        it('should return null when contentlet is null and isTranslatingManually is true', () => {
             const result = resolutionValue[DotCMSFieldTypes.TEXT](
                 null,
                 mockTextField,
@@ -440,25 +440,21 @@ describe('DotEditContentFormResolutions', () => {
             expect(result).toBe('');
         });
 
-        describe('with queryParams', () => {
-            it('should return folderPath from queryParams when contentlet is null', () => {
+        describe('with folderPath', () => {
+            it('should return folderPath when contentlet is null', () => {
                 const result = resolutionValue[DotCMSFieldTypes.HOST_FOLDER](
                     null,
                     mockHostFolderField,
-                    {
-                        folderPath: 'default/level1/level2/'
-                    }
+                    'default/level1/level2/'
                 );
                 expect(result).toBe('default/level1/level2/');
             });
 
-            it('should return folderPath from queryParams when contentlet is undefined', () => {
+            it('should return folderPath when contentlet is undefined', () => {
                 const result = resolutionValue[DotCMSFieldTypes.HOST_FOLDER](
                     undefined,
                     mockHostFolderField,
-                    {
-                        folderPath: 'default/level1/'
-                    }
+                    'default/level1/'
                 );
                 expect(result).toBe('default/level1/');
             });
@@ -467,29 +463,25 @@ describe('DotEditContentFormResolutions', () => {
                 const result = resolutionValue[DotCMSFieldTypes.HOST_FOLDER](
                     null,
                     mockHostFolderField,
-                    {
-                        folderPath: 'myhost/folder1/'
-                    }
+                    'myhost/folder1/'
                 );
                 expect(result).toBe('myhost/folder1/');
             });
 
-            it('should fall back to defaultValue when queryParams has no folderPath', () => {
+            it('should fall back to defaultValue when there is no folderPath', () => {
                 const result = resolutionValue[DotCMSFieldTypes.HOST_FOLDER](
                     null,
                     mockHostFolderField,
-                    {}
+                    null
                 );
                 expect(result).toBe('default value');
             });
 
-            it('should ignore queryParams when contentlet has valid hostName and url', () => {
+            it('should ignore folderPath when contentlet has valid hostName and url', () => {
                 const result = resolutionValue[DotCMSFieldTypes.HOST_FOLDER](
                     mockContentlet,
                     mockHostFolderField,
-                    {
-                        folderPath: 'default/should-be-ignored/'
-                    }
+                    'default/should-be-ignored/'
                 );
                 expect(result).toBe('https://example.com');
             });
@@ -531,7 +523,7 @@ describe('DotEditContentFormResolutions', () => {
             expect(result).toEqual([]);
         });
 
-        it('should return empty array when contentlet is null and isManualTranslation is true', () => {
+        it('should return empty array when contentlet is null and isTranslatingManually is true', () => {
             const result = resolutionValue[DotCMSFieldTypes.CATEGORY](
                 null,
                 mockCategoryField,
@@ -541,7 +533,7 @@ describe('DotEditContentFormResolutions', () => {
             expect(result).toEqual([]);
         });
 
-        it('should return empty array instead of defaultValue when isManualTranslation is true', () => {
+        it('should return empty array instead of defaultValue when isTranslatingManually is true', () => {
             const contentlet = { ...mockContentlet, testField: 'not-an-array' };
             const result = resolutionValue[DotCMSFieldTypes.CATEGORY](
                 contentlet,
@@ -634,7 +626,7 @@ describe('DotEditContentFormResolutions', () => {
             expect(result).toBe('Option 2');
         });
 
-        it('should return null when contentlet is null and isManualTranslation is true', () => {
+        it('should return null when contentlet is null and isTranslatingManually is true', () => {
             const field = createFakeSelectField({
                 values: 'Option 1|1\r\nOption 2|2',
                 defaultValue: 'Option 1',
@@ -738,7 +730,7 @@ describe('DotEditContentFormResolutions', () => {
                 expect(result).toBe(blockField.defaultValue);
             });
 
-            it('should return null when contentlet is null and isManualTranslation is true', () => {
+            it('should return null when contentlet is null and isTranslatingManually is true', () => {
                 const result = resolutionValue[DotCMSFieldTypes.BLOCK_EDITOR](
                     null,
                     blockField,

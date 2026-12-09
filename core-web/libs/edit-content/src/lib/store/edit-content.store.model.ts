@@ -14,6 +14,7 @@ import { EditContentFormState } from '../models/dot-edit-content-form.interface'
 import {
     Activity,
     ContentletMode,
+    TranslationMode,
     UIState,
     DotPushPublishHistoryItem
 } from '../models/dot-edit-content.model';
@@ -23,15 +24,6 @@ import { SchemesById } from '../utils/workflows.utils';
 export interface RequestState {
     status: ComponentStatus;
     error: string | null;
-}
-
-/**
- * Supported query params for the edit-content route, captured when initializing as a portlet
- * to pre-fill form fields. Add new properties here as more params are needed.
- */
-export interface EditContentQueryParams {
-    /** Pre-fill path for the Host or Folder field. Format: "hostname/folder1/folder2/" */
-    folderPath?: string;
 }
 
 export interface EditContentState {
@@ -126,8 +118,11 @@ export interface EditContentState {
     currentLocale: DotLanguage | null;
     currentIdentifier: string | null;
     localesStatus: RequestState;
-    /** Whether the translation being created is a manual copy (`'manual'`), not a populated one (`'populate'`). */
-    isManualTranslation: boolean;
+    /**
+     * How the translation being created was started (see `TranslationMode`); `null` unless a
+     * translation is being created. Set together with `contentletMode: 'copy'`.
+     */
+    translationMode: TranslationMode;
     /**
      * Inode of the content we were editing right before switching to an untranslated locale
      * (populate/manual). The new translation has no inode yet, so related-content navigation uses
@@ -161,7 +156,11 @@ export interface EditContentState {
      */
     hiddenFields: Record<string, boolean>;
 
-    queryParams: EditContentQueryParams;
+    /**
+     * Path that pre-fills the Host or Folder field of new content, as `hostname/folder1/folder2/`.
+     * Comes from the host's identity (the `folderPath` URL param in full-screen); `null` when absent.
+     */
+    folderPath: string | null;
 
     /**
      * The experiment variant the editor was opened on, from the host's identity (#38303). Every

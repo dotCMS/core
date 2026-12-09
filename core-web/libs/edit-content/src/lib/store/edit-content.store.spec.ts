@@ -274,10 +274,10 @@ describe('DotEditContentStore', () => {
 
             store.initialize();
 
-            expect(store.queryParams()).toEqual({ folderPath: 'default/level1/level2/' });
+            expect(store.folderPath()).toBe('default/level1/level2/');
         });
 
-        it('should keep default empty queryParams when the host resolves no folderPath', () => {
+        it('should keep folderPath null when the host resolves no folderPath', () => {
             mockHost.resolveIdentity.mockReturnValue({ contentTypeId: 'test-content-type' });
 
             spectator
@@ -287,7 +287,7 @@ describe('DotEditContentStore', () => {
 
             store.initialize();
 
-            expect(store.queryParams()).toEqual({});
+            expect(store.folderPath()).toBeNull();
         });
     });
 });

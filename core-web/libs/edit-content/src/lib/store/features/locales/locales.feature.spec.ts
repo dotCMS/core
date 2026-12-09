@@ -260,7 +260,7 @@ describe('LocalesFeature', () => {
             expect(store.contentletMode()).toEqual('copy');
             expect(store.contentlet()).toEqual(expectedContentlet);
             expect(store.workflowTask()).toEqual(null);
-            expect(store.isManualTranslation()).toBe(false);
+            expect(store.translationMode()).toBe('populate');
         }));
 
         // The schemes assigned to the type come with the content type, so a translation copy
@@ -336,7 +336,7 @@ describe('LocalesFeature', () => {
             expect(dialogService.open).toHaveBeenCalledTimes(1);
 
             expect(store.contentlet()).toEqual(null);
-            expect(store.isManualTranslation()).toBe(true);
+            expect(store.translationMode()).toBe('manual');
         }));
 
         // The URL names the new translation's language as soon as the author confirms, so a
@@ -457,7 +457,7 @@ describe('LocalesFeature', () => {
                     }).not.toThrow();
 
                     expect(store.currentLocale()).toEqual(MOCK_LANGUAGES[2]);
-                    expect(store.isManualTranslation()).toBe(true);
+                    expect(store.translationMode()).toBe('manual');
                 } finally {
                     mockHost.reportUrlLanguage = reportUrlLanguage;
                 }
@@ -474,7 +474,7 @@ describe('LocalesFeature', () => {
             }));
         });
 
-        it('should reset isManualTranslation to false when switching to a translated locale', fakeAsync(() => {
+        it('should reset translationMode to null when switching to a translated locale', fakeAsync(() => {
             vi.spyOn(dialogService, 'open').mockReturnValue({
                 onClose: of('manual')
             } as DynamicDialogRef);
@@ -483,12 +483,12 @@ describe('LocalesFeature', () => {
             store.switchLocale(MOCK_LANGUAGES[2]);
             tick();
 
-            expect(store.isManualTranslation()).toBe(true);
+            expect(store.translationMode()).toBe('manual');
 
             store.switchLocale(MOCK_LANGUAGES[1]);
             tick();
 
-            expect(store.isManualTranslation()).toBe(false);
+            expect(store.translationMode()).toBeNull();
         }));
     });
 });

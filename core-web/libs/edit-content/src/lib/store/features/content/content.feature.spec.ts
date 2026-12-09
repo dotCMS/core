@@ -380,6 +380,16 @@ describe('ContentFeature', () => {
             expect(store.sidebarOpenOverride()).toBe(null);
         }));
 
+        // New content is not a translation being created.
+        it('should reset translationMode left by a translation', fakeAsync(() => {
+            patchState(store, { translationMode: 'manual' });
+
+            store.initializeNewContent('testContentType');
+            tick();
+
+            expect(store.translationMode()).toBeNull();
+        }));
+
         it('should initialize new content successfully', fakeAsync(() => {
             store.initializeNewContent('testContentType');
             tick();
@@ -489,6 +499,16 @@ describe('ContentFeature', () => {
             );
             workflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
         });
+
+        // Loaded content is saved, so it is not a translation being created.
+        it('should reset translationMode left by a translation', fakeAsync(() => {
+            patchState(store, { translationMode: 'populate' });
+
+            store.initializeExistingContent({ inode: '123' });
+            tick();
+
+            expect(store.translationMode()).toBeNull();
+        }));
 
         it('should initialize existing content successfully', fakeAsync(() => {
             store.initializeExistingContent({ inode: '123' });

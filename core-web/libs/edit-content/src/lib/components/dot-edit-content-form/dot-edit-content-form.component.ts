@@ -287,9 +287,9 @@ export class DotEditContentFormComponent implements OnInit {
      * only changes those does not drop the user's unsaved edits.
      */
     #revisionKeyOf(contentlet: DotCMSContentlet): string {
-        const isManualTranslation = this.$store.isManualTranslation();
+        const isTranslatingManually = this.$store.translationMode() === 'manual';
         const values = this.$formFields().map((field) =>
-            this.getInitialFieldValue({ field, contentlet, isManualTranslation })
+            this.getInitialFieldValue({ field, contentlet, isTranslatingManually })
         );
 
         return `${contentlet.identifier}|${contentlet.inode}|${contentlet.modDate}|${JSON.stringify(
@@ -422,7 +422,7 @@ export class DotEditContentFormComponent implements OnInit {
          * components with internal state (binary, date, relationship) start fresh with empty values.
          *
          * All work inside the `isCopyingLocale` branch runs inside `untracked` so that
-         * `isManualTranslation` and other reads do not become reactive dependencies of this
+         * `translationMode` and other reads do not become reactive dependencies of this
          * effect — only `isCopyingLocale` should drive re-execution.
          */
         effect(() => {
@@ -432,11 +432,11 @@ export class DotEditContentFormComponent implements OnInit {
             }
 
             untracked(() => {
-                const isManualTranslation = this.$store.isManualTranslation();
+                const isTranslatingManually = this.$store.translationMode() === 'manual';
 
                 // Capture values for preserved fields before form reinit so they survive
                 // the new FormGroup (contentlet is null in manual translation).
-                const preserved = isManualTranslation ? this.#capturePreservedFields() : null;
+                const preserved = isTranslatingManually ? this.#capturePreservedFields() : null;
 
                 this.initializeForm();
                 this.initializeFormListener();
@@ -455,7 +455,7 @@ export class DotEditContentFormComponent implements OnInit {
                     this.#lastContentletRevisionKey = this.#revisionKeyOf(contentlet);
                 }
 
-                if (isManualTranslation) {
+                if (isTranslatingManually) {
                     // Only flush non-preserved fields so HOST_FOLDER and RELATIONSHIP
                     // components stay alive and keep their internal state.
                     this.#flushNonPreservedFieldsForRerender();
@@ -775,7 +775,7 @@ export class DotEditContentFormComponent implements OnInit {
     private initializeForm(): void {
         const form = this.form ?? (this.form = this.#fb.group({}));
         const fields = this.$formFields();
-        const isManualTranslation = this.$store.isManualTranslation();
+        const isTranslatingManually = this.$store.translationMode() === 'manual';
         const contentlet = this.$store.contentlet();
         const wanted = new Set([...fields.map(({ variable }) => variable), DISABLED_WYSIWYG_FIELD]);
 
@@ -795,7 +795,7 @@ export class DotEditContentFormComponent implements OnInit {
 
             this.#replaceSchemaValidators(control, field);
             control.setValue(
-                this.getInitialFieldValue({ field, contentlet, isManualTranslation }),
+                this.getInitialFieldValue({ field, contentlet, isTranslatingManually }),
                 { emitEvent: false }
             );
         });
@@ -872,7 +872,7 @@ export class DotEditContentFormComponent implements OnInit {
         const initialValue = this.getInitialFieldValue({
             field,
             contentlet: this.$store.contentlet(),
-            isManualTranslation: this.$store.isManualTranslation()
+            isTranslatingManually: this.$store.translationMode() === 'manual'
         });
         const validators = this.getFieldValidators(field);
         const control = this.#fb.control(
@@ -914,21 +914,28 @@ export class DotEditContentFormComponent implements OnInit {
      * @private
      * @param {DotCMSContentTypeField} field - The field configuration
      * @param {DotCMSContentlet | null} contentlet - The contentlet containing field values
+     * @param {boolean} isTranslatingManually - Whether a manual translation is being created
+     *   (`translationMode` is `'manual'`); fields then start empty instead of at their defaults
      * @returns {unknown} The resolved and cast field value
      */
     private getInitialFieldValue({
         field,
         contentlet,
-        isManualTranslation = false
+        isTranslatingManually = false
     }: {
         field: DotCMSContentTypeField;
         contentlet: DotCMSContentlet | null;
-        isManualTranslation?: boolean;
+        isTranslatingManually?: boolean;
     }): unknown {
         // One call, one path. This used to look up a resolver, run it, then hand the result to
         // getFinalCastedValue for a second pass that branched on the field type all over again
         // (issue #31911).
-        return resolveFieldValue(contentlet, field, this.$store.queryParams(), isManualTranslation);
+        return resolveFieldValue(
+            contentlet,
+            field,
+            this.$store.folderPath(),
+            isTranslatingManually
+        );
     }
 
     /**
