@@ -1,15 +1,20 @@
 import {
+    createRuntimeCore,
+    type DotCMSRuntime,
+    type DotCMSRuntimeConfig,
+    type OpenApiSpec,
+    type RuntimePlatform
+} from '../../runtime-core';
+import {
     AbortError,
-    createRuntime,
     HttpError,
     isDotCMSError,
     NetworkError,
     TimeoutError,
-    type DotCMSErrorCode,
-    type DotCMSRuntime,
-    type DotCMSRuntimeConfig,
-    type RequestOptions
-} from '../../runtime';
+    type DotCMSErrorCode
+} from '../../sandbox/errors';
+
+import type { RequestOptions } from '../../adapter/request-engine';
 
 /**
  * Wall-clock deadline applied to every direct `dotcms.request()` a tool makes.
@@ -27,7 +32,14 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
  */
 export type ToolRuntimeConfig = Pick<
     DotCMSRuntimeConfig,
-    'url' | 'token' | 'allow' | 'onCall' | 'onContextError' | 'includeStacks'
+    | 'url'
+    | 'token'
+    | 'auth'
+    | 'allow'
+    | 'beforeRequest'
+    | 'onCall'
+    | 'onContextError'
+    | 'includeStacks'
 >;
 
 /** What an individual tool asks of the runtime it is handed for one call. */
@@ -36,6 +48,8 @@ export interface ToolRuntimeOptions {
     timeout?: number;
     /** Inject the OpenAPI `spec` global into `run()`. */
     includeSpec?: boolean;
+    /** The spec to inject as `spec`, already resolved by the tool. */
+    spec?: OpenApiSpec;
     /** Deadline (ms) for each direct `request()`. Default {@link DEFAULT_REQUEST_TIMEOUT_MS}. */
     requestTimeout?: number;
 }
@@ -83,18 +97,25 @@ export class ConfigurationError extends Error {
  * fresh runtime is what lets the next call see sites, content types or languages the
  * previous call created. That is also why no session id is threaded through — a runtime
  * that lives for one call has nothing to key a cache on.
+ *
+ * `platform` is the connection's: where the call's code runs and what its environment offers.
  */
 export function createToolRuntime(
     config: ToolRuntimeConfig,
-    opts?: ToolRuntimeOptions
+    opts: ToolRuntimeOptions | undefined,
+    platform: RuntimePlatform
 ): DotCMSRuntime {
     let runtime: DotCMSRuntime;
     try {
-        runtime = createRuntime({
-            ...config,
-            timeout: opts?.timeout,
-            includeSpec: opts?.includeSpec
-        });
+        runtime = createRuntimeCore(
+            {
+                ...config,
+                timeout: opts?.timeout,
+                includeSpec: opts?.includeSpec,
+                spec: opts?.spec
+            },
+            platform
+        );
     } catch (error) {
         // `createRuntime` throws e.g. "token is required" when the host passed no token.
         // Raw, that reads to a model as a problem with ITS call — and the transfer tools' own

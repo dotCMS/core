@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-import { formatSandboxResult } from '../../runtime';
+import { formatSandboxResult } from '../../sandbox/format-result';
 import { createTool, defineTool } from '../toolkit/create-tool';
 
-import type { DotCMSConnection } from '../toolkit/connection';
+import type { DotCMSConnection } from '../toolkit/connection-core';
 import type { CodeToolResult } from '../toolkit/results';
 import type { DotCMSTool, ExecuteToolOptions } from '../toolkit/types';
 
@@ -154,7 +154,8 @@ Helper utilities available: pick(arr, fields), table(arr), count(arr, field), su
         // dotCMS instance context automatically. Auth tokens never enter the sandbox.
         const dotcms = ctx.runtime({ timeout: ctx.options.timeout ?? DEFAULT_EXECUTE_TIMEOUT_MS });
 
-        const result = await dotcms.run(code); // code === the model's output
+        // code === the model's output; the agent loop's abort stops it.
+        const result = await dotcms.run(code, { signal: ctx.signal });
 
         return {
             result: formatSandboxResult(result, {

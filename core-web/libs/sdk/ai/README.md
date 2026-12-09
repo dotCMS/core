@@ -63,12 +63,15 @@ await dotcms.run(code);       // SANDBOXED — a model wrote `code`.
 | `@dotcms/ai/runtime` | Most callers — the front door | `createRuntime`, `defineAdapter`, errors | dotCMS-wired |
 | `@dotcms/ai/sandbox` | Power users / custom adapters | `createSandbox`, `defineAdapter`, `Executor`, types, errors | **fully generic, lint-enforced** |
 | `@dotcms/ai/adapter` | Power users | `dotcmsAdapter`, `requestCore`, context loading + cache | dotCMS-specific |
-| `@dotcms/ai/spec` | The search use case | the OpenAPI spec (opt-in; keeps the ~400KB off the default path) | dotCMS-specific |
+| `@dotcms/ai/spec` | The search use case | the OpenAPI spec (opt-in; keeps the ~500KB off the default path) | dotCMS-specific |
 | `@dotcms/ai/tools` | Hosts building their own MCP server or agent | one factory per tool (`searchTool`, `executeTool`, `pageCreateTool`, …), and the operations behind them (`createPage`, `placeContent`, `verifyPage`, `uploadAssets`, `downloadAssets`) | dotCMS-specific, **top layer, lint-enforced** |
+| `@dotcms/ai/browser` | A page served by dotCMS (dotAdmin) | `searchTool` and `executeTool` on a Web Worker sandbox, `dotcmsConnection` for session auth, `loadLiveSpec`, `whitelistPolicy` | dotCMS-specific, **no Node built-ins, no bundled spec** |
 
 `@dotcms/ai` is a pure namespace — there is no bare import; everything is reached through a subpath. It is an **umbrella** for growth: future AI surfaces (RAG, embeddings, custom agents, harness) land as new subpaths under the same package.
 
 The layers only point one way: `tools` builds on `runtime`, which builds on `adapter` and `sandbox`. Lint rules keep `sandbox` free of dotCMS code, and keep everything beneath `tools` from importing it, so a bare `@dotcms/ai/runtime` import never pulls in the tool descriptions or `node:fs`.
+
+`browser` is the same tools on a different platform. What differs between Node and a page (how code is sandboxed, whether a `url` file field can be downloaded, whether a spec is bundled) is injected, not imported: `runtime`, `tools` and `sandbox` keep their Node defaults, and `browser` supplies its own. A spec in this package walks the browser entry's import graph and fails if it reaches a Node built-in, the bundled spec or `@dotcms/ai/tools`.
 
 ## Ready-made tools — `@dotcms/ai/tools`
 
@@ -261,6 +264,45 @@ const report = await verifyPage({ dotcms, path: page.fullPath, site: 'demo.dotcm
 
 A runtime from `createRuntime` has no per-request deadline, unlike the one each tool call builds — pass a `signal` to `request` if you need one. `uploadAssets` and `downloadAssets` read and write the local file system, so they need Node or Bun.
 
+## In the browser — `@dotcms/ai/browser`
+
+For an agent that runs in a page dotCMS itself serves, such as a dotAdmin screen. The tools are the same `search` and `execute` the MCP server uses; the differences are where the code runs, how requests authenticate and where the spec comes from.
+
+```ts
+import {
+    dotcmsConnection,
+    executeTool,
+    LIVE_SPEC_PATH,
+    loadLiveSpec,
+    searchTool,
+    whitelistPolicy
+} from '@dotcms/ai/browser';
+
+const connection = dotcmsConnection({
+    url: location.origin,
+    auth: 'session',
+    // Reads go through; anything else waits for the user's Allow / Deny.
+    beforeRequest: ({ method, path }) => method === 'GET' || askTheUser(method, path)
+});
+
+const spec = loadLiveSpec((path) => fetch(path, { credentials: 'same-origin' }).then((r) => r.json()));
+
+const tools = {
+    search: searchTool(connection, { spec: () => spec }),
+    execute: executeTool(connection, { allow: whitelistPolicy })
+};
+```
+
+- **Session auth.** `auth: 'session'` sends no `Authorization` header and no `Origin`, and fetches with `credentials: 'same-origin'`: the user's session cookie is the credential, so the page holds no token. Token auth is unchanged and still refuses an empty token.
+- **Sandbox.** Model-written code runs in a Web Worker started from a blob URL, with `fetch`, `XMLHttpRequest`, `WebSocket` and `importScripts` removed and dynamic `import()` refused. It reaches dotCMS only through `api.request`, which the page answers. The same threat model applies: capability confinement, not adversarial isolation.
+- **Runtime spec.** There is no bundled spec. `loadLiveSpec(fetchJson)` reads the instance's own `/api/openapi.json` (`LIVE_SPEC_PATH`) and filters it with the same whitelist the build uses (about 1.2 MB in, 180 paths and 500 KB out, under 10 ms to filter). Pass it to `searchTool` as `spec`: an object, or a function the tool calls when it needs one. Fetch it once and keep it.
+- **Whitelist.** `whitelistPolicy` is the request policy that matches the spec's filter: a path the spec would not list is refused before any request leaves. Give it to `executeTool` as `allow`.
+- **Approval.** `beforeRequest({ method, path })` is asked about each request the policy let through, just before it is sent. Resolve `true` to send it; `false` fails it with a `PolicyError` the code can read, saying the user denied it. While it is pending, the sandbox's timeout is paused, so a person deciding does not time the code out. Which requests need a person is the host's choice.
+- **Cancel.** `execute(input, { abortSignal })` stops the worker and any request in flight when the signal aborts, and the call returns `AbortError: Execution was cancelled`. The AI SDK passes the agent loop's signal there. A page should also deny any approval still pending when it cancels.
+- A `url` file field cannot be downloaded from a page; send the content as base64 `data` instead.
+
+`dotcmsConnection` takes an optional second argument that replaces parts of the browser platform, for a test where there is no `Worker`: `dotcmsConnection(config, { createSandbox })`.
+
 ## Custom, typed operations — `defineAdapter`
 
 Instead of permitting paths on a generic `request`, expose **named operations** an LLM can call by name, with Zod-validated input and a declared output contract. This is the governed path in practice — the model sees `scan`, not `/api/**`:
@@ -316,22 +358,23 @@ The governance above is **capability confinement for trusted code generators** �
 ## Support matrix
 
 - **Node** ≥ 20, **Bun** (native Web Workers). Both worker backends behave identically.
-- **OpenAPI spec ↔ server version:** `@dotcms/ai/spec` is generated from a *specific* dotCMS instance (see "Regenerating the spec"). It is a filtered snapshot, not a live contract — regenerate it against your target server if its REST surface differs from the one you built against.
+- **Browsers** with Web Workers and blob URLs, through `@dotcms/ai/browser` only. The other subpaths assume Node or Bun.
+- **OpenAPI spec ↔ server version:** `@dotcms/ai/spec` is generated from the `openapi.yaml` this repository's backend commits (see "Regenerating the spec"). It is a filtered snapshot, not a live contract. A host that talks to a different server version can pass `searchTool` that server's own spec instead, as `@dotcms/ai/browser` does with `loadLiveSpec`.
 - **Semver:** subpaths are part of the public API; a breaking change to any subpath is a major.
 
 ## Regenerating the spec
 
-`src/generated/spec.json` is **build-generated and git-ignored** — it is NOT committed. The `build`/`test`/`serve` targets run `sdk-ai:generate-spec` automatically (via `dependsOn`), so you rarely run it by hand; do so only to refresh the local copy or inspect the output.
+`src/generated/spec.json` is **build-generated and git-ignored**: it is not committed. The `build` and `test` targets run `sdk-ai:generate-spec` first (through `dependsOn`), so you rarely run it by hand; do so to refresh the local copy or inspect the output.
 
 ```bash
-# Defaults to https://demo.dotcms.com/api/openapi.json
+# Reads the backend's committed dotCMS/src/main/webapp/WEB-INF/openapi/openapi.yaml; no server needed
 pnpm nx run sdk-ai:generate-spec
 
-# Override with a different instance (URL or local file path):
-pnpm nx run sdk-ai:generate-spec -- http://localhost:8080/api/openapi.json
+# Or another local OpenAPI YAML file (a path, not a URL)
+pnpm nx run sdk-ai:generate-spec -- /path/to/openapi.yaml
 ```
 
-The script filters the spec to the endpoints in `ALLOWED_PREFIXES` (see `scripts/spec-transform.ts`), keeps request/response `$ref`s, and prunes `components.schemas` to just the schemas those endpoints reference. Keeping `$ref`s (rather than dereferencing) dedupes shared schemas and keeps the file small (~400KB). The output is compact JSON (machine-read only) — use `jq` to inspect it. Because the spec is regenerated at build time, there is nothing to commit.
+The script reads YAML only and never fetches. It filters the spec to the endpoints in `ALLOWED_PREFIXES`, less `EXCLUDED_PATTERNS` (both in `src/spec/transform.ts`, the same code `loadLiveSpec` and `whitelistPolicy` use), keeps request/response `$ref`s, and prunes `components.schemas` to the schemas those endpoints reference. Keeping `$ref`s rather than dereferencing dedupes shared schemas and keeps the file near 500 KB. The output is compact JSON, machine-read only: use `jq` to inspect it. The `sdk-ai` cache key includes a hash of `openapi.yaml`, so a backend change to it rebuilds the spec.
 
 ## Commands
 
@@ -339,5 +382,5 @@ The script filters the spec to the endpoints in `ALLOWED_PREFIXES` (see `scripts
 pnpm nx run sdk-ai:build                       # Build (ESM + CJS, dual)
 pnpm nx run sdk-ai:test                        # Run tests
 pnpm nx run sdk-ai:lint                        # Lint src + scripts
-pnpm nx run sdk-ai:generate-spec -- <url-or-path>  # Refresh spec.json
+pnpm nx run sdk-ai:generate-spec -- <yaml-path>   # Refresh spec.json
 ```

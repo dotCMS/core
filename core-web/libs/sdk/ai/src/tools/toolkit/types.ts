@@ -1,6 +1,6 @@
 import type { ToolModelOutput } from './results';
 import type { ToolFailure } from './tool-runtime';
-import type { RuntimeAllow } from '../../runtime';
+import type { RuntimeAllow, SpecSource } from '../../runtime-core';
 import type { z } from 'zod';
 
 /**
@@ -31,6 +31,18 @@ export interface ExecuteToolOptions {
     allow?: RuntimeAllow;
     /** Sandbox wall-clock timeout (ms) for the model's code. Default 45000. */
     timeout?: number;
+    /** Pass host stack traces through to the code's error results. Default false. */
+    includeStacks?: boolean;
+}
+
+/** Options for `searchTool`. */
+export interface SearchToolOptions {
+    /**
+     * The OpenAPI document the model's code explores as `spec`, read on every call: a host
+     * that loads it from the running instance (`loadLiveSpec`) passes it here and caches it
+     * itself. Default: the platform's bundled spec, which only Node has.
+     */
+    spec?: SpecSource;
     /** Pass host stack traces through to the code's error results. Default false. */
     includeStacks?: boolean;
 }
@@ -95,7 +107,15 @@ export interface DotCMSTool<
     TResult = unknown
 > extends DotCMSToolBase<TResult> {
     readonly inputSchema: TInput;
-    execute(input: z.input<TInput>): Promise<TResult | ToolFailure>;
+    execute(input: z.input<TInput>, options?: ToolCallOptions): Promise<TResult | ToolFailure>;
+}
+
+/**
+ * What an agent loop hands a tool call beside its input. The AI SDK passes this shape (and
+ * more) as `execute`'s second argument. Aborting `abortSignal` stops the code tools' sandbox.
+ */
+export interface ToolCallOptions {
+    abortSignal?: AbortSignal;
 }
 
 /**
@@ -106,7 +126,7 @@ export interface DotCMSTool<
  */
 export interface AnyDotCMSTool extends DotCMSToolBase<unknown> {
     readonly inputSchema: z.ZodObject;
-    execute(input: unknown): Promise<unknown>;
+    execute(input: unknown, options?: ToolCallOptions): Promise<unknown>;
 }
 
 /** What every tool has, whatever its input: identity, annotations and rendering. */

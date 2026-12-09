@@ -1,21 +1,25 @@
 import { z } from 'zod';
 
-import { resolveConnection, type DotCMSConnection } from './connection';
+import { resolveConnection, type DotCMSConnection } from './connection-core';
 import { modelChosenPolicy, toolPolicy, type Endpoint } from './endpoints';
 import { modelOutputText, renderToolOutput } from './results';
 import { createToolRuntime, toToolFailure, type ToolFailure } from './tool-runtime';
 
-import { ValidationError, type DotCMSRuntime } from '../../runtime';
+import { ValidationError } from '../../sandbox/errors';
 
 import type {
     DotCMSTool,
     DotCMSToolAnnotations,
     ExecuteToolOptions,
-    RequestToolOptions
+    RequestToolOptions,
+    SearchToolOptions
 } from './types';
+import type { DotCMSRuntime, OpenApiSpec, RuntimePlatform } from '../../runtime-core';
 
 /** The union of every factory's options — what `createTool` may find on any of them. */
-type AnyToolOptions = Partial<ExecuteToolOptions> & Partial<RequestToolOptions>;
+type AnyToolOptions = Partial<ExecuteToolOptions> &
+    Partial<RequestToolOptions> &
+    Partial<SearchToolOptions>;
 
 /** What a tool's handler receives for one call. */
 export interface ToolContext<TOptions extends object> {
@@ -25,7 +29,15 @@ export interface ToolContext<TOptions extends object> {
      * Build this call's runtime from the resolved connection. Throws `ConfigurationError` when
      * the URL or token is empty, which `execute` turns into a `CONFIGURATION` failure.
      */
-    runtime(runtimeOptions?: { timeout?: number; includeSpec?: boolean }): DotCMSRuntime;
+    runtime(runtimeOptions?: {
+        timeout?: number;
+        includeSpec?: boolean;
+        spec?: OpenApiSpec;
+    }): DotCMSRuntime;
+    /** The connection's platform: where code runs, and what the environment has bundled. */
+    platform: RuntimePlatform;
+    /** Aborts when the agent loop cancels this call. */
+    signal?: AbortSignal;
 }
 
 /**
@@ -102,7 +114,7 @@ export function createTool<TInput extends z.ZodObject, TResult, TOptions extends
         annotations: definition.annotations,
         toModelOutput: ({ output }) => render(output),
         toText: (output) => modelOutputText(render(output)),
-        async execute(input) {
+        async execute(input, callOptions) {
             // The trust boundary, same as `defineAdapter`'s `input`: AI SDK and MCP validate
             // before calling, but a hand-rolled agent loop may not, and a handler must never
             // see input its schema did not accept. Re-parsing already-valid input is a no-op.
@@ -120,21 +132,26 @@ export function createTool<TInput extends z.ZodObject, TResult, TOptions extends
             // A throw that escapes here reaches an MCP client as a PROTOCOL error, or an agent
             // loop as an exception, rather than as a result the model can read and act on.
             try {
-                const { url, token, config } = await resolveConnection(connection);
+                const { url, token, config, platform } = await resolveConnection(connection);
 
                 const ctx: ToolContext<TOptions> = {
                     options,
+                    platform,
+                    signal: callOptions?.abortSignal,
                     runtime: (runtimeOptions) =>
                         createToolRuntime(
                             {
                                 url,
                                 token,
+                                auth: config.auth,
                                 allow: policy,
+                                beforeRequest: config.beforeRequest,
                                 onCall: config.onCall,
                                 onContextError: config.onContextError,
                                 includeStacks: options.includeStacks
                             },
-                            { ...runtimeOptions, requestTimeout: options.requestTimeout }
+                            { ...runtimeOptions, requestTimeout: options.requestTimeout },
+                            platform
                         )
                 };
 

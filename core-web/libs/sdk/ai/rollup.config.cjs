@@ -11,7 +11,8 @@ const options = {
         './src/sandbox.ts',
         './src/adapter.ts',
         './src/spec.ts',
-        './src/tools.ts'
+        './src/tools.ts',
+        './src/browser.ts'
     ],
     outputPath: '../../../dist/libs/sdk/ai',
     assets: [

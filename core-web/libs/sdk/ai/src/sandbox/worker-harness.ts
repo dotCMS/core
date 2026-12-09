@@ -259,6 +259,23 @@ const BUN_WORKER_CODE = buildWorkerSource(`
 `);
 
 /**
+ * Browser Web Worker bootstrap: transport via `self`, and `importScripts` removed, since a
+ * browser worker can load and run any script URL with it — network access the harness body
+ * does not otherwise close.
+ */
+const WEB_WORKER_CODE = buildWorkerSource(`
+      const __post = (m) => self.postMessage(m);
+      const __onMessage = (handler) => { self.onmessage = (event) => handler(event.data); };
+      try {
+        Object.defineProperty(globalThis, 'importScripts', {
+          value: () => { throw new Error('Network access is disabled in sandbox'); },
+          writable: false,
+          configurable: false
+        });
+      } catch { /* ignore */ }
+`);
+
+/**
  * Default per-execution resource caps, shared by both backends so a runaway/ballooning
  * script can't exhaust the host. (Node applies these via `worker_threads.resourceLimits`;
  * Bun applies what its Worker supports.)
@@ -269,4 +286,4 @@ export const DEFAULT_RESOURCE_LIMITS = {
     stackSizeMb: 4
 } as const;
 
-export { NODE_WORKER_CODE, BUN_WORKER_CODE };
+export { NODE_WORKER_CODE, BUN_WORKER_CODE, WEB_WORKER_CODE };
