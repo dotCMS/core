@@ -1,0 +1,102 @@
+import {
+    byTestId,
+    createComponentFactory,
+    mockProvider,
+    Spectator
+} from '@openng/spectator/vitest';
+import { vi } from 'vitest';
+
+import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { MockDotMessageService } from '@dotcms/utils-testing';
+
+import { DotObservabilityTimeComponent } from './time.component';
+
+const NOW = new Date('2026-12-09T14:00:00Z');
+const FIVE_MINUTES_AGO = '2026-12-09T13:55:00Z';
+const EXACT_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
+
+describe('DotObservabilityTimeComponent', () => {
+    let spectator: Spectator<DotObservabilityTimeComponent>;
+
+    const createComponent = createComponentFactory({
+        component: DotObservabilityTimeComponent,
+        providers: [
+            {
+                provide: DotMessageService,
+                useValue: new MockDotMessageService({ 'observability.time.never': 'Never' })
+            }
+        ]
+    });
+
+    function render(value: string | null, locale = 'en-US'): void {
+        spectator = createComponent({
+            detectChanges: false,
+            providers: [
+                mockProvider(DotFormatDateService, { localeOptions: { locale: { code: locale } } })
+            ]
+        });
+        spectator.setInput('value', value);
+        spectator.detectChanges();
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('should show the time relative to now with Intl.RelativeTimeFormat', () => {
+        render(FIVE_MINUTES_AGO);
+
+        expect(spectator.query(byTestId('time-relative'))).toHaveText('5 minutes ago');
+    });
+
+    it('should use the admin UI locale', () => {
+        render(FIVE_MINUTES_AGO, 'es-ES');
+
+        expect(spectator.query(byTestId('time-relative'))).toHaveText(
+            new Intl.RelativeTimeFormat('es-ES', { numeric: 'auto' }).format(-5, 'minute')
+        );
+    });
+
+    it('should give the exact locale-formatted time on hover', () => {
+        render(FIVE_MINUTES_AGO);
+        const exact = new Intl.DateTimeFormat('en-US', EXACT_FORMAT).format(
+            new Date(FIVE_MINUTES_AGO)
+        );
+
+        expect(spectator.query(byTestId('time'))).toHaveAttribute('title', exact);
+    });
+
+    it('should be reachable by keyboard focus', () => {
+        render(FIVE_MINUTES_AGO);
+
+        expect(spectator.query(byTestId('time'))).toHaveAttribute('tabindex', '0');
+    });
+
+    it('should give screen readers the exact time', () => {
+        render(FIVE_MINUTES_AGO);
+        const exact = new Intl.DateTimeFormat('en-US', EXACT_FORMAT).format(
+            new Date(FIVE_MINUTES_AGO)
+        );
+
+        expect(spectator.query(byTestId('time-exact'))).toHaveText(exact);
+        expect(spectator.query(byTestId('time-exact'))).toHaveClass('sr-only');
+    });
+
+    it('should carry the machine-readable time', () => {
+        render(FIVE_MINUTES_AGO);
+
+        expect(spectator.query(byTestId('time'))).toHaveAttribute('datetime', FIVE_MINUTES_AGO);
+    });
+
+    it('should say "Never" when there is no time', () => {
+        render(null);
+
+        expect(spectator.query(byTestId('time-missing'))).toHaveText('Never');
+        expect(spectator.query(byTestId('time'))).not.toExist();
+    });
+});

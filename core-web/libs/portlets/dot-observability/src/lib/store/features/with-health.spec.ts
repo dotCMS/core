@@ -1,0 +1,159 @@
+import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
+import { of, Subject, throwError } from 'rxjs';
+import { Mock, vi } from 'vitest';
+
+import { HttpErrorResponse } from '@angular/common/http';
+
+import { DotCurrentUserService, DotHttpErrorManagerService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
+
+import { DotObservabilityService } from '../../services/dot-observability.service';
+import {
+    createDegradedHealth,
+    createHealth,
+    createHealthCheck
+} from '../../testing/observability.mocks';
+import { ObservabilityStore } from '../observability.store';
+
+import type { ObservabilityHealth } from '../../models/observability.models';
+
+describe('withHealth', () => {
+    let spectator: SpectatorService<InstanceType<typeof ObservabilityStore>>;
+    let store: InstanceType<typeof ObservabilityStore>;
+    let service: DotObservabilityService;
+
+    const createService = createServiceFactory({
+        service: ObservabilityStore,
+        providers: [mockProvider(DotHttpErrorManagerService)]
+    });
+
+    function setUp(getHealth: Mock, rerunHealth: Mock = vi.fn()): void {
+        spectator = createService({
+            providers: [
+                mockProvider(DotCurrentUserService, {
+                    getCurrentUser: vi.fn().mockReturnValue(of({ admin: true, userId: 'u1' }))
+                }),
+                mockProvider(DotObservabilityService, { getHealth, rerunHealth })
+            ]
+        });
+        store = spectator.service;
+        service = spectator.inject(DotObservabilityService);
+        spectator.flushEffects();
+    }
+
+    beforeEach(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    });
+
+    describe('load', () => {
+        it('should start empty and loading until the first answer', () => {
+            setUp(vi.fn().mockReturnValue(new Subject<ObservabilityHealth>()));
+
+            expect(store.health()).toBeNull();
+            expect(store.healthStatus()).toBe(ComponentStatus.LOADING);
+        });
+
+        it('should hold the answer once it arrives', () => {
+            setUp(vi.fn().mockReturnValue(of(createDegradedHealth())));
+
+            expect(store.health()).toEqual(createDegradedHealth());
+            expect(store.healthStatus()).toBe(ComponentStatus.LOADED);
+            expect(store.healthStale()).toBe(false);
+        });
+
+        it('should have one request in flight at most', () => {
+            setUp(vi.fn().mockReturnValue(new Subject<ObservabilityHealth>()));
+
+            store.loadHealth();
+            store.loadHealth();
+
+            expect(service.getHealth).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('failure', () => {
+        it('should report an error with no data when the first load fails', () => {
+            setUp(
+                vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            );
+
+            expect(store.health()).toBeNull();
+            expect(store.healthStatus()).toBe(ComponentStatus.ERROR);
+        });
+
+        it('should keep the data and mark it stale when a later load fails', () => {
+            const getHealth = vi
+                .fn()
+                .mockReturnValueOnce(of(createHealth()))
+                .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+            setUp(getHealth);
+
+            store.loadHealth();
+
+            expect(store.health()).toEqual(createHealth());
+            expect(store.healthStatus()).toBe(ComponentStatus.LOADED);
+            expect(store.healthStale()).toBe(true);
+        });
+    });
+
+    describe('re-run', () => {
+        it('should keep the current results and show progress until the new ones arrive', () => {
+            const rerun = new Subject<ObservabilityHealth>();
+            setUp(vi.fn().mockReturnValue(of(createHealth())), vi.fn().mockReturnValue(rerun));
+            const before = store.health();
+
+            store.rerunHealth();
+
+            expect(store.healthRerunning()).toBe(true);
+            expect(store.health()).toEqual(before);
+
+            const after = createHealth({
+                generatedAt: '2026-12-09T14:00:09Z',
+                checks: [createHealthCheck({ lastChecked: '2026-12-09T14:00:08Z' })],
+                rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: true }
+            });
+            rerun.next(after);
+            rerun.complete();
+
+            expect(store.healthRerunning()).toBe(false);
+            expect(store.health()).toEqual(after);
+        });
+
+        it('should call only the re-run endpoint', () => {
+            setUp(
+                vi.fn().mockReturnValue(of(createHealth())),
+                vi.fn().mockReturnValue(of(createHealth()))
+            );
+            (service.getHealth as Mock).mockClear();
+
+            store.rerunHealth();
+
+            expect(service.rerunHealth).toHaveBeenCalledTimes(1);
+            expect(service.getHealth).not.toHaveBeenCalled();
+        });
+
+        it('should ignore a second re-run while one is running', () => {
+            setUp(
+                vi.fn().mockReturnValue(of(createHealth())),
+                vi.fn().mockReturnValue(new Subject<ObservabilityHealth>())
+            );
+
+            store.rerunHealth();
+            store.rerunHealth();
+
+            expect(service.rerunHealth).toHaveBeenCalledTimes(1);
+        });
+
+        it('should keep the results and stop the progress when the re-run fails', () => {
+            setUp(
+                vi.fn().mockReturnValue(of(createHealth())),
+                vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            );
+
+            store.rerunHealth();
+
+            expect(store.healthRerunning()).toBe(false);
+            expect(store.health()).toEqual(createHealth());
+        });
+    });
+});
