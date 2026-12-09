@@ -88,7 +88,7 @@ import com.dotmarketing.tag.business.TagAPI;
 import com.dotmarketing.tag.model.Tag;
 import com.dotmarketing.tag.model.TagInode;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI.SystemAction;
-import com.dotmarketing.portlets.workflows.model.WorkflowStep;
+import com.dotmarketing.portlets.workflows.model.WorkflowTask;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.Logger;
@@ -196,8 +196,6 @@ public class ContentHandler implements IHandler {
 	    if(LicenseUtil.getLevel() < LicenseLevel.PROFESSIONAL.level) {
 			throw new RuntimeException("need an enterprise pro license to run this");
 		}
-		// whatever a failed earlier attempt of this bundle left behind must not outlive it
-		clearWorkflowFired(this.config.getId());
 		try {
 			handle(bundleFolder, false);
 		} catch (final Exception e) {
@@ -332,21 +330,22 @@ public class ContentHandler implements IHandler {
 		final Contentlet workflowTarget = new Contentlet(target);
 		workflowTarget.setVariantId(target.getVariantId());
 		workflowTarget.getMap().remove(Contentlet.DISABLE_WORKFLOW);
-		final String stepBefore = this.stepIdOf(target);
+		final String taskBefore = this.taskStampOf(target);
 		change.apply(workflowTarget);
-		// the content API only fires the action when it carries the matching actionlet; the step
-		// tells whether anything moved, and only then must the bundled task not overwrite it
-		if (!Objects.equals(stepBefore, this.stepIdOf(target))) {
+		// the content API only fires the action when it carries the matching actionlet; firing
+		// saves the workflow task (step and modification date), and only then must the bundled
+		// task not overwrite it, even when the action leads back to the same step
+		if (!Objects.equals(taskBefore, this.taskStampOf(target))) {
 			this.markWorkflowFired(content);
 		}
 	}
 
-	private String stepIdOf(final Contentlet content) {
+	private String taskStampOf(final Contentlet content) {
 		try {
-			final WorkflowStep step = APILocator.getWorkflowAPI().findStepByContentlet(content);
-			return null == step ? null : step.getId();
+			final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(content);
+			return null == task ? null : task.getStatus() + "@" + task.getModDate().getTime();
 		} catch (final DotDataException e) {
-			Logger.debug(this, () -> "Could not read the workflow step of " + content.getIdentifier()
+			Logger.debug(this, () -> "Could not read the workflow task of " + content.getIdentifier()
 					+ ": " + e.getMessage());
 			return null;
 		}
@@ -383,7 +382,7 @@ public class ContentHandler implements IHandler {
 	 *
 	 * @param bundleId the id of the bundle being received
 	 */
-	static void clearWorkflowFired(final String bundleId) {
+	public static void clearWorkflowFired(final String bundleId) {
 		WORKFLOW_FIRED.remove(bundleId);
 	}
 

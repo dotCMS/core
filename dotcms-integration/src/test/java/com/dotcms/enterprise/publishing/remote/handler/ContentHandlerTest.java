@@ -33,9 +33,14 @@ import com.dotmarketing.portlets.contentlet.model.ContentletDependencies;
 import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
 import com.dotmarketing.portlets.workflows.actionlet.CommentOnWorkflowActionlet;
+import com.dotmarketing.portlets.workflows.actionlet.UnpublishContentActionlet;
+import com.dotmarketing.portlets.workflows.actionlet.WorkFlowActionlet;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionletParameter;
+import com.dotmarketing.portlets.workflows.model.WorkflowProcessor;
 import com.dotmarketing.portlets.workflows.actionlet.PublishContentActionlet;
 import com.dotmarketing.portlets.workflows.business.SystemWorkflowConstants;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
+import com.dotmarketing.portlets.workflows.business.WorkflowAPIOsgiService;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
@@ -1363,29 +1368,75 @@ public class ContentHandlerTest {
         }
     }
 
+    /** Counts how many times the workflow runs it, so a test can tell whether an action fired. */
+    public static class CountingActionlet extends WorkFlowActionlet {
+        static final java.util.concurrent.atomic.AtomicInteger RUNS =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        @Override
+        public List<WorkflowActionletParameter> getParameters() {
+            return new ArrayList<>();
+        }
+
+        @Override
+        public String getName() {
+            return "Counting actionlet";
+        }
+
+        @Override
+        public String getHowTo() {
+            return "Counts its runs";
+        }
+
+        @Override
+        public void executeAction(final WorkflowProcessor processor,
+                final Map<String, WorkflowActionClassParameter> params) {
+            RUNS.incrementAndGet();
+        }
+    }
+
     /**
      * Method to test: {@link ContentHandler#handle(File)}
-     * Given scenario: The flag is on and the sender pushes the removal that deletes (not archives)
-     * an item the receiver holds live.
-     * Expected Result: The item is destroyed and no default workflow action is fired for the
-     * unpublish that precedes it (no workflow comment is left behind).
+     * Given scenario: The flag is on, the content type's default Unpublish action carries a Comment
+     * actionlet, and the sender pushes the removal that deletes (not archives) an item the receiver
+     * holds live.
+     * Expected Result: The item is destroyed and the Comment actionlet never ran: no default
+     * workflow action is fired for the unpublish that precedes the destroy.
      */
     @Test
     public void TEST_FLAG_ON_DESTROY_OF_A_LIVE_ITEM_DOES_NOT_FIRE_WORKFLOW() throws Exception {
-        final ContentType contentType = titleContentType();
+        ((WorkflowAPIOsgiService) APILocator.getWorkflowAPI()).addActionlet(CountingActionlet.class);
+        CountingActionlet.RUNS.set(0);
+        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
+        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
+        final WorkflowStep live = new WorkflowStepDataGen(scheme.getId()).name("Live").order(1).nextPersisted();
+        final WorkflowAction unpublish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
+                .name("Unpublish").nextStep(draft.getId())
+                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
+        new WorkflowActionClassDataGen(unpublish.getId()).actionClass(UnpublishContentActionlet.class)
+                .order(0).nextPersisted();
+        new WorkflowActionClassDataGen(unpublish.getId()).actionClass(CountingActionlet.class)
+                .order(1).nextPersisted();
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
         try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.UNPUBLISH, unpublish, contentType);
             final Contentlet item = persistedDraft(contentType);
             APILocator.getContentletAPI().publish(freshOf(item), APILocator.systemUser(), false);
             assertTrue("The item must start live", isLive(item));
-            final String stepBefore = stepIdOf(item);
 
             ingestWithFlag(true, item, false, false, PushPublisherConfig.Operation.UNPUBLISH);
 
             assertFalse("The item must be gone from the receiver",
                     APILocator.getContentletAPI().isContentlet(item.getInode()));
-            assertNotNull(stepBefore);
+            assertEquals("The default Unpublish action must not have run", 0,
+                    CountingActionlet.RUNS.get());
         } finally {
             ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
         }
     }
 
