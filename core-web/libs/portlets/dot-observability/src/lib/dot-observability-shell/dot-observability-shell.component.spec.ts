@@ -46,7 +46,7 @@ const BUILT_SECTIONS = ['overview', 'health'];
 describe('DotObservabilityShellComponent', () => {
     let spectator: SpectatorRouting<DotObservabilityShellComponent>;
     let httpTesting: HttpTestingController;
-    let globalStore: GlobalStore;
+    let globalStore: InstanceType<typeof GlobalStore>;
 
     const createComponent = createRoutingFactory({
         component: DotObservabilityShellComponent,

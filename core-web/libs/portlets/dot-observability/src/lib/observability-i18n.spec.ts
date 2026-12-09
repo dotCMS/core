@@ -103,15 +103,19 @@ describe('observability message keys', () => {
     });
 
     it('should have text for every section name', () => {
-        expect(missingOrEmpty(OBSERVABILITY_SECTIONS.map((section) => section.labelKey))).toEqual(
-            []
-        );
+        expect(
+            missingOrEmpty(
+                OBSERVABILITY_SECTIONS.map((section: { labelKey: string }) => section.labelKey)
+            )
+        ).toEqual([]);
     });
 
     it('should have a word for every status', () => {
         expect(
             missingOrEmpty(
-                OBSERVABILITY_CHECK_STATUSES.map((status) => `observability.status.${status}`)
+                OBSERVABILITY_CHECK_STATUSES.map(
+                    (status: string) => `observability.status.${status}`
+                )
             )
         ).toEqual([]);
     });

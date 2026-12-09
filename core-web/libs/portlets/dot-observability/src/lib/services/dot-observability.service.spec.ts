@@ -20,7 +20,7 @@ describe('DotObservabilityService', () => {
             const entity = createDegradedHealth();
             let received: unknown;
 
-            spectator.service.getHealth().subscribe((health) => (received = health));
+            spectator.service.getHealth().subscribe((health: unknown) => (received = health));
 
             const req = spectator.expectOne('/api/v1/observability/health', HttpMethod.GET);
             req.flush({ entity, errors: [], messages: [] });
@@ -31,7 +31,9 @@ describe('DotObservabilityService', () => {
         it('should pass a failure on to the caller', () => {
             let error: HttpErrorResponse | undefined;
 
-            spectator.service.getHealth().subscribe({ error: (e) => (error = e) });
+            spectator.service
+                .getHealth()
+                .subscribe({ error: (e: HttpErrorResponse) => (error = e) });
             spectator
                 .expectOne('/api/v1/observability/health', HttpMethod.GET)
                 .flush({ message: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
@@ -47,7 +49,7 @@ describe('DotObservabilityService', () => {
             });
             let received: unknown;
 
-            spectator.service.rerunHealth().subscribe((health) => (received = health));
+            spectator.service.rerunHealth().subscribe((health: unknown) => (received = health));
 
             const req = spectator.expectOne('/api/v1/observability/health/rerun', HttpMethod.POST);
             req.flush({ entity, errors: [], messages: [] });
