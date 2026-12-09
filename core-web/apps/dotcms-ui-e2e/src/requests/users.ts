@@ -18,7 +18,7 @@ const headers = () => ({
 /**
  * A password that meets the users form policy (15 to 64 characters with an uppercase letter, a
  * lowercase letter, a digit and a special character). A test that signs in as the user reads it
- * back from the created user.
+ * back from the created user, or passes its own to {@link createUser}.
  */
 const testPassword = () => `E2e-Pass-${Date.now()}x`;
 
@@ -28,14 +28,15 @@ const testPassword = () => `E2e-Pass-${Date.now()}x`;
  *   POST /api/v1/users   { firstName, lastName, email, password, active, roles } -> 200, entity.userID
  *
  * @param active `false` creates the user deactivated, the way the Status filter's "Inactive" option sees it.
+ * @param password optional; set it when the test signs in as the user with a password it chose.
  * @param extraRoleKeys Role keys to give the user besides the back-end user role.
  */
 export async function createUser(
     request: APIRequestContext,
-    user: { firstName: string; lastName: string; email: string; active: boolean },
+    user: { firstName: string; lastName: string; email: string; active: boolean; password?: string },
     extraRoleKeys: string[] = []
 ): Promise<TestUser> {
-    const password = testPassword();
+    const password = user.password ?? testPassword();
     const response = await request.post('/api/v1/users', {
         headers: headers(),
         data: {
