@@ -13,6 +13,7 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -135,6 +136,11 @@ public class CacheMetrics implements MeterBinder {
         Gauge.builder(METRIC_PREFIX + ".hits.total", this, metrics -> getTotalCacheHits())
             .description("Total cache hits across all providers and regions")
             .register(registry);
+
+        // Total cache loads across all providers, so a hit rate can be computed over an interval
+        Gauge.builder(METRIC_PREFIX + ".loads.total", this, metrics -> getTotalCacheLoads())
+            .description("Total cache loads (misses that loaded a value) across all providers and regions")
+            .register(registry);
         
         // Total cache size across all providers
         Gauge.builder(METRIC_PREFIX + ".size.total", this, metrics -> getTotalCacheSize())
@@ -248,98 +254,89 @@ public class CacheMetrics implements MeterBinder {
     
     // ====================================================================
     // HELPER METHODS FOR ACCESSING CACHE STATISTICS
+    //
+    // A value that cannot be read is reported as NaN, never 0, so a monitor can tell a real
+    // zero from a missing figure.
     // ====================================================================
-    
+
+    /**
+     * Reads the statistics of every cache provider, or returns empty when the cache administrator
+     * is missing or fails.
+     */
+    private Optional<List<CacheProviderStats>> statsList() {
+        try {
+            final DotCacheAdministrator cacheAdmin = CacheLocator.getCacheAdministrator();
+            return cacheAdmin == null ? Optional.empty() : Optional.ofNullable(cacheAdmin.getCacheStatsList());
+        } catch (Exception e) {
+            Logger.debug(this, () -> "Failed to read cache statistics: " + e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /** Returns the number of cache regions across all providers, or NaN when it cannot be read. */
     private double getTotalCacheRegions() {
-        try {
-            DotCacheAdministrator cacheAdmin = CacheLocator.getCacheAdministrator();
-            if (cacheAdmin != null) {
-                List<CacheProviderStats> statsList = cacheAdmin.getCacheStatsList();
-                return statsList.stream()
-                    .mapToInt(stats -> stats.getStats().size())
-                    .sum();
-            }
-            return 0;
-        } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to get total cache regions: " + e.getMessage());
-            return 0;
-        }
+        return statsList().map(list -> (double) list.stream().mapToInt(stats -> stats.getStats().size()).sum())
+                .orElse(Double.NaN);
     }
-    
+
+    /** Returns the number of cache providers, or NaN when it cannot be read. */
     private double getTotalCacheProviders() {
-        try {
-            DotCacheAdministrator cacheAdmin = CacheLocator.getCacheAdministrator();
-            if (cacheAdmin != null) {
-                List<CacheProviderStats> statsList = cacheAdmin.getCacheStatsList();
-                return statsList.size();
-            }
-            return 0;
-        } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to get total cache providers: " + e.getMessage());
-            return 0;
-        }
+        return statsList().map(list -> (double) list.size()).orElse(Double.NaN);
     }
-    
+
+    /** Returns the cache hits across all regions, or NaN when no region reports them. */
     private double getTotalCacheHits() {
-        try {
-            DotCacheAdministrator cacheAdmin = CacheLocator.getCacheAdministrator();
-            if (cacheAdmin != null) {
-                List<CacheProviderStats> statsList = cacheAdmin.getCacheStatsList();
-                return statsList.stream()
-                    .flatMap(providerStats -> providerStats.getStats().stream())
-                    .mapToDouble(regionStats -> getStatDoubleValue(regionStats, CacheStats.REGION_HITS))
-                    .sum();
-            }
-            return 0;
-        } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to get total cache hits: " + e.getMessage());
-            return 0;
-        }
+        return sumOverRegions(CacheStats.REGION_HITS);
     }
-    
+
+    /**
+     * Returns the cache loads (misses that loaded a value) across all regions, or NaN when no
+     * region reports them. Together with the hits it gives a hit rate over any interval.
+     */
+    private double getTotalCacheLoads() {
+        return sumOverRegions(CacheStats.REGION_LOAD);
+    }
+
+    /** Returns the number of cached objects across all regions, or NaN when no region reports it. */
     private double getTotalCacheSize() {
-        try {
-            DotCacheAdministrator cacheAdmin = CacheLocator.getCacheAdministrator();
-            if (cacheAdmin != null) {
-                List<CacheProviderStats> statsList = cacheAdmin.getCacheStatsList();
-                return statsList.stream()
-                    .flatMap(providerStats -> providerStats.getStats().stream())
-                    .mapToDouble(regionStats -> getStatDoubleValue(regionStats, CacheStats.REGION_SIZE))
-                    .sum();
-            }
-            return 0;
-        } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to get total cache size: " + e.getMessage());
-            return 0;
-        }
+        return sumOverRegions(CacheStats.REGION_SIZE);
     }
-    
+
+    /**
+     * Sums one statistic over the regions that report it. Regions that do not report it are
+     * skipped; the sum is NaN when no region reports it or the statistics cannot be read.
+     */
+    private double sumOverRegions(final String key) {
+        return statsList().map(list -> {
+            final double[] values = list.stream()
+                    .flatMap(providerStats -> providerStats.getStats().stream())
+                    .mapToDouble(regionStats -> getStatDoubleValue(regionStats, key))
+                    .filter(Double::isFinite)
+                    .toArray();
+            return values.length == 0 ? Double.NaN : Arrays.stream(values).sum();
+        }).orElse(Double.NaN);
+    }
+
+    /**
+     * Returns the hit rate since start as a percentage, over the regions that report both hits and
+     * loads. NaN when there has been no lookup at all, because a rate of nothing is undefined.
+     */
     private double getOverallHitRate() {
-        try {
-            DotCacheAdministrator cacheAdmin = CacheLocator.getCacheAdministrator();
-            if (cacheAdmin != null) {
-                List<CacheProviderStats> statsList = cacheAdmin.getCacheStatsList();
-                
-                double totalHits = 0;
-                double totalRequests = 0;
-                
-                for (CacheProviderStats providerStats : statsList) {
-                    for (CacheStats regionStats : providerStats.getStats()) {
-                        double hits = getStatDoubleValue(regionStats, CacheStats.REGION_HITS);
-                        double loads = getStatDoubleValue(regionStats, CacheStats.REGION_LOAD);
-                        
+        return statsList().map(list -> {
+            double totalHits = 0;
+            double totalRequests = 0;
+            for (final CacheProviderStats providerStats : list) {
+                for (final CacheStats regionStats : providerStats.getStats()) {
+                    final double hits = getStatDoubleValue(regionStats, CacheStats.REGION_HITS);
+                    final double loads = getStatDoubleValue(regionStats, CacheStats.REGION_LOAD);
+                    if (Double.isFinite(hits) && Double.isFinite(loads)) {
                         totalHits += hits;
-                        totalRequests += (hits + loads); // Total requests = hits + misses (loads)
+                        totalRequests += hits + loads; // requests = hits + misses (loads)
                     }
                 }
-                
-                return totalRequests > 0 ? (totalHits / totalRequests) * 100 : 0;
             }
-            return 0;
-        } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to calculate overall hit rate: " + e.getMessage());
-            return 0;
-        }
+            return totalRequests > 0 ? (totalHits / totalRequests) * 100 : Double.NaN;
+        }).orElse(Double.NaN);
     }
     
     /**
@@ -355,7 +352,8 @@ public class CacheMetrics implements MeterBinder {
     }
     
     /**
-     * Get configured size from cache stats, handling different provider formats:
+     * Get configured size from cache stats, or NaN when the provider does not report one,
+     * handling different provider formats:
      * - CaffineCache: "size:1,000 | ttl:300s" (complex format with TTL)
      * - GuavaCache: "1,000" (simple NumberFormat output)
      */
@@ -363,7 +361,7 @@ public class CacheMetrics implements MeterBinder {
         try {
             String value = stats.getStatValue(CacheStats.REGION_CONFIGURED_SIZE);
             if (!UtilMethods.isSet(value)) {
-                return 0.0;
+                return Double.NaN;
             }
             
             value = value.trim();
@@ -378,7 +376,7 @@ public class CacheMetrics implements MeterBinder {
                 sizeStr = sizeStr.replace(",", "").trim();
                 if (!sizeStr.isEmpty() && !"NaN".equalsIgnoreCase(sizeStr)) {
                     double result = Double.parseDouble(sizeStr);
-                    return Double.isNaN(result) || Double.isInfinite(result) ? 0.0 : result;
+                    return Double.isFinite(result) ? result : Double.NaN;
                 }
             } else {
                 // Handle GuavaCache format: direct NumberFormat output like "1,000"
@@ -387,16 +385,17 @@ public class CacheMetrics implements MeterBinder {
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to parse configured size from value '" + stats.getStatValue(CacheStats.REGION_CONFIGURED_SIZE) + "': " + e.getMessage());
         }
-        return 0.0;
+        return Double.NaN;
     }
     
     /**
      * Returns memory bytes, excluding legacy aliases of cumulative serialized write volume.
+     * NaN when the region's memory use is not known.
      */
     private double getMemoryBytesValue(CacheStats stats) {
         try {
             if (stats.getStatValue(CacheStats.REGION_BYTES_WRITTEN) != null) {
-                return 0.0;
+                return Double.NaN;
             }
             // Try REGION_MEM_TOTAL first, then fall back to REGION_MEM_TOTAL_PRETTY
             String value = stats.getStatValue(CacheStats.REGION_MEM_TOTAL);
@@ -405,23 +404,24 @@ public class CacheMetrics implements MeterBinder {
             }
             
             if (!UtilMethods.isSet(value)) {
-                return 0.0;
+                return Double.NaN;
             }
             
             return parsePrettyByteValue(value);
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to parse memory bytes value: " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
     
     /**
      * Returns memory per object, excluding legacy aliases of serialized write averages.
+     * NaN when the region's memory use is not known.
      */
     private double getMemoryPerObjectBytesValue(CacheStats stats) {
         try {
             if (stats.getStatValue(CacheStats.REGION_AVG_SERIALIZED_SIZE) != null) {
-                return 0.0;
+                return Double.NaN;
             }
             String value = stats.getStatValue(CacheStats.REGION_MEM_PER_OBJECT);
             if (!UtilMethods.isSet(value)) {
@@ -429,22 +429,23 @@ public class CacheMetrics implements MeterBinder {
             }
             
             if (!UtilMethods.isSet(value)) {
-                return 0.0;
+                return Double.NaN;
             }
             
             return parsePrettyByteValue(value);
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to parse memory per object bytes value: " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
     
     /**
-     * Parse pretty-formatted byte values like "1.2 MB", "512 KB", "1024 bytes"
+     * Parse pretty-formatted byte values like "1.2 MB", "512 KB", "1024 bytes"; NaN when the value
+     * cannot be parsed.
      */
     private double parsePrettyByteValue(String value) {
         if (!UtilMethods.isSet(value)) {
-            return 0.0;
+            return Double.NaN;
         }
         
         value = value.trim().toLowerCase();
@@ -473,19 +474,19 @@ public class CacheMetrics implements MeterBinder {
         try {
             numericPart = numericPart.replace(",", "").trim();
             if (numericPart.isEmpty()) {
-                return 0.0;
+                return Double.NaN;
             }
             
             double result = Double.parseDouble(numericPart) * multiplier;
-            return Double.isNaN(result) || Double.isInfinite(result) ? 0.0 : result;
+            return Double.isFinite(result) ? result : Double.NaN;
         } catch (NumberFormatException e) {
             Logger.debug(this, "Failed to parse numeric part '" + numericPart + "' from value '" + value + "'");
-            return 0.0;
+            return Double.NaN;
         }
     }
 
     /**
-     * Get a numeric value from cache stats as double with fallback to 0.
+     * Get a numeric value from cache stats as double with fallback to NaN when it is missing or cannot be parsed.
      * 
      * Handles various formats from cache providers:
      * - Caffeine/Guava: "1,234" (with commas), "45.67%" (percentages), "12.3 ms" (with units)  
@@ -497,7 +498,7 @@ public class CacheMetrics implements MeterBinder {
             String value = stats.getStatValue(key);
             
             if (!UtilMethods.isSet(value)) {
-                return 0.0;
+                return Double.NaN;
             }
             
             value = value.trim();
@@ -506,14 +507,14 @@ public class CacheMetrics implements MeterBinder {
             if ("NaN".equalsIgnoreCase(value) || 
                 "∞".equals(value) || "-∞".equals(value) ||
                 "Infinity".equalsIgnoreCase(value) || "-Infinity".equalsIgnoreCase(value)) {
-                return 0.0;
+                return Double.NaN;
             }
             
             // Handle percentage values (e.g., "99.73%", "NaN%")
             if (value.endsWith("%")) {
                 String numPart = value.substring(0, value.length() - 1).trim();
                 if ("NaN".equalsIgnoreCase(numPart) || numPart.isEmpty()) {
-                    return 0.0;
+                    return Double.NaN;
                 }
                 value = numPart;
             }
@@ -522,7 +523,7 @@ public class CacheMetrics implements MeterBinder {
             if (value.endsWith(" ms")) {
                 String numPart = value.substring(0, value.length() - 3).trim();
                 if ("NaN".equalsIgnoreCase(numPart) || numPart.isEmpty()) {
-                    return 0.0;
+                    return Double.NaN;
                 }
                 value = numPart;
             }
@@ -532,26 +533,26 @@ public class CacheMetrics implements MeterBinder {
             
             // Handle empty values after processing
             if (value.isEmpty()) {
-                return 0.0;
+                return Double.NaN;
             }
             
             // Final safety check before parsing
             if ("NaN".equalsIgnoreCase(value) || 
                 "∞".equals(value) || "-∞".equals(value) ||
                 "Infinity".equalsIgnoreCase(value) || "-Infinity".equalsIgnoreCase(value)) {
-                return 0.0;
+                return Double.NaN;
             }
             
             double result = Double.parseDouble(value);
             // Return 0 for NaN or infinite values (additional safety)
-            return Double.isNaN(result) || Double.isInfinite(result) ? 0.0 : result;
+            return Double.isFinite(result) ? result : Double.NaN;
             
         } catch (NumberFormatException e) {
             Logger.debug(this, () -> "Failed to parse numeric value '" + stats.getStatValue(key) + "' for key '" + key + "': " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to get stat value for key '" + key + "': " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
     

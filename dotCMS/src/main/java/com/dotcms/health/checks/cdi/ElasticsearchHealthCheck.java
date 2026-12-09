@@ -1,5 +1,6 @@
 package com.dotcms.health.checks.cdi;
 
+import com.dotcms.content.index.domain.SearchClusterHealth;
 import com.dotcms.health.config.HealthCheckConfig.HealthCheckMode;
 import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.util.HealthCheckBase;
@@ -8,6 +9,7 @@ import com.dotmarketing.util.Logger;
 
 import javax.enterprise.context.ApplicationScoped;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -15,6 +17,13 @@ import java.util.Map;
  */
 @ApplicationScoped
 public class ElasticsearchHealthCheck extends HealthCheckBase {
+
+    /**
+     * The cluster health summary fetched by the current run, handed from {@link #performCheck()}
+     * to {@link #buildStructuredData} on the same thread, so the data describes the answer the
+     * check was judged on without asking the cluster a second time.
+     */
+    private static final ThreadLocal<SearchClusterHealth> CURRENT_SUMMARY = new ThreadLocal<>();
     
     @Override
     protected CheckResult performCheck() throws Exception {
@@ -38,7 +47,10 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
     }
     
     /**
-     * Checks the active search backend without collecting stats from every node.
+     * Checks the active search backend without collecting stats from every node, and keeps the
+     * summary for the structured data.
+     *
+     * @return true when the cluster answered without timing out
      */
     private boolean testElasticsearchConnectivity() {
         try {
@@ -47,7 +59,8 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
                 return false;
             }
 
-            final var health = indexAPI.getClusterHealthSummary();
+            final SearchClusterHealth health = indexAPI.getClusterHealthSummary();
+            CURRENT_SUMMARY.set(health);
             return health != null && !health.timedOut();
             
         } catch (Exception e) {
@@ -99,13 +112,31 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
         return "Verifies Elasticsearch API availability and connectivity";
     }
     
+    /**
+     * Builds the check's data: whether the API answered, the response time, the time limit, and,
+     * when the cluster answered, its status in upper case ({@code clusterStatus}, for example
+     * {@code GREEN}), the {@code engine} that answered and whether the health request
+     * {@code timedOut}. The observability portlet reads these instead of asking the cluster again.
+     */
     @Override
     protected Map<String, Object> buildStructuredData(CheckResult result, HealthStatus originalStatus, 
                                                       HealthStatus finalStatus, HealthCheckMode mode) {
+        final SearchClusterHealth summary = CURRENT_SUMMARY.get();
+        CURRENT_SUMMARY.remove();
         Map<String, Object> data = new HashMap<>();
         
         // Include API availability status
         data.put("apiAvailable", originalStatus == HealthStatus.UP);
+
+        if (summary != null) {
+            if (summary.status() != null) {
+                data.put("clusterStatus", summary.status().toUpperCase(Locale.ROOT));
+            }
+            if (summary.engine() != null) {
+                data.put("engine", summary.engine().name());
+            }
+            data.put("timedOut", summary.timedOut());
+        }
         
         // Include response timing since it's relevant for performance monitoring
         if (result.durationMs > 0) {
@@ -123,4 +154,4 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
         
         return data;
     }
-} 
+}

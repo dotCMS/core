@@ -136,6 +136,11 @@ public class HttpRequestMetrics implements MeterBinder {
             .description("Total number of HTTP requests tracked by RequestTracker")
             .register(registry);
         
+        // Total request duration from RequestTracker, so an average over any interval can be computed
+        Gauge.builder(METRIC_PREFIX + ".requests.duration.total_ms_tracked", requestTracker, RequestTracker::getTotalDuration)
+            .description("Total duration in milliseconds of the HTTP requests tracked by RequestTracker")
+            .register(registry);
+
         // Average request duration from RequestTracker
         Gauge.builder(METRIC_PREFIX + ".requests.duration.avg_ms_tracked", requestTracker, RequestTracker::getAverageDuration)
             .description("Average HTTP request duration in milliseconds from RequestTracker")
@@ -277,77 +282,102 @@ public class HttpRequestMetrics implements MeterBinder {
     // HELPER METHODS FOR ACCESSING TOMCAT METRICS
     // ====================================================================
     
-    private double getRequestProcessorAttribute(ObjectName objectName, String attributeName) {
+    /**
+     * Reads a numeric attribute of a Tomcat request processor MBean.
+     *
+     * @param objectName the request processor MBean
+     * @param attributeName the attribute to read
+     * @return the value, or NaN when it cannot be read or is not a number, so a missing value is
+     *         never reported as 0
+     */
+    private double getRequestProcessorAttribute(final ObjectName objectName, final String attributeName) {
         try {
-            Object value = mBeanServer.getAttribute(objectName, attributeName);
-            return value instanceof Number ? ((Number) value).doubleValue() : 0.0;
+            final Object value = mBeanServer.getAttribute(objectName, attributeName);
+            return value instanceof Number ? ((Number) value).doubleValue() : Double.NaN;
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to get request processor attribute " + attributeName + ": " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
-    
-    private double getAverageProcessingTime(ObjectName processor) {
+
+    /**
+     * Returns the average processing time since start of one request processor.
+     *
+     * @param processor the request processor MBean
+     * @return the average in milliseconds, 0 before the first request, or NaN when the
+     *         processor's counts cannot be read
+     */
+    private double getAverageProcessingTime(final ObjectName processor) {
+        final double totalTime = getRequestProcessorAttribute(processor, "processingTime");
+        final double requestCount = getRequestProcessorAttribute(processor, "requestCount");
+        if (!Double.isFinite(totalTime) || !Double.isFinite(requestCount)) {
+            return Double.NaN;
+        }
+        return requestCount > 0 ? totalTime / requestCount : 0.0;
+    }
+
+    /**
+     * Returns a rough requests-per-second figure for one request processor.
+     *
+     * @param processor the request processor MBean
+     * @return the estimate, or NaN when the request count cannot be read
+     */
+    private double getRequestRate(final ObjectName processor) {
+        // Simple approximation - would need time tracking for accurate rate
+        final double requestCount = getRequestProcessorAttribute(processor, "requestCount");
+        // Assuming server uptime, this is very rough - ideally track over time windows
+        return requestCount > 0 ? requestCount / 3600 : requestCount; // NaN and 0 pass through
+    }
+
+    /**
+     * Sums one attribute over every Tomcat request processor.
+     *
+     * @param attributeName the attribute to sum
+     * @return the sum, or NaN when there is no request processor or one cannot be read
+     */
+    private double sumOverProcessors(final String attributeName) {
         try {
-            double totalTime = getRequestProcessorAttribute(processor, "processingTime");
-            double requestCount = getRequestProcessorAttribute(processor, "requestCount");
-            return requestCount > 0 ? totalTime / requestCount : 0.0;
+            final Set<ObjectName> processors = mBeanServer.queryNames(
+                new ObjectName("Catalina:type=GlobalRequestProcessor,name=*"), null);
+            if (processors.isEmpty()) {
+                return Double.NaN;
+            }
+            double total = 0;
+            for (final ObjectName processor : processors) {
+                total += getRequestProcessorAttribute(processor, attributeName);
+            }
+            return total;
         } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to calculate average processing time: " + e.getMessage());
-            return 0.0;
+            Logger.debug(this, () -> "Failed to sum request processor attribute " + attributeName + ": " + e.getMessage());
+            return Double.NaN;
         }
     }
-    
-    private double getRequestRate(ObjectName processor) {
-        try {
-            // Simple approximation - would need time tracking for accurate rate
-            double requestCount = getRequestProcessorAttribute(processor, "requestCount");
-            // Assuming server uptime, this is very rough - ideally track over time windows
-            return requestCount > 0 ? requestCount / 3600 : 0.0; // Very rough RPS estimate
-        } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to calculate request rate: " + e.getMessage());
-            return 0.0;
-        }
-    }
-    
+
+    /**
+     * Returns the error rate since start across all request processors, as a percentage.
+     *
+     * @return the rate, 0 before the first request, or NaN when there is no request processor or
+     *         it cannot be read
+     */
     private double getTomcatErrorRate() {
-        try {
-            Set<ObjectName> processors = mBeanServer.queryNames(
-                new ObjectName("Catalina:type=GlobalRequestProcessor,name=*"), null);
-            
-            double totalRequests = 0;
-            double totalErrors = 0;
-            
-            for (ObjectName processor : processors) {
-                totalRequests += getRequestProcessorAttribute(processor, "requestCount");
-                totalErrors += getRequestProcessorAttribute(processor, "errorCount");
-            }
-            
-            return totalRequests > 0 ? (totalErrors / totalRequests) * 100 : 0.0;
-        } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to calculate Tomcat error rate: " + e.getMessage());
-            return 0.0;
+        final double totalRequests = sumOverProcessors("requestCount");
+        final double totalErrors = sumOverProcessors("errorCount");
+        if (!Double.isFinite(totalRequests) || !Double.isFinite(totalErrors)) {
+            return Double.NaN;
         }
+        return totalRequests > 0 ? (totalErrors / totalRequests) * 100 : 0.0;
     }
-    
+
+    /**
+     * Returns a rough requests-per-minute figure across all request processors.
+     *
+     * @return the estimate, or NaN when there is no request processor or it cannot be read
+     */
     private double getThroughputRPM() {
-        try {
-            Set<ObjectName> processors = mBeanServer.queryNames(
-                new ObjectName("Catalina:type=GlobalRequestProcessor,name=*"), null);
-            
-            double totalRequests = 0;
-            for (ObjectName processor : processors) {
-                totalRequests += getRequestProcessorAttribute(processor, "requestCount");
-            }
-            
-            // Very rough estimate - would need proper time tracking
-            return totalRequests / 60; // Rough RPM estimate
-        } catch (Exception e) {
-            Logger.debug(this, () -> "Failed to calculate throughput: " + e.getMessage());
-            return 0.0;
-        }
+        // Very rough estimate - would need proper time tracking
+        return sumOverProcessors("requestCount") / 60;
     }
-    
+
     // ====================================================================
     // LEGACY METHODS (now handled by RequestTracker)
     // ====================================================================

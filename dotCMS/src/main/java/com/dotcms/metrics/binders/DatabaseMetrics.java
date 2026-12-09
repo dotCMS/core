@@ -391,49 +391,57 @@ public class DatabaseMetrics implements MeterBinder {
     
     /**
      * Get active connections from HikariCP JMX (no new connections).
+     *
+     * @return the value, or NaN when the pool cannot be read
      */
     private double getActiveConnections() {
         try {
-            return poolProxy != null ? poolProxy.getActiveConnections() : 0.0;
+            return poolProxy != null ? poolProxy.getActiveConnections() : Double.NaN;
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to get active connections: " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
     
     /**
      * Get idle connections from HikariCP JMX (no new connections).
+     *
+     * @return the value, or NaN when the pool cannot be read
      */
     private double getIdleConnections() {
         try {
-            return poolProxy != null ? poolProxy.getIdleConnections() : 0.0;
+            return poolProxy != null ? poolProxy.getIdleConnections() : Double.NaN;
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to get idle connections: " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
     
     /**
      * Get total connections from HikariCP JMX (no new connections).
+     *
+     * @return the value, or NaN when the pool cannot be read
      */
     private double getTotalConnections() {
         try {
-            return poolProxy != null ? poolProxy.getTotalConnections() : 0.0;
+            return poolProxy != null ? poolProxy.getTotalConnections() : Double.NaN;
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to get total connections: " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
     
     /**
-     * Get threads awaiting connections from HikariCP JMX (no new connections).
+     * Get threads awaiting connection from HikariCP JMX (no new connections).
+     *
+     * @return the value, or NaN when the pool cannot be read
      */
     private double getThreadsAwaitingConnection() {
         try {
-            return poolProxy != null ? poolProxy.getThreadsAwaitingConnection() : 0.0;
+            return poolProxy != null ? poolProxy.getThreadsAwaitingConnection() : Double.NaN;
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to get threads awaiting connection: " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
     
@@ -444,17 +452,18 @@ public class DatabaseMetrics implements MeterBinder {
     
     /**
      * Get HikariCP MBean attribute value.
+     *
+     * @param objectName the HikariCP MBean
+     * @param attributeName the attribute to read
+     * @return the value, or NaN when the MBean or attribute cannot be read or is not a number
      */
-    private double getHikariAttribute(ObjectName objectName, String attributeName) {
+    private double getHikariAttribute(final ObjectName objectName, final String attributeName) {
         try {
-            Object value = mBeanServer.getAttribute(objectName, attributeName);
-            if (value instanceof Number) {
-                return ((Number) value).doubleValue();
-            }
-            return 0.0;
+            final Object value = mBeanServer.getAttribute(objectName, attributeName);
+            return value instanceof Number ? ((Number) value).doubleValue() : Double.NaN;
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to get HikariCP attribute " + attributeName + ": " + e.getMessage());
-            return 0.0;
+            return Double.NaN;
         }
     }
 } 
