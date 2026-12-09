@@ -9,7 +9,7 @@ import type { LanguageModel } from 'ai';
 export const DOT_AI_INFERENCE_PATH = '/api/inference/v1';
 
 /** Builds the language model for a model id from `GET /api/inference/v1/models`. */
-export type DotAiAgentModelFactory = (modelId: string) => LanguageModel;
+export type DotAgentModelFactory = (modelId: string) => LanguageModel;
 
 /**
  * How the agent screen turns a model id into a language model. Its own token so a spec can
@@ -21,8 +21,8 @@ export type DotAiAgentModelFactory = (modelId: string) => LanguageModel;
  * `baseURL` is absolute because the provider builds each request URL with `new URL(baseURL +
  * path)`, which throws on a relative path.
  */
-export const DOT_AI_AGENT_MODEL_FACTORY = new InjectionToken<DotAiAgentModelFactory>(
-    'DOT_AI_AGENT_MODEL_FACTORY',
+export const DOT_AGENT_MODEL_FACTORY = new InjectionToken<DotAgentModelFactory>(
+    'DOT_AGENT_MODEL_FACTORY',
     {
         providedIn: 'root',
         factory: () => {

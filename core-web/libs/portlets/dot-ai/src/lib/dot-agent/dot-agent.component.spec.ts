@@ -14,8 +14,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 
 import { DotMessageService } from '@dotcms/data-access';
 
-import { DotAiAgentComponent } from './dot-ai-agent.component';
-import { DOT_AI_AGENT_MODEL_FACTORY } from './dot-ai-agent.model';
+import { DotAgentComponent } from './dot-agent.component';
+import { DOT_AGENT_MODEL_FACTORY } from './dot-agent.model';
 
 /** One part of a model stream, as `MockLanguageModelV4.doStream` must return it. */
 type StreamPart =
@@ -60,19 +60,19 @@ const streamOf = (chunks: unknown[]) => ({
     stream: simulateReadableStream<StreamPart>({ chunks: chunks as StreamPart[] })
 });
 
-describe('DotAiAgentComponent', () => {
-    let spectator: Spectator<DotAiAgentComponent>;
+describe('DotAgentComponent', () => {
+    let spectator: Spectator<DotAgentComponent>;
     let model: MockLanguageModelV4;
     let http: HttpTestingController;
 
     const createComponent = createComponentFactory({
-        component: DotAiAgentComponent,
+        component: DotAgentComponent,
         imports: [MarkdownModule.forRoot()],
         providers: [
             provideHttpClient(),
             provideHttpClientTesting(),
             mockProvider(DotMessageService, { get: (key: string) => key }),
-            { provide: DOT_AI_AGENT_MODEL_FACTORY, useValue: () => model }
+            { provide: DOT_AGENT_MODEL_FACTORY, useValue: () => model }
         ],
         detectChanges: false
     });
@@ -122,15 +122,15 @@ describe('DotAiAgentComponent', () => {
         await spectator.fixture.whenStable();
         spectator.detectChanges();
 
-        expect(spectator.query(byTestId('dotai-agent-empty'))).toBeTruthy();
-        expect(spectator.query(byTestId('dotai-agent-model'))).toHaveText('gpt-4o');
+        expect(spectator.query(byTestId('dot-agent-empty'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-model'))).toHaveText('gpt-4o');
     });
 
     it('should ask to configure dotAI when the site has no chat model', () => {
         flushModels([{ id: 'dall-e-3', type: 'image' }]);
 
-        expect(spectator.query(byTestId('dotai-agent-no-models'))).toBeTruthy();
-        expect(spectator.query(byTestId('dotai-agent-empty'))).toBeFalsy();
+        expect(spectator.query(byTestId('dot-agent-no-models'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-empty'))).toBeFalsy();
     });
 
     it('should say so when the models cannot be loaded', () => {
@@ -142,7 +142,7 @@ describe('DotAiAgentComponent', () => {
         );
         spectator.detectChanges();
 
-        expect(spectator.query(byTestId('dotai-agent-models-error'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-models-error'))).toBeTruthy();
     });
 
     it('should run a tool call and render the transcript', async () => {
@@ -163,19 +163,19 @@ describe('DotAiAgentComponent', () => {
         flushModels([{ id: 'gpt-4o', type: 'chat' }]);
 
         type('What content types exist?');
-        clickButton('dotai-agent-send');
+        clickButton('dot-agent-send');
 
         await eventually(() =>
-            expect(spectator.query(byTestId('dotai-agent-text'))).toHaveText(
+            expect(spectator.query(byTestId('dot-agent-text'))).toHaveText(
                 'There are 2 content types.'
             )
         );
 
-        expect(spectator.query(byTestId('dotai-agent-user-message'))).toHaveText(
+        expect(spectator.query(byTestId('dot-agent-user-message'))).toHaveText(
             'What content types exist?'
         );
-        expect(spectator.query(byTestId('dotai-agent-tool'))).toHaveText('listContentTypes');
-        expect(spectator.query(byTestId('dotai-agent-tool'))).toHaveText('Done');
+        expect(spectator.query(byTestId('dot-agent-tool'))).toHaveText('listContentTypes');
+        expect(spectator.query(byTestId('dot-agent-tool'))).toHaveText('Done');
 
         // The tool read the content types through the session, on the page's own origin.
         expect(fetchSpy).toHaveBeenCalledWith(
@@ -189,8 +189,8 @@ describe('DotAiAgentComponent', () => {
         expect(JSON.stringify(toolMessage)).toContain('"variable":"Blog"');
         expect(JSON.stringify(toolMessage)).not.toContain('dropped');
 
-        expect(spectator.query(byTestId('dotai-agent-thinking'))).toBeFalsy();
-        expect(spectator.query(byTestId('dotai-agent-send'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-thinking'))).toBeFalsy();
+        expect(spectator.query(byTestId('dot-agent-send'))).toBeTruthy();
     });
 
     it('should cancel the run when Stop is pressed', async () => {
@@ -214,22 +214,22 @@ describe('DotAiAgentComponent', () => {
         flushModels([{ id: 'gpt-4o', type: 'chat' }]);
 
         type('Tell me everything');
-        clickButton('dotai-agent-send');
+        clickButton('dot-agent-send');
 
-        await eventually(() => expect(spectator.query(byTestId('dotai-agent-stop'))).toBeTruthy());
+        await eventually(() => expect(spectator.query(byTestId('dot-agent-stop'))).toBeTruthy());
 
         // Aborting rejects promises the SDK marks handled with a native `await`. In this test
         // environment the SDK is not downlevelled, so that `await` lands after zone.js checks
         // for unhandled rejections and zone logs each one. Only the abort may be logged.
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-        clickButton('dotai-agent-stop');
+        clickButton('dot-agent-stop');
 
-        await eventually(() => expect(spectator.query(byTestId('dotai-agent-send'))).toBeTruthy());
+        await eventually(() => expect(spectator.query(byTestId('dot-agent-send'))).toBeTruthy());
         expect(aborted).toBe(true);
-        expect(spectator.query(byTestId('dotai-agent-text'))).toHaveText('Working');
-        expect(spectator.query(byTestId('dotai-agent-stopped'))).toBeTruthy();
-        expect(spectator.query(byTestId('dotai-agent-error'))).toBeFalsy();
+        expect(spectator.query(byTestId('dot-agent-text'))).toHaveText('Working');
+        expect(spectator.query(byTestId('dot-agent-stopped'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-error'))).toBeFalsy();
         expect(
             consoleError.mock.calls.every((args) =>
                 args.some((arg) => (arg as { name?: string })?.name === 'AbortError')

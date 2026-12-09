@@ -8,7 +8,7 @@ import { z } from 'zod';
  * endpoint refuses a request body over 1 MB. 20 000 characters keeps a full eight-step run of
  * the largest results well under that.
  */
-export const DOT_AI_AGENT_TOOL_RESULT_MAX_CHARS = 20_000;
+export const DOT_AGENT_TOOL_RESULT_MAX_CHARS = 20_000;
 
 /** How many content types one `listContentTypes` call asks for. */
 const CONTENT_TYPES_PER_PAGE = 100;
@@ -75,23 +75,23 @@ async function getEntity<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 /**
- * Keeps a tool result under {@link DOT_AI_AGENT_TOOL_RESULT_MAX_CHARS} once serialized. An
+ * Keeps a tool result under {@link DOT_AGENT_TOOL_RESULT_MAX_CHARS} once serialized. An
  * oversized result is replaced by a truncated JSON preview and a flag, so the model knows it
  * did not see everything instead of reading a silently shortened list as complete.
  */
 export function capToolResult<T>(value: T): T | { truncated: true; preview: string } {
     const json = JSON.stringify(value);
 
-    if (json.length <= DOT_AI_AGENT_TOOL_RESULT_MAX_CHARS) {
+    if (json.length <= DOT_AGENT_TOOL_RESULT_MAX_CHARS) {
         return value;
     }
 
-    return { truncated: true, preview: json.slice(0, DOT_AI_AGENT_TOOL_RESULT_MAX_CHARS) };
+    return { truncated: true, preview: json.slice(0, DOT_AGENT_TOOL_RESULT_MAX_CHARS) };
 }
 
 /**
- * The agent prototype's tools. All three are read-only on purpose: a prototype agent must not
- * be able to write, publish or delete anything.
+ * The agent's tools. All three are read-only on purpose: the agent must not be able to write,
+ * publish or delete anything.
  *
  * - `listContentTypes` reads `GET /api/v1/contenttype`.
  * - `searchContent` reads `POST /api/content/_search` (the Lucene search the Query Tool uses).
@@ -100,7 +100,7 @@ export function capToolResult<T>(value: T): T | { truncated: true; preview: stri
  * Each result is trimmed to the fields a model needs to answer a question, then capped by
  * {@link capToolResult}.
  */
-export function createDotAiAgentTools(): ToolSet {
+export function createDotAgentTools(): ToolSet {
     return {
         listContentTypes: tool({
             description:

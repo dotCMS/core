@@ -1,14 +1,14 @@
 <!-- The chat tab's column without its settings panel: a transcript that scrolls, and the
      composer pinned below it. -->
 <section class="flex h-full min-w-0 flex-col overflow-hidden">
-    <div #scroller class="min-h-0 flex-1 overflow-y-auto p-4" data-testid="dotai-agent-transcript">
+    <div #scroller class="min-h-0 flex-1 overflow-y-auto p-4" data-testid="dot-agent-transcript">
         @switch ($modelsStatus()) {
             @case (status.LOADING) {
                 <div class="container mx-auto">
                     <div class="mx-auto max-w-[70ch]">
                         <dot-agent-thinking
                             text="Loading models"
-                            data-testid="dotai-agent-models-loading" />
+                            data-testid="dot-agent-models-loading" />
                     </div>
                 </div>
             }
@@ -16,14 +16,14 @@
                 <dot-empty-container
                     [configuration]="modelsFailed"
                     [hideContactUsLink]="true"
-                    data-testid="dotai-agent-models-error" />
+                    data-testid="dot-agent-models-error" />
             }
             @default {
                 @if (!$models().length) {
                     <dot-empty-container
                         [configuration]="noModels"
                         [hideContactUsLink]="true"
-                        data-testid="dotai-agent-no-models" />
+                        data-testid="dot-agent-no-models" />
                 } @else {
                     <div class="container mx-auto">
                         <div class="mx-auto flex max-w-[70ch] flex-col gap-4">
@@ -31,7 +31,7 @@
                                 @if (message.role === 'user') {
                                     <div
                                         class="flex justify-end"
-                                        data-testid="dotai-agent-user-message">
+                                        data-testid="dot-agent-user-message">
                                         @for (part of message.parts; track part.key) {
                                             @if (part.kind === 'text') {
                                                 <p
@@ -44,19 +44,19 @@
                                 } @else {
                                     <div
                                         class="flex flex-col gap-2"
-                                        data-testid="dotai-agent-assistant-message">
+                                        data-testid="dot-agent-assistant-message">
                                         @for (part of message.parts; track part.key) {
                                             @if (part.kind === 'text') {
                                                 <!-- Model output rendered as markdown; ngx-markdown sanitizes it. -->
                                                 <div
                                                     class="prose max-w-none"
-                                                    data-testid="dotai-agent-text">
+                                                    data-testid="dot-agent-text">
                                                     <markdown [data]="part.text" />
                                                 </div>
                                             } @else {
                                                 <dot-agent-message
                                                     [message]="part.row"
-                                                    data-testid="dotai-agent-tool" />
+                                                    data-testid="dot-agent-tool" />
                                             }
                                         }
                                     </div>
@@ -66,26 +66,24 @@
                                     <dot-empty-container
                                         [configuration]="emptyConversation"
                                         [hideContactUsLink]="true"
-                                        data-testid="dotai-agent-empty" />
+                                        data-testid="dot-agent-empty" />
                                 }
                             }
 
                             @if ($showThinking()) {
                                 <dot-agent-thinking
                                     text="Thinking"
-                                    data-testid="dotai-agent-thinking" />
+                                    data-testid="dot-agent-thinking" />
                             }
 
                             @if ($stopped() && !$busy()) {
-                                <p
-                                    class="text-xs text-muted-color"
-                                    data-testid="dotai-agent-stopped">
+                                <p class="text-xs text-muted-color" data-testid="dot-agent-stopped">
                                     Stopped.
                                 </p>
                             }
 
                             @if (chat.error; as error) {
-                                <p class="text-sm text-red-500" data-testid="dotai-agent-error">
+                                <p class="text-sm text-red-500" data-testid="dot-agent-error">
                                     {{ error.message }}
                                 </p>
                             }
@@ -115,7 +113,7 @@
                 ariaLabel="Chat model"
                 placeholder="Model"
                 appendTo="body"
-                data-testid="dotai-agent-model" />
+                data-testid="dot-agent-model" />
 
             @if ($busy()) {
                 <p-button
@@ -124,7 +122,7 @@
                     [outlined]="true"
                     label="Stop"
                     (onClick)="onStop()"
-                    data-testid="dotai-agent-stop">
+                    data-testid="dot-agent-stop">
                     <ng-template #icon>
                         <i
                             class="material-symbols-outlined animate-spin text-base!"
@@ -139,7 +137,7 @@
                     label="Send"
                     [disabled]="!$canSend()"
                     (onClick)="onSend()"
-                    data-testid="dotai-agent-send" />
+                    data-testid="dot-agent-send" />
             }
         </dot-ai-prompt-input>
     </div>

@@ -41,14 +41,14 @@ import {
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotEmptyContainerComponent, type PrincipalConfiguration } from '@dotcms/ui';
 
-import { DOT_AI_AGENT_MODEL_FACTORY, DOT_AI_INFERENCE_PATH } from './dot-ai-agent.model';
-import { createDotAiAgentTools } from './dot-ai-agent.tools';
+import { DOT_AGENT_MODEL_FACTORY, DOT_AI_INFERENCE_PATH } from './dot-agent.model';
+import { createDotAgentTools } from './dot-agent.tools';
 
 /**
  * The chat message type the agent's stream produces: no data parts, and tool parts typed by
  * the generic `ToolSet` the tool factory declares.
  */
-type DotAiAgentUIMessage = UIMessage<unknown, never, InferUITools<ToolSet>>;
+type DotAgentUIMessage = UIMessage<unknown, never, InferUITools<ToolSet>>;
 
 /** One entry of `GET /api/inference/v1/models`. */
 interface InferenceModel {
@@ -57,15 +57,15 @@ interface InferenceModel {
 }
 
 /** A message part as the template draws it: markdown text, or one row per tool call. */
-export type DotAiAgentViewPart =
+export type DotAgentViewPart =
     | { kind: 'text'; key: string; text: string }
     | { kind: 'tool'; key: string; row: AgentMessage };
 
 /** A chat message as the template draws it. */
-export interface DotAiAgentViewMessage {
+export interface DotAgentViewMessage {
     id: string;
     role: UIMessage['role'];
-    parts: DotAiAgentViewPart[];
+    parts: DotAgentViewPart[];
 }
 
 /** The most model round trips one question may take: each tool call costs one. */
@@ -100,19 +100,19 @@ const MODELS_FAILED: PrincipalConfiguration = {
 };
 
 /**
- * Prototype: a tool-calling agent that runs entirely in the browser.
+ * A tool-calling agent that runs entirely in the browser.
  *
  * The agent loop (model call, tool call, tool result, next model call) runs here, through the
  * Vercel AI SDK. The model is whatever chat model the site's dotAI App configures, reached
  * through dotCMS's OpenAI-compatible `/api/inference/v1` with the session cookie. The tools
- * are same-origin, read-only REST calls (see `dot-ai-agent.tools.ts`).
+ * are same-origin, read-only REST calls (see `dot-agent.tools.ts`).
  *
  * One {@link Chat} holds the conversation for the life of the screen. Its transport builds the
  * agent from the model selected at the moment a message is sent, so switching models keeps
  * the history and applies from the next question on.
  */
 @Component({
-    selector: 'dot-ai-agent',
+    selector: 'dot-agent',
     imports: [
         FormsModule,
         MarkdownModule,
@@ -123,14 +123,14 @@ const MODELS_FAILED: PrincipalConfiguration = {
         DotAiPromptInputComponent,
         DotEmptyContainerComponent
     ],
-    templateUrl: './dot-ai-agent.component.html',
+    templateUrl: './dot-agent.component.html',
     host: { class: 'block h-full' }
 })
-export class DotAiAgentComponent {
+export class DotAgentComponent {
     readonly #http = inject(HttpClient);
     readonly #zone = inject(NgZone);
-    readonly #createModel = inject(DOT_AI_AGENT_MODEL_FACTORY);
-    readonly #tools = createDotAiAgentTools();
+    readonly #createModel = inject(DOT_AGENT_MODEL_FACTORY);
+    readonly #tools = createDotAgentTools();
 
     protected readonly emptyConversation = EMPTY_CONVERSATION;
     protected readonly noModels = NO_MODELS;
@@ -144,9 +144,9 @@ export class DotAiAgentComponent {
     /** Set when the user pressed Stop, so the transcript can say the answer was cut short. */
     protected readonly $stopped = signal(false);
 
-    protected readonly chat = new Chat<DotAiAgentUIMessage>({
+    protected readonly chat = new Chat<DotAgentUIMessage>({
         transport: this.#transport(),
-        onError: (error) => console.error('[dot-ai-agent] chat failed', error)
+        onError: (error) => console.error('[dot-agent] chat failed', error)
     });
 
     protected readonly $busy = computed(
@@ -235,7 +235,7 @@ export class DotAiAgentComponent {
                     this.$modelsStatus.set(ComponentStatus.LOADED);
                 },
                 error: (error) => {
-                    console.error('[dot-ai-agent] could not load models', error);
+                    console.error('[dot-agent] could not load models', error);
                     this.$modelsStatus.set(ComponentStatus.ERROR);
                 }
             });
@@ -245,7 +245,7 @@ export class DotAiAgentComponent {
      * A transport that runs a fresh {@link ToolLoopAgent} for the selected model on every
      * request, in this page, with no server of its own in between.
      */
-    #transport(): ChatTransport<DotAiAgentUIMessage> {
+    #transport(): ChatTransport<DotAgentUIMessage> {
         return {
             sendMessages: (options) => {
                 const modelId = this.$modelId();
@@ -269,8 +269,8 @@ export class DotAiAgentComponent {
 }
 
 /** Maps one Chat message to what the template draws, dropping parts it has no row for. */
-function toViewMessage(message: UIMessage): DotAiAgentViewMessage {
-    const parts: DotAiAgentViewPart[] = [];
+function toViewMessage(message: UIMessage): DotAgentViewMessage {
+    const parts: DotAgentViewPart[] = [];
 
     message.parts.forEach((part, index) => {
         if (isTextUIPart(part)) {
