@@ -23,7 +23,8 @@ const PORTLET_ID = 'observability-beta';
  * switches and each area is loaded once, not once per section.
  *
  * Tabs are routed so each section has its own address; `[value]` is bound only so PrimeNG
- * reports `aria-selected` correctly.
+ * reports `aria-selected` and `aria-controls` correctly, the latter pointing at the one panel
+ * that holds the outlet.
  */
 @Component({
     selector: 'dot-observability-shell',
