@@ -15,6 +15,7 @@ import com.dotmarketing.util.Logger;
 import com.liferay.portal.util.ReleaseInfo;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.google.common.annotations.VisibleForTesting;
 
 import java.time.Instant;
 import java.time.Duration;
@@ -933,15 +934,52 @@ public class HealthStateManager {
         if (inFlight != null) {
             return inFlight;
         }
-        CompletableFuture.allOf(checksInOrder().stream()
-                        .map(this::runSingleHealthCheckAsync)
-                        .toArray(CompletableFuture[]::new))
-                .whenComplete((ignored, throwable) -> {
-                    healthCache.invalidateAll();
-                    rerunInFlight.set(null);
-                    started.complete(null);
-                });
+        try {
+            CompletableFuture.allOf(checksInOrder().stream()
+                            .map(this::runSingleHealthCheckAsync)
+                            .toArray(CompletableFuture[]::new))
+                    .whenComplete((ignored, throwable) -> finishRerun(started));
+        } catch (final RuntimeException e) {
+            // For example a RejectedExecutionException once the executor has shut down. Without this, the
+            // in-flight marker would stay set and every later re-run would wait on a run that never ends.
+            Logger.warn(this, "Health checks re-run could not start: " + e.getMessage());
+            finishRerun(started);
+        }
         return started;
+    }
+
+    /**
+     * Ends a re-run: clears the cached health, clears the in-flight marker so the next request starts a new run,
+     * and completes the future every caller of this run is waiting on.
+     *
+     * @param started the future of the run that ended
+     */
+    private void finishRerun(final CompletableFuture<Void> started) {
+        healthCache.invalidateAll();
+        rerunInFlight.set(null);
+        started.complete(null);
+    }
+
+    /**
+     * Removes a registered check, its stored result and its place in the scheduled runs. Production code never
+     * removes a check; tests use this to leave the shared manager as they found it. An event-driven check's
+     * status-change callback stays registered with its event manager.
+     *
+     * @param name the check's name
+     * @return {@code true} when a check with that name was registered and has been removed
+     */
+    @VisibleForTesting
+    public synchronized boolean unregisterHealthCheck(final String name) {
+        final HealthCheck removed = registeredChecks.remove(name);
+        if (removed == null) {
+            return false;
+        }
+        allHealthChecks.remove(removed);
+        livenessChecks.remove(removed);
+        readinessChecks.remove(removed);
+        healthResults.remove(name);
+        healthCache.invalidateAll();
+        return true;
     }
 
     private synchronized List<HealthCheck> checksInOrder() {
