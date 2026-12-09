@@ -128,9 +128,9 @@ The new value is there, and the ID and position did not change.
    dropdowns list their options in `multiValues`.
 4. **Given** a sub-action, **When** its settings are updated, **Then** the new values are saved, and
    its ID and position are unchanged. The response is the updated sub-action.
-5. **Given** an update that leaves a setting out, **When** it is sent, **Then** that setting is cleared:
-   saved as blank, read back as `null`. (A setting never saved reads back as its default, per
-   scenario 2.)
+5. **Given** an update that leaves a setting out, sends it as `null` or sends it empty, **When** it is
+   sent, **Then** that setting is cleared: saved as blank, read back as `null`. (A setting never saved
+   reads back as its default, per scenario 2.)
 6. **Given** a setting that only accepts emails or user IDs, **When** an update sends an invalid value
    for it, **Then** the response is 400 and nothing is saved.
 7. **Given** an unknown sub-action ID, **When** an update is sent, **Then** the response is 404.
@@ -194,6 +194,8 @@ configuration.
 - An action with no roles: an administrator gets `whoCanUse: []`; a user without access gets no
   `whoCanUse` key.
 - Roles saved by the legacy screen are returned as role IDs too, the same as roles saved through REST.
+- A Multiple Approver sub-action saved with an empty approvers list: the update succeeds and the
+  setting reads back as `null`.
 
 ## Requirements *(mandatory)*
 
@@ -217,8 +219,9 @@ configuration.
   their options in the existing `multiValues`.
 - **FR-006**: `PUT /actionlets/{actionletId}` MUST take `{"parameters": {key: value}}`, update the
   sub-action's settings, keep its ID and position, and return the updated sub-action. The body
-  replaces all settings: the client sends every setting, and a setting left out MUST be cleared (saved
-  as blank, read back as `null`).
+  replaces all settings: the client sends every setting, and a setting left out, sent as `null` or
+  sent empty MUST be cleared (saved as blank, read back as `null`). This holds for settings that only
+  accept emails or user IDs too: an empty value is valid and is never a 500.
 - **FR-007**: `PUT /actionlets/{actionletId}` MUST return 404 for an unknown sub-action ID, 400 when a
   setting value fails the setting's own validation (emails, user IDs), and 500 when the settings
   cannot be saved. A rejected or failed update MUST leave the saved settings unchanged.
