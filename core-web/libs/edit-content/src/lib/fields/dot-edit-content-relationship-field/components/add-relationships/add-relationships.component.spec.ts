@@ -246,8 +246,8 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
         });
 
         /**
-         * #38302 — the bar's button returns the dialog to the locale and site it opened with; it
-         * never empties anything, so "Clear all" promised a state this dialog does not have.
+         * The bar's button returns the dialog to the locale and site it opened with; it never
+         * empties anything, so "Clear all" would promise a state this dialog does not have.
          */
         it('labels the reset button for what it does', () => {
             expect(spectator.query(DotFilterBarComponent)?.$clearAllLabel()).toBe(

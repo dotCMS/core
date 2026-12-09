@@ -125,9 +125,9 @@ describe('AddRelationshipsSiteChipComponent', () => {
     });
 
     /**
-     * #38302 — "Clear all" calls the store's `reset()`, which returns the scope to the site root.
-     * The control used to be seeded once, so it kept the folder the editor had browsed to: the
-     * browser stayed on that folder and choosing it again was a no-op that never re-scoped.
+     * "Reset" calls the store's `reset()`, which returns the scope to the site root. The control
+     * has to follow it, or it keeps the folder the editor had browsed to and choosing that folder
+     * again never re-scopes.
      */
     describe('when the store scope moves without the chip', () => {
         const ES_FOLDER = 'demo.dotcms.com:/es/';
@@ -177,7 +177,7 @@ describe('AddRelationshipsSiteChipComponent', () => {
 });
 
 /**
- * #38302 end to end across the seam: the specs above stub the browser and the browser's own spec
+ * End to end across the seam: the specs above stub the browser and the browser's own spec
  * has no chip, so neither alone proves that picking a folder, resetting and picking the same folder
  * again re-scopes the search. This one mounts the real `dot-host-folder-field` under the chip.
  */

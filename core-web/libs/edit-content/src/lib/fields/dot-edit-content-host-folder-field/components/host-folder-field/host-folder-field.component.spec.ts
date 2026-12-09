@@ -125,10 +125,9 @@ describe('DotHostFolderFieldComponent', () => {
     });
 
     /**
-     * #38302 — the relationship dialog's "Clear all" puts its scope back to the site root by
-     * writing that root into this field. Picking a folder here moves the confirmed node but not the
-     * value the form last wrote, so writing that same value again used to change nothing: the tree
-     * stayed on the old folder and choosing it again emitted nothing.
+     * The relationship dialog's "Reset" puts its scope back to the site root by writing that root
+     * into this field. Picking a folder here moves the confirmed node but not the value the form
+     * last wrote, so writing that same value again must still move the tree back to it.
      */
     describe('writeValue after the editor browsed to another node', () => {
         const ROOT = 'demo.dotcms.com:/';

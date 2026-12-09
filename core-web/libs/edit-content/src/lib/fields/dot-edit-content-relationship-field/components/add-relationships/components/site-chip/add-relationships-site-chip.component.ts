@@ -43,10 +43,9 @@ export class AddRelationshipsSiteChipComponent implements OnInit {
 
     /**
      * Keeps the browser on the scope the store is searching, including when the scope changes
-     * without this chip — "Clear all" calls the store's `reset()`, which goes back to the site root.
-     *
-     * Seeding the control once was not enough: after a reset the browser stayed on the folder the
-     * editor had picked, and picking that folder again did nothing (#38302).
+     * without this chip — "Reset" calls the store's `reset()`, which goes back to the site root.
+     * Without this, the browser would stay on the folder the editor had picked, and picking that
+     * folder again would do nothing.
      *
      * The value uses the browser's `hostname:/path/` format, not the chip's display text:
      * `writeValue` passes it straight to `loadSites`, and a value in any other format opens the

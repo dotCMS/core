@@ -247,10 +247,10 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * Shows the value the form writes, even when it is the value the form wrote last time.
      *
      * The base class only stores the value, and the tree reloads when that stored value changes.
-     * Picking a folder in the browser changes the selected node but not the stored value, so a
-     * form writing back its previous value (a reset after the editor picked another folder) used
-     * to leave the old folder selected. Choosing that folder again then emitted nothing, because
-     * the selection had not changed (#38302).
+     * Picking a folder in the browser changes the selected node but not the stored value, so when
+     * the form writes back its previous value (a reset after the editor picked another folder),
+     * the tree is reloaded on that value here. Otherwise the old folder would stay selected and
+     * choosing it again would emit nothing, because the selection would not change.
      *
      * @param value The `hostname:/path/` value from the form.
      */

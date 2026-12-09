@@ -123,8 +123,8 @@ describe('DotFilterBarComponent', () => {
         });
 
         /**
-         * #38302 — a surface whose reset does more than clear, like the Add Relationships dialog
-         * returning to its opening locale and site, names the button for what it does.
+         * A surface whose reset does more than clear, like the Add Relationships dialog returning
+         * to its opening locale and site, names the button for what it does.
          */
         it('should use the label a surface passes in', () => {
             setup(true, '', 'clearAllLabel="some.surface.reset"');
