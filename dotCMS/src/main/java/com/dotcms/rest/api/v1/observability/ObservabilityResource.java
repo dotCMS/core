@@ -101,9 +101,9 @@ public class ObservabilityResource {
 
     /**
      * Runs every health check once and answers with the new results. A run already in flight on the node is joined
-     * rather than repeated. The call waits up to the longest check timeout plus 5 seconds; when the wait runs out it
-     * answers with {@code rerun.completed=false} and the results the checks have. The scheduled checks are not
-     * affected (FR-009).
+     * rather than repeated. The call waits up to the longest check timeout plus 5 seconds; when the wait runs out, or
+     * the run cannot start, it answers with {@code rerun.completed=false} and the results the checks have. The
+     * scheduled checks are not affected (FR-009).
      *
      * @param request  HTTP request
      * @param response HTTP response
@@ -114,7 +114,8 @@ public class ObservabilityResource {
             summary = "Run every health check of this node once",
             description = "Runs every health check of the node that answers once, joining a run already in flight, "
                     + "and answers with the new results. Waits up to the longest check timeout plus 5 seconds; "
-                    + "rerun.completed is false when the wait ran out. Requires the CMS Administrator role.",
+                    + "rerun.completed is false when the wait ran out or the run could not start. "
+                    + "Requires the CMS Administrator role.",
             tags = {"Observability"},
             responses = {
                     @ApiResponse(responseCode = "200", description = "The node's health after the re-run",
