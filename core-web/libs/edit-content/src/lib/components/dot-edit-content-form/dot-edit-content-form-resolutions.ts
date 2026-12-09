@@ -12,7 +12,7 @@ import {
     FLATTENED_FIELD_TYPES,
     UNCASTED_FIELD_TYPES
 } from '../../models/dot-edit-content-field.constant';
-import { EditContentQueryParams } from '../../store/edit-content.store';
+import { EditContentQueryParams } from '../../store/edit-content.store.model';
 import {
     castSingleSelectableValue,
     getSingleSelectableFieldOptions,

@@ -3,7 +3,7 @@ import { patchState, signalStoreFeature, type, withComputed, withMethods } from 
 import { computed } from '@angular/core';
 
 import { FormValues } from '../../../models/dot-edit-content-form.interface';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Deep equality for form values: primitives, dates (by time), arrays and plain objects.

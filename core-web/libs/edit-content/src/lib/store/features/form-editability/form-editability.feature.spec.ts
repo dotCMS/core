@@ -15,7 +15,8 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { withFormEditability } from './form-editability.feature';
 
-import { EditContentState, initialRootState } from '../../edit-content.store';
+import { initialRootState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Stands in for `withLock`: the two lock computeds the feature reads, driven by plain state so

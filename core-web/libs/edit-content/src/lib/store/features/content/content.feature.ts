@@ -34,7 +34,7 @@ import {
     parseCurrentActions,
     parseWorkflowsWithDefault
 } from '../../../utils/workflows.utils';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 import { resolveTabOnLoad } from '../ui/remembered-tab';
 
 export function withContent() {

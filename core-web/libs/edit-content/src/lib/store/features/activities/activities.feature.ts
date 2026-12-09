@@ -16,7 +16,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import { ContentletIdentifier } from '../../../models/dot-edit-content-field.type';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { resolveSidebarOpen } from '../../../utils/functions.util';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Feature store for managing activities state

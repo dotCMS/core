@@ -30,7 +30,7 @@ import {
 import { DotContentletState, LockedContentlet } from '../../../models/dot-edit-content.model';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { escapeHtml, resolveLocker } from '../../../utils/functions.util';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * The user holding the lock on the content being edited, when that is someone other than the

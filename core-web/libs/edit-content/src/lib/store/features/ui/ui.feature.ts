@@ -17,7 +17,7 @@ import {
     saveStoreUIState,
     transformFormDataFn
 } from '../../../utils/functions.util';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Feature that manages UI-related state for the content editor: the form's tabs, the sidebar,

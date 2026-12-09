@@ -57,7 +57,8 @@ import {
     parseWorkflows,
     WORKFLOW_SCHEMES_PORTLET_ID
 } from '../../../utils/workflows.utils';
-import { EditContentState, initialRootState } from '../../edit-content.store';
+import { initialRootState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 import { withLock } from '../lock/lock.feature';
 
 /**

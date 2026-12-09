@@ -43,7 +43,7 @@ import {
     parseCurrentActions,
     parseWorkflowsWithDefault
 } from '../../../utils/workflows.utils';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Editor states with no saved version in the language on screen: new content, or a new translation

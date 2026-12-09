@@ -20,7 +20,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { resolveSidebarOpen } from '../../../utils/functions.util';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Signal store feature that manages the information component state in the edit content sidebar

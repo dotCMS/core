@@ -48,7 +48,8 @@ import {
     parseCurrentActions,
     WORKFLOW_SCHEME_STORAGE_KEY
 } from '../../../utils/workflows.utils';
-import { EditContentState, initialRootState } from '../../edit-content.store';
+import { initialRootState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 import { withContent } from '../content/content.feature';
 import { resolveTabOnLoad } from '../ui/remembered-tab';
 

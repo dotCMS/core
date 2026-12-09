@@ -10,7 +10,7 @@ import { switchMap } from 'rxjs/operators';
 
 import { DotCurrentUserService, DotHttpErrorManagerService } from '@dotcms/data-access';
 
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Feature that manages the current user state

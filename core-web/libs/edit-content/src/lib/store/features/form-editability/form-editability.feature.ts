@@ -4,7 +4,7 @@ import { computed, Signal } from '@angular/core';
 
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Why the form is read-only regardless of what the editor is doing:

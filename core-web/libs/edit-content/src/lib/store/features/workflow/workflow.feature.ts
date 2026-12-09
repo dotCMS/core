@@ -36,7 +36,7 @@ import {
     parseCurrentActions,
     rememberWorkflowScheme
 } from '../../../utils/workflows.utils';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 import { rememberTab } from '../ui/remembered-tab';
 
 /**

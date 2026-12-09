@@ -41,7 +41,7 @@ import {
     rememberWorkflowScheme,
     WORKFLOW_SCHEMES_PORTLET_ID
 } from '../../../utils/workflows.utils';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /** Logged when the Workflows portlet access check fails; the link to it is then hidden. */
 const PORTLET_ACCESS_CHECK_FAILED =
