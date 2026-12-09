@@ -11,7 +11,12 @@ import {
 } from '@dotcms/data-access';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
-import { createAudit, createDegradedHealth, createHealth } from '../../testing/observability.mocks';
+import {
+    createAudit,
+    createDegradedHealth,
+    createHealth,
+    createMetrics
+} from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
 /**
@@ -52,7 +57,8 @@ describe('withRefresh', () => {
                 mockProvider(DotObservabilityService, {
                     getHealth,
                     rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
-                    getAudit: vi.fn().mockReturnValue(of(createAudit()))
+                    getAudit: vi.fn().mockReturnValue(of(createAudit())),
+                    getMetrics: vi.fn().mockReturnValue(of(createMetrics()))
                 })
             ]
         });
@@ -138,11 +144,13 @@ describe('withRefresh', () => {
             // for it in this PR (the logging notice's area arrives with PR 2).
             store.setActiveSection('logs');
             (service.getHealth as Mock).mockClear();
+            (service.getMetrics as Mock).mockClear();
 
             vi.advanceTimersByTime(REFRESH_MS);
             store.refresh();
 
             expect(service.getHealth).not.toHaveBeenCalled();
+            expect(service.getMetrics).not.toHaveBeenCalled();
         });
     });
 

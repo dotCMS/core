@@ -7,7 +7,8 @@ import { DotObservabilityService } from './dot-observability.service';
 import {
     createAvailableAudit,
     createDegradedHealth,
-    createHealth
+    createHealth,
+    createMetrics
 } from '../testing/observability.mocks';
 
 describe('DotObservabilityService', () => {
@@ -74,6 +75,34 @@ describe('DotObservabilityService', () => {
                 .flush({ entity, errors: [], messages: [] });
 
             expect(received).toEqual(entity);
+        });
+    });
+
+    describe('getMetrics', () => {
+        it('should GET /api/v1/observability/metrics and unwrap the entity', () => {
+            const entity = createMetrics();
+            let received: unknown;
+
+            spectator.service.getMetrics().subscribe((metrics: unknown) => (received = metrics));
+
+            spectator
+                .expectOne('/api/v1/observability/metrics', HttpMethod.GET)
+                .flush({ entity, errors: [], messages: [] });
+
+            expect(received).toEqual(entity);
+        });
+
+        it('should pass a failure on to the caller', () => {
+            let error: HttpErrorResponse | undefined;
+
+            spectator.service
+                .getMetrics()
+                .subscribe({ error: (e: HttpErrorResponse) => (error = e) });
+            spectator
+                .expectOne('/api/v1/observability/metrics', HttpMethod.GET)
+                .flush({ message: 'Server error' }, { status: 500, statusText: 'Server Error' });
+
+            expect(error?.status).toBe(500);
         });
     });
 });

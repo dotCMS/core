@@ -36,6 +36,37 @@ const HEALTH_CHECK_NAMES = [
     'velocity'
 ];
 
+/** The metric keys of `data-model.md` section 2.6; each needs a readable name (FR-011, FR-040). */
+const METRIC_KEYS = [
+    'db.connections.active',
+    'db.connections.max',
+    'db.connections.waiting',
+    'http.requests.perMinute',
+    'http.errors.serverShare',
+    'http.errors.clientShare',
+    'http.requests.inProgress',
+    'http.responseTime.averageMs',
+    'sessions.active',
+    'memory.heap.usedBytes',
+    'memory.heap.availableBytes',
+    'gc.timePercent',
+    'search.reachable',
+    'search.clusterState',
+    'cache.hitRatePercent',
+    'cache.invalidations.dropped',
+    'cache.invalidations.failed'
+];
+
+/** Every reason a figure has no value (FR-013). */
+const METRIC_MISSING_STATES = ['NOT_REPORTED', 'NOT_ENOUGH_DATA', 'NO_TRAFFIC', 'NOT_APPLICABLE'];
+
+const METRIC_UNITS = ['COUNT', 'PER_MINUTE', 'PERCENT', 'MILLISECONDS', 'BYTES', 'STATE'];
+
+const METRIC_PERIODS = ['CURRENT', 'LAST_INTERVAL', 'SINCE_START', 'AS_OF_CHECK'];
+
+/** The named states the server sends for unit STATE: search reachability and cluster state. */
+const METRIC_TEXTS = ['REACHABLE', 'UNREACHABLE', 'GREEN', 'YELLOW', 'RED'];
+
 const KEY_PATTERN =
     /['"`]((?:observability\.|com\.dotcms\.repackage\.javax\.portlet\.title\.observability)[A-Za-z0-9_.-]*[A-Za-z0-9_-])['"`]/g;
 
@@ -122,6 +153,36 @@ describe('observability message keys', () => {
     it('should have a readable name for every health check', () => {
         expect(
             missingOrEmpty(HEALTH_CHECK_NAMES.map((name) => `observability.health.check.${name}`))
+        ).toEqual([]);
+    });
+
+    it('should have a readable name for every metric', () => {
+        expect(missingOrEmpty(METRIC_KEYS.map((key) => `observability.metric.${key}`))).toEqual([]);
+    });
+
+    it('should have words for every reason a metric has no value', () => {
+        expect(
+            missingOrEmpty(
+                METRIC_MISSING_STATES.map((state) => `observability.metric.state.${state}`)
+            )
+        ).toEqual([]);
+    });
+
+    it('should have text for every metric unit', () => {
+        expect(
+            missingOrEmpty(METRIC_UNITS.map((unit) => `observability.metric.unit.${unit}`))
+        ).toEqual([]);
+    });
+
+    it('should have text for every metric period', () => {
+        expect(
+            missingOrEmpty(METRIC_PERIODS.map((period) => `observability.metric.period.${period}`))
+        ).toEqual([]);
+    });
+
+    it('should have words for every named state a metric can have', () => {
+        expect(
+            missingOrEmpty(METRIC_TEXTS.map((text) => `observability.metric.text.${text}`))
         ).toEqual([]);
     });
 });
