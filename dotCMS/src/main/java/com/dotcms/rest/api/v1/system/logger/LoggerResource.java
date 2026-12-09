@@ -1,21 +1,38 @@
 package com.dotcms.rest.api.v1.system.logger;
 
-import com.dotcms.api.system.event.Payload;
-import com.dotcms.api.system.event.SystemEventType;
+import com.dotcms.cdi.CDIUtils;
+import com.dotcms.observability.logging.ChangeOrigin;
+import com.dotcms.observability.logging.LogLevelEngine;
+import com.dotcms.observability.logging.LoggerState;
+import com.dotcms.observability.logging.LoggingChangeException;
+import com.dotcms.observability.logging.LoggingChangeResult;
+import com.dotcms.observability.logging.LoggingChangeService;
+import com.dotcms.rest.MessageEntity;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
-import com.dotmarketing.business.APILocator;
+import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.api.v1.observability.ConfirmationView;
+import com.dotcms.rest.api.v1.observability.ObservabilityLoggingResource;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.Logger;
-import com.dotmarketing.util.UtilMethods;
+import com.liferay.portal.language.LanguageUtil;
+import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vavr.control.Try;
 import org.glassfish.jersey.server.JSONP;
-import io.swagger.v3.oas.annotations.tags.Tag;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.ws.rs.Consumes;
 import javax.ws.rs.GET;
 import javax.ws.rs.PUT;
 import javax.ws.rs.Path;
@@ -24,13 +41,15 @@ import javax.ws.rs.Produces;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
  * Endpoint to interact with the Loggers, can see the level and set it too.
+ * Levels are read through the level engine, which never creates a logger for the name asked about, and set through
+ * the logging change service, which applies the change on every running node and records it.
  * @author jsanca
  */
 @Path("/v1/logger")
@@ -38,136 +57,164 @@ import java.util.stream.Collectors;
 public class LoggerResource {
 
     /**
-     * Get the logger for a specific class, 404 if logger does not exists
+     * Get the logger for a specific class: its effective level, without creating the logger.
      * User must be Admin
      * @param request     {@link HttpServletRequest}
      * @param response    {@link HttpServletResponse}
      * @param loggerName  {@link String}
      * @return Response
+     * @throws DotSecurityException when the user is not an administrator
      */
+    @Operation(operationId = "getLogger", summary = "Read the level of a logger",
+            description = "Returns the effective level of a logger, package or class name (ROOT is the root"
+                    + " logger) without creating a logger for it. Requires an administrator.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "The logger and its level", content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ResponseEntityLoggerView.class))),
+            @ApiResponse(responseCode = "401", description = "Not signed in",
+                    content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "403", description = "Not an administrator",
+                    content = @Content(mediaType = "application/json"))})
     @Path("/{loggerName}")
     @GET
     @JSONP
+    @NoCache
     @Produces({MediaType.APPLICATION_JSON, "application/javascript"})
     public Response getLogger(@Context final HttpServletRequest request,
                               @Context final HttpServletResponse response,
+                              @Parameter(description = "Logger, package or class name", required = true)
                               @PathParam("loggerName") final String loggerName) throws DotSecurityException {
 
-        if (!new WebResource.InitBuilder()
-                .requiredBackendUser(true)
-                .requiredFrontendUser(false)
-                .requestAndResponse(request, response)
-                .rejectWhenNoUser(true).init().getUser().isAdmin()) {
-
-            throw new DotSecurityException("User is not admin");
-        }
-
-        final Object loggerClass = Logger.getLogger(loggerName);
-        if (null != loggerClass) {
-
-            return Response.ok(new ResponseEntityView(this.toView(loggerClass))).build();
-        }
-
-        throw new DoesNotExistException("Logger: " + loggerName + " does not exists");
+        initAdmin(request, response);
+        final LoggerState state = engine().currentState(loggerName);
+        return Response.ok(new ResponseEntityView<>(new LoggerView(loggerName, state.effectiveLevel()))).build();
     }
 
     /**
-     * Get the loggers
+     * Get the loggers: the registered loggers, the configured ones and those held by a logging change.
      * User must be Admin
      * @param request     {@link HttpServletRequest}
      * @param response    {@link HttpServletResponse}
      * @return Response
+     * @throws DotSecurityException when the user is not an administrator
      */
+    @Operation(operationId = "getLoggers", summary = "List the loggers and their levels",
+            description = "Lists the registered loggers, the configured logger configurations and the names held"
+                    + " by a logging change, each with its effective level. Requires an administrator.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "The loggers", content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ResponseEntityLoggerListView.class))),
+            @ApiResponse(responseCode = "401", description = "Not signed in",
+                    content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "403", description = "Not an administrator",
+                    content = @Content(mediaType = "application/json"))})
     @GET
     @JSONP
+    @NoCache
     @Produces({MediaType.APPLICATION_JSON, "application/javascript"})
     public Response getLoggers(@Context final HttpServletRequest request,
                               @Context final HttpServletResponse response) throws DotSecurityException {
 
-        if (!new WebResource.InitBuilder()
-                .requiredBackendUser(true)
-                .requiredFrontendUser(false)
-                .requestAndResponse(request, response)
-                .rejectWhenNoUser(true).init().getUser().isAdmin()) {
-
-            throw new DotSecurityException("User is not admin");
-        }
-
-        return Response.ok(new ResponseEntityView<>(Logger.getCurrentLoggers()
-                .stream().map(this::toView).collect(Collectors.toList()))).build();
-
+        initAdmin(request, response);
+        return Response.ok(new ResponseEntityView<>(engine().find("").stream()
+                .map(state -> new LoggerView(state.name(), state.effectiveLevel()))
+                .collect(Collectors.toList()))).build();
     }
 
     /**
-     * Change the log level, 404 if Logger does not exists, 400 if Level is not valid
+     * Change the log level on every running node, 404 if no name is given, 400 if the level or a name is not valid,
+     * or a name is protected. The change is recorded with origin API.
      * User must be Admin
      * @param request           {@link HttpServletRequest}
      * @param response          {@link HttpServletResponse}
      * @param changeLoggerForm  {@link ChangeLoggerForm}
      * @return                  Response
-     * @throws DotSecurityException
+     * @throws DotSecurityException when the user is not an administrator
      */
+    @Operation(operationId = "changeLoggerLevel", summary = "Set the level of one or more loggers",
+            description = "Sets a level on one or more comma-separated logger, package or class names on every"
+                    + " running node; a package reaches every class below it and ROOT is the root logger. Names are"
+                    + " trimmed and empty parts dropped. A malformed name answers 400 INVALID_LOGGER_NAME; a name of"
+                    + " the security, admin or activity loggers, or below one, refuses the whole request with 400"
+                    + " PROTECTED_LOGGER. durationMinutes (1 to 240) is optional; without it the change lasts until"
+                    + " it is changed back or the node restarts. The change is recorded, and the answer adds which"
+                    + " running nodes confirmed it, after waiting up to OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS."
+                    + " Requires an administrator.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Level set", content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ResponseEntityLoggerChangeView.class))),
+            @ApiResponse(responseCode = "400", description = "Invalid level, INVALID_LOGGER_NAME, PROTECTED_LOGGER"
+                    + " or DURATION_OUT_OF_RANGE", content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "401", description = "Not signed in",
+                    content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "403", description = "Not an administrator",
+                    content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "404", description = "No logger name given",
+                    content = @Content(mediaType = "application/json"))})
     @PUT
     @JSONP
+    @NoCache
+    @Consumes(MediaType.APPLICATION_JSON)
     @Produces({MediaType.APPLICATION_JSON, "application/javascript"})
     public Response changeLoggerLevel(@Context final HttpServletRequest request,
                                 @Context final HttpServletResponse response,
+                                @RequestBody(description = "The names, the level and an optional duration",
+                                        required = true,
+                                        content = @Content(schema = @Schema(implementation = ChangeLoggerForm.class)))
                                 final ChangeLoggerForm changeLoggerForm) throws DotSecurityException {
 
-        if (!new WebResource.InitBuilder()
-                .requiredBackendUser(true)
-                .requiredFrontendUser(false)
-                .requestAndResponse(request, response)
-                .rejectWhenNoUser(true).init().getUser().isAdmin()) {
-
-            throw new DotSecurityException("User is not admin");
-        }
-
-        final String [] loggerNames = null != changeLoggerForm.getName()?
-                changeLoggerForm.getName().split(StringPool.COMMA):new String[]{};
-        final String level          = changeLoggerForm.getLevel();
+        final User user = initAdmin(request, response);
+        final String level = changeLoggerForm.getLevel();
 
         if (!Logger.isValidLevel(level)) {
 
             throw new IllegalArgumentException("Level: " + level + " is not valid");
         }
 
-        if (UtilMethods.isSet(loggerNames)) {
+        final List<String> loggerNames = null != changeLoggerForm.getName()
+                ? Arrays.stream(changeLoggerForm.getName().split(StringPool.COMMA)).map(String::trim)
+                        .filter(name -> !name.isEmpty()).collect(Collectors.toList())
+                : List.of();
+        if (loggerNames.isEmpty()) {
 
-            final List<LoggerView> loggerViewList = new ArrayList<>();
-            for (final String loggerName : loggerNames) {
-                final Object logger = Logger.setLevel(loggerName, level);
-
-                if (null != logger) {
-
-                    loggerViewList.add(this.toView(logger));
-                } else {
-                    Logger.warn(this, "Logger: " + loggerName + " does not exists");
-                }
-            }
-
-            Try.run(()->APILocator.getSystemEventsAPI().
-                    pushAsync(SystemEventType.CLUSTER_WIDE_EVENT,
-                            new Payload(
-                                    new ChangeLoggerLevelEvent(
-                                            changeLoggerForm.getName(), changeLoggerForm.getLevel()
-                                    )))).onFailure(e -> Logger.error(LoggerResource.this, e.getMessage()));
-            return Response.ok(new ResponseEntityView<>(loggerViewList)).build();
+            throw new DoesNotExistException("Loggers: " + changeLoggerForm.getName() + " do not exist");
         }
 
-        throw new DoesNotExistException("Loggers: " + Arrays.toString(loggerNames) + " do not exists");
+        try {
+            final LoggingChangeResult result = CDIUtils.getBeanThrows(LoggingChangeService.class).setLevel(
+                    loggerNames, level, Optional.ofNullable(changeLoggerForm.getDurationMinutes()), ChangeOrigin.API,
+                    user);
+            final List<LoggerView> views = loggerNames.stream()
+                    .map(name -> new LoggerView(name, result.change().level())).collect(Collectors.toList());
+            final List<MessageEntity> messages = result.notes().stream()
+                    .map(note -> new MessageEntity(Try.of(() -> LanguageUtil.get(user, note.messageKey()))
+                            .getOrElse(note.messageKey())))
+                    .collect(Collectors.toList());
+            return Response.ok(new ResponseEntityLoggerChangeView(views, messages,
+                    result.confirmation().map(ConfirmationView::from).orElse(null))).build();
+        } catch (final LoggingChangeException refusal) {
+            return ObservabilityLoggingResource.refusal(refusal, user);
+        }
     }
 
-    private LoggerView toView (final Object loggerObject) {
+    private User initAdmin(final HttpServletRequest request, final HttpServletResponse response)
+            throws DotSecurityException {
+        final User user = new WebResource.InitBuilder()
+                .requiredBackendUser(true)
+                .requiredFrontendUser(false)
+                .requestAndResponse(request, response)
+                .rejectWhenNoUser(true).init().getUser();
+        if (!user.isAdmin()) {
 
-        if (loggerObject instanceof org.apache.logging.log4j.core.Logger) {
-
-            final org.apache.logging.log4j.core.Logger log4jLogger =
-                    (org.apache.logging.log4j.core.Logger)loggerObject;
-
-            return new LoggerView(log4jLogger.getName(), log4jLogger.getLevel().name());
+            throw new DotSecurityException("User is not admin");
         }
+        return user;
+    }
 
-        return new LoggerView("unknown", "unknown");
+    private static LogLevelEngine engine() {
+        return CDIUtils.getBeanThrows(LogLevelEngine.class);
     }
 }
