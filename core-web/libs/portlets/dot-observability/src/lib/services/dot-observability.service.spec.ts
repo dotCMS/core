@@ -84,27 +84,31 @@ describe('DotObservabilityService', () => {
     });
 
     describe('getActiveChanges', () => {
-        it('should GET the active changes with the server time from the Date header', () => {
+        it('should GET the active changes with the server time the answer was built at', () => {
             const entity = [createLoggingChange()];
             let received: unknown;
 
             spectator.service
                 .getActiveChanges()
                 .subscribe((active: unknown) => (received = active));
-            spectator
-                .expectOne(`${LOGGING_URL}/changes/active`, HttpMethod.GET)
-                .flush(
-                    { entity, errors: [], messages: [] },
-                    { headers: { Date: 'Wed, 09 Dec 2026 14:00:00 GMT' } }
-                );
+            spectator.expectOne(`${LOGGING_URL}/changes/active`, HttpMethod.GET).flush(
+                {
+                    entity,
+                    generatedAt: '2026-12-09T14:00:00.120Z',
+                    errors: [],
+                    messages: []
+                },
+                // A proxy may rewrite the Date header, so it is never the server time.
+                { headers: { Date: 'Wed, 09 Dec 2026 09:00:00 GMT' } }
+            );
 
             expect(received).toEqual({
                 changes: entity,
-                generatedAt: '2026-12-09T14:00:00.000Z'
+                generatedAt: '2026-12-09T14:00:00.120Z'
             });
         });
 
-        it('should report no server time when the answer has no Date header', () => {
+        it('should report no server time when the answer has none', () => {
             let received: { generatedAt: string | null } | undefined;
 
             spectator.service
