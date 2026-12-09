@@ -7,6 +7,8 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import type {
     ObservabilityAuditStream,
     ObservabilityHealth,
+    ObservabilityLoggingChange,
+    ObservabilityLogProfile,
     ObservabilityMetrics
 } from '../models/observability.models';
 
@@ -33,11 +35,28 @@ export function createObservabilityStoreMock() {
         metricsStale: signal(false),
         metricsLastGoodAt: signal<number | null>(null),
         activeSection: signal('overview'),
+        currentUserId: signal<string | null>('dotcms.org.1'),
+        loggingActive: signal<ObservabilityLoggingChange[]>([]),
+        loggingActiveStatus: signal<string>(ComponentStatus.LOADING),
+        loggingClockOffsetMs: signal(0),
+        loggingProfiles: signal<ObservabilityLogProfile[]>([]),
+        loggingProfilesStatus: signal<string>(ComponentStatus.LOADING),
+        loggingSaving: signal(false),
+        loggingLastChange: signal<ObservabilityLoggingChange | null>(null),
+        loggingErrorKey: signal<string | null>(null),
+        loggingConflict: signal<ObservabilityLoggingChange | null>(null),
         refresh: vi.fn(),
         loadHealth: vi.fn(),
         loadAudit: vi.fn(),
         loadMetrics: vi.fn(),
-        rerunHealth: vi.fn()
+        rerunHealth: vi.fn(),
+        loadActiveChanges: vi.fn(),
+        loadProfiles: vi.fn(),
+        turnOnProfile: vi.fn(),
+        extendChange: vi.fn(),
+        turnOffChange: vi.fn(),
+        recheckConfirmations: vi.fn(),
+        clearLoggingResult: vi.fn()
     };
 }
 
@@ -68,4 +87,22 @@ export function setLoadedMetrics(
     store.metrics.set(metrics);
     store.metricsStatus.set(ComponentStatus.LOADED);
     store.metricsStale.set(false);
+}
+
+/** Puts the mock's profile list in the loaded state. */
+export function setLoadedProfiles(
+    store: ObservabilityStoreMock,
+    profiles: ObservabilityLogProfile[]
+): void {
+    store.loggingProfiles.set(profiles);
+    store.loggingProfilesStatus.set(ComponentStatus.LOADED);
+}
+
+/** Puts the mock's active changes in the loaded state. */
+export function setActiveChanges(
+    store: ObservabilityStoreMock,
+    changes: ObservabilityLoggingChange[]
+): void {
+    store.loggingActive.set(changes);
+    store.loggingActiveStatus.set(ComponentStatus.LOADED);
 }
