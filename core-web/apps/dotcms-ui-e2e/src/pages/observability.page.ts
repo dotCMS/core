@@ -6,6 +6,7 @@ export type ObservabilitySection = 'overview' | 'health' | 'metrics' | 'logging'
 
 const OBSERVABILITY_API = '**/api/v1/observability/**';
 const HEALTH_API = '**/api/v1/observability/health';
+const METRICS_API = '**/api/v1/observability/metrics';
 
 /**
  * Page object for the Observability (Beta) portlet. Responses can be mocked so a spec controls
@@ -45,6 +46,14 @@ export class ObservabilityPage {
         return this.page.getByTestId('health-check-row');
     }
 
+    get metricsFigures(): Locator {
+        return this.page.getByTestId('metrics-figure');
+    }
+
+    get overviewMetrics(): Locator {
+        return this.page.getByTestId('overview-metrics');
+    }
+
     /** Answers `GET /api/v1/observability/health` with the given entity. */
     async mockHealth(entity: unknown): Promise<void> {
         await this.page.route(HEALTH_API, (route) => route.fulfill({ json: { entity } }));
@@ -61,6 +70,28 @@ export class ObservabilityPage {
     async holdHealth(): Promise<() => void> {
         const held: Route[] = [];
         await this.page.route(HEALTH_API, (route) => {
+            held.push(route);
+        });
+
+        return () => held.forEach((route) => route.abort().catch(() => undefined));
+    }
+
+    /** Answers `GET /api/v1/observability/metrics` with the given entity. */
+    async mockMetrics(entity: unknown): Promise<void> {
+        await this.page.route(METRICS_API, (route) => route.fulfill({ json: { entity } }));
+    }
+
+    /** Answers `GET /api/v1/observability/metrics` with an error status. */
+    async mockMetricsFailure(status: number): Promise<void> {
+        await this.page.route(METRICS_API, (route) =>
+            route.fulfill({ status, json: { entity: null, errors: [], messages: [] } })
+        );
+    }
+
+    /** Holds `GET /api/v1/observability/metrics` unanswered so the loading state stays on screen. */
+    async holdMetrics(): Promise<() => void> {
+        const held: Route[] = [];
+        await this.page.route(METRICS_API, (route) => {
             held.push(route);
         });
 

@@ -7,7 +7,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { DotCurrentUserService, DotHttpErrorManagerService } from '@dotcms/data-access';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
-import { createDegradedHealth, createHealth } from '../../testing/observability.mocks';
+import {
+    createDegradedHealth,
+    createHealth,
+    createMetrics
+} from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
 /**
@@ -45,7 +49,8 @@ describe('withRefresh', () => {
                 }),
                 mockProvider(DotObservabilityService, {
                     getHealth,
-                    rerunHealth: vi.fn().mockReturnValue(of(createHealth()))
+                    rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
+                    getMetrics: vi.fn().mockReturnValue(of(createMetrics()))
                 })
             ]
         });
@@ -131,11 +136,13 @@ describe('withRefresh', () => {
             // for it in this PR (the logging notice's area arrives with PR 2).
             store.setActiveSection('logs');
             (service.getHealth as Mock).mockClear();
+            (service.getMetrics as Mock).mockClear();
 
             vi.advanceTimersByTime(REFRESH_MS);
             store.refresh();
 
             expect(service.getHealth).not.toHaveBeenCalled();
+            expect(service.getMetrics).not.toHaveBeenCalled();
         });
     });
 

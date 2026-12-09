@@ -1,6 +1,8 @@
 import type {
     ObservabilityHealth,
     ObservabilityHealthCheck,
+    ObservabilityMetric,
+    ObservabilityMetrics,
     ObservabilityNode,
     ObservabilityOverallHealth
 } from '../models/observability.models';
@@ -122,6 +124,116 @@ export function createDegradedHealth(
             createDegradedSearchCheck(),
             createHealthCheck({ name: 'database' }),
             createSwitchedOffCheck()
+        ],
+        ...overrides
+    });
+}
+
+export function createMetric(overrides: Partial<ObservabilityMetric> = {}): ObservabilityMetric {
+    return {
+        key: 'db.connections.active',
+        headline: true,
+        state: 'OK',
+        value: 12,
+        text: null,
+        unit: 'COUNT',
+        period: 'CURRENT',
+        intervalSeconds: null,
+        asOf: null,
+        ...overrides
+    };
+}
+
+/** A figure with no value, for the given reason: `value` and `text` are null, never 0. */
+export function createMissingMetric(
+    state: Exclude<ObservabilityMetric['state'], 'OK'>,
+    overrides: Partial<ObservabilityMetric> = {}
+): ObservabilityMetric {
+    return createMetric({ state, value: null, text: null, intervalSeconds: null, ...overrides });
+}
+
+/** The figures from the contract example: two headline values, one not enough data, a state, a count. */
+export function createMetricList(): ObservabilityMetric[] {
+    return [
+        createMetric({ key: 'db.connections.active', headline: true, value: 12 }),
+        createMetric({
+            key: 'http.requests.perMinute',
+            headline: true,
+            value: 604.2,
+            unit: 'PER_MINUTE',
+            period: 'LAST_INTERVAL',
+            intervalSeconds: 62
+        }),
+        createMissingMetric('NOT_ENOUGH_DATA', {
+            key: 'http.errors.serverShare',
+            headline: true,
+            unit: 'PERCENT',
+            period: 'LAST_INTERVAL'
+        }),
+        createMetric({
+            key: 'search.clusterState',
+            headline: true,
+            value: null,
+            text: 'GREEN',
+            unit: 'STATE',
+            period: 'AS_OF_CHECK',
+            asOf: '2026-12-09T13:59:41Z'
+        }),
+        createMissingMetric('NOT_APPLICABLE', {
+            key: 'cache.invalidations.dropped',
+            headline: false,
+            unit: 'COUNT',
+            period: 'SINCE_START'
+        })
+    ];
+}
+
+export function createMetrics(overrides: Partial<ObservabilityMetrics> = {}): ObservabilityMetrics {
+    return {
+        node: createNode(),
+        generatedAt: '2026-12-09T14:00:00Z',
+        collection: 'ENABLED',
+        configurationManaged: false,
+        metrics: createMetricList(),
+        ...overrides
+    };
+}
+
+/** Collection switched off: only the figures that come from health checks are listed. */
+export function createSwitchedOffMetrics(
+    overrides: Partial<ObservabilityMetrics> = {}
+): ObservabilityMetrics {
+    return createMetrics({
+        collection: 'SWITCHED_OFF',
+        metrics: [
+            createMetric({
+                key: 'search.reachable',
+                headline: false,
+                value: null,
+                text: 'REACHABLE',
+                unit: 'STATE',
+                period: 'AS_OF_CHECK',
+                asOf: '2026-12-09T13:59:41Z'
+            }),
+            createMetric({
+                key: 'search.clusterState',
+                headline: true,
+                value: null,
+                text: 'GREEN',
+                unit: 'STATE',
+                period: 'AS_OF_CHECK',
+                asOf: '2026-12-09T13:59:41Z'
+            }),
+            createMissingMetric('NOT_APPLICABLE', {
+                key: 'cache.invalidations.dropped',
+                headline: false,
+                period: 'SINCE_START'
+            }),
+            createMissingMetric('NOT_APPLICABLE', {
+                key: 'cache.invalidations.failed',
+                headline: false,
+                period: 'SINCE_START'
+            })
         ],
         ...overrides
     });
