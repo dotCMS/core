@@ -222,6 +222,19 @@ describe('DotObservabilityShellComponent', () => {
             );
         });
 
+        it('should point the selected tab at the panel that holds the section', async () => {
+            await spectator.router.navigateByUrl('/observability-beta/health');
+            spectator.detectChanges();
+
+            const selected = spectator.query('[role="tab"][aria-selected="true"]');
+            const panelId = selected?.getAttribute('aria-controls') ?? '';
+            const panel = spectator.query(`[id="${panelId}"]`);
+
+            expect(panelId).not.toBe('');
+            expect(panel).toHaveAttribute('role', 'tabpanel');
+            expect(panel?.querySelector('[data-testid="observability-outlet"]')).toExist();
+        });
+
         it('should render the active section in the outlet', () => {
             expect(spectator.query(byTestId('observability-outlet'))).toExist();
             expect(spectator.query('dot-section-stub')).toExist();
