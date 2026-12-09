@@ -55,8 +55,8 @@ export function withHealth() {
                 healthLastGoodAt: Date.now()
             });
 
-            // Moves on when a re-run starts and when it answers, so a read that was in flight
-            // across either can tell that its answer is older than the re-run's.
+            // Moves on when a re-run answers, so a read that was in flight across that answer can
+            // tell that its own is older. A failed re-run leaves it alone, so the read still lands.
             let rerunGeneration = 0;
 
             const reportUnauthorized = (error: HttpErrorResponse): void => {
@@ -103,7 +103,6 @@ export function withHealth() {
                 rerunHealth: rxMethod<void>(
                     pipe(
                         exhaustMap(() => {
-                            rerunGeneration++;
                             patchState(store, {
                                 healthRerunning: true,
                                 healthAnnouncement: null
