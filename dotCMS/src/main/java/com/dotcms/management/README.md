@@ -189,8 +189,11 @@ public abstract class AbstractManagementServlet extends HttpServlet {
 ### **Port Configuration**
 
 The infrastructure filter reads the management port from the same place Tomcat reads it to bind the
-management connector: the `CMS_MANAGEMENT_PORT` JVM system property, otherwise the
-`CMS_MANAGEMENT_PORT` environment variable, otherwise 8090.
+management connector, in the same order: the `CMS_MANAGEMENT_PORT` environment variable, otherwise the
+`CMS_MANAGEMENT_PORT` JVM system property, otherwise 8090. When both are set, the environment value
+wins (setenv.sh registers Tomcat's environment property source, which Tomcat consults before system
+properties). A blank value, one that is not a number or one outside 1-65535 gives 8090, with a
+warning in the log.
 
 ```xml
 <!-- server.xml -->
@@ -203,17 +206,11 @@ management connector: the `CMS_MANAGEMENT_PORT` JVM system property, otherwise t
 ```java
 // InfrastructureManagementFilter.java
 private int getManagementPortFromEnvironment() {
-    // System properties override environment variables, as in Tomcat
-    final String value = EnvironmentVariablesService.getInstance().getenv()
-            .get("CMS_MANAGEMENT_PORT");
-    if (value == null || value.isBlank()) {
-        return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT; // 8090
-    }
-    try {
-        return Integer.parseInt(value.trim());
-    } catch (NumberFormatException e) {
-        return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT; // 8090
-    }
+    // The environment first, then the JVM system property, as in Tomcat
+    final String environmentValue = environmentLookup.apply("CMS_MANAGEMENT_PORT");
+    final String value = environmentValue != null
+            ? environmentValue : systemPropertyLookup.apply("CMS_MANAGEMENT_PORT");
+    // blank, not a number or outside 1-65535 -> 8090 (DEFAULT_MANAGEMENT_PORT)
 }
 ```
 

@@ -3,13 +3,13 @@ package com.dotcms.management.filters;
 import com.dotcms.management.config.InfrastructureConstants;
 import com.dotcms.util.HttpRequestDataUtil;
 import com.dotmarketing.util.Config;
-import com.dotmarketing.util.EnvironmentVariablesService;
 import com.dotmarketing.util.Logger;
 
 import javax.servlet.*;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.function.UnaryOperator;
 
 /**
  * Generic infrastructure management filter for any management endpoints.
@@ -31,6 +31,33 @@ public class InfrastructureManagementFilter implements Filter {
 
     /** The last unusable management port value warned about, so the warning is not repeated per request. */
     private volatile String lastInvalidPortValue;
+
+    /** Looks a name up in the process environment. */
+    private final UnaryOperator<String> environmentLookup;
+
+    /** Looks a name up in the JVM system properties. */
+    private final UnaryOperator<String> systemPropertyLookup;
+
+    /**
+     * Creates the filter as the container does, reading the process environment and the JVM
+     * system properties.
+     */
+    public InfrastructureManagementFilter() {
+        this(System::getenv, System::getProperty);
+    }
+
+    /**
+     * Creates the filter with the given sources for the management port setting, so tests can
+     * supply their own values.
+     *
+     * @param environmentLookup    returns a process environment value by name, or {@code null}
+     * @param systemPropertyLookup returns a JVM system property by name, or {@code null}
+     */
+    InfrastructureManagementFilter(final UnaryOperator<String> environmentLookup,
+                                   final UnaryOperator<String> systemPropertyLookup) {
+        this.environmentLookup = environmentLookup;
+        this.systemPropertyLookup = systemPropertyLookup;
+    }
 
     @Override
     public void init(FilterConfig filterConfig) throws ServletException {
@@ -103,31 +130,42 @@ public class InfrastructureManagementFilter implements Filter {
     /**
      * Returns the management port, read the way Tomcat reads it to bind the management connector
      * in server.xml ({@code port="${CMS_MANAGEMENT_PORT:-8090}"}): the {@code CMS_MANAGEMENT_PORT}
-     * JVM system property, otherwise the {@code CMS_MANAGEMENT_PORT} environment variable, otherwise
-     * the default 8090. A blank value or one that is not a number also gives the default.
+     * environment variable, otherwise the {@code CMS_MANAGEMENT_PORT} JVM system property,
+     * otherwise the default 8090. setenv.sh registers Tomcat's environment property source, which
+     * Tomcat consults before the system properties, so the environment wins when both are set.
+     * A blank value, one that is not a number or one outside 1..65535 also gives the default,
+     * with a warning logged once per value.
      *
-     * <p>The dotCMS configuration (properties files, {@code DOT_}-prefixed variables) is not read:
-     * a value set only there does not move the connector, so it must not decide which connector
-     * serves the management endpoints either.</p>
+     * <p>The two sources are read directly, not through {@link Config} or
+     * {@link com.dotmarketing.util.EnvironmentVariablesService}: the dotCMS configuration (properties
+     * files, {@code DOT_}-prefixed variables) does not move the connector, and
+     * {@code EnvironmentVariablesService} lets system properties override the environment, the
+     * opposite of Tomcat's order. Either would let the filter and the connector disagree on the
+     * port.</p>
      *
      * @return the port the management connector listens on
      */
     private int getManagementPortFromEnvironment() {
-        final String value = EnvironmentVariablesService.getInstance().getenv()
-                .get(InfrastructureConstants.Ports.MANAGEMENT_PORT_PROPERTY);
+        final String name = InfrastructureConstants.Ports.MANAGEMENT_PORT_PROPERTY;
+        final String environmentValue = environmentLookup.apply(name);
+        final String value = environmentValue != null ? environmentValue : systemPropertyLookup.apply(name);
         if (value == null || value.isBlank()) {
             return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT;
         }
         try {
-            return Integer.parseInt(value.trim());
-        } catch (final NumberFormatException e) {
-            if (!value.equals(lastInvalidPortValue)) {
-                lastInvalidPortValue = value;
-                Logger.warn(this, "CMS_MANAGEMENT_PORT is not a number, using default: "
-                        + InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
+            final int port = Integer.parseInt(value.trim());
+            if (port >= 1 && port <= 65535) {
+                return port;
             }
-            return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT;
+        } catch (final NumberFormatException e) {
+            // handled below, like an out-of-range value
         }
+        if (!value.equals(lastInvalidPortValue)) {
+            lastInvalidPortValue = value;
+            Logger.warn(this, "CMS_MANAGEMENT_PORT is not a valid port number, using default: "
+                    + InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
+        }
+        return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT;
     }
 
     /**
