@@ -51,6 +51,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
+import com.dotcms.enterprise.publishing.remote.bundler.ContentBundler;
+import com.dotcms.publisher.pusher.wrapper.PushContentWorkflowWrapper;
 import com.dotcms.publisher.pusher.PushPublisherConfig;
 import com.dotcms.publisher.pusher.wrapper.ContentWrapper;
 import com.dotcms.publisher.pusher.wrapper.PushContentWrapper;
@@ -865,9 +867,13 @@ public class ContentHandlerTest {
         if (APILocator.getPublisherAPI().getFilterDescriptorByKey("") == null) {
             new FilterDescriptorDataGen().clearFilterList(false).nextPersisted();
         }
+        return new ContentHandler(handlerConfig(bundleFolder));
+    }
+
+    private static PublisherConfig handlerConfig(final File bundleFolder) {
         final PublisherConfig config = new PublisherConfig();
         config.setId(bundleFolder.getName() + ".tar.gz");
-        return new ContentHandler(config);
+        return config;
     }
 
     /**
@@ -1264,6 +1270,61 @@ public class ContentHandlerTest {
         wrapper.setLanguage(APILocator.getLanguageAPI().getLanguage(source.getLanguageId()));
         FileUtils.writeStringToFile(new File(bundleFolder, "working/1/0-content.content.xml"),
                 XStreamHandler.newXStreamInstance().toXML(wrapper), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)} followed by
+     * {@link ContentWorkflowHandler#handle(File)}, as {@code BundlePublisher} runs them.
+     * Given scenario: The flag is on and the bundle carries the item as live together with its
+     * workflow task, which holds the step the sender had it in (not the Published step).
+     * Expected Result: The item is live and ends in the Published step the default Publish action
+     * leads to: importing the bundled task must not put it back in the sender's step.
+     */
+    @Test
+    public void TEST_FLAG_ON_BUNDLED_TASK_DOES_NOT_UNDO_THE_DEFAULT_STEP() throws Exception {
+        final ContentType contentType = titleContentType();
+        final File bundleFolder = newBundleFolder();
+        final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String senderStep = stepIdOf(item);
+            assertNotEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, senderStep);
+
+            final WorkflowTask receiverTask =
+                    APILocator.getWorkflowAPI().findTaskByContentlet(freshOf(item));
+            final WorkflowTask bundledTask = new WorkflowTask();
+            bundledTask.setId(receiverTask.getId());
+            bundledTask.setWebasset(item.getIdentifier());
+            bundledTask.setLanguageId(item.getLanguageId());
+            bundledTask.setStatus(senderStep);
+            bundledTask.setAssignedTo(receiverTask.getAssignedTo());
+            bundledTask.setCreatedBy(receiverTask.getCreatedBy());
+            bundledTask.setCreationDate(receiverTask.getCreationDate());
+            bundledTask.setModDate(new Date());
+            bundledTask.setTitle(receiverTask.getTitle());
+            final PushContentWorkflowWrapper taskWrapper = new PushContentWorkflowWrapper();
+            taskWrapper.setTask(bundledTask);
+            taskWrapper.setHistory(new ArrayList<>());
+            taskWrapper.setComments(new ArrayList<>());
+
+            writeStateBundle(bundleFolder, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            new File(bundleFolder, "assets").mkdirs();
+            FileUtils.writeStringToFile(new File(bundleFolder, "working/1/" + item.getLanguageId()
+                    + "/" + item.getIdentifier() + ContentBundler.CONTENT_WORKFLOW_EXTENSION),
+                    XStreamHandler.newXStreamInstance().toXML(taskWrapper), StandardCharsets.UTF_8);
+
+            Config.setProperty(RECEIVER_WORKFLOW_FLAG, true);
+            final ContentHandler contentHandler = handlerFor(bundleFolder);
+            contentHandler.handle(bundleFolder);
+            new ContentWorkflowHandler(handlerConfig(bundleFolder)).handle(bundleFolder);
+
+            assertTrue("The item must be live", isLive(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            Config.setProperty(RECEIVER_WORKFLOW_FLAG, previous);
+            FileUtils.deleteQuietly(bundleFolder);
+            ContentTypeDataGen.remove(contentType);
+        }
     }
 
     /**
