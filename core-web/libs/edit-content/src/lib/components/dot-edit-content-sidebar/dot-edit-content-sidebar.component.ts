@@ -7,7 +7,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { TabsModule } from 'primeng/tabs';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DOT_STORAGE, DotMessageService, injectStored } from '@dotcms/data-access';
 import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
 import { DotMessagePipe, DotWorkflowActionsComponent } from '@dotcms/ui';
 
@@ -25,6 +25,7 @@ import {
     DotWorkflowState
 } from '../../models/dot-edit-content.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { HISTORY_SIDEBAR_TAB_INDEX } from '../../store/features/history/history.feature';
 import { escapeHtml } from '../../utils/functions.util';
 
 /**
@@ -69,6 +70,15 @@ export class DotEditContentSidebarComponent {
     readonly $store: InstanceType<typeof DotEditContentStore> = inject(DotEditContentStore);
     readonly #confirmationService = inject(ConfirmationService);
     readonly #dotMessageService = inject(DotMessageService);
+
+    /** The sidebar tab the user last picked, kept in sessionStorage. */
+    readonly #sidebarTab = injectStored(DOT_STORAGE.editContent.sidebarTab);
+    /** The sidebar tab shown: the first one for new content, otherwise the one last picked. */
+    protected readonly $activeSidebarTab = computed(() =>
+        this.$store.isNew() ? 0 : this.#sidebarTab()
+    );
+    /** The locale selector's tab, kept in sessionStorage. */
+    protected readonly $localeSelectorTab = injectStored(DOT_STORAGE.editContent.localeSelectorTab);
 
     /** Identifier of the contentlet shown; undefined for new content. */
     readonly $identifier = computed(() => this.$store.contentlet()?.identifier);
@@ -194,15 +204,23 @@ export class DotEditContentSidebarComponent {
     }
 
     /**
-     * Handles the active index change event from the sidebar tabs.
-     * @param value - The index of the active tab
+     * Shows the tab the user picked and saves it. Leaving the History tab ends a compare
+     * session, which belongs to that tab.
+     *
+     * @param value - The index of the picked tab
      */
-    onActiveIndexChange(value: number | string) {
-        const numberValue = Number(value);
-        if (isNaN(numberValue)) {
+    onActiveIndexChange(value: number | string): void {
+        const index = Number(value);
+
+        if (isNaN(index)) {
             return;
         }
-        this.$store.setActiveSidebarTab(numberValue);
+
+        this.#sidebarTab.set(index);
+
+        if (index !== HISTORY_SIDEBAR_TAB_INDEX && this.$store.view() === 'compare') {
+            this.$store.exitCompareView();
+        }
     }
 
     /**

@@ -15,8 +15,7 @@ import { EditMode } from '../../../models/dot-edit-content.model';
 import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import { initialRootState } from '../../edit-content.store';
 
-const { sidebarOpen, lastTab, sidebarTab, localeSelectorTab, betaMessageVisible } =
-    DOT_STORAGE.editContent;
+const { sidebarOpen, lastTab } = DOT_STORAGE.editContent;
 
 /**
  * withUI over the editor's root state. The test setup gives dot-storage a known user and an
@@ -50,9 +49,6 @@ describe('UIFeature', () => {
 
             expect(store.isSidebarOpenSaved()).toBe(true);
             expect(store.lastTab()).toBe(null);
-            expect(store.sidebarTab()).toBe(0);
-            expect(store.localeSelectorTab()).toBe('all');
-            expect(store.isBetaMessageVisible()).toBe(true);
             expect(store.view()).toBe('form');
         });
 
@@ -60,33 +56,21 @@ describe('UIFeature', () => {
             const remembered = { identifier: 'first-blog', title: 'SEO', index: 1 };
             dotStorage.set(sidebarOpen, false);
             dotStorage.set(lastTab, remembered);
-            dotStorage.set(sidebarTab, 2);
-            dotStorage.set(localeSelectorTab, 'pending');
-            dotStorage.set(betaMessageVisible, false);
 
             start();
 
             expect(store.isSidebarOpenSaved()).toBe(false);
             expect(store.isSidebarOpen()).toBe(false);
             expect(store.lastTab()).toEqual(remembered);
-            expect(store.sidebarTab()).toBe(2);
-            expect(store.localeSelectorTab()).toBe('pending');
-            expect(store.isBetaMessageVisible()).toBe(false);
         });
 
-        it('should save every change', () => {
+        it('should save a sidebar toggle', () => {
             start();
 
             store.toggleSidebar();
-            store.toggleBetaMessage();
-            store.setActiveSidebarTab(2);
-            store.setLocaleSelectorTab('translated');
             spectator.flushEffects();
 
             expect(dotStorage.get(sidebarOpen)).toBe(false);
-            expect(dotStorage.get(betaMessageVisible)).toBe(false);
-            expect(dotStorage.get(sidebarTab)).toBe(2);
-            expect(dotStorage.get(localeSelectorTab)).toBe('translated');
         });
 
         // The view is a mode, not a preference: a reload always opens on the form.
@@ -109,17 +93,6 @@ describe('UIFeature', () => {
 
         it('should compute isSidebarOpen', () => {
             expect(store.isSidebarOpen()).toBe(true);
-        });
-
-        it('should compute activeSidebarTab', () => {
-            expect(store.activeSidebarTab()).toBe(0);
-        });
-
-        it('should show the first sidebar tab for new content', () => {
-            store.setActiveSidebarTab(2);
-            patchState(store, { editMode: 'create' as EditMode });
-
-            expect(store.activeSidebarTab()).toBe(0);
         });
     });
 
@@ -191,15 +164,6 @@ describe('UIFeature', () => {
             expect(store.sidebarOpenOverride()).toBe(null);
             expect(dotStorage.get(sidebarOpen)).toBe(false);
         });
-
-        it('does not change the saved sidebar tab', () => {
-            store.setActiveSidebarTab(2);
-            saveClosed();
-
-            store.openSidebarTemporarily();
-
-            expect(store.activeSidebarTab()).toBe(2);
-        });
     });
 
     describe('Methods', () => {
@@ -264,33 +228,6 @@ describe('UIFeature', () => {
                 store.toggleSidebar();
                 store.toggleSidebar();
                 expect(store.isSidebarOpen()).toBe(initialState);
-            });
-        });
-
-        describe('setActiveSidebarTab', () => {
-            it('should update active sidebar tab in state', () => {
-                store.setActiveSidebarTab(1);
-                expect(store.activeSidebarTab()).toBe(1);
-            });
-        });
-
-        describe('setLocaleSelectorTab', () => {
-            it('should update locale selector tab to translated', () => {
-                store.setLocaleSelectorTab('translated');
-                expect(store.localeSelectorTab()).toBe('translated');
-            });
-
-            it('should update locale selector tab back to all', () => {
-                store.setLocaleSelectorTab('translated');
-                store.setLocaleSelectorTab('all');
-                expect(store.localeSelectorTab()).toBe('all');
-            });
-        });
-
-        describe('toggleBetaMessage', () => {
-            it('should hide the beta message', () => {
-                store.toggleBetaMessage();
-                expect(store.isBetaMessageVisible()).toBe(false);
             });
         });
     });

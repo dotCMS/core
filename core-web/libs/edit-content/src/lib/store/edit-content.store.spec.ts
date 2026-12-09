@@ -145,7 +145,6 @@ describe('DotEditContentStore', () => {
         expect(store.lastTab).toBeDefined();
         expect(store.isSidebarOpen).toBeDefined();
         expect(store.activeTab).toBeDefined();
-        expect(store.activeSidebarTab).toBeDefined();
         // History Feature - Push Publish History
         expect(store.pushPublishHistory).toBeDefined();
         expect(store.pushPublishHistoryPagination).toBeDefined();

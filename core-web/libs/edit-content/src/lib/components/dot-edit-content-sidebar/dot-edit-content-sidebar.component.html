@@ -1,6 +1,6 @@
 @let contentlet = $store.contentlet();
 @let contentType = $store.contentType();
-@let activeIndex = $store.activeSidebarTab();
+@let activeIndex = $activeSidebarTab();
 @let isNew = $store.isNew();
 
 <!-- Information Component -->
@@ -222,9 +222,9 @@
                                 [defaultLocale]="defaultLocale"
                                 [currentLocale]="currentLocale"
                                 [isLoading]="$store.isLoadingLocales()"
-                                [activeTab]="$store.localeSelectorTab()"
+                                [activeTab]="$localeSelectorTab()"
                                 (switchLocale)="$store.switchLocale($event)"
-                                (tabChange)="$store.setLocaleSelectorTab($event)"
+                                (tabChange)="$localeSelectorTab.set($event)"
                                 data-testId="locales-selector" />
                         }
                     </dot-edit-content-sidebar-section>

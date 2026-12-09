@@ -16,7 +16,6 @@ import {
     Activity,
     EditContentView,
     EditMode,
-    LocaleTab,
     TranslationMode,
     DotPushPublishHistoryItem
 } from '../models/dot-edit-content.model';
@@ -84,15 +83,6 @@ export interface EditContentState {
      * (`DOT_STORAGE.editContent.lastTab`, see `withUI`); `null` when there is none (#38858).
      */
     lastTab: RememberedTab | null;
-    /**
-     * The saved sidebar tab, kept in dot-storage (`DOT_STORAGE.editContent.sidebarTab`). Read
-     * `activeSidebarTab`, which shows the first tab for new content.
-     */
-    sidebarTab: number;
-    /** The locale selector's saved tab, kept in dot-storage (`DOT_STORAGE.editContent.localeSelectorTab`). */
-    localeSelectorTab: LocaleTab;
-    /** Whether the beta message shows, kept in dot-storage (`DOT_STORAGE.editContent.betaMessageVisible`). */
-    isBetaMessageVisible: boolean;
     /**
      * Index of the form tab shown now, into `tabs`. Never saved: only the tab of the contentlet
      * just closed is remembered, in `lastTab` (#38858).

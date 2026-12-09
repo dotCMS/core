@@ -19,13 +19,15 @@ import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { ToastModule } from 'primeng/toast';
 
 import {
+    DOT_STORAGE,
     DotContentletService,
     DotLanguagesService,
     DotMessageService,
     DotVersionableService,
     DotWorkflowActionsFireService,
     DotWorkflowsActionsService,
-    DotWorkflowService
+    DotWorkflowService,
+    injectStored
 } from '@dotcms/data-access';
 import { ComponentStatus, DotCMSWorkflowAction, DotContentletDepths } from '@dotcms/dotcms-models';
 import { DotCollapseBreadcrumbComponent, DotMessagePipe } from '@dotcms/ui';
@@ -108,6 +110,11 @@ export class DotEditContentLayoutComponent {
      * Each component instance gets its own isolated store for complete state independence.
      */
     readonly $store = inject(DotEditContentStore);
+
+    /** Whether the beta message shows; the user can dismiss it. Kept in sessionStorage. */
+    protected readonly $isBetaMessageVisible = injectStored(
+        DOT_STORAGE.editContent.betaMessageVisible
+    );
 
     /**
      * The PrimeNG `ConfirmationService` provided at this component's level.
@@ -484,10 +491,9 @@ export class DotEditContentLayoutComponent {
      *
      * @param message - The type of message to close
      */
-    closeMessage(message: 'betaMessage') {
+    closeMessage(message: 'betaMessage'): void {
         if (message === 'betaMessage') {
-            // We need to store this in the store to persist the state
-            this.$store.toggleBetaMessage();
+            this.$isBetaMessageVisible.set(false);
         }
     }
 }

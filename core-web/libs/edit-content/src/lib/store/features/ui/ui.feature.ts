@@ -10,19 +10,18 @@ import { transformFormDataFn } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store.model';
 
 /**
- * Feature that manages UI-related state for the content editor: the form's tabs and the sidebar.
- * The user's choices that outlive the editor are kept in dot-storage (`DOT_STORAGE.editContent`,
- * in sessionStorage); `view`, `activeTab` and `sidebarOpenOverride` are never saved.
+ * Feature that manages UI-related state for the content editor: the form's tabs and whether the
+ * sidebar is open. The saved sidebar preference and the remembered tab are kept in dot-storage
+ * (`DOT_STORAGE.editContent`, in sessionStorage); `view`, `activeTab` and `sidebarOpenOverride`
+ * are never saved. The sidebar's own tabs and the beta message are kept by the components that
+ * show them.
  */
 export function withUI() {
     return signalStoreFeature(
         { state: type<EditContentState>() },
         withStoredState({
             isSidebarOpenSaved: DOT_STORAGE.editContent.sidebarOpen,
-            lastTab: DOT_STORAGE.editContent.lastTab,
-            sidebarTab: DOT_STORAGE.editContent.sidebarTab,
-            localeSelectorTab: DOT_STORAGE.editContent.localeSelectorTab,
-            isBetaMessageVisible: DOT_STORAGE.editContent.betaMessageVisible
+            lastTab: DOT_STORAGE.editContent.lastTab
         }),
 
         withComputed((store) => ({
@@ -35,13 +34,7 @@ export function withUI() {
              * Whether the sidebar is open for the current item: a temporary override for this
              * item when set (see {@link openSidebarTemporarily}), otherwise the saved preference.
              */
-            isSidebarOpen: computed(
-                () => store.sidebarOpenOverride() ?? store.isSidebarOpenSaved()
-            ),
-            /** The sidebar tab shown: the first one for new content, otherwise the saved one. */
-            activeSidebarTab: computed(() =>
-                store.editMode() === 'create' ? 0 : store.sidebarTab()
-            )
+            isSidebarOpen: computed(() => store.sidebarOpenOverride() ?? store.isSidebarOpenSaved())
         })),
         withMethods((store) => ({
             /**
@@ -73,25 +66,11 @@ export function withUI() {
                 patchState(store, { isSidebarOpenSaved: !store.isSidebarOpenSaved() });
             },
 
-            /** Toggles the beta message visibility, which is saved. */
-            toggleBetaMessage(): void {
-                patchState(store, { isBetaMessageVisible: !store.isBetaMessageVisible() });
-            },
-
-            /**
-             * Sets the active sidebar tab, which is saved.
-             *
-             * @param tab - The tab to set as active
-             */
-            setActiveSidebarTab(tab: number): void {
-                patchState(store, { sidebarTab: tab });
-            },
-
             /**
              * Opens the sidebar for the current item only, without saving it: content locked by
              * someone else shows its lock notice there (#38655). Does nothing when the user keeps
              * the sidebar open, or once this item already has an override, so a sidebar the user
-             * closed stays closed. The active sidebar tab is left as saved.
+             * closed stays closed. The sidebar tab is left as saved.
              */
             openSidebarTemporarily(): void {
                 if (store.sidebarOpenOverride() !== null || store.isSidebarOpenSaved()) {
@@ -99,15 +78,6 @@ export function withUI() {
                 }
 
                 patchState(store, { sidebarOpenOverride: true });
-            },
-
-            /**
-             * Sets the locale selector's tab, which is saved.
-             *
-             * @param tab The tab to show.
-             */
-            setLocaleSelectorTab(tab: 'all' | 'translated' | 'pending'): void {
-                patchState(store, { localeSelectorTab: tab });
             }
         }))
     );

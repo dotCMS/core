@@ -40,7 +40,8 @@ export const DEFAULT_PUSH_PUBLISH_HISTORY_PER_PAGE = 40;
 
 /**
  * Index of the History tab in the sidebar tab list. A compare session only
- * makes sense while this tab is active — leaving it exits compare view.
+ * makes sense while this tab is active — leaving it exits compare view (the sidebar does it when
+ * the user picks another tab).
  */
 export const HISTORY_SIDEBAR_TAB_INDEX = 1;
 
@@ -865,30 +866,6 @@ export function withHistory() {
                         // never the live one.
                         if (!isReloading && !isViewingHistoricalVersion) {
                             loadedLiveInode = contentlet.inode;
-                        }
-                    });
-                });
-
-                /**
-                 * Effect that exits compare view when the user leaves the History
-                 * sidebar tab — a compare session belongs to that tab's context.
-                 */
-                let previousSidebarTab: number | null = null;
-
-                effect(() => {
-                    const activeSidebarTab = store.sidebarTab();
-
-                    untracked(() => {
-                        const tabChanged =
-                            previousSidebarTab !== null && activeSidebarTab !== previousSidebarTab;
-                        previousSidebarTab = activeSidebarTab;
-
-                        if (
-                            tabChanged &&
-                            activeSidebarTab !== HISTORY_SIDEBAR_TAB_INDEX &&
-                            store.view() === 'compare'
-                        ) {
-                            store.exitCompareView();
                         }
                     });
                 });

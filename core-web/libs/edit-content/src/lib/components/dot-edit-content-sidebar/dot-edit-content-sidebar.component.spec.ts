@@ -23,6 +23,7 @@ import { Tabs, TabsModule } from 'primeng/tabs';
 import { Tooltip } from 'primeng/tooltip';
 
 import {
+    DOT_STORAGE,
     DotContentletService,
     DotContentTypeService,
     DotCurrentUserService,
@@ -34,11 +35,13 @@ import {
     DotVersionableService,
     DotWorkflowActionsFireService,
     DotWorkflowsActionsService,
-    DotWorkflowService
+    DotWorkflowService,
+    dotStorage
 } from '@dotcms/data-access';
 import {
     DotCurrentUser,
     ComponentStatus,
+    DotCMSContentlet,
     DotCMSWorkflowAction,
     DotContentletCanLock,
     DotContentletDepths
@@ -66,6 +69,7 @@ import { Activity, EditMode } from '../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { HISTORY_SIDEBAR_TAB_INDEX } from '../../store/features/history/history.feature';
 import { MOCK_WORKFLOW_STATUS } from '../../utils/edit-content.mock';
 import { CONTENT_TYPE_MOCK, WORKFLOW_MOCKS } from '../../utils/mocks';
 import { SchemesById } from '../../utils/workflows.utils';
@@ -76,6 +80,11 @@ describe('DotEditContentSidebarComponent', () => {
     let dotWorkflowService: SpyObject<DotWorkflowService>;
     let dotContentletService: SpyObject<DotContentletService>;
     let store: SpyObject<InstanceType<typeof DotEditContentStore>>;
+
+    /** The sidebar tab shown now. */
+    const shownTab = () => spectator.component['$activeSidebarTab']();
+    /** The sidebar tab saved in sessionStorage. */
+    const savedTab = () => dotStorage.get(DOT_STORAGE.editContent.sidebarTab);
 
     const createComponent = createComponentFactory({
         component: DotEditContentSidebarComponent,
@@ -321,7 +330,7 @@ describe('DotEditContentSidebarComponent', () => {
         });
 
         it('should render information section with data-testId when on info tab', () => {
-            expect(store.activeSidebarTab()).toBe(0);
+            expect(shownTab()).toBe(0);
             const informationElement = spectator.query(byTestId('information'));
             expect(informationElement).toBeTruthy();
         });
@@ -917,15 +926,15 @@ describe('DotEditContentSidebarComponent', () => {
         describe('Initial State', () => {
             it('should initialize with correct UI state', fakeAsync(() => {
                 expect(store.isSidebarOpen()).toBe(true);
-                expect(store.activeSidebarTab()).toBe(0);
+                expect(shownTab()).toBe(0);
             }));
         });
 
         describe('Tab Navigation', () => {
             it('should update active tab when changed programmatically', fakeAsync(() => {
-                store.setActiveSidebarTab(1);
+                spectator.component.onActiveIndexChange(1);
                 tick();
-                expect(store.activeSidebarTab()).toBe(1);
+                expect(shownTab()).toBe(1);
             }));
 
             it('should update store and render content when clicking activities tab', fakeAsync(() => {
@@ -941,14 +950,11 @@ describe('DotEditContentSidebarComponent', () => {
 
                 const activitiesTabLink = tabs[2]; // Activities is now the third tab (0: info, 1: history, 2: activities)
                 expect(activitiesTabLink).toBeTruthy();
-
-                // Verify store update
-                const storeSpy = vi.spyOn(store, 'setActiveSidebarTab');
                 spectator.click(activitiesTabLink);
                 tick();
 
-                expect(storeSpy).toHaveBeenCalledWith(2);
-                expect(store.activeSidebarTab()).toBe(2);
+                expect(savedTab()).toBe(2);
+                expect(shownTab()).toBe(2);
 
                 // Verify content rendering
                 const activitiesComponent = spectator.query(
@@ -970,14 +976,11 @@ describe('DotEditContentSidebarComponent', () => {
 
                 const historyTabLink = tabs[1]; // History is the second tab
                 expect(historyTabLink).toBeTruthy();
-
-                // Verify store update
-                const storeSpy = vi.spyOn(store, 'setActiveSidebarTab');
                 spectator.click(historyTabLink);
                 tick();
 
-                expect(storeSpy).toHaveBeenCalledWith(1);
-                expect(store.activeSidebarTab()).toBe(1);
+                expect(savedTab()).toBe(1);
+                expect(shownTab()).toBe(1);
 
                 // Verify content rendering
                 const historyComponent = spectator.query(DotEditContentSidebarHistoryComponent);
@@ -988,7 +991,7 @@ describe('DotEditContentSidebarComponent', () => {
         describe('Version History Integration', () => {
             it('should call onVersionsPageChange when history component emits pageChange', fakeAsync(() => {
                 // Switch to history tab first
-                store.setActiveSidebarTab(1);
+                spectator.component.onActiveIndexChange(1);
                 tick();
                 spectator.detectChanges();
 
@@ -1011,7 +1014,7 @@ describe('DotEditContentSidebarComponent', () => {
         describe('Push Publish History Integration', () => {
             it('should call onPushPublishPageChange when history component emits pushPublishPageChange', fakeAsync(() => {
                 // Switch to history tab first
-                store.setActiveSidebarTab(1);
+                spectator.component.onActiveIndexChange(1);
                 tick();
                 spectator.detectChanges();
 
@@ -1032,7 +1035,7 @@ describe('DotEditContentSidebarComponent', () => {
 
             it('should call onDeletePushPublishHistory when history component emits deletePushPublishHistory', fakeAsync(() => {
                 // Switch to history tab first
-                store.setActiveSidebarTab(1);
+                spectator.component.onActiveIndexChange(1);
                 tick();
                 spectator.detectChanges();
 
@@ -1062,24 +1065,98 @@ describe('DotEditContentSidebarComponent', () => {
         });
 
         describe('onActiveIndexChange', () => {
-            it('should call setActiveSidebarTab with index 0 when first tab is selected', fakeAsync(() => {
-                store.setActiveSidebarTab(1);
-                tick();
-                const storeSpy = vi.spyOn(store, 'setActiveSidebarTab');
-                spectator.component.onActiveIndexChange(0);
-                expect(storeSpy).toHaveBeenCalledWith(0);
-            }));
-
-            it('should call setActiveSidebarTab with index 1 when history tab is selected', fakeAsync(() => {
-                const storeSpy = vi.spyOn(store, 'setActiveSidebarTab');
+            it('should show and save the first tab when it is selected', fakeAsync(() => {
                 spectator.component.onActiveIndexChange(1);
-                expect(storeSpy).toHaveBeenCalledWith(1);
+                tick();
+                spectator.component.onActiveIndexChange(0);
+                expect(shownTab()).toBe(0);
+                expect(savedTab()).toBe(0);
             }));
 
-            it('should call setActiveSidebarTab with the exact index from the event', fakeAsync(() => {
-                const storeSpy = vi.spyOn(store, 'setActiveSidebarTab');
+            it('should show and save the history tab when it is selected', fakeAsync(() => {
+                spectator.component.onActiveIndexChange(1);
+                expect(shownTab()).toBe(1);
+                expect(savedTab()).toBe(1);
+            }));
+
+            it('should save the exact index from the event, given as text', fakeAsync(() => {
+                spectator.component.onActiveIndexChange('2');
+                expect(savedTab()).toBe(2);
+            }));
+
+            it('should ignore a value that is not an index', fakeAsync(() => {
+                spectator.component.onActiveIndexChange(1);
+                spectator.component.onActiveIndexChange('not-a-tab');
+                expect(savedTab()).toBe(1);
+            }));
+
+            // A compare session belongs to the History tab: leaving the tab ends it.
+            it('should exit compare view when leaving the History tab', fakeAsync(() => {
+                spectator.component.onActiveIndexChange(HISTORY_SIDEBAR_TAB_INDEX);
+                patchState(store as unknown as WritableStateSource<object>, {
+                    compareContentlet: { inode: 'compare-inode' } as DotCMSContentlet,
+                    historicalVersionInode: 'compare-inode',
+                    view: 'compare'
+                });
+
+                spectator.component.onActiveIndexChange(0);
+
+                expect(store.view()).toBe('form');
+                expect(store.compareContentlet()).toBeNull();
+                expect(store.historicalVersionInode()).toBeNull();
+            }));
+
+            it('should keep compare view while the History tab is picked again', fakeAsync(() => {
+                const compareContentlet = { inode: 'compare-inode' } as DotCMSContentlet;
+                patchState(store as unknown as WritableStateSource<object>, {
+                    compareContentlet,
+                    view: 'compare'
+                });
+
+                spectator.component.onActiveIndexChange(HISTORY_SIDEBAR_TAB_INDEX);
+
+                expect(store.view()).toBe('compare');
+                expect(store.compareContentlet()).toEqual(compareContentlet);
+            }));
+        });
+
+        describe('saved tabs', () => {
+            it('should open on the saved sidebar tab', fakeAsync(() => {
+                dotStorage.set(DOT_STORAGE.editContent.sidebarTab, 2);
+                tick();
+                expect(shownTab()).toBe(2);
+            }));
+
+            it('should show the first sidebar tab for new content, keeping the saved one', fakeAsync(() => {
                 spectator.component.onActiveIndexChange(2);
-                expect(storeSpy).toHaveBeenCalledWith(2);
+                patchState(store as unknown as WritableStateSource<object>, {
+                    editMode: 'create'
+                });
+
+                expect(shownTab()).toBe(0);
+                expect(savedTab()).toBe(2);
+            }));
+
+            it('should save the locale selector tab and pass it back to the selector', fakeAsync(() => {
+                const locale = createFakeLanguage();
+                patchState(store as unknown as WritableStateSource<object>, {
+                    locales: [locale],
+                    systemDefaultLocale: locale,
+                    currentLocale: locale
+                });
+                spectator.detectChanges();
+
+                spectator.triggerEventHandler(
+                    DotEditContentSidebarLocalesSelectorComponent,
+                    'tabChange',
+                    'pending'
+                );
+                spectator.detectChanges();
+
+                expect(dotStorage.get(DOT_STORAGE.editContent.localeSelectorTab)).toBe('pending');
+                expect(
+                    spectator.query(DotEditContentSidebarLocalesSelectorComponent).$activeTab()
+                ).toBe('pending');
             }));
         });
 
@@ -1184,7 +1261,7 @@ describe('DotEditContentSidebarComponent', () => {
 
         describe('Edge Cases - Tab Content Visibility', () => {
             it('should show information section when on info tab (tab 0)', fakeAsync(() => {
-                expect(store.activeSidebarTab()).toBe(0);
+                expect(shownTab()).toBe(0);
                 spectator.detectChanges();
                 tick();
                 const informationElement = spectator.query(byTestId('information'));
@@ -1192,7 +1269,7 @@ describe('DotEditContentSidebarComponent', () => {
             }));
 
             it('should render history section with data-testId when history tab is active', fakeAsync(() => {
-                store.setActiveSidebarTab(1);
+                spectator.component.onActiveIndexChange(1);
                 tick();
                 spectator.detectChanges();
                 const historyElement = spectator.query(byTestId('history'));
@@ -1200,7 +1277,7 @@ describe('DotEditContentSidebarComponent', () => {
             }));
 
             it('should render activities section with data-testId when activities tab is active', fakeAsync(() => {
-                store.setActiveSidebarTab(2);
+                spectator.component.onActiveIndexChange(2);
                 tick();
                 spectator.detectChanges();
                 const activitiesElement = spectator.query(byTestId('activities'));

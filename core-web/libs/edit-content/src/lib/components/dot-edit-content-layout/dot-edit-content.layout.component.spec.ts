@@ -25,6 +25,7 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { Message, MessageModule } from 'primeng/message';
 
 import {
+    DOT_STORAGE,
     DotContentletService,
     DotContentTypeService,
     DotCurrentUserService,
@@ -36,7 +37,8 @@ import {
     DotVersionableService,
     DotWorkflowActionsFireService,
     DotWorkflowsActionsService,
-    DotWorkflowService
+    DotWorkflowService,
+    dotStorage
 } from '@dotcms/data-access';
 import {
     ComponentStatus,
@@ -419,12 +421,10 @@ describe('EditContentLayoutComponent', () => {
         });
 
         describe('closeMessage()', () => {
-            it('should call store.toggleBetaMessage when closing beta message', () => {
-                const toggleBetaMessageSpy = vi.spyOn(store, 'toggleBetaMessage');
-
+            it('should hide the beta message and save that it is closed', () => {
                 spectator.component.closeMessage('betaMessage');
 
-                expect(toggleBetaMessageSpy).toHaveBeenCalled();
+                expect(dotStorage.get(DOT_STORAGE.editContent.betaMessageVisible)).toBe(false);
             });
         });
     });
@@ -945,9 +945,9 @@ describe('EditContentLayoutComponent', () => {
                     of({ canLock: false, locked: !!options.lockedBy } as DotContentletCanLock)
                 );
             setLoggedUser(options.loggedUser ?? 'viewer');
+            dotStorage.set(DOT_STORAGE.editContent.sidebarTab, options.savedTab ?? 0);
             patchState(unprotected(store), {
                 isSidebarOpenSaved: options.savedOpen,
-                sidebarTab: options.savedTab ?? 0,
                 contentlet: {
                     ...MOCK_CONTENTLET_1_TAB,
                     identifier: options.identifier ?? MOCK_CONTENTLET_1_TAB.identifier,
@@ -971,7 +971,7 @@ describe('EditContentLayoutComponent', () => {
 
             expect(spectator.element).toHaveClass('edit-content--with-sidebar');
             expect(store.isSidebarOpenSaved()).toBe(false);
-            expect(store.activeSidebarTab()).toBe(2);
+            expect(dotStorage.get(DOT_STORAGE.editContent.sidebarTab)).toBe(2);
         }));
 
         it('stays closed for that item once the author closes it', fakeAsync(() => {
@@ -1009,7 +1009,7 @@ describe('EditContentLayoutComponent', () => {
 
             expect(spectator.element).toHaveClass('edit-content--with-sidebar');
             expect(store.sidebarOpenOverride()).toBe(null);
-            expect(store.activeSidebarTab()).toBe(1);
+            expect(dotStorage.get(DOT_STORAGE.editContent.sidebarTab)).toBe(1);
         }));
 
         // A translation copied from a locked source is not locked itself (isContentLocked).

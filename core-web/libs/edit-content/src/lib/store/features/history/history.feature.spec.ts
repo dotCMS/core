@@ -27,8 +27,7 @@ import {
 import {
     withHistory,
     DEFAULT_VERSIONS_PER_PAGE,
-    DEFAULT_PUSH_PUBLISH_HISTORY_PER_PAGE,
-    HISTORY_SIDEBAR_TAB_INDEX
+    DEFAULT_PUSH_PUBLISH_HISTORY_PER_PAGE
 } from './history.feature';
 
 import {
@@ -1096,44 +1095,6 @@ describe('HistoryFeature', () => {
             expect(store.historicalVersionInode()).toBeNull();
             expect(store.originalContentlet()).toBeNull();
             expect(store.isViewingHistoricalVersion()).toBe(false);
-        }));
-
-        it('should exit compare view when leaving the History sidebar tab', fakeAsync(() => {
-            spectator.flushEffects();
-            tick();
-
-            patchState(store, {
-                compareContentlet: { ...mockContentlet, inode: 'compare-inode' },
-                historicalVersionInode: 'compare-inode',
-                view: 'compare',
-                sidebarTab: HISTORY_SIDEBAR_TAB_INDEX
-            });
-            spectator.flushEffects();
-
-            patchState(store, {
-                sidebarTab: 0
-            });
-            spectator.flushEffects();
-
-            expect(store.view()).toBe('form');
-            expect(store.compareContentlet()).toBeNull();
-            expect(store.historicalVersionInode()).toBeNull();
-        }));
-
-        it('should keep compare view while switching within the History sidebar tab', fakeAsync(() => {
-            spectator.flushEffects();
-            tick();
-
-            const compareContent = { ...mockContentlet, inode: 'compare-inode' };
-            patchState(store, {
-                compareContentlet: compareContent,
-                view: 'compare',
-                sidebarTab: HISTORY_SIDEBAR_TAB_INDEX
-            });
-            spectator.flushEffects();
-
-            expect(store.view()).toBe('compare');
-            expect(store.compareContentlet()).toEqual(compareContent);
         }));
 
         it('should keep compare and historical state when only the version inode changes', fakeAsync(() => {

@@ -51,9 +51,6 @@ export const initialRootState: EditContentState = {
     view: 'form',
     isSidebarOpenSaved: true,
     lastTab: null,
-    sidebarTab: 0,
-    localeSelectorTab: 'all',
-    isBetaMessageVisible: true,
     activeTab: 0,
     sidebarOpenOverride: null,
 

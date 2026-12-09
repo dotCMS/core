@@ -111,7 +111,7 @@ export class IframePortletLegacyComponent implements OnInit, OnDestroy {
         this.subscribeToAIGeneration();
         this.#reloadOnContentChange();
 
-        this.#resetEditContentUIState();
+        this.#resetEditContentPreferences();
     }
 
     /**
@@ -120,7 +120,7 @@ export class IframePortletLegacyComponent implements OnInit, OnDestroy {
      * another one to the wrong tab, and keeping it lets the author who left the editor through
      * this portlet reopen that contentlet on the same tab.
      */
-    #resetEditContentUIState(): void {
+    #resetEditContentPreferences(): void {
         const { sidebarOpen, sidebarTab, localeSelectorTab, betaMessageVisible } =
             DOT_STORAGE.editContent;
 
