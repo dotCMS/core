@@ -13,10 +13,8 @@ import com.dotcms.observability.logging.LoggingChangeRecord;
 import com.dotcms.observability.logging.LoggingChangeResult;
 import com.dotcms.observability.logging.LoggingChangeService;
 import com.dotcms.observability.logging.LoggingStateReconciler;
-import com.dotcms.rest.ErrorEntity;
 import com.dotcms.rest.MessageEntity;
 import com.dotcms.rest.Pagination;
-import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotmarketing.business.Role;
@@ -449,15 +447,10 @@ public class ObservabilityLoggingResource {
      */
     public static Response refusal(final LoggingChangeException refusal, final User user) {
         final LoggingChangeError error = refusal.error();
-        final String message = Try.of(() -> refusal.argument().isPresent()
-                        ? LanguageUtil.get(user, error.messageKey(), refusal.argument().get())
-                        : LanguageUtil.get(user, error.messageKey()))
-                .filter(text -> text != null && !text.equals(error.messageKey()))
-                .getOrElse(refusal.getMessage());
         final LoggingChangeView current = refusal.currentChange().map(c -> LoggingChangeView.from(c, null))
                 .orElse(null);
-        return Response.status(error.status()).entity(new ResponseEntityView<>(
-                List.of(new ErrorEntity(error.name(), message, error.fieldName())), current)).build();
+        return ObservabilityErrors.error(user, error.status(), error.name(), error.fieldName(), current,
+                refusal.argument().map(argument -> new Object[]{argument}).orElse(new Object[0]));
     }
 
     private Optional<Response> checkPaging(final int page, final int perPage, final User user) {

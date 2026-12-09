@@ -63,9 +63,30 @@ public final class ObservabilityErrors {
                 .build();
     }
 
-    private static String message(final User user, final String code) {
+    /**
+     * Builds an error answer with any status, for a code whose message may take arguments.
+     *
+     * @param user      the caller, whose language the message is in
+     * @param status    the HTTP status
+     * @param code      the error code
+     * @param fieldName the field that failed, or {@code null}
+     * @param current   what is in place now, sent as the entity, or {@code null}
+     * @param arguments the values for the message's placeholders
+     * @return the response carrying the error and the entity
+     */
+    public static Response error(final User user, final int status, final String code, final String fieldName,
+            final Object current, final Object... arguments) {
+        return Response.status(status)
+                .entity(new ResponseEntityView<>(
+                        List.of(new ErrorEntity(code, message(user, code, arguments), fieldName)), current))
+                .build();
+    }
+
+    private static String message(final User user, final String code, final Object... arguments) {
         try {
-            return LanguageUtil.get(user.getLocale(), KEY_PREFIX + code);
+            return arguments.length == 0
+                    ? LanguageUtil.get(user.getLocale(), KEY_PREFIX + code)
+                    : LanguageUtil.get(user.getLocale(), KEY_PREFIX + code, arguments);
         } catch (final LanguageException e) {
             return code;
         }
