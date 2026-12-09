@@ -427,6 +427,13 @@
     </portlet>
 
     <portlet>
+        <portlet-name>observability-beta</portlet-name>
+        <display-name>Observability (Beta)</display-name>
+        <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
+        <portlet-url>/observability-beta</portlet-url>
+    </portlet>
+
+    <portlet>
         <portlet-name>dotAuth</portlet-name>
         <display-name>dotAuth</display-name>
         <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
