@@ -22,6 +22,8 @@ import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.FilterDescriptorDataGen;
 import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.TestDataUtils;
+import com.dotcms.datagen.VariantDataGen;
+import com.dotcms.variant.model.Variant;
 import com.dotcms.datagen.WorkflowActionClassDataGen;
 import com.dotcms.datagen.WorkflowActionDataGen;
 import com.dotcms.datagen.WorkflowDataGen;
@@ -72,6 +74,7 @@ import com.dotmarketing.common.model.ContentletSearch;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.tag.model.Tag;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.UUIDGenerator;
 import org.apache.commons.lang3.tuple.Pair;
@@ -1138,6 +1141,39 @@ public class ContentHandlerTest {
     }
 
     /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the receiver holds a live default version of an item and a
+     * live version of it in another variant, and the sender pushes the variant as not live.
+     * Expected Result: Only the variant is unpublished; the default version stays live. (The
+     * workflow step is not asserted: a workflow task belongs to the item and language, so the
+     * variants share it.)
+     */
+    @Test
+    public void TEST_FLAG_ON_UNPUBLISH_OF_A_VARIANT_LEAVES_THE_DEFAULT_VARIANT_UNTOUCHED()
+            throws Exception {
+        final ContentType contentType = titleContentType();
+        final Variant variant = new VariantDataGen().nextPersisted();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            fire(item, SystemWorkflowConstants.WORKFLOW_PUBLISH_ACTION_ID);
+            final Contentlet variantVersion = ContentletDataGen.createNewVersion(item, variant, null);
+            APILocator.getContentletAPI().publish(variantVersion, APILocator.systemUser(), false);
+
+            ingestWithFlag(true, variantVersion, false, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue("The default variant must stay live", isLive(item));
+            assertFalse("The variant must be unpublished", UtilMethods.isSet(
+                    APILocator.getVersionableAPI().getContentletVersionInfo(item.getIdentifier(),
+                            variantVersion.getLanguageId(), variant.name()).orElseThrow()
+                            .getLiveInode()));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            APILocator.getVariantAPI().archive(variant.name());
+            APILocator.getVariantAPI().delete(variant.name());
+        }
+    }
+
+    /**
      * A content type with a title field, on the default (System) workflow scheme.
      */
     private static ContentType titleContentType() {
@@ -1204,7 +1240,8 @@ public class ContentHandlerTest {
             final boolean live, final boolean archived, final PushPublisherConfig.Operation operation)
             throws Exception {
         final ContentletVersionInfo stored = APILocator.getVersionableAPI()
-                .getContentletVersionInfo(source.getIdentifier(), source.getLanguageId()).orElseThrow();
+                .getContentletVersionInfo(source.getIdentifier(), source.getLanguageId(),
+                        source.getVariantId()).orElseThrow();
         final ContentletVersionInfo info = new ContentletVersionInfo();
         info.setIdentifier(stored.getIdentifier());
         info.setLang(stored.getLang());

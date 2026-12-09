@@ -283,12 +283,13 @@ public class ContentHandler implements IHandler {
 	 * Runs a state change (publish, unpublish, archive or unarchive) on a received content. When the
 	 * receiver-side workflow flag is on and the content type has a default action for the system
 	 * action that is available from the content's current step, the change runs on the receiver's
-	 * own current version of the content with {@link Contentlet#DISABLE_WORKFLOW} lifted, so the
-	 * content API fires that action and the workflow step follows the new state. The receiver's
-	 * version is used because the bundle's copy carries the sender's state (live, archived), which
-	 * would decide whether the action is offered. When there is no such action a warning is logged
-	 * and the change runs exactly as it does with the flag off. Saving the content keeps running
-	 * with workflow disabled, so the flag is put back on the bundle's copy afterwards. An unpublish
+	 * own current version of the content (the same language and variant) with
+	 * {@link Contentlet#DISABLE_WORKFLOW} lifted on a copy of it, so the content API fires that
+	 * action and the workflow step follows the new state. The receiver's version is used because
+	 * the bundle's copy carries the sender's state (live, archived), which would decide whether the
+	 * action is offered. When there is no such action a warning is logged and the change runs
+	 * exactly as it does with the flag off. The received content keeps its
+	 * {@link Contentlet#DISABLE_WORKFLOW} marker, so saving it still runs without workflow. An unpublish
 	 * of content the receiver does not hold live changes nothing, so it neither fires an action nor
 	 * warns.
 	 *
@@ -317,25 +318,25 @@ public class ContentHandler implements IHandler {
 			change.apply(content);
 			return;
 		}
-		target.getMap().remove(Contentlet.DISABLE_WORKFLOW);
-		content.getMap().remove(Contentlet.DISABLE_WORKFLOW);
-		try {
-			change.apply(target);
-		} finally {
-			content.setProperty(Contentlet.DISABLE_WORKFLOW, true);
-		}
+		// a copy, because the lookup may return a cached instance that other threads share and the
+		// workflow marks it with the action and its progress; the received content keeps its marker
+		final Contentlet workflowTarget = new Contentlet(target);
+		workflowTarget.setVariantId(target.getVariantId());
+		workflowTarget.getMap().remove(Contentlet.DISABLE_WORKFLOW);
+		change.apply(workflowTarget);
 	}
 
 	/**
-	 * Tells whether the receiver holds a live version of the content, read from its version info
-	 * rather than from the content's own state flags, which a received copy takes from the sender.
+	 * Tells whether the receiver holds a live version of the content (same language and variant),
+	 * read from its version info rather than from the content's own state flags, which a received
+	 * copy takes from the sender.
 	 *
 	 * @param content the receiver's version of the content
 	 * @return {@code true} if a live version exists for the content's identifier and language
 	 */
 	private boolean isLiveOnReceiver(final Contentlet content) {
 		return this.versionableAPI.getContentletVersionInfo(content.getIdentifier(),
-				content.getLanguageId()).map(info -> UtilMethods.isSet(info.getLiveInode()))
+				content.getLanguageId(), content.getVariantId()).map(info -> UtilMethods.isSet(info.getLiveInode()))
 				.orElse(false);
 	}
 
@@ -359,8 +360,8 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
-	 * Returns the working version of a received content as the receiver currently holds it, or the
-	 * received content itself when the receiver has none yet.
+	 * Returns the working version of a received content (same language and variant) as the receiver
+	 * currently holds it, or the received content itself when the receiver has none yet.
 	 *
 	 * @param content the received content
 	 * @return the receiver's working version, or {@code content}
@@ -369,7 +370,7 @@ public class ContentHandler implements IHandler {
 		try {
 			final Contentlet current = this.contentletAPI.findContentletByIdentifier(
 					content.getIdentifier(), false, content.getLanguageId(),
-					APILocator.systemUser(), false);
+					content.getVariantId(), APILocator.systemUser(), false);
 			return null != current && UtilMethods.isSet(current.getInode()) ? current : content;
 		} catch (final DotDataException | DotSecurityException | DotStateException e) {
 			Logger.debug(this, e, () -> "The receiver has no version of content "
