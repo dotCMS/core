@@ -7,6 +7,7 @@ import {
 import { vi } from 'vitest';
 
 import { Clipboard } from '@angular/cdk/clipboard';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
@@ -19,8 +20,10 @@ import { createObservabilityMessageService } from '../../testing/observability-m
 import {
     createObservabilityStoreMock,
     ObservabilityStoreMock,
+    setActiveChanges,
     setLoadedAudit,
-    setLoadedHealth
+    setLoadedHealth,
+    setLoadedProfiles
 } from '../../testing/observability-store.mock';
 import {
     createAudit,
@@ -29,6 +32,9 @@ import {
     createDegradedSearchCheck,
     createHealth,
     createHealthCheck,
+    createIndexingProfile,
+    createLoggingChange,
+    createLogProfile,
     createOverallHealth,
     createSwitchedOffCheck
 } from '../../testing/observability.mocks';
@@ -43,6 +49,7 @@ describe('DotObservabilityOverviewComponent', () => {
         component: DotObservabilityOverviewComponent,
         detectChanges: false,
         providers: [
+            provideNoopAnimations(),
             mockProvider(Clipboard),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
@@ -396,6 +403,72 @@ describe('DotObservabilityOverviewComponent', () => {
 
             expect(store.refresh).toHaveBeenCalledTimes(1);
             expect(store.rerunHealth).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('logging card', () => {
+        beforeEach(() => {
+            setLoadedHealth(store, createHealth());
+        });
+
+        it('should say when no logging change is in effect', () => {
+            setActiveChanges(store, []);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-summary'))).toHaveText(
+                'No logging changes are in effect.'
+            );
+        });
+
+        it('should count one change in effect and name its area', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-summary'))).toHaveText(
+                '1 logging change is in effect.'
+            );
+            expect(spectator.query(byTestId('overview-logging'))).toContainText(
+                'Sign-in and authentication'
+            );
+        });
+
+        it('should count several changes in effect', () => {
+            setActiveChanges(store, [
+                createLoggingChange(),
+                createLoggingChange({ changeId: 'c-2', profileId: 'indexing' })
+            ]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-logging-summary'))).toHaveText(
+                '2 logging changes are in effect.'
+            );
+        });
+
+        it('should open the profile dialog from "Turn on a log profile"', () => {
+            setLoadedProfiles(store, [createLogProfile(), createIndexingProfile()]);
+            setActiveChanges(store, []);
+            spectator.detectChanges();
+
+            const button = spectator.query(byTestId('overview-turn-on-profile'));
+            expect(button).toHaveText('Turn on a log profile');
+
+            spectator.click(button as HTMLElement);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('profile-dialog'), { root: true })).toExist();
+            expect(
+                spectator.query(byTestId('profile-dialog-option-sign-in'), { root: true })
+            ).toExist();
+        });
+
+        it('should keep the logging card when health fails to load', () => {
+            store.health.set(null);
+            store.healthStatus.set(ComponentStatus.ERROR);
+            setActiveChanges(store, [createLoggingChange()]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-health-error'))).toExist();
+            expect(spectator.query(byTestId('overview-logging-summary'))).toExist();
         });
     });
 });

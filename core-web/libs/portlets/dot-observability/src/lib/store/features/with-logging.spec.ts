@@ -1,0 +1,436 @@
+import { getState } from '@ngrx/signals';
+import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
+import { of, Subject, throwError } from 'rxjs';
+import { Mock, vi } from 'vitest';
+
+import { HttpErrorResponse } from '@angular/common/http';
+
+import { DotCurrentUserService, DotHttpErrorManagerService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
+
+import { DotObservabilityService } from '../../services/dot-observability.service';
+import {
+    createConfirmation,
+    createHealth,
+    createLoggingChange,
+    createLogProfile,
+    createNodeConfirmation
+} from '../../testing/observability.mocks';
+import { ObservabilityStore } from '../observability.store';
+
+import type { ObservabilityLoggingChange } from '../../models/observability.models';
+
+/** A refusal in the shape of the logging contract's error answer. */
+function refusal(status: number, errorCode: string, entity: unknown = null): HttpErrorResponse {
+    return new HttpErrorResponse({
+        status,
+        error: {
+            entity,
+            errors: [{ errorCode, message: `server text for ${errorCode}`, fieldName: null }],
+            messages: []
+        }
+    });
+}
+
+const NOW = new Date('2026-12-09T14:01:00Z');
+
+describe('withLogging', () => {
+    let spectator: SpectatorService<InstanceType<typeof ObservabilityStore>>;
+    let store: InstanceType<typeof ObservabilityStore>;
+    let service: DotObservabilityService;
+    let httpErrorManager: DotHttpErrorManagerService;
+
+    const createService = createServiceFactory({
+        service: ObservabilityStore,
+        providers: [mockProvider(DotHttpErrorManagerService)]
+    });
+
+    function setUp(overrides: Record<string, Mock> = {}): void {
+        spectator = createService({
+            providers: [
+                mockProvider(DotCurrentUserService, {
+                    getCurrentUser: vi
+                        .fn()
+                        .mockReturnValue(of({ admin: true, userId: 'dotcms.org.1' }))
+                }),
+                mockProvider(DotObservabilityService, {
+                    getHealth: vi.fn().mockReturnValue(of(createHealth())),
+                    rerunHealth: vi.fn(),
+                    getActiveChanges: vi
+                        .fn()
+                        .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),
+                    getLogProfiles: vi.fn().mockReturnValue(of([createLogProfile()])),
+                    turnOnProfile: vi.fn(),
+                    getChange: vi.fn(),
+                    extendChange: vi.fn(),
+                    turnOffChange: vi.fn(),
+                    ...overrides
+                })
+            ]
+        });
+        store = spectator.service;
+        service = spectator.inject(DotObservabilityService);
+        httpErrorManager = spectator.inject(DotHttpErrorManagerService);
+        spectator.flushEffects();
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(NOW);
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    describe('current user', () => {
+        it('should hold the id of the signed-in administrator', () => {
+            setUp();
+
+            expect(store.currentUserId()).toBe('dotcms.org.1');
+        });
+    });
+
+    describe('active changes', () => {
+        it('should load once access is granted', () => {
+            const active = [createLoggingChange()];
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValue(of({ changes: active, generatedAt: NOW.toISOString() }))
+            });
+
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(1);
+            expect(store.loggingActive()).toEqual(active);
+            expect(store.loggingActiveStatus()).toBe(ComponentStatus.LOADED);
+        });
+
+        it('should load again with every refresh, on every section', () => {
+            setUp();
+
+            store.refresh();
+            store.setActiveSection('health');
+            store.refresh();
+            store.setActiveSection('logging');
+            store.refresh();
+
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(4);
+        });
+
+        it('should not read health on the Logging section', () => {
+            setUp();
+            (service.getHealth as Mock).mockClear();
+
+            store.setActiveSection('logging');
+            store.refresh();
+
+            expect(service.getHealth).not.toHaveBeenCalled();
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(2);
+        });
+
+        it('should take the clock offset from the server time of the answer', () => {
+            // The browser clock is one minute ahead of the server.
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValue(of({ changes: [], generatedAt: '2026-12-09T14:00:00Z' }))
+            });
+
+            expect(store.loggingClockOffsetMs()).toBe(-60_000);
+        });
+
+        it('should keep a zero offset when the answer has no server time', () => {
+            setUp({
+                getActiveChanges: vi.fn().mockReturnValue(of({ changes: [], generatedAt: null }))
+            });
+
+            expect(store.loggingClockOffsetMs()).toBe(0);
+        });
+
+        it('should keep the changes on screen when a later load fails', () => {
+            const active = [createLoggingChange()];
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ changes: active, generatedAt: NOW.toISOString() }))
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+
+            store.loadActiveChanges();
+
+            expect(store.loggingActive()).toEqual(active);
+            expect(store.loggingActiveStatus()).toBe(ComponentStatus.LOADED);
+            expect(httpErrorManager.handle).not.toHaveBeenCalled();
+        });
+
+        it('should send an expired session to the shared handler', () => {
+            const expired = new HttpErrorResponse({ status: 401 });
+            setUp({ getActiveChanges: vi.fn().mockReturnValue(throwError(() => expired)) });
+
+            expect(httpErrorManager.handle).toHaveBeenCalledWith(expired);
+        });
+
+        it('should have one request in flight at most', () => {
+            setUp({ getActiveChanges: vi.fn().mockReturnValue(new Subject()) });
+
+            store.loadActiveChanges();
+            store.loadActiveChanges();
+
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('profiles', () => {
+        it('should load the profiles on request, not with the refresh', () => {
+            setUp();
+
+            expect(service.getLogProfiles).not.toHaveBeenCalled();
+
+            store.loadProfiles();
+
+            expect(service.getLogProfiles).toHaveBeenCalledTimes(1);
+            expect(store.loggingProfiles()).toEqual([createLogProfile()]);
+            expect(store.loggingProfilesStatus()).toBe(ComponentStatus.LOADED);
+        });
+
+        it('should report an error when the profiles cannot be loaded', () => {
+            setUp({
+                getLogProfiles: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+
+            store.loadProfiles();
+
+            expect(store.loggingProfilesStatus()).toBe(ComponentStatus.ERROR);
+        });
+    });
+
+    describe('turn on', () => {
+        it('should POST the profile and duration, and hold the result with its confirmations', () => {
+            const change = createLoggingChange({ confirmation: createConfirmation() });
+            setUp({ turnOnProfile: vi.fn().mockReturnValue(of(change)) });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            expect(service.turnOnProfile).toHaveBeenCalledWith('sign-in', 30);
+            expect(store.loggingLastChange()).toEqual(change);
+            expect(store.loggingActive()).toEqual([change]);
+            expect(store.loggingSaving()).toBe(false);
+            expect(store.loggingErrorKey()).toBeNull();
+        });
+
+        it('should show progress while the nodes confirm', () => {
+            setUp({ turnOnProfile: vi.fn().mockReturnValue(new Subject()) });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            expect(store.loggingSaving()).toBe(true);
+        });
+
+        it('should offer to extend when the profile is already on', () => {
+            const current = createLoggingChange({
+                createdBy: { userId: 'dotcms.org.2', name: 'Second Admin' }
+            });
+            setUp({
+                turnOnProfile: vi
+                    .fn()
+                    .mockReturnValue(
+                        throwError(() => refusal(409, 'PROFILE_ALREADY_ACTIVE', current))
+                    )
+            });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            expect(store.loggingConflict()).toEqual(current);
+            expect(store.loggingErrorKey()).toBe('observability.error.PROFILE_ALREADY_ACTIVE');
+            expect(store.loggingSaving()).toBe(false);
+        });
+
+        it('should map the error code to a message key and never keep the server text', () => {
+            setUp({
+                turnOnProfile: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => refusal(400, 'DURATION_OUT_OF_RANGE')))
+            });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 300 });
+
+            expect(store.loggingErrorKey()).toBe('observability.error.DURATION_OUT_OF_RANGE');
+            expect(JSON.stringify(getState(store))).not.toContain('server text');
+            expect(httpErrorManager.handle).not.toHaveBeenCalled();
+        });
+
+        it('should fall back to a general message when the answer has no error code', () => {
+            setUp({
+                turnOnProfile: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            expect(store.loggingErrorKey()).toBe('observability.logging.error.generic');
+        });
+
+        it('should clear an earlier refusal when a new attempt starts', () => {
+            const turnOnProfile = vi
+                .fn()
+                .mockReturnValueOnce(throwError(() => refusal(400, 'DURATION_OUT_OF_RANGE')))
+                .mockReturnValue(new Subject());
+            setUp({ turnOnProfile });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 300 });
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            expect(store.loggingErrorKey()).toBeNull();
+            expect(store.loggingConflict()).toBeNull();
+        });
+
+        it('should announce that the profile is on', () => {
+            setUp({ turnOnProfile: vi.fn().mockReturnValue(of(createLoggingChange())) });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            expect(store.loggingAnnouncement()).toEqual({
+                key: 'observability.logging.announce.on',
+                change: createLoggingChange()
+            });
+        });
+    });
+
+    describe('extend', () => {
+        it('should PATCH the minutes and replace the change on screen', () => {
+            const before = createLoggingChange();
+            const after = createLoggingChange({
+                endsAt: '2026-12-09T15:30:00Z',
+                confirmation: createConfirmation()
+            });
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValue(of({ changes: [before], generatedAt: NOW.toISOString() })),
+                extendChange: vi.fn().mockReturnValue(of(after))
+            });
+
+            store.extendChange({ changeId: 'c-7f3e', extendByMinutes: 60 });
+
+            expect(service.extendChange).toHaveBeenCalledWith('c-7f3e', 60);
+            expect(store.loggingActive()).toEqual([after]);
+            expect(store.loggingLastChange()).toEqual(after);
+        });
+
+        it('should map a refusal past the four-hour cap to its message key', () => {
+            setUp({
+                extendChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => refusal(400, 'END_TIME_BEYOND_MAXIMUM')))
+            });
+
+            store.extendChange({ changeId: 'c-7f3e', extendByMinutes: 240 });
+
+            expect(store.loggingErrorKey()).toBe('observability.error.END_TIME_BEYOND_MAXIMUM');
+        });
+    });
+
+    describe('turn off', () => {
+        it('should DELETE the change, take it off screen and announce it', () => {
+            const active = createLoggingChange();
+            const ended = createLoggingChange({ state: 'TURNED_OFF' });
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValue(of({ changes: [active], generatedAt: NOW.toISOString() })),
+                turnOffChange: vi.fn().mockReturnValue(of(ended))
+            });
+
+            store.turnOffChange('c-7f3e');
+
+            expect(service.turnOffChange).toHaveBeenCalledWith('c-7f3e');
+            expect(store.loggingActive()).toEqual([]);
+            expect(store.loggingAnnouncement()).toEqual({
+                key: 'observability.logging.announce.off',
+                change: ended
+            });
+        });
+
+        it('should take an already ended change off screen too', () => {
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValue(
+                        of({ changes: [createLoggingChange()], generatedAt: NOW.toISOString() })
+                    ),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => refusal(409, 'CHANGE_NOT_ACTIVE')))
+            });
+
+            store.turnOffChange('c-7f3e');
+
+            expect(store.loggingActive()).toEqual([]);
+            expect(store.loggingErrorKey()).toBe('observability.error.CHANGE_NOT_ACTIVE');
+        });
+    });
+
+    describe('recheck confirmations', () => {
+        it('should read the change again and update its confirmations', () => {
+            const partial = createLoggingChange({
+                confirmation: createConfirmation({
+                    confirmed: 1,
+                    complete: false,
+                    nodes: [
+                        createNodeConfirmation(),
+                        createNodeConfirmation({
+                            serverId: 'e5f6a7b8',
+                            name: 'dotcms-node-2',
+                            self: false,
+                            state: 'NOT_CONFIRMED',
+                            confirmedAt: null
+                        })
+                    ]
+                })
+            });
+            const complete = createLoggingChange({ confirmation: createConfirmation() });
+            setUp({
+                turnOnProfile: vi.fn().mockReturnValue(of(partial)),
+                getChange: vi.fn().mockReturnValue(of(complete))
+            });
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            store.recheckConfirmations('c-7f3e');
+
+            expect(service.getChange).toHaveBeenCalledWith('c-7f3e');
+            expect(store.loggingLastChange()?.confirmation).toEqual(createConfirmation());
+        });
+
+        it('should never read a change by itself on refresh', () => {
+            setUp();
+
+            store.refresh();
+
+            expect(service.getChange).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('clear result', () => {
+        it('should forget the last result, refusal and offer to extend', () => {
+            const current: ObservabilityLoggingChange = createLoggingChange();
+            setUp({
+                turnOnProfile: vi
+                    .fn()
+                    .mockReturnValue(
+                        throwError(() => refusal(409, 'PROFILE_ALREADY_ACTIVE', current))
+                    )
+            });
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            store.clearLoggingResult();
+
+            expect(store.loggingLastChange()).toBeNull();
+            expect(store.loggingErrorKey()).toBeNull();
+            expect(store.loggingConflict()).toBeNull();
+        });
+    });
+});
