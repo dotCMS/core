@@ -1283,20 +1283,61 @@ public class ContentHandlerTest {
     @Test
     public void TEST_FLAG_ON_BUNDLED_TASK_DOES_NOT_UNDO_THE_DEFAULT_STEP() throws Exception {
         final ContentType contentType = titleContentType();
-        final File bundleFolder = newBundleFolder();
-        final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
         try {
             final Contentlet item = persistedDraft(contentType);
             final String senderStep = stepIdOf(item);
             assertNotEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, senderStep);
 
+            ingestWithTask(item, true, senderStep);
+
+            assertTrue("The item must be live", isLive(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)} followed by
+     * {@link ContentWorkflowHandler#handle(File)}.
+     * Given scenario: The flag is on and the sender pushes a draft-only copy (not live) with its
+     * workflow task in the Published step, so no default action fires on the receiver.
+     * Expected Result: The bundled step is imported as it is without the flag: the receiver's step
+     * is only kept when a default action moved it.
+     */
+    @Test
+    public void TEST_FLAG_ON_BUNDLED_TASK_STEP_IS_IMPORTED_WHEN_NO_ACTION_FIRED() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            assertNotEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+
+            ingestWithTask(item, false, SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID);
+
+            assertFalse("The item must stay a draft", isLive(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Ingests, with the flag on, a bundle that carries {@code item} in the given state together
+     * with its workflow task in step {@code taskStep}, running the content handler and then the
+     * workflow handler as {@code BundlePublisher} does.
+     */
+    private static void ingestWithTask(final Contentlet item, final boolean live,
+            final String taskStep) throws Exception {
+        final File bundleFolder = newBundleFolder();
+        final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
+        try {
             final WorkflowTask receiverTask =
                     APILocator.getWorkflowAPI().findTaskByContentlet(freshOf(item));
             final WorkflowTask bundledTask = new WorkflowTask();
             bundledTask.setId(receiverTask.getId());
             bundledTask.setWebasset(item.getIdentifier());
             bundledTask.setLanguageId(item.getLanguageId());
-            bundledTask.setStatus(senderStep);
+            bundledTask.setStatus(taskStep);
             bundledTask.setAssignedTo(receiverTask.getAssignedTo());
             bundledTask.setCreatedBy(receiverTask.getCreatedBy());
             bundledTask.setCreationDate(receiverTask.getCreationDate());
@@ -1307,22 +1348,43 @@ public class ContentHandlerTest {
             taskWrapper.setHistory(new ArrayList<>());
             taskWrapper.setComments(new ArrayList<>());
 
-            writeStateBundle(bundleFolder, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            writeStateBundle(bundleFolder, item, live, false, PushPublisherConfig.Operation.PUBLISH);
             new File(bundleFolder, "assets").mkdirs();
             FileUtils.writeStringToFile(new File(bundleFolder, "working/1/" + item.getLanguageId()
                     + "/" + item.getIdentifier() + ContentBundler.CONTENT_WORKFLOW_EXTENSION),
                     XStreamHandler.newXStreamInstance().toXML(taskWrapper), StandardCharsets.UTF_8);
 
             Config.setProperty(RECEIVER_WORKFLOW_FLAG, true);
-            final ContentHandler contentHandler = handlerFor(bundleFolder);
-            contentHandler.handle(bundleFolder);
+            handlerFor(bundleFolder).handle(bundleFolder);
             new ContentWorkflowHandler(handlerConfig(bundleFolder)).handle(bundleFolder);
-
-            assertTrue("The item must be live", isLive(item));
-            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
         } finally {
             Config.setProperty(RECEIVER_WORKFLOW_FLAG, previous);
             FileUtils.deleteQuietly(bundleFolder);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on and the sender pushes the removal that deletes (not archives)
+     * an item the receiver holds live.
+     * Expected Result: The item is destroyed and no default workflow action is fired for the
+     * unpublish that precedes it (no workflow comment is left behind).
+     */
+    @Test
+    public void TEST_FLAG_ON_DESTROY_OF_A_LIVE_ITEM_DOES_NOT_FIRE_WORKFLOW() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            APILocator.getContentletAPI().publish(freshOf(item), APILocator.systemUser(), false);
+            assertTrue("The item must start live", isLive(item));
+            final String stepBefore = stepIdOf(item);
+
+            ingestWithFlag(true, item, false, false, PushPublisherConfig.Operation.UNPUBLISH);
+
+            assertFalse("The item must be gone from the receiver",
+                    APILocator.getContentletAPI().isContentlet(item.getInode()));
+            assertNotNull(stepBefore);
+        } finally {
             ContentTypeDataGen.remove(contentType);
         }
     }

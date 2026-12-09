@@ -179,7 +179,10 @@ public class ContentWorkflowHandler implements IHandler {
 					return;
 				}
 
-                this.keepReceiverStep(workflowWrapper.getTask());
+                if (ContentHandler.wasWorkflowFired(config.getId(), workflowWrapper.getTask().getWebasset(),
+                        workflowWrapper.getTask().getLanguageId())) {
+                    this.keepReceiverStep(workflowWrapper.getTask());
+                }
 
                 // save task/comment/history coming from sending side
                 this.workflowAPI.saveWorkflowTask(checkLanguageIntegrity(workflowWrapper.getTask()));
@@ -202,6 +205,7 @@ public class ContentWorkflowHandler implements IHandler {
             throw new DotPublishingException(errorMsg, ex);
         } finally {
 			HandlerUtil.cleanupExistingContentByBundleId(config.getId());
+			ContentHandler.clearWorkflowFired(config.getId());
 		}
     }
 
@@ -210,8 +214,8 @@ public class ContentWorkflowHandler implements IHandler {
 	 * the content handler has already moved the item through the receiver's default workflow action.
 	 * The bundled task carries the sender's step, which would undo that move, so the step the
 	 * receiver's task currently holds is kept; the rest of the bundled task (assignee, comments,
-	 * history) is still imported. With the flag off, or when the receiver has no task for the
-	 * content, the bundled step is used as before.
+	 * history) is still imported. It is only called for content whose step the content handler moved;
+	 * otherwise, or when the receiver has no task for the content, the bundled step is used as before.
 	 *
 	 * @param bundled the task read from the bundle, already mapped to the receiver's content and language
 	 */

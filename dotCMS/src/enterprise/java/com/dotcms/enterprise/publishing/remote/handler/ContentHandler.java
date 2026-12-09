@@ -324,6 +324,42 @@ public class ContentHandler implements IHandler {
 		workflowTarget.setVariantId(target.getVariantId());
 		workflowTarget.getMap().remove(Contentlet.DISABLE_WORKFLOW);
 		change.apply(workflowTarget);
+		this.markWorkflowFired(content);
+	}
+
+	/**
+	 * Receiver items whose workflow step was moved by a default action, per bundle, as
+	 * {@code identifier_language}. {@link ContentWorkflowHandler} reads it, after this handler has
+	 * run, to know when the bundled task's step must not overwrite the receiver's.
+	 */
+	private static final Map<String, Set<String>> WORKFLOW_FIRED = new java.util.concurrent.ConcurrentHashMap<>();
+
+	private void markWorkflowFired(final Contentlet content) {
+		WORKFLOW_FIRED.computeIfAbsent(this.config.getId(),
+				k -> java.util.concurrent.ConcurrentHashMap.newKeySet())
+				.add(content.getIdentifier() + "_" + content.getLanguageId());
+	}
+
+	/**
+	 * Tells whether a default workflow action moved the step of the content in the given bundle.
+	 *
+	 * @param bundleId   the id of the bundle being received
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the content's language
+	 * @return {@code true} if this handler fired a default action for it
+	 */
+	static boolean wasWorkflowFired(final String bundleId, final String identifier, final long languageId) {
+		final Set<String> fired = WORKFLOW_FIRED.get(bundleId);
+		return null != fired && fired.contains(identifier + "_" + languageId);
+	}
+
+	/**
+	 * Forgets what was recorded for a bundle once its workflow tasks have been imported.
+	 *
+	 * @param bundleId the id of the bundle being received
+	 */
+	static void clearWorkflowFired(final String bundleId) {
+		WORKFLOW_FIRED.remove(bundleId);
 	}
 
 	/**
@@ -733,7 +769,10 @@ public class ContentHandler implements IHandler {
 
 	                // pushing live content requires some cleanup we have on contentletAPI.publish
 	                if(implicitPublish) {
-	                    content = contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
+	                    // with the flag on the received variant is the one to publish; off keeps the previous lookup
+	                    content = this.useDefaultWorkflow
+	                            ? contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), content.getVariantId(), systemUser, false)
+	                            : contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
 						content.setProperty(Contentlet.DISABLE_WORKFLOW, true);
 	                    withDefaultWorkflow(content, SystemAction.PUBLISH, c -> contentletAPI.publish(c, systemUser, false));
 						Logger.debug(this, () -> "Content published: " + contentId
@@ -1835,7 +1874,12 @@ public class ContentHandler implements IHandler {
 
 			if (isExistingContentLive) {
 				try {
-					withDefaultWorkflow(content, SystemAction.UNPUBLISH, c -> contentletAPI.unpublish(c, user, !RESPECT_FRONTEND_ROLES));
+					if (isPushedContentArchived) {
+						withDefaultWorkflow(content, SystemAction.UNPUBLISH, c -> contentletAPI.unpublish(c, user, !RESPECT_FRONTEND_ROLES));
+					} else {
+						// a destroy removal has no workflow step to keep in sync
+						contentletAPI.unpublish(content, user, !RESPECT_FRONTEND_ROLES);
+					}
 				} catch (DotStateException dse) {
 					final String contentId = content.getIdentifier();
 					final String contentInode = content.getInode();
