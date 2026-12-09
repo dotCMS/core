@@ -306,8 +306,8 @@ answering and the entries of the other nodes are shown.
   change.
 - **The Log viewer is following while a high-volume profile is on.** If entries arrive faster than they can be shown,
   the viewer shows the most recent entries and says how many it skipped. The log itself loses nothing.
-- **The administrator looks for an entry older than the node holds.** The viewer states the time of the earliest entry
-  it holds. Reading whole log files stays with the existing viewer in the Maintenance portlet.
+- **The administrator looks for an entry older than the node holds.** The viewer states how many entries it holds and
+  the time of the earliest one. Reading whole log files stays with the existing viewer in the Maintenance portlet.
 - **The node restarts.** Entries written before the restart are no longer in the Log viewer.
 - **An entry is below its logger's level.** It is not written, so it is not in the Log viewer either; the
   minimum-level filter only narrows what was written. To see DEBUG entries, the administrator turns on a profile or
@@ -489,13 +489,14 @@ answering and the entries of the other nodes are shown.
 
 **Log viewer**
 
-- **FR-046**: The Log viewer section MUST show the most recent log entries the node has written, at least the last
-  20,000 entries, held within a fixed memory limit that does not grow with traffic. A message or stack trace longer
-  than 10,000 characters MUST be shortened in the viewer, and the entry MUST say it was shortened. The section MUST
-  hold every entry the node's logging writes, whichever destinations the logging configuration sends it to, with the
-  shipped configuration and with a changed one, and whether or not the node writes a log file. It MUST state the time
-  of the earliest entry it holds, and if the node ever fails to hold an entry, it MUST say how many entries were not
-  held and when.
+- **FR-046**: The Log viewer section MUST show the most recent log entries the node has written, held within a fixed
+  memory limit that does not grow with traffic. The limit MUST hold at least the last 20,000 entries of typical size,
+  meaning entries whose message and stack trace together average up to 1,000 characters; larger entries reduce how
+  many are held. A message or stack trace longer than 10,000 characters MUST be shortened when it is held, and the
+  entry MUST say it was shortened. The section MUST hold every entry the node's logging writes, whichever destinations
+  the logging configuration sends it to, with the shipped configuration and with a changed one, and whether or not the
+  node writes a log file. It MUST always state how many entries it holds and the time of the earliest one, and if the
+  node ever fails to hold an entry, it MUST say how many entries were not held and when.
 - **FR-047**: Each entry MUST show its time, level, logger name, thread and message, and an entry's stack trace MUST
   stay with it. Times MUST be shown in the administrator's time zone with milliseconds. Entry text MUST be shown
   exactly as written, never interpreted as formatting or markup, and a message that contains line breaks MUST stay one
@@ -579,8 +580,8 @@ answering and the entries of the other nodes are shown.
   time and end time, on every node.
 - **SC-011**: Attempts to set the loggers of the security, admin and activity log lines, their parent packages or
   the root logger to WARN, ERROR or OFF leave those lines written in 100% of tested cases.
-- **SC-012**: With a known set of 20,000 entries held on a node, each filter in FR-048 and each combination tested
-  shows exactly the matching entries, stack traces included, within 2 seconds.
+- **SC-012**: With a known set of 20,000 entries of typical size (FR-046) held on a node, each filter in FR-048 and
+  each combination tested shows exactly the matching entries, stack traces included, within 2 seconds.
 - **SC-013**: With a profile writing 1,000 entries a second for one minute under a fixed request load, all 60,000
   entries are written to the log with the Log viewer following, and the node's median and 95th-percentile request
   times are within 5% of the same run without the Log viewer open.
