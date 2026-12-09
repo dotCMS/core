@@ -433,4 +433,145 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             expect(document.activeElement).toBe(newButton);
         });
     });
+
+    describe('environment context menu (FR-017, US2 scenario 4)', () => {
+        /** Right-clicks the environment list item at the given position. */
+        const rightClick = (index: number) => {
+            const item = spectator.queryAll(byTestId('pe-env-item'))[index] as HTMLElement;
+            spectator.dispatchMouseEvent(item, 'contextmenu', 40, 60);
+            spectator.detectChanges();
+        };
+
+        it('opens on right-click with Edit and Delete, and selects the environment', () => {
+            rightClick(1);
+
+            expect(storeStub.select).toHaveBeenCalledWith('env-staging');
+            const menu = spectator.query(byTestId('pe-env-context-menu'));
+            expect(menu).toBeTruthy();
+            expect(spectator.query(byTestId('pe-env-context-edit'))).toBeTruthy();
+            expect(spectator.query(byTestId('pe-env-context-delete'))).toBeTruthy();
+        });
+
+        it('offers Delete Push History only where it is allowed', () => {
+            rightClick(0);
+            expect(spectator.query(byTestId('pe-env-context-delete-history'))).toBeFalsy();
+
+            spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
+            storeStub.canDeletePushHistory.mockReturnValue(true);
+            rightClick(0);
+
+            expect(spectator.query(byTestId('pe-env-context-delete-history'))).toBeTruthy();
+            storeStub.canDeletePushHistory.mockReturnValue(false);
+        });
+
+        it('edits the environment it was opened on', () => {
+            rightClick(0);
+
+            click('pe-env-context-edit');
+
+            expect(spectator.query(byTestId('pe-env-context-menu'))).toBeFalsy();
+            expect((spectator.query(byTestId('pe-env-form-name')) as HTMLInputElement).value).toBe(
+                'Prod'
+            );
+        });
+
+        it('asks before deleting the environment it was opened on', () => {
+            rightClick(0);
+
+            click('pe-env-context-delete');
+
+            expect(spectator.query(byTestId('pe-confirm'))).toContainText(
+                'Delete environment Prod?'
+            );
+        });
+
+        it('closes on Escape without closing the dialog', () => {
+            rightClick(0);
+
+            spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-env-context-menu'))).toBeFalsy();
+            expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('a click outside (FR-026)', () => {
+        /** A click on PrimeNG's mask around the dialog, outside it. */
+        const clickMask = () => {
+            const mask = document.createElement('div');
+            mask.className = 'p-dialog-mask';
+            document.body.appendChild(mask);
+            spectator.click(mask);
+            spectator.detectChanges();
+            mask.remove();
+        };
+
+        it('on the backdrop of an open layer closes only that layer and returns focus', () => {
+            const newButton = button('pe-env-new-btn');
+            click('pe-env-new-btn');
+
+            spectator.click(byTestId('pe-layers-backdrop'));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-env-form'))).toBeFalsy();
+            expect(dialogRef.close).not.toHaveBeenCalled();
+            expect(document.activeElement).toBe(newButton);
+        });
+
+        it('inside an open layer does not close it', () => {
+            click('pe-env-new-btn');
+
+            spectator.click(byTestId('pe-env-form'));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-env-form'))).toBeTruthy();
+        });
+
+        it('on the mask closes the topmost layer, not the dialog', () => {
+            click('pe-env-new-btn');
+
+            clickMask();
+
+            expect(spectator.query(byTestId('pe-env-form'))).toBeFalsy();
+            expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+
+        it('on the mask closes the dialog at once when nothing is pending', () => {
+            clickMask();
+
+            expect(dialogRef.close).toHaveBeenCalledTimes(1);
+        });
+
+        it('on the mask asks before discarding pending changes', () => {
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+
+            clickMask();
+
+            expect(spectator.query(byTestId('pe-discard-confirm'))).toBeTruthy();
+            expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('Get Token as its own layer (FR-026)', () => {
+        it('closes only the Get Token form on Escape, keeping the endpoint form and its values', () => {
+            click('pe-endpoint-add-btn');
+            type('pe-endpoint-form-name', 'Receiver');
+            // Get Token needs an address to ask.
+            type('pe-endpoint-form-address', 'receiver.example.com');
+            click('pe-get-token-btn');
+            expect(spectator.query(byTestId('pe-get-token-form'))).toBeTruthy();
+
+            spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-get-token-form'))).toBeFalsy();
+            expect(spectator.query(byTestId('pe-endpoint-form'))).toBeTruthy();
+            expect(
+                (spectator.query(byTestId('pe-endpoint-form-name')) as HTMLInputElement).value
+            ).toBe('Receiver');
+            expect(document.activeElement).toBe(button('pe-get-token-btn'));
+        });
+    });
 });

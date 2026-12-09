@@ -85,6 +85,7 @@
                                     "
                                     [attr.aria-current]="environment.id === store.selectedId()"
                                     (click)="store.select(environment.id)"
+                                    (contextmenu)="openEnvironmentContextMenu($event, environment)"
                                     data-testid="pe-env-item">
                                     <span class="flex w-full items-center gap-2">
                                         <span class="truncate font-medium">
@@ -418,11 +419,28 @@
                                                         }
                                                     }
                                                     @case ('unsaved') {
+                                                        <!-- What the server would check is not what the row shows (FR-035). -->
+                                                        —
                                                         <span class="text-gray-500">
                                                             {{
                                                                 'publishing-environments.status.unsaved'
                                                                     | dm
                                                             }}
+                                                        </span>
+                                                    }
+                                                    @case ('notAvailable') {
+                                                        <span
+                                                            tabindex="0"
+                                                            [pTooltip]="
+                                                                'publishing-environments.status.not-available'
+                                                                    | dm
+                                                            "
+                                                            [attr.aria-label]="
+                                                                'publishing-environments.status.not-available'
+                                                                    | dm
+                                                            "
+                                                            data-testid="pe-endpoint-status-not-available">
+                                                            —
                                                         </span>
                                                     }
                                                     @default {
@@ -574,7 +592,10 @@
 
 <!-- Layers inside the dialog: Escape closes the topmost one (FR-026). -->
 @if ($environmentForm() || $endpointForm() || $confirm() || $discardOpen() || store.conflicts()) {
-    <div class="absolute inset-0 z-20 flex items-center justify-center bg-black/30 p-6">
+    <div
+        class="absolute inset-0 z-20 flex items-center justify-center bg-black/30 p-6"
+        (click)="onBackdropClick($event)"
+        data-testid="pe-layers-backdrop">
         @if ($environmentForm(); as form) {
             <div
                 class="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg"
@@ -753,5 +774,43 @@
                 </div>
             </div>
         }
+    </div>
+}
+
+<!-- Context menu of an environment in the list, opened by a right-click (FR-017). -->
+@if ($environmentContextMenu(); as menu) {
+    <div
+        class="absolute z-30 flex min-w-48 flex-col rounded-md border border-gray-200 bg-white p-1 shadow-md"
+        [style.left.px]="menu.x"
+        [style.top.px]="menu.y"
+        role="menu"
+        data-testid="pe-env-context-menu">
+        <button
+            type="button"
+            role="menuitem"
+            class="rounded-sm px-3 py-2 text-left hover:bg-gray-100"
+            (click)="editFromContextMenu()"
+            data-testid="pe-env-context-edit">
+            {{ 'publishing-environments.menu.edit' | dm }}
+        </button>
+        @if (store.canDeletePushHistory(menu.id)) {
+            <button
+                type="button"
+                role="menuitem"
+                class="rounded-sm px-3 py-2 text-left hover:bg-gray-100"
+                (click)="deletePushHistoryFromContextMenu()"
+                data-testid="pe-env-context-delete-history">
+                {{ 'publishing-environments.menu.delete-history' | dm }}
+            </button>
+        }
+        <div class="my-1 border-t border-gray-200" role="separator"></div>
+        <button
+            type="button"
+            role="menuitem"
+            class="rounded-sm px-3 py-2 text-left text-red-700 hover:bg-red-50"
+            (click)="deleteFromContextMenu()"
+            data-testid="pe-env-context-delete">
+            {{ 'publishing-environments.menu.delete' | dm }}
+        </button>
     </div>
 }

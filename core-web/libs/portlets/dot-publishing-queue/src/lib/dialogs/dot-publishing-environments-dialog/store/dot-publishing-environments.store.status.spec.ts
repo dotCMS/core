@@ -140,10 +140,12 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'none' });
     });
 
-    it('reports NOT_AVAILABLE as —', () => {
-        answer('env-a', [reported('a1', 'NOT_AVAILABLE')]);
+    it('reports a receiver whose answer says nothing about the key as not available (FR-035b)', () => {
+        answer('env-a', [reported('a1', 'NOT_AVAILABLE'), reported('s3', 'NOT_APPLICABLE')]);
 
-        expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'none' });
+        expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'notAvailable' });
+        // A static endpoint has no receiver to ask: a plain "—".
+        expect(store.endpointStatus('env-a', 's3')).toEqual({ kind: 'none' });
     });
 
     it('ignores an answer for an environment that is no longer selected', () => {

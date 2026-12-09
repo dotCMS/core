@@ -1,5 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import {
+    Component,
+    ElementRef,
+    OnInit,
+    computed,
+    inject,
+    input,
+    output,
+    signal
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
@@ -56,6 +65,7 @@ const STATIC_ADDRESS = 'static.dotcms.com';
 })
 export class DotEndpointFormComponent implements OnInit {
     readonly #service = inject(DotPublishingEnvironmentsService);
+    readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
 
     /** The endpoint being edited, or `null` to add one. */
     readonly $initial = input<DotEndpointValues | null>(null, { alias: 'initial' });
@@ -171,6 +181,26 @@ export class DotEndpointFormComponent implements OnInit {
     closeGetToken(): void {
         this.$password.set('');
         this.$getTokenOpen.set(false);
+    }
+
+    /**
+     * Closes a layer open inside the form, so Escape or a click outside closes it before the form
+     * (FR-026): the Get Token form, forgetting the password and giving focus back to Get Token.
+     *
+     * @returns `true` when a layer was closed, `false` when none was open
+     */
+    closeInnerLayer(): boolean {
+        if (!this.$getTokenOpen()) {
+            return false;
+        }
+        this.closeGetToken();
+        // The test id sits on PrimeNG's <button> through `pt`; fall back to the one inside the host.
+        const getToken = this.#host.nativeElement.querySelector<HTMLElement>(
+            '[data-testid="pe-get-token-btn"]'
+        );
+        (getToken?.matches('button') ? getToken : getToken?.querySelector('button'))?.focus();
+
+        return true;
     }
 
     /**

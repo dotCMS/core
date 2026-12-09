@@ -68,6 +68,8 @@ export class DotPublishingQueueShellComponent {
     readonly #dialogService = inject(DialogService);
     readonly #confirmationService = inject(ConfirmationService);
     readonly #dotMessageService = inject(DotMessageService);
+    /** The shell's own toast (see `providers`). */
+    readonly #toast = inject(MessageService);
     readonly #route = inject(ActivatedRoute);
     readonly #opener = inject(DotEditContentOpenerService);
     readonly #panelUrl = inject(DotPanelUrlStateService);
@@ -165,8 +167,25 @@ export class DotPublishingQueueShellComponent {
             return;
         }
         this.#environmentsRef = ref;
-        ref.onClose.pipe(take(1)).subscribe(() => {
+        ref.onClose.pipe(take(1)).subscribe((result?: { saved?: number }) => {
             this.#environmentsRef = null;
+            // A Save in which every change succeeded closes the dialog; confirm it (FR-027).
+            const saved = result?.saved ?? 0;
+            if (saved > 0) {
+                this.#toast.add({
+                    severity: 'success',
+                    summary: this.#dotMessageService.get('publishing-environments.saved.summary'),
+                    detail:
+                        saved === 1
+                            ? this.#dotMessageService.get(
+                                  'publishing-environments.saved.detail.singular'
+                              )
+                            : this.#dotMessageService.get(
+                                  'publishing-environments.saved.detail',
+                                  String(saved)
+                              )
+                });
+            }
         });
     }
 

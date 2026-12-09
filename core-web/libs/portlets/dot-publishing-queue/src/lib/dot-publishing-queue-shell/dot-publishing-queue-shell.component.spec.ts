@@ -70,7 +70,13 @@ const shellProviders = () => [
     mockProvider(DotMessageDisplayService, { push: vi.fn() }),
     mockProvider(DotPushPublishDialogService, { open: vi.fn() }),
     mockProvider(DotDownloadBundleDialogService, { open: vi.fn() }),
-    { provide: DotMessageService, useValue: new MockDotMessageService({}) },
+    {
+        provide: DotMessageService,
+        useValue: new MockDotMessageService({
+            'publishing-environments.saved.summary': 'Publishing Environments',
+            'publishing-environments.saved.detail': '{0} changes saved'
+        })
+    },
     mockProvider(DotEditContentOpenerService, {
         open: vi.fn(() => new DotSidePanelRef(() => undefined))
     }),
@@ -307,6 +313,29 @@ describe('DotPublishingQueueShellComponent', () => {
             spectator.component.openEnvironments();
 
             expect(dialogService.open).toHaveBeenCalledTimes(2);
+        });
+
+        // FR-027: a Save in which every change succeeded closes the dialog and is confirmed.
+        it('confirms the save when the dialog closes after saving', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next({ saved: 3 });
+
+            expect(messages.add).toHaveBeenCalledWith(
+                expect.objectContaining({ severity: 'success', detail: '3 changes saved' })
+            );
+        });
+
+        it('confirms nothing when the dialog closes without saving', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next(undefined);
+
+            expect(messages.add).not.toHaveBeenCalled();
         });
 
         // FR-014: closing the dialog leaves the queue as it was.

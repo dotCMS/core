@@ -993,6 +993,9 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 if (reported?.status === 'FAILED' && reported.reason) {
                     return { kind: 'failed', reason: reported.reason };
                 }
+                if (reported?.status === 'NOT_AVAILABLE') {
+                    return { kind: 'notAvailable' };
+                }
 
                 return { kind: 'none' };
             },

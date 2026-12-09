@@ -29,7 +29,8 @@ const MESSAGES = {
     'publishing-environments.status.failed': 'Failed',
     'publishing-environments.status.unsaved': 'Unsaved',
     'publishing-environments.status.reason.TOKEN_EXPIRED': 'The token has expired.',
-    'publishing-environments.status.reason.NO_KEY': 'This endpoint has no key.'
+    'publishing-environments.status.reason.NO_KEY': 'This endpoint has no key.',
+    'publishing-environments.status.not-available': 'Status not available for this receiver'
 };
 
 const working = (id: string): DotWorkingEndpoint => ({
@@ -137,7 +138,19 @@ describe('DotPublishingEnvironmentsDialogComponent — endpoint status (US7)', (
         expect(cellFor({ kind: 'none' }).textContent?.trim()).toBe('—');
     });
 
-    it('shows Unsaved for an endpoint that is new or changed', () => {
-        expect(cellFor({ kind: 'unsaved' })).toContainText('Unsaved');
+    it('shows — with Unsaved for an endpoint that is new or changed (FR-035)', () => {
+        const cell = cellFor({ kind: 'unsaved' });
+
+        expect(cell).toContainText('—');
+        expect(cell).toContainText('Unsaved');
+    });
+
+    it('shows — with "Status not available for this receiver" when its answer said nothing (FR-035b)', () => {
+        expect(cellFor({ kind: 'notAvailable' }).textContent?.trim()).toBe('—');
+
+        const tooltip = spectator.query('[data-testid="pe-endpoint-status-not-available"]', {
+            read: Tooltip
+        });
+        expect(tooltip?.content).toBe('Status not available for this receiver');
     });
 });

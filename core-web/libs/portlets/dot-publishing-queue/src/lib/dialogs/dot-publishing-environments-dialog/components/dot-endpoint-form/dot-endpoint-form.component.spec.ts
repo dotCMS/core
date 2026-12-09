@@ -184,6 +184,26 @@ describe('DotEndpointFormComponent', () => {
             click('pe-get-token-btn');
         }
 
+        it('closes as its own layer: the password is forgotten and focus returns to Get Token (FR-026)', () => {
+            create({});
+            openGetToken();
+            type('pe-get-token-password', 'secret');
+
+            expect(spectator.component.closeInnerLayer()).toBe(true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-get-token-form'))).toBeFalsy();
+            expect(document.activeElement).toBe(button('pe-get-token-btn'));
+            click('pe-get-token-btn');
+            expect(input('pe-get-token-password').value).toBe('');
+        });
+
+        it('reports that there was no inner layer to close when Get Token is not open', () => {
+            create({});
+
+            expect(spectator.component.closeInnerLayer()).toBe(false);
+        });
+
         it('is not offered when the server does not allow it, and says a token can be pasted', () => {
             create({ canRequestToken: false });
 

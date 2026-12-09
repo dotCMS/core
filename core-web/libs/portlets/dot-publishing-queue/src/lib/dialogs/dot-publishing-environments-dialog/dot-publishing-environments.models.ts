@@ -86,7 +86,8 @@ export interface DotOpenConflicts {
 
 /**
  * What the Status column shows for an endpoint (FR-035): a check running (a status check or an
- * integrity check), its outcome, "—" when there is nothing to report, or Unsaved when the endpoint
+ * integrity check), its outcome, "—" when there is nothing to report (a static endpoint, or
+ * `notAvailable` when the receiver's answer said nothing about the key), or Unsaved when the endpoint
  * is new or its address, port or key changed since it was saved.
  */
 export type DotEndpointStatusDisplay =
@@ -94,4 +95,5 @@ export type DotEndpointStatusDisplay =
     | { kind: 'success' }
     | { kind: 'failed'; reason: DotEndpointStatusReason }
     | { kind: 'none' }
+    | { kind: 'notAvailable' }
     | { kind: 'unsaved' };

@@ -1,4 +1,13 @@
-import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
+import {
+    Component,
+    ElementRef,
+    OnInit,
+    computed,
+    effect,
+    inject,
+    signal,
+    viewChild
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
@@ -35,6 +44,14 @@ type DotEndpointFormState =
     | { mode: 'create'; environmentId: string }
     | { mode: 'edit'; environmentId: string; id: string };
 
+/** The context menu of an environment in the list: where it opened, and the item it opened on. */
+interface DotEnvironmentContextMenu {
+    id: string;
+    x: number;
+    y: number;
+    opener: HTMLElement;
+}
+
 /** A confirmation waiting for an answer. */
 interface DotConfirmState {
     messageKey: string;
@@ -67,13 +84,17 @@ interface DotConfirmState {
     templateUrl: './dot-publishing-environments-dialog.component.html',
     host: {
         class: 'relative flex h-full min-h-0 flex-col',
-        '(document:keydown.escape)': 'onEscape($event)'
+        '(document:keydown.escape)': 'onEscape($event)',
+        '(document:click)': 'onDocumentClick($event)'
     }
 })
 export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     protected readonly store = inject(DotPublishingEnvironmentsStore);
     readonly #messages = inject(DotMessageService);
     readonly #dialogRef = inject(DynamicDialogRef, { optional: true });
+    readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+    /** The open endpoint form, which may hold a layer of its own (Get Token). */
+    private readonly endpointFormRef = viewChild(DotEndpointFormComponent);
 
     /** Placeholder rows while the listing loads. */
     protected readonly skeletonRows = [1, 2, 3];
@@ -85,6 +106,8 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     protected readonly $environmentMenuOpen = signal(false);
     /** The endpoint whose row menu is open, if any. */
     protected readonly $endpointMenuId = signal<string | null>(null);
+    /** The environment context menu, when open (FR-017). */
+    protected readonly $environmentContextMenu = signal<DotEnvironmentContextMenu | null>(null);
 
     /** Elements that opened the layers still open, topmost last, to give focus back to. */
     #openers: (HTMLElement | null)[] = [];
@@ -439,6 +462,103 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      */
     onEscape(event: Event): void {
         event.preventDefault();
+        if (!this.#closeTopmostLayer()) {
+            this.requestClose();
+        }
+    }
+
+    /**
+     * A click outside closes the topmost layer, as Escape does (FR-026): a click on the backdrop
+     * behind the layers, or on the mask around the dialog. With no layer open, a click on the mask
+     * closes the dialog as Cancel does. Any other click closes an open environment context menu.
+     *
+     * @param event the click
+     */
+    onDocumentClick(event: MouseEvent): void {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) {
+            return;
+        }
+        if (target.classList.contains('p-dialog-mask')) {
+            if (!this.#closeTopmostLayer()) {
+                this.requestClose();
+            }
+
+            return;
+        }
+        const menu = this.$environmentContextMenu();
+        if (menu && !target.closest('[data-testid="pe-env-context-menu"]')) {
+            this.$environmentContextMenu.set(null);
+        }
+    }
+
+    /**
+     * Closes the topmost layer when the click landed on the backdrop itself, not inside a layer.
+     *
+     * @param event the click
+     */
+    onBackdropClick(event: MouseEvent): void {
+        if (event.target === event.currentTarget) {
+            this.#closeTopmostLayer();
+        }
+    }
+
+    /**
+     * Opens the context menu of an environment where the user right-clicked, selecting it first so
+     * the menu acts on it (FR-017).
+     *
+     * @param event       the right-click
+     * @param environment the environment
+     */
+    openEnvironmentContextMenu(event: MouseEvent, environment: DotWorkingEnvironment): void {
+        event.preventDefault();
+        event.stopPropagation();
+        this.store.select(environment.id);
+        this.$environmentMenuOpen.set(false);
+        this.$endpointMenuId.set(null);
+        const box = this.#host.nativeElement.getBoundingClientRect();
+        this.$environmentContextMenu.set({
+            id: environment.id,
+            x: event.clientX - box.left,
+            y: event.clientY - box.top,
+            opener: event.currentTarget as HTMLElement
+        });
+    }
+
+    /** Edits the environment the context menu was opened on. */
+    editFromContextMenu(): void {
+        const menu = this.$environmentContextMenu();
+        if (menu) {
+            this.$environmentContextMenu.set(null);
+            this.openEnvironmentForm({ mode: 'edit', id: menu.id }, menu.opener);
+        }
+    }
+
+    /** Asks before deleting the push history of the environment the context menu was opened on. */
+    deletePushHistoryFromContextMenu(): void {
+        const menu = this.$environmentContextMenu();
+        if (menu) {
+            this.$environmentContextMenu.set(null);
+            this.confirmDeletePushHistory(menu.opener);
+        }
+    }
+
+    /** Asks before deleting the environment the context menu was opened on. */
+    deleteFromContextMenu(): void {
+        const menu = this.$environmentContextMenu();
+        if (menu) {
+            this.$environmentContextMenu.set(null);
+            this.confirmDeleteEnvironment(menu.opener);
+        }
+    }
+
+    /**
+     * Closes the topmost open layer: a confirmation, the discard prompt, the Integrity results,
+     * the Get Token form inside the endpoint form, a form, or a menu.
+     *
+     * @returns `true` when a layer was closed, `false` when none was open
+     */
+    #closeTopmostLayer(): boolean {
         if (this.$confirm()) {
             this.cancelConfirm();
         } else if (this.$discardOpen()) {
@@ -446,15 +566,24 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         } else if (this.store.conflicts()) {
             this.closeConflicts();
         } else if (this.$endpointForm()) {
-            this.cancelEndpointForm();
+            if (!this.endpointFormRef()?.closeInnerLayer()) {
+                this.cancelEndpointForm();
+            }
         } else if (this.$environmentForm()) {
             this.cancelEnvironmentForm();
-        } else if (this.$environmentMenuOpen() || this.$endpointMenuId()) {
+        } else if (
+            this.$environmentMenuOpen() ||
+            this.$endpointMenuId() ||
+            this.$environmentContextMenu()
+        ) {
             this.$environmentMenuOpen.set(false);
             this.$endpointMenuId.set(null);
+            this.$environmentContextMenu.set(null);
         } else {
-            this.requestClose();
+            return false;
         }
+
+        return true;
     }
 
     /**
