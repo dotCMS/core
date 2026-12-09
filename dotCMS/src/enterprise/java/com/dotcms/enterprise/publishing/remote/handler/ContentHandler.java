@@ -333,7 +333,7 @@ public class ContentHandler implements IHandler {
 		final String taskBefore = this.taskStampOf(target);
 		change.apply(workflowTarget);
 		// the content API only fires the action when it carries the matching actionlet; firing
-		// saves the workflow task (step and modification date), and only then must the bundled
+		// saves the workflow task and its history, and only then must the bundled
 		// task not overwrite it, even when the action leads back to the same step
 		if (!Objects.equals(taskBefore, this.taskStampOf(target))) {
 			this.markWorkflowFired(content);
@@ -343,7 +343,13 @@ public class ContentHandler implements IHandler {
 	private String taskStampOf(final Contentlet content) {
 		try {
 			final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(content);
-			return null == task ? null : task.getStatus() + "@" + task.getModDate().getTime();
+			if (null == task) {
+				return null;
+			}
+			// firing an action adds a history entry, so the count moves even when the step and the
+			// modification date (to the millisecond) do not
+			return task.getStatus() + "@" + task.getModDate().getTime() + "#"
+					+ APILocator.getWorkflowAPI().findWorkflowHistory(task).size();
 		} catch (final DotDataException e) {
 			Logger.debug(this, () -> "Could not read the workflow task of " + content.getIdentifier()
 					+ ": " + e.getMessage());

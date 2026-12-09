@@ -254,6 +254,8 @@ public class BundlePublisher extends Publisher {
             HibernateUtil.commitTransaction();
         } catch (Exception e) {
             bundleSuccess = false;
+            // the workflow tasks may never be imported, so nothing recorded for this bundle may stay
+            ContentHandler.clearWorkflowFired(config.getId());
             try {
                 HibernateUtil.rollbackTransaction();
             } catch (DotHibernateException e1) {

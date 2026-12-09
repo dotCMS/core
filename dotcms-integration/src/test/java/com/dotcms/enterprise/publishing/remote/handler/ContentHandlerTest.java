@@ -1305,6 +1305,44 @@ public class ContentHandlerTest {
     /**
      * Method to test: {@link ContentHandler#handle(File)} followed by
      * {@link ContentWorkflowHandler#handle(File)}.
+     * Given scenario: The flag is on, the default Publish action leads back to the step the item is
+     * already in, and the bundled task holds the step the sender had it in.
+     * Expected Result: The item is live and stays in its step: an action that returns to the same
+     * step still counts as fired, so the bundled step does not overwrite it.
+     */
+    @Test
+    public void TEST_FLAG_ON_BUNDLED_TASK_DOES_NOT_UNDO_A_SELF_TRANSITION() throws Exception {
+        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
+        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
+        final WorkflowStep other = new WorkflowStepDataGen(scheme.getId()).name("Other").order(1).nextPersisted();
+        final WorkflowAction publish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
+                .name("Publish").nextStep(draft.getId())
+                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
+        new WorkflowActionClassDataGen(publish.getId()).actionClass(PublishContentActionlet.class)
+                .order(0).nextPersisted();
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+            assertEquals(draft.getId(), stepIdOf(item));
+
+            ingestWithTask(item, true, other.getId());
+
+            assertTrue("The item must be live", isLive(item));
+            assertEquals(draft.getId(), stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)} followed by
+     * {@link ContentWorkflowHandler#handle(File)}.
      * Given scenario: The flag is on and the sender pushes a draft-only copy (not live) with its
      * workflow task in the Published step, so no default action fires on the receiver.
      * Expected Result: The bundled step is imported as it is without the flag: the receiver's step
