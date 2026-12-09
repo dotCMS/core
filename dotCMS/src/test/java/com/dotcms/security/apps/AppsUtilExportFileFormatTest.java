@@ -46,6 +46,9 @@ class AppsUtilExportFileFormatTest {
     /** Offset of the iteration count: the marker, then a 1-byte version. */
     private static final int ITERATIONS_OFFSET = 9;
 
+    /** The message an import gives for a file whose header it refuses before decrypting. */
+    private static final String NOT_A_VALID_EXPORT = "The file is not a valid Apps export. ";
+
     private static final int SALT_LENGTH = 16;
     private static final int IV_LENGTH = 12;
 
@@ -182,9 +185,22 @@ class AppsUtilExportFileFormatTest {
     }
 
     /**
+     * Given: a file shorter than the format marker
+     * Expected: it is refused as an invalid file
+     */
+    @Test
+    void fileShorterThanTheFormatMarker_isRefused() throws Exception {
+        final Key key = AppsUtil.generateKey(PASSWORD);
+        final Path file = track(Files.createTempFile("apps-format-test", ".export"));
+        Files.write(file, Arrays.copyOf(MARKER, 4));
+
+        assertThrows(IllegalArgumentException.class, () -> AppsUtil.importSecrets(file, key));
+    }
+
+    /**
      * Given: an export whose header names an iteration count outside the supported range
      * (100,000 to 2,000,000), on either side
-     * Expected: it is refused before any key is derived with that count
+     * Expected: it is refused by the header check, before any key is derived with that count
      */
     @ParameterizedTest
     @ValueSource(ints = {Integer.MIN_VALUE, 0, 1, 99_999, 2_000_001, Integer.MAX_VALUE})
@@ -195,13 +211,15 @@ class AppsUtilExportFileFormatTest {
         final Path file = track(Files.createTempFile("apps-format-test", ".export"));
         Files.write(file, exported);
 
-        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(
-                IllegalArgumentException.class, () -> AppsUtil.importSecrets(file, key)));
+        final IllegalArgumentException refused = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> AppsUtil.importSecrets(file, key)));
+        assertEquals(NOT_A_VALID_EXPORT, refused.getMessage());
     }
 
     /**
      * Given: an export whose header names a format version this release does not know
-     * Expected: it is refused as an invalid file
+     * Expected: it is refused by the header check as an invalid file
      */
     @ParameterizedTest
     @ValueSource(bytes = {0, 2, -1})
@@ -212,7 +230,9 @@ class AppsUtilExportFileFormatTest {
         final Path file = track(Files.createTempFile("apps-format-test", ".export"));
         Files.write(file, exported);
 
-        assertThrows(IllegalArgumentException.class, () -> AppsUtil.importSecrets(file, key));
+        final IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> AppsUtil.importSecrets(file, key));
+        assertEquals(NOT_A_VALID_EXPORT, refused.getMessage());
     }
 
     /**

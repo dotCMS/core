@@ -654,7 +654,11 @@ public class AppsUtil {
         try {
             Files.write(path, encrypted);
         } catch (IOException e) {
-            Files.deleteIfExists(path);
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException cleanupError) {
+                e.addSuppressed(cleanupError);
+            }
             throw e;
         }
         path.toFile().deleteOnExit();
