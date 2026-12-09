@@ -218,6 +218,60 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
 
 ---
 
+### User Story 8 - Read and filter the node's logs (Priority: P2)
+
+As an administrator or support engineer, I can read the node's recent log entries in the portlet and narrow them by
+level, logger name, text and time, so that I can find the entries that matter, especially while a profile is on,
+without leaving the portlet or reading the server's files.
+
+**Why this priority**: Turning on detailed logging is only half of diagnosing a problem; the output then has to be
+read. Today that means the Maintenance portlet's viewer, which shows a whole file with no filtering, or access to the
+server. The existing viewer keeps working in the meantime, so this story follows the P1 stories.
+
+**Independent Test**: Write a known set of entries at several levels from several loggers, including one with a stack
+trace. Filtering by level, by logger name and by text each shows exactly the matching entries, with the stack trace
+kept with its entry.
+
+**Acceptance Scenarios**:
+
+1. **Given** the node has written log entries, **When** the administrator opens the Log viewer, **Then** the most
+   recent entries are shown, newest last, each with its time, level, logger and message, and new entries appear as
+   they are written while following is on.
+2. **Given** entries at several levels, **When** the administrator chooses WARN, **Then** only entries at WARN or
+   above are shown, and the number of matching entries is stated.
+3. **Given** a profile is on, **When** the administrator chooses to view its output, **Then** the Log viewer opens
+   filtered to the package and class names that profile covers.
+4. **Given** an entry with a stack trace, **When** a filter matches the entry, **Then** its whole stack trace is shown
+   with it.
+5. **Given** the administrator has filtered the entries, **When** they choose Download, **Then** they get the entries
+   currently shown as a text file.
+6. **Given** the node writes its log only to standard output and to no file, **When** the administrator opens the Log
+   viewer, **Then** the recent entries are still shown.
+
+---
+
+### User Story 9 - Read the logs of every node together (Priority: P3)
+
+As an administrator of a cluster, I can read the recent log entries of every node in one list ordered by time, each
+labelled with its node, with the same filters, so that I can follow a problem that moves between nodes.
+
+**Why this priority**: It needs every node to answer the request, which is more work than reading one node, and it can
+share its mechanism with User Story 7. It can ship after User Story 8.
+
+**Independent Test**: On a three-node cluster, write a known entry on each node within the same second. The combined
+view shows all three in time order, labelled with their nodes. With one node stopped, that node is listed as not
+answering and the entries of the other nodes are shown.
+
+**Acceptance Scenarios**:
+
+1. **Given** a cluster of several nodes, **When** the administrator chooses all nodes in the Log viewer, **Then**
+   entries from every running node are shown in one list ordered by time, each with its node name, and the filters
+   apply to all of them.
+2. **Given** one node does not answer within 5 seconds, **When** the list is shown, **Then** that node is marked as
+   not answering, and the entries of the other nodes are shown.
+
+---
+
 ### Edge Cases
 
 - **Two profiles share a logger.** The logger stays at DEBUG until the last profile that includes it ends, and
@@ -250,6 +304,14 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   package or the root logger. The change is refused for those loggers, and the portlet says why.
 - **A turn-off reaches a node before the turn-on it reverses.** The node still ends in the state of the latest
   change.
+- **The Log viewer is following while a high-volume profile is on.** If entries arrive faster than they can be shown,
+  the viewer shows the most recent entries and says how many it skipped. The log itself loses nothing.
+- **The administrator looks for an entry older than the node holds.** The viewer states the time of the earliest entry
+  it holds. Reading whole log files stays with the existing viewer in the Maintenance portlet.
+- **The node restarts.** Entries written before the restart are no longer in the Log viewer.
+- **An entry is below its logger's level.** It is not written, so it is not in the Log viewer either; the
+  minimum-level filter only narrows what was written. To see DEBUG entries, the administrator turns on a profile or
+  sets the level first, and the Log viewer says this when the filter asks for a level lower than the logger writes.
 
 ## Requirements *(mandatory)*
 
@@ -261,9 +323,9 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   role, including when the portlet has been added to a layout used by other roles.
 - **FR-002**: A signed-in user without the CMS Administrator role who opens the portlet MUST see a message that
   it needs that role, and the portlet MUST request no data for them.
-- **FR-003**: The portlet MUST have five sections, in this order: Overview (the default), Health, Metrics,
-  Logging and Audit stream. Each section MUST have its own address, so that reloading the page or opening a shared
-  link shows the same section, and switching sections MUST NOT add to the breadcrumb trail.
+- **FR-003**: The portlet MUST have six sections, in this order: Overview (the default), Health, Metrics,
+  Logging, Log viewer and Audit stream. Each section MUST have its own address, so that reloading the page or
+  opening a shared link shows the same section, and switching sections MUST NOT add to the breadcrumb trail.
 - **FR-004**: Every section that shows node data MUST name the node it describes and say when its data was last
   updated.
 
@@ -425,11 +487,46 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
 - **FR-045**: Health checks and loggers MUST be shown by a readable name first, with the technical name beside it
   and a way to copy it.
 
+**Log viewer**
+
+- **FR-046**: The Log viewer section MUST show the most recent log entries the node has written, at least the last
+  20,000 entries, held within a fixed memory limit that does not grow with traffic. A message or stack trace longer
+  than 10,000 characters MUST be shortened in the viewer, and the entry MUST say it was shortened. The section MUST
+  hold every entry the node's logging writes, whichever destinations the logging configuration sends it to, with the
+  shipped configuration and with a changed one, and whether or not the node writes a log file. It MUST state the time
+  of the earliest entry it holds, and if the node ever fails to hold an entry, it MUST say how many entries were not
+  held and when.
+- **FR-047**: Each entry MUST show its time, level, logger name, thread and message, and an entry's stack trace MUST
+  stay with it. Times MUST be shown in the administrator's time zone with milliseconds. Entry text MUST be shown
+  exactly as written, never interpreted as formatting or markup, and a message that contains line breaks MUST stay one
+  entry, visibly marked as continuing.
+- **FR-048**: The administrator MUST be able to filter entries by minimum level, by one or more logger or package
+  names or part of one, by text in the message or stack trace without regard to case, and by time range. Filters MUST
+  combine, MUST apply to new entries as they arrive, and the number of matching entries MUST be shown. The filters
+  MUST be part of the section's address, so that a shared link shows the same view.
+- **FR-049**: The Log viewer MUST be able to follow new entries as they are written and to pause following. Resuming
+  MUST show the entries written while paused that the node still holds. Following MUST pause while the browser tab is
+  hidden and resume, as after a pause, when it becomes visible again. If entries arrive faster than they can be shown,
+  the viewer MUST show the most recent ones and state how many it skipped.
+- **FR-050**: From an active profile, from a level change and from an entry in the record of changes, the
+  administrator MUST be able to open the Log viewer filtered to the names that change covers, in one click.
+- **FR-051**: The administrator MUST be able to download, as a text file, every held entry that matches the current
+  filters, each with its time and offset from UTC, level, logger, thread, node, message and stack trace.
+- **FR-052**: Holding and reading entries MUST NOT change what is written to the log and MUST NOT make writing it wait
+  (see SC-013). When the viewer cannot keep up, entries are dropped from the viewer only, never from the log.
+- **FR-053**: This requirement belongs to User Story 9 (P3) and may ship after the other stories. The Log viewer MUST
+  be able to show the entries of every running node together, ordered by time and labelled with their node, with the
+  same filters. A node that does not answer within 5 seconds MUST be marked as not answering, and the entries of the
+  other nodes MUST still be shown. The whole view MUST be shown within 10 seconds however many nodes there are, and
+  the choice of all nodes MUST be part of the section's address.
+
 ### Out of Scope
 
 - Storing metric history or drawing charts over time.
 - Alerting or notifications outside the portlet, including a notice of active profiles outside the portlet.
-- Viewing or downloading log files. The Logging section links to the existing log viewer.
+- Reading or downloading whole log files, and searching entries older than the node holds in memory. The existing log
+  viewer in the Maintenance portlet remains for that.
+- Storing log entries, or shipping them to other systems.
 - Profiles defined by administrators, and profiles that use a level other than DEBUG.
 - Showing individual audit events. That needs the product to store them and is a later addition to the audit
   events feature.
@@ -452,6 +549,8 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   at least 30 days and the same on every node.
 - **Previous level**: For each node and each name a change touched, the state it had before, so it can be restored
   exactly.
+- **Log entry**: One entry the node wrote to its log, with its time, level, logger name, thread, message, stack trace
+  and node. Held in memory on the node that wrote it, never stored.
 
 ## Success Criteria *(mandatory)*
 
@@ -480,6 +579,13 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   time and end time, on every node.
 - **SC-011**: Attempts to set the loggers of the security, admin and activity log lines, their parent packages or
   the root logger to WARN, ERROR or OFF leave those lines written in 100% of tested cases.
+- **SC-012**: With a known set of 20,000 entries held on a node, each filter in FR-048 and each combination tested
+  shows exactly the matching entries, stack traces included, within 2 seconds.
+- **SC-013**: With a profile writing 1,000 entries a second for one minute under a fixed request load, all 60,000
+  entries are written to the log with the Log viewer following, and the node's median and 95th-percentile request
+  times are within 5% of the same run without the Log viewer open.
+- **SC-014**: On a three-node cluster, entries written on every node within the same second all appear in the combined
+  view in time order, labelled with their nodes.
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
@@ -491,8 +597,8 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   check reports Up), whether it takes part in readiness and liveness, whether its failures are reported as Degraded,
   and its tolerance period. Its existing fields and the probes used by container platforms are unchanged. Some
   existing metric sources report zero when a value cannot be read, and must report that distinctly (FR-013). The
-  Network portlet and the Maintenance portlet, including its log viewer, are unchanged; the Logging section links to
-  that viewer.
+  Network portlet and the Maintenance portlet, including its log viewer, are unchanged; the new Log viewer section
+  holds recent entries in memory on each node and reads no log files.
 - **Backward-compatibility expectations**: Existing calls to the logger-level API keep working with the same request
   and the same existing answer fields, and a call that names a single class changes the same logger as before. The
   change for package names is noted in the release notes. The record of logging changes is new stored data that older
@@ -514,8 +620,9 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
 
 - The portlet ships first as an opt-in Beta named "Observability (Beta)", like the Network Beta, and is added to
   the default menu in a later release.
-- Sessions are tied to one node, so the Overview, Health and Metrics sections describe the node the administrator
-  is connected to. Showing every node at once (User Story 7) can ship after the other stories.
+- Sessions are tied to one node, so the Overview, Health, Metrics and Log viewer sections describe the node the
+  administrator is connected to. Showing every node at once (User Stories 7 and 9) can ship after the other
+  stories.
 - Profile durations default to 30 minutes with a maximum of 4 hours. These are product defaults that can be
   revisited after use.
 - Only the profiles the product ships are available in the first release, and they use DEBUG only.
@@ -523,3 +630,5 @@ nodes and shows that node as degraded. With one node stopped, it is shown as not
   the logging configuration file.
 - Node clocks are synchronised, as the cluster already requires.
 - The record of logging changes keeps at least 30 days; older records may be removed.
+- The Log viewer holds recent entries in memory on each node. It is a diagnostic view, not a log store, and does not
+  replace shipping logs to another system.
