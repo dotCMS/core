@@ -2,11 +2,14 @@ package com.dotcms.content.index.domain;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 
 /**
  * Immutable domain representation of a single search result hit from any search engine.
@@ -115,6 +118,17 @@ public sealed interface SearchHit permits ContentSearchHit, SiteSearchHit {
     }
 
     /**
+     * Values that exist only when the query asked for them: version, sequence number, primary term,
+     * explanation, inner hits, matched queries and requested field values.
+     *
+     * @return the hit's metadata, or {@code null} when it was not captured
+     */
+    @Nullable
+    default HitMetadata getMetadata() {
+        return null;
+    }
+
+    /**
      * Creates a new SearchHit builder.
      *
      * @return a new builder instance
@@ -171,7 +185,54 @@ public sealed interface SearchHit permits ContentSearchHit, SiteSearchHit {
                 .index(esSearchHit.getIndex())
                 .sortValues(esSortValues == null ? null : Arrays.asList(esSortValues))
                 .highlights(fromEsHighlightFields(esSearchHit.getHighlightFields()))
+                .metadata(metadataFrom(esSearchHit))
                 .build();
+    }
+
+    /**
+     * Captures the per-hit values an Elasticsearch query can ask for. The client's "not set" values
+     * (version -1, sequence number -2, primary term 0) become {@code null}.
+     *
+     * @param esSearchHit the Elasticsearch hit
+     * @return the neutral metadata, never {@code null}
+     */
+    private static HitMetadata metadataFrom(final org.elasticsearch.search.SearchHit esSearchHit) {
+        final Map<String, SearchHits> innerHits = new LinkedHashMap<>();
+        if (esSearchHit.getInnerHits() != null) {
+            esSearchHit.getInnerHits().forEach((name, hits) -> innerHits.put(name, SearchHits.from(hits)));
+        }
+        final Map<String, List<Object>> fieldValues = new LinkedHashMap<>();
+        if (esSearchHit.getFields() != null) {
+            esSearchHit.getFields().forEach((name, field) -> fieldValues.put(name,
+                    field.getValues() == null ? List.of() : new ArrayList<>(field.getValues())));
+        }
+        final String[] matched = esSearchHit.getMatchedQueries();
+        return new HitMetadata(
+                esSearchHit.getVersion() == -1L ? null : esSearchHit.getVersion(),
+                esSearchHit.getSeqNo() == -2L ? null : esSearchHit.getSeqNo(),
+                esSearchHit.getPrimaryTerm() == 0L ? null : esSearchHit.getPrimaryTerm(),
+                explanationFrom(esSearchHit.getExplanation()),
+                innerHits,
+                matched == null ? List.of() : Arrays.asList(matched),
+                fieldValues);
+    }
+
+    /**
+     * Converts a Lucene score explanation tree into the neutral one.
+     *
+     * @param explanation the Lucene explanation, or {@code null}
+     * @return the neutral explanation, or {@code null}
+     */
+    @Nullable
+    private static HitExplanation explanationFrom(@Nullable final org.apache.lucene.search.Explanation explanation) {
+        if (explanation == null) {
+            return null;
+        }
+        final List<HitExplanation> details = new ArrayList<>();
+        for (final org.apache.lucene.search.Explanation detail : explanation.getDetails()) {
+            details.add(explanationFrom(detail));
+        }
+        return new HitExplanation(explanation.getValue(), explanation.getDescription(), details);
     }
 
     /**
@@ -250,7 +311,81 @@ public sealed interface SearchHit permits ContentSearchHit, SiteSearchHit {
                 // OpenSearch already models highlights as field -> fragments, so no unwrapping is
                 // needed here (unlike ES's Text[]-bearing HighlightField).
                 .highlights(osHit.highlight())
+                .metadata(metadataFrom(osHit))
                 .build();
+    }
+
+    /**
+     * Captures the per-hit values an OpenSearch query can ask for. Values OpenSearch did not return
+     * stay {@code null} (scalars) or empty (collections).
+     *
+     * @param osHit the OpenSearch hit
+     * @return the neutral metadata, never {@code null}
+     */
+    private static HitMetadata metadataFrom(final org.opensearch.client.opensearch.core.search.Hit<?> osHit) {
+        final Map<String, SearchHits> innerHits = new LinkedHashMap<>();
+        if (osHit.innerHits() != null) {
+            osHit.innerHits().forEach((name, result) -> innerHits.put(name, SearchHits.from(result.hits())));
+        }
+        final Map<String, List<Object>> fieldValues = new LinkedHashMap<>();
+        if (osHit.fields() != null) {
+            osHit.fields().forEach((name, data) -> fieldValues.put(name, fieldValuesFrom(data)));
+        }
+        return new HitMetadata(
+                osHit.version(),
+                osHit.seqNo(),
+                osHit.primaryTerm(),
+                explanationFrom(osHit.explanation()),
+                innerHits,
+                osHit.matchedQueries() == null ? List.of() : List.copyOf(osHit.matchedQueries()),
+                fieldValues);
+    }
+
+    /**
+     * Converts an OpenSearch score explanation tree into the neutral one.
+     *
+     * @param explanation the OpenSearch explanation, or {@code null}
+     * @return the neutral explanation, or {@code null}
+     */
+    @Nullable
+    private static HitExplanation explanationFrom(
+            @Nullable final org.opensearch.client.opensearch.core.explain.Explanation explanation) {
+        if (explanation == null) {
+            return null;
+        }
+        final List<HitExplanation> details = new ArrayList<>();
+        for (final org.opensearch.client.opensearch.core.explain.Explanation detail : explanation.details()) {
+            details.add(explanationFrom(detail));
+        }
+        return new HitExplanation(explanation.value(), explanation.description(), details);
+    }
+
+    /**
+     * Unwraps the JSON value OpenSearch returns for a requested field (always a list on the wire)
+     * into plain Java values. A value that cannot be unwrapped yields an empty list rather than
+     * failing the conversion.
+     *
+     * @param data the field value as OpenSearch returned it
+     * @return the field's values
+     */
+    @SuppressWarnings("unchecked")
+    private static List<Object> fieldValuesFrom(final org.opensearch.client.json.JsonData data) {
+        if (data == null) {
+            return List.of();
+        }
+        try {
+            final Object value = data.to(Object.class);
+            if (value instanceof List) {
+                return new ArrayList<>((List<Object>) value);
+            }
+            return value == null ? List.of() : List.of(value);
+        } catch (final RuntimeException cannotUnwrap) {
+            try {
+                return new ArrayList<>(data.to(List.class));
+            } catch (final RuntimeException stillCannot) {
+                return List.of();
+            }
+        }
     }
 
     /**
@@ -274,6 +409,7 @@ public sealed interface SearchHit permits ContentSearchHit, SiteSearchHit {
         private Map<String, Object> fields = Map.of();
         private List<Object> sortValues = List.of();
         private Map<String, List<String>> highlights = Map.of();
+        private HitMetadata metadata;
 
         public Builder id(final String id) {
             this.id = id;
@@ -313,14 +449,25 @@ public sealed interface SearchHit permits ContentSearchHit, SiteSearchHit {
         }
 
         /**
+         * Sets the per-hit values that exist only when the query asked for them.
+         *
+         * @param metadata the hit's metadata, or {@code null}
+         * @return this builder
+         */
+        public Builder metadata(final HitMetadata metadata) {
+            this.metadata = metadata;
+            return this;
+        }
+
+        /**
          * @return a {@link SiteSearchHit} when highlight fragments are present, otherwise the lean
          *         {@link ContentSearchHit}
          */
         public SearchHit build() {
             if (highlights.isEmpty()) {
-                return new ContentSearchHit(id, index, sourceAsMap, score, fields, sortValues);
+                return new ContentSearchHit(id, index, sourceAsMap, score, fields, sortValues, metadata);
             }
-            return new SiteSearchHit(id, index, sourceAsMap, score, fields, sortValues, highlights);
+            return new SiteSearchHit(id, index, sourceAsMap, score, fields, sortValues, highlights, metadata);
         }
     }
 }

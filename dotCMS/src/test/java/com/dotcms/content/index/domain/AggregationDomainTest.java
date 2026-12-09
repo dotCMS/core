@@ -508,6 +508,225 @@ public class AggregationDomainTest {
     }
 
     /** An empty (but non-null) Elasticsearch aggregation set whose buckets carry no sub-aggs. */
+    // -------------------------------------------------------------------------
+    // Capture of metric aggregation values and suggest extras (#38766)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Method to test: {@link Aggregation#from(Aggregations)}
+     * Given scenario: Elasticsearch avg, sum, min and max aggregations.
+     * Expected result: each keeps its value as a {@code Double} plus its formatted string, and is not
+     *          hidden from {@code /api/es/raw} (Elasticsearch already listed these aggregations there).
+     */
+    @Test
+    public void esFactory_doubleMetrics_captureValue() {
+        final org.elasticsearch.search.aggregations.metrics.Avg avg =
+                esMetric(org.elasticsearch.search.aggregations.metrics.Avg.class, "avg_price", "avg", 12.5d, "12.5");
+        final org.elasticsearch.search.aggregations.metrics.Sum sum =
+                esMetric(org.elasticsearch.search.aggregations.metrics.Sum.class, "total", "sum", 40.0d, "40.0");
+        final org.elasticsearch.search.aggregations.metrics.Min min =
+                esMetric(org.elasticsearch.search.aggregations.metrics.Min.class, "cheapest", "min", 1.0d, "1.0");
+        final org.elasticsearch.search.aggregations.metrics.Max max =
+                esMetric(org.elasticsearch.search.aggregations.metrics.Max.class, "dearest", "max", 99.0d, "99.0");
+        final Aggregations esAggs = mock(Aggregations.class);
+        when(esAggs.asList()).thenReturn(List.of(avg, sum, min, max));
+
+        final Map<String, Aggregation> tree = Aggregation.from(esAggs);
+
+        assertEquals(12.5d, tree.get("avg_price").getValue());
+        assertEquals("12.5", tree.get("avg_price").getValueAsString());
+        assertEquals(40.0d, tree.get("total").getValue());
+        assertEquals(1.0d, tree.get("cheapest").getValue());
+        assertEquals(99.0d, tree.get("dearest").getValue());
+        assertFalse("ES metric aggregations were already on the wire", tree.get("avg_price").isWireHidden());
+    }
+
+    /**
+     * Method to test: {@link Aggregation#from(Aggregations)}
+     * Given scenario: Elasticsearch cardinality and value_count aggregations, whose value is a count.
+     * Expected result: the value is kept as a {@code Long}, as Elasticsearch's {@code getValue()}
+     *          returned it, so a template printing it shows {@code 42}, not {@code 42.0}.
+     */
+    @Test
+    public void esFactory_countMetrics_captureLongValue() {
+        final org.elasticsearch.search.aggregations.metrics.Cardinality cardinality =
+                mock(org.elasticsearch.search.aggregations.metrics.Cardinality.class);
+        when(cardinality.getName()).thenReturn("authors");
+        when(cardinality.getType()).thenReturn("cardinality");
+        when(cardinality.getValue()).thenReturn(42L);
+        when(cardinality.value()).thenReturn(42.0d);
+        when(cardinality.getValueAsString()).thenReturn("42");
+        final org.elasticsearch.search.aggregations.metrics.ValueCount count =
+                mock(org.elasticsearch.search.aggregations.metrics.ValueCount.class);
+        when(count.getName()).thenReturn("with_price");
+        when(count.getType()).thenReturn("value_count");
+        when(count.getValue()).thenReturn(3L);
+        when(count.value()).thenReturn(3.0d);
+        when(count.getValueAsString()).thenReturn("3");
+        final Aggregations esAggs = mock(Aggregations.class);
+        when(esAggs.asList()).thenReturn(List.of(cardinality, count));
+
+        final Map<String, Aggregation> tree = Aggregation.from(esAggs);
+
+        assertEquals(42L, tree.get("authors").getValue());
+        assertEquals("42", tree.get("authors").getValueAsString());
+        assertEquals(3L, tree.get("with_price").getValue());
+    }
+
+    /**
+     * Method to test: {@link Aggregation#fromOS(Map)}
+     * Given scenario: OpenSearch avg, sum, min, max, cardinality and value_count aggregations, which
+     *          the factory used to drop.
+     * Expected result: all six are kept with their value ({@code Double}, {@code Long} for the two
+     *          counts) and are marked hidden from {@code /api/es/raw}, whose JSON must not change.
+     */
+    @Test
+    public void osFactory_metrics_areCapturedAndWireHidden() {
+        final Map<String, Aggregate> osAggs = new LinkedHashMap<>();
+        osAggs.put("avg_price", Aggregate.of(a -> a.avg(v -> v.value(12.5d).valueAsString("12.5"))));
+        osAggs.put("total", Aggregate.of(a -> a.sum(v -> v.value(40.0d))));
+        osAggs.put("cheapest", Aggregate.of(a -> a.min(v -> v.value(1.0d))));
+        osAggs.put("dearest", Aggregate.of(a -> a.max(v -> v.value(99.0d))));
+        osAggs.put("authors", Aggregate.of(a -> a.cardinality(v -> v.value(42L))));
+        osAggs.put("with_price", Aggregate.of(a -> a.valueCount(v -> v.value(3.0d))));
+
+        final Map<String, Aggregation> tree = Aggregation.fromOS(osAggs);
+
+        assertEquals("no metric aggregation may be dropped", 6, tree.size());
+        assertEquals(12.5d, tree.get("avg_price").getValue());
+        assertEquals("12.5", tree.get("avg_price").getValueAsString());
+        assertEquals("avg", tree.get("avg_price").getType());
+        assertEquals(40.0d, tree.get("total").getValue());
+        assertEquals(1.0d, tree.get("cheapest").getValue());
+        assertEquals(99.0d, tree.get("dearest").getValue());
+        assertEquals(42L, tree.get("authors").getValue());
+        assertEquals(3L, tree.get("with_price").getValue());
+        tree.values().forEach(aggregation -> assertTrue(
+                aggregation.getName() + " must be hidden from /api/es/raw", aggregation.isWireHidden()));
+    }
+
+    /**
+     * Method to test: {@link Aggregation#fromOS(Map)}
+     * Given scenario: an OpenSearch metric aggregation with no value (no document had the field).
+     * Expected result: it is kept, its value is absent, and nothing throws.
+     */
+    @Test
+    public void osFactory_metricWithoutValue_keepsAbsentValue() {
+        final Aggregation avg = Aggregation.fromOS(Map.of("avg_price",
+                Aggregate.of(a -> a.avg(v -> v.value(null))))).get("avg_price");
+
+        assertNotNull(avg);
+        assertNull(avg.getValue());
+    }
+
+    /**
+     * Method to test: {@link ContentSearchResponse#from(org.elasticsearch.action.search.SearchResponse)}
+     * Given scenario: an Elasticsearch response with a term suggestion (carrying a frequency) and a
+     *          phrase suggestion (carrying a highlighted text).
+     * Expected result: the neutral suggest options keep {@code freq} and {@code highlighted} next to
+     *          {@code text} and {@code score}.
+     */
+    @Test
+    public void esSuggest_capturesFreqAndHighlighted() {
+        final org.elasticsearch.search.suggest.term.TermSuggestion term =
+                new org.elasticsearch.search.suggest.term.TermSuggestion("byTerm", 5,
+                        org.elasticsearch.search.suggest.SortBy.SCORE);
+        final org.elasticsearch.search.suggest.term.TermSuggestion.Entry termEntry =
+                new org.elasticsearch.search.suggest.term.TermSuggestion.Entry(
+                        new org.elasticsearch.common.text.Text("helo"), 0, 4);
+        termEntry.addOption(new org.elasticsearch.search.suggest.term.TermSuggestion.Entry.Option(
+                new org.elasticsearch.common.text.Text("hello"), 12, 0.8f));
+        term.addTerm(termEntry);
+        final org.elasticsearch.search.suggest.phrase.PhraseSuggestion phrase =
+                new org.elasticsearch.search.suggest.phrase.PhraseSuggestion("byPhrase", 5);
+        final org.elasticsearch.search.suggest.phrase.PhraseSuggestion.Entry phraseEntry =
+                new org.elasticsearch.search.suggest.phrase.PhraseSuggestion.Entry(
+                        new org.elasticsearch.common.text.Text("helo wrld"), 0, 9);
+        phraseEntry.addOption(new org.elasticsearch.search.suggest.phrase.PhraseSuggestion.Entry.Option(
+                new org.elasticsearch.common.text.Text("hello world"),
+                new org.elasticsearch.common.text.Text("<em>hello world</em>"), 0.5f));
+        phrase.addTerm(phraseEntry);
+        final org.elasticsearch.action.search.SearchResponse esResponse =
+                new org.elasticsearch.action.search.SearchResponse(
+                        new org.elasticsearch.action.search.SearchResponseSections(null, null,
+                                new org.elasticsearch.search.suggest.Suggest(new java.util.ArrayList<>(List.of(term, phrase))),
+                                false, null, null, 1),
+                        null, 1, 1, 0, 1L, new org.elasticsearch.action.search.ShardSearchFailure[0],
+                        org.elasticsearch.action.search.SearchResponse.Clusters.EMPTY);
+
+        final Map<String, Object> suggest = ContentSearchResponse.from(esResponse).suggest();
+
+        assertEquals(12, firstOption(suggest, "byTerm").get("freq"));
+        assertEquals("<em>hello world</em>", firstOption(suggest, "byPhrase").get("highlighted"));
+        assertEquals("hello world", firstOption(suggest, "byPhrase").get("text"));
+    }
+
+    /**
+     * Method to test: {@link ContentSearchResponse#from(org.opensearch.client.opensearch.core.SearchResponse)}
+     * Given scenario: an OpenSearch response with a term option carrying a frequency and a phrase
+     *          option carrying a highlighted text.
+     * Expected result: the same neutral option keys as on Elasticsearch.
+     */
+    @Test
+    public void osSuggest_capturesFreqAndHighlighted() {
+        final org.opensearch.client.opensearch.core.SearchResponse<Object> osResponse =
+                org.opensearch.client.opensearch.core.SearchResponse.searchResponseOf(r -> r
+                        .took(1L).timedOut(false)
+                        .shards(s -> s.total(1).successful(1).failed(0))
+                        .hits(h -> h.hits(List.of()))
+                        .suggest(Map.of(
+                                "byTerm", List.of(org.opensearch.client.opensearch.core.search.Suggest.of(su -> su
+                                        .term(t -> t.text("helo").offset(0).length(4)
+                                                .options(o -> o.text("hello").score(0.8d).freq(12L))))),
+                                "byPhrase", List.of(org.opensearch.client.opensearch.core.search.Suggest.of(su -> su
+                                        .phrase(ph -> ph.text("helo wrld").offset(0).length(9)
+                                                .options(o -> o.text("hello world").score(0.5d)
+                                                        .highlighted("<em>hello world</em>"))))))));
+
+        final Map<String, Object> suggest = ContentSearchResponse.from(osResponse).suggest();
+
+        assertEquals(12, firstOption(suggest, "byTerm").get("freq"));
+        assertEquals("<em>hello world</em>", firstOption(suggest, "byPhrase").get("highlighted"));
+    }
+
+    /**
+     * Method to test: Jackson serialization of {@link Aggregation}.
+     * Given scenario: an aggregation carrying a captured metric value.
+     * Expected result: the neutral Jackson JSON gains none of the new members ({@code metric},
+     *          {@code value}, {@code valueAsString}, {@code wireHidden}).
+     */
+    @Test
+    public void aggregation_jacksonShape_omitsCapturedMembers() throws Exception {
+        final ObjectMapper mapper = DotObjectMapperProvider.createDefaultMapper();
+        final Aggregation avg = Aggregation.builder().name("avg_price").type("avg")
+                .metric(new MetricValue(12.5d, "12.5")).wireHidden(true).build();
+
+        final JsonNode node = mapper.readTree(mapper.writeValueAsString(avg));
+
+        assertFalse(node.has("metric"));
+        assertFalse(node.has("value"));
+        assertFalse(node.has("valueAsString"));
+        assertFalse(node.has("wireHidden"));
+    }
+
+    private static <T extends org.elasticsearch.search.aggregations.metrics.NumericMetricsAggregation.SingleValue> T esMetric(
+            final Class<T> type, final String name, final String aggType, final double value,
+            final String valueAsString) {
+        final T metric = mock(type);
+        when(metric.getName()).thenReturn(name);
+        when(metric.getType()).thenReturn(aggType);
+        when(metric.value()).thenReturn(value);
+        when(metric.getValueAsString()).thenReturn(valueAsString);
+        return metric;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> firstOption(final Map<String, Object> suggest, final String name) {
+        final List<Map<String, Object>> entries = (List<Map<String, Object>>) suggest.get(name);
+        final List<Map<String, Object>> options = (List<Map<String, Object>>) entries.get(0).get("options");
+        return options.get(0);
+    }
+
     private static Aggregations emptyEsAggregations() {
         final Aggregations aggs = mock(Aggregations.class);
         when(aggs.asList()).thenReturn(List.of());

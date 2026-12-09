@@ -3,6 +3,7 @@ package com.dotcms.content.index.domain;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Map;
+import javax.annotation.Nullable;
 
 /**
  * The {@link SearchHit} shape that carries highlight fragments, produced for Site Search.
@@ -30,6 +31,9 @@ import java.util.Map;
  * @see SearchHit
  * @see ContentSearchHit
  */
+// metadata (#38766) is captured for the Velocity compatibility wrapper and kept out of the neutral
+// Jackson JSON; it stays visible to $json.generate, which reads getters.
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties({"metadata"})
 public record SiteSearchHit(
         @JsonProperty("id") String getId,
         @JsonProperty("index") String getIndex,
@@ -37,7 +41,27 @@ public record SiteSearchHit(
         @JsonProperty("score") float getScore,
         @JsonProperty("fields") Map<String, Object> getFields,
         @JsonProperty("sortValues") List<Object> getSortValues,
-        @JsonProperty("highlights") Map<String, List<String>> getHighlights) implements SearchHit {
+        @JsonProperty("highlights") Map<String, List<String>> getHighlights,
+        @JsonProperty("metadata") @Nullable HitMetadata getMetadata) implements SearchHit {
+
+    /**
+     * The constructor as it was before per-hit metadata was captured, kept so code compiled against
+     * it keeps working; the metadata is absent.
+     *
+     * @param getId          the document id
+     * @param getIndex       the index the hit came from
+     * @param getSourceAsMap the source document
+     * @param getScore       the relevance score
+     * @param getFields      the requested fields
+     * @param getSortValues  the per-hit sort values
+     * @param getHighlights  highlight fragments by field
+     */
+    public SiteSearchHit(final String getId, final String getIndex,
+            final Map<String, Object> getSourceAsMap, final float getScore,
+            final Map<String, Object> getFields, final List<Object> getSortValues,
+            final Map<String, List<String>> getHighlights) {
+        this(getId, getIndex, getSourceAsMap, getScore, getFields, getSortValues, getHighlights, null);
+    }
 
     /**
      * Canonical constructor. Collection components default to an empty map/list when {@code null} so

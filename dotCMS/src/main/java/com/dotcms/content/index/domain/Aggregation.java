@@ -41,12 +41,17 @@ import org.jetbrains.annotations.NotNull;
  *                    type, which exposes the same accessor; empty map when no {@code meta} was set
  * @see AggregationBucket
  */
+// The captured metric (#38766) and the wire-hidden marker are kept out of the neutral Jackson JSON;
+// getValue/getValueAsString stay visible to $json.generate, which reads getters.
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties({"metric", "wireHidden", "value", "valueAsString"})
 public record Aggregation(
         String getName,
         String getType,
         List<AggregationBucket> getBuckets,
         @Nullable SearchHits getHits,
-        Map<String, Object> getMetadata) implements Iterable<AggregationBucket> {
+        Map<String, Object> getMetadata,
+        @com.fasterxml.jackson.annotation.JsonProperty("metric") @Nullable MetricValue getMetric,
+        @com.fasterxml.jackson.annotation.JsonProperty("wireHidden") boolean isWireHidden) implements Iterable<AggregationBucket> {
 
     /**
      * Canonical constructor. {@code getType} defaults to {@code "unknown"}, {@code getBuckets}
@@ -57,6 +62,44 @@ public record Aggregation(
         getType = getType == null ? "unknown" : getType;
         getBuckets = getBuckets == null ? Collections.emptyList() : getBuckets;
         getMetadata = getMetadata == null ? Collections.emptyMap() : getMetadata;
+    }
+
+    /**
+     * The constructor as it was before metric values were captured, kept so code compiled against it
+     * keeps working; there is no metric value and the aggregation is not hidden.
+     *
+     * @param getName     the aggregation name
+     * @param getType     the vendor-reported type
+     * @param getBuckets  the buckets
+     * @param getHits     the top-hits hits, or {@code null}
+     * @param getMetadata the {@code meta} object from the query
+     */
+    public Aggregation(final String getName, final String getType,
+            final List<AggregationBucket> getBuckets, @Nullable final SearchHits getHits,
+            final Map<String, Object> getMetadata) {
+        this(getName, getType, getBuckets, getHits, getMetadata, null, false);
+    }
+
+    /**
+     * The value of a metric aggregation, read in templates as {@code $agg.value}: a {@link Long} for
+     * cardinality and value_count, a {@link Double} for the others.
+     *
+     * @return the value, or {@code null} for non-metric aggregations or when there is no value
+     */
+    @Nullable
+    public Number getValue() {
+        return getMetric == null ? null : getMetric.getValue();
+    }
+
+    /**
+     * The engine's formatted value of a metric aggregation, read in templates as
+     * {@code $agg.valueAsString}.
+     *
+     * @return the formatted value, or {@code null} when there is none
+     */
+    @Nullable
+    public String getValueAsString() {
+        return getMetric == null ? null : getMetric.getValueAsString();
     }
 
     /** Iterate the buckets directly: {@code #foreach($bucket in $agg)}. */
@@ -108,9 +151,35 @@ public record Aggregation(
             final org.elasticsearch.search.aggregations.metrics.TopHits topHits =
                     (org.elasticsearch.search.aggregations.metrics.TopHits) esAgg;
             builder.hits(SearchHits.from(topHits.getHits()));
+        } else if (esAgg instanceof org.elasticsearch.search.aggregations.metrics.Cardinality) {
+            final org.elasticsearch.search.aggregations.metrics.Cardinality cardinality =
+                    (org.elasticsearch.search.aggregations.metrics.Cardinality) esAgg;
+            builder.metric(new MetricValue(cardinality.getValue(), cardinality.getValueAsString()));
+        } else if (esAgg instanceof org.elasticsearch.search.aggregations.metrics.ValueCount) {
+            final org.elasticsearch.search.aggregations.metrics.ValueCount count =
+                    (org.elasticsearch.search.aggregations.metrics.ValueCount) esAgg;
+            builder.metric(new MetricValue(count.getValue(), count.getValueAsString()));
+        } else if (esAgg instanceof org.elasticsearch.search.aggregations.metrics.NumericMetricsAggregation.SingleValue) {
+            // avg, sum, min, max: Elasticsearch already listed these in /api/es/raw (as an empty
+            // bucket list), so they are not wire-hidden.
+            final org.elasticsearch.search.aggregations.metrics.NumericMetricsAggregation.SingleValue metric =
+                    (org.elasticsearch.search.aggregations.metrics.NumericMetricsAggregation.SingleValue) esAgg;
+            builder.metric(new MetricValue(finiteOrNull(metric.value()), metric.getValueAsString()));
         }
 
         return builder.build();
+    }
+
+    /**
+     * A metric with no value (no document had the field) is reported by Elasticsearch as
+     * {@code NaN} or infinity; the neutral value keeps it absent.
+     *
+     * @param value the engine value
+     * @return the value, or {@code null} when it is not finite
+     */
+    @Nullable
+    private static Double finiteOrNull(final double value) {
+        return Double.isFinite(value) ? value : null;
     }
 
     // -------------------------------------------------------------------------
@@ -198,7 +267,41 @@ public record Aggregation(
                     .build();
         }
 
-        return null;
+        // Metric aggregations used to be dropped here. They are now kept for the Velocity
+        // compatibility wrapper (#38766), marked wire-hidden so the legacy /api/es/raw JSON, which
+        // never listed them on OpenSearch, does not change.
+        final MetricValue metric;
+        final String type;
+        final Map<String, Object> meta;
+        if (agg.isAvg()) {
+            metric = new MetricValue(agg.avg().value(), agg.avg().valueAsString());
+            type = "avg";
+            meta = fromOSMeta(agg.avg().meta());
+        } else if (agg.isSum()) {
+            metric = new MetricValue(agg.sum().value(), agg.sum().valueAsString());
+            type = "sum";
+            meta = fromOSMeta(agg.sum().meta());
+        } else if (agg.isMin()) {
+            metric = new MetricValue(agg.min().value(), agg.min().valueAsString());
+            type = "min";
+            meta = fromOSMeta(agg.min().meta());
+        } else if (agg.isMax()) {
+            metric = new MetricValue(agg.max().value(), agg.max().valueAsString());
+            type = "max";
+            meta = fromOSMeta(agg.max().meta());
+        } else if (agg.isCardinality()) {
+            metric = new MetricValue(agg.cardinality().value(), null);
+            type = "cardinality";
+            meta = fromOSMeta(agg.cardinality().meta());
+        } else if (agg.isValueCount()) {
+            final Double count = agg.valueCount().value();
+            metric = new MetricValue(count == null ? null : Math.round(count), agg.valueCount().valueAsString());
+            type = "value_count";
+            meta = fromOSMeta(agg.valueCount().meta());
+        } else {
+            return null;
+        }
+        return builder.type(type).metadata(meta).metric(metric).wireHidden(true).build();
     }
 
     /**
@@ -236,6 +339,8 @@ public record Aggregation(
         private List<AggregationBucket> buckets = Collections.emptyList();
         private SearchHits hits;
         private Map<String, Object> metadata = Collections.emptyMap();
+        private MetricValue metric;
+        private boolean wireHidden;
 
         public Builder name(final String name) {
             this.name = name;
@@ -262,8 +367,32 @@ public record Aggregation(
             return this;
         }
 
+        /**
+         * Sets the value of a metric aggregation.
+         *
+         * @param metric the metric value, or {@code null}
+         * @return this builder
+         */
+        public Builder metric(final MetricValue metric) {
+            this.metric = metric;
+            return this;
+        }
+
+        /**
+         * Marks the aggregation as hidden from the legacy {@code /api/es/raw} JSON. Used for the
+         * OpenSearch metric aggregations that the endpoint never listed, so capturing them for the
+         * Velocity wrapper does not change the endpoint's output.
+         *
+         * @param wireHidden whether {@code toLegacyEsJson} must skip this aggregation
+         * @return this builder
+         */
+        public Builder wireHidden(final boolean wireHidden) {
+            this.wireHidden = wireHidden;
+            return this;
+        }
+
         public Aggregation build() {
-            return new Aggregation(name, type, buckets, hits, metadata);
+            return new Aggregation(name, type, buckets, hits, metadata, metric, wireHidden);
         }
     }
 }
