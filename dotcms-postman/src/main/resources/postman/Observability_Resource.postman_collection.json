@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "8b3e6a52-1f4d-4c7e-9d2a-6e0f5b7c3a91",
 		"name": "Observability Resource",
-		"description": "Who can read node health through /api/v1/observability and /api/v1/health/settings: only a CMS Administrator; an anonymous caller, a back-end user and a back-end user whose layout holds the Observability (Beta) portlet get 401 and no node data. Also checks the shape of the health, re-run and settings answers, and that GET /api/v1/health keeps its existing fields.",
+		"description": "Who can read node health through /api/v1/observability and /api/v1/health/settings: only a CMS Administrator; an anonymous caller, a back-end user and a back-end user whose layout holds the Observability (Beta) portlet get 401 and no node data. Also checks the shape of the health, re-run and settings answers, and that GET /api/v1/health keeps its existing fields. Covers the Log viewer too: GET /api/v1/observability/logs (shape, newest page, cursor, older page, filters, level notes, 400s) and GET /api/v1/observability/logs/download (type, file name, offset, 400s), with the same access rules.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"item": [
@@ -483,6 +483,87 @@
 									}
 								}
 							]
+						},
+						{
+							"name": "GET /api/v1/observability/logs",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/logs",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"logs"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No log entries are returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('heldEntries');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/observability/logs/download",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/logs/download",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"logs",
+										"download"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No log entries are returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('heldEntries');",
+											"});"
+										]
+									}
+								}
+							]
 						}
 					]
 				},
@@ -625,6 +706,101 @@
 											"pm.test(\"No node data is returned\", function () {",
 											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
 											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/observability/logs",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/logs",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"logs"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{backendJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No log entries are returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('heldEntries');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/observability/logs/download",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/logs/download",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"logs",
+										"download"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{backendJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No log entries are returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('heldEntries');",
 											"});"
 										]
 									}
@@ -807,6 +983,101 @@
 											"pm.test(\"No node data is returned\", function () {",
 											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
 											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/observability/logs",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/logs",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"logs"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{portletJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No log entries are returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('heldEntries');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/observability/logs/download",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/logs/download",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"logs",
+										"download"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{portletJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No log entries are returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('heldEntries');",
 											"});"
 										]
 									}
@@ -1114,6 +1385,789 @@
 			]
 		},
 		{
+			"name": "A CMS Administrator reads, filters and downloads the node's log entries",
+			"item": [
+				{
+					"name": "GET /api/v1/observability/logs opens on the newest page",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"pm.test(\"The answer has the documented fields\", function () {",
+									"    pm.expect(entity).to.have.all.keys('node', 'generatedAt', 'entries', 'matched', 'skipped', 'missed',",
+									"        'cursor', 'earliestTimestamp', 'heldEntries', 'capturingSince', 'maxEntries', 'maxBytes', 'notHeld',",
+									"        'levelNotes');",
+									"    pm.expect(entity.node.serverId).to.be.a('string').and.not.empty;",
+									"    pm.expect(new Date(entity.generatedAt).getTime()).to.not.be.NaN;",
+									"    pm.expect(entity.notHeld).to.have.all.keys('count', 'first', 'last');",
+									"    pm.expect(entity.heldEntries).to.be.a('number');",
+									"    pm.expect(entity.maxEntries).to.be.at.least(20000);",
+									"    pm.expect(entity.maxBytes).to.eql(50331648);",
+									"});",
+									"pm.test(\"Every entry has the documented fields, oldest first\", function () {",
+									"    pm.expect(entity.entries.length).to.be.at.most(2000);",
+									"    entity.entries.forEach(function (entry, i) {",
+									"        pm.expect(entry).to.have.all.keys('seq', 'timestamp', 'level', 'logger', 'thread', 'message', 'thrown',",
+									"            'messageTruncated', 'thrownTruncated');",
+									"        if (i > 0) { pm.expect(entry.seq).to.be.above(entity.entries[i - 1].seq); }",
+									"    });",
+									"    pm.expect(entity.matched).to.be.at.least(entity.entries.length);",
+									"});",
+									"pm.test(\"The node holds entries and says since when\", function () {",
+									"    pm.expect(entity.heldEntries).to.be.above(0);",
+									"    pm.expect(entity.earliestTimestamp).to.be.a('number');",
+									"    pm.expect(entity.capturingSince).to.be.a('number');",
+									"    pm.expect(entity.cursor).to.be.at.least(entity.entries[entity.entries.length - 1].seq);",
+									"});",
+									"pm.collectionVariables.set('logCursor', entity.cursor);",
+									"pm.collectionVariables.set('logOldestSeq', entity.entries[0].seq);"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs after the cursor returns only newer entries",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?after={{logCursor}}",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "after",
+									"value": "{{logCursor}}"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"const cursor = Number(pm.collectionVariables.get('logCursor'));",
+									"pm.test(\"Every entry is newer than the cursor, and the cursor does not go back\", function () {",
+									"    entity.entries.forEach(function (entry) { pm.expect(entry.seq).to.be.above(cursor); });",
+									"    pm.expect(entity.cursor).to.be.at.least(cursor);",
+									"    pm.expect(entity.missed).to.be.a('number');",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs before the oldest loaded entry returns older entries",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?before={{logOldestSeq}}",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "before",
+									"value": "{{logOldestSeq}}"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const before = Number(pm.collectionVariables.get('logOldestSeq'));",
+									"pm.test(\"Every entry is older than before\", function () {",
+									"    pm.response.json().entity.entries.forEach(function (entry) {",
+									"        pm.expect(entry.seq).to.be.below(before);",
+									"    });",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs with level WARN",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?level=WARN",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "level",
+									"value": "WARN"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"pm.test(\"The answer has the documented fields\", function () {",
+									"    pm.expect(entity).to.have.all.keys('node', 'generatedAt', 'entries', 'matched', 'skipped', 'missed',",
+									"        'cursor', 'earliestTimestamp', 'heldEntries', 'capturingSince', 'maxEntries', 'maxBytes', 'notHeld',",
+									"        'levelNotes');",
+									"    pm.expect(entity.node.serverId).to.be.a('string').and.not.empty;",
+									"    pm.expect(new Date(entity.generatedAt).getTime()).to.not.be.NaN;",
+									"    pm.expect(entity.notHeld).to.have.all.keys('count', 'first', 'last');",
+									"    pm.expect(entity.heldEntries).to.be.a('number');",
+									"    pm.expect(entity.maxEntries).to.be.at.least(20000);",
+									"    pm.expect(entity.maxBytes).to.eql(50331648);",
+									"});",
+									"pm.test(\"Every entry has the documented fields, oldest first\", function () {",
+									"    pm.expect(entity.entries.length).to.be.at.most(2000);",
+									"    entity.entries.forEach(function (entry, i) {",
+									"        pm.expect(entry).to.have.all.keys('seq', 'timestamp', 'level', 'logger', 'thread', 'message', 'thrown',",
+									"            'messageTruncated', 'thrownTruncated');",
+									"        if (i > 0) { pm.expect(entry.seq).to.be.above(entity.entries[i - 1].seq); }",
+									"    });",
+									"    pm.expect(entity.matched).to.be.at.least(entity.entries.length);",
+									"});",
+									"pm.test(\"Only WARN or more serious\", function () {",
+									"    entity.entries.forEach(function (entry) {",
+									"        pm.expect(['WARN', 'ERROR', 'FATAL']).to.include(entry.level);",
+									"    });",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs with a part of a name, a scoped name and a limit",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?logger=dotmarketing&names=com.dotcms&limit=5",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "logger",
+									"value": "dotmarketing"
+								},
+								{
+									"key": "names",
+									"value": "com.dotcms"
+								},
+								{
+									"key": "limit",
+									"value": "5"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"pm.test(\"The answer has the documented fields\", function () {",
+									"    pm.expect(entity).to.have.all.keys('node', 'generatedAt', 'entries', 'matched', 'skipped', 'missed',",
+									"        'cursor', 'earliestTimestamp', 'heldEntries', 'capturingSince', 'maxEntries', 'maxBytes', 'notHeld',",
+									"        'levelNotes');",
+									"    pm.expect(entity.node.serverId).to.be.a('string').and.not.empty;",
+									"    pm.expect(new Date(entity.generatedAt).getTime()).to.not.be.NaN;",
+									"    pm.expect(entity.notHeld).to.have.all.keys('count', 'first', 'last');",
+									"    pm.expect(entity.heldEntries).to.be.a('number');",
+									"    pm.expect(entity.maxEntries).to.be.at.least(20000);",
+									"    pm.expect(entity.maxBytes).to.eql(50331648);",
+									"});",
+									"pm.test(\"Every entry has the documented fields, oldest first\", function () {",
+									"    pm.expect(entity.entries.length).to.be.at.most(2000);",
+									"    entity.entries.forEach(function (entry, i) {",
+									"        pm.expect(entry).to.have.all.keys('seq', 'timestamp', 'level', 'logger', 'thread', 'message', 'thrown',",
+									"            'messageTruncated', 'thrownTruncated');",
+									"        if (i > 0) { pm.expect(entry.seq).to.be.above(entity.entries[i - 1].seq); }",
+									"    });",
+									"    pm.expect(entity.matched).to.be.at.least(entity.entries.length);",
+									"});",
+									"pm.test(\"Every entry is below the scoped name or contains the part\", function () {",
+									"    entity.entries.forEach(function (entry) {",
+									"        const scoped = entry.logger === 'com.dotcms' || /^com\\.dotcms[.$]/.test(entry.logger);",
+									"        pm.expect(scoped || entry.logger.toLowerCase().includes('dotmarketing'), entry.logger).to.be.true;",
+									"    });",
+									"});",
+									"pm.test(\"At most the limit comes back and the rest is counted as skipped\", function () {",
+									"    pm.expect(entity.entries.length).to.be.at.most(5);",
+									"    pm.expect(entity.skipped).to.eql(Math.max(0, entity.matched - entity.entries.length));",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs with a text and a time range",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?text=A&from={{logFrom}}&to={{logTo}}",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "text",
+									"value": "A"
+								},
+								{
+									"key": "from",
+									"value": "{{logFrom}}"
+								},
+								{
+									"key": "to",
+									"value": "{{logTo}}"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.collectionVariables.set('logFrom', new Date(Date.now() - 3600000).toISOString());",
+									"pm.collectionVariables.set('logTo', new Date(Date.now() + 60000).toISOString());"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"pm.test(\"The answer has the documented fields\", function () {",
+									"    pm.expect(entity).to.have.all.keys('node', 'generatedAt', 'entries', 'matched', 'skipped', 'missed',",
+									"        'cursor', 'earliestTimestamp', 'heldEntries', 'capturingSince', 'maxEntries', 'maxBytes', 'notHeld',",
+									"        'levelNotes');",
+									"    pm.expect(entity.node.serverId).to.be.a('string').and.not.empty;",
+									"    pm.expect(new Date(entity.generatedAt).getTime()).to.not.be.NaN;",
+									"    pm.expect(entity.notHeld).to.have.all.keys('count', 'first', 'last');",
+									"    pm.expect(entity.heldEntries).to.be.a('number');",
+									"    pm.expect(entity.maxEntries).to.be.at.least(20000);",
+									"    pm.expect(entity.maxBytes).to.eql(50331648);",
+									"});",
+									"pm.test(\"Every entry has the documented fields, oldest first\", function () {",
+									"    pm.expect(entity.entries.length).to.be.at.most(2000);",
+									"    entity.entries.forEach(function (entry, i) {",
+									"        pm.expect(entry).to.have.all.keys('seq', 'timestamp', 'level', 'logger', 'thread', 'message', 'thrown',",
+									"            'messageTruncated', 'thrownTruncated');",
+									"        if (i > 0) { pm.expect(entry.seq).to.be.above(entity.entries[i - 1].seq); }",
+									"    });",
+									"    pm.expect(entity.matched).to.be.at.least(entity.entries.length);",
+									"});",
+									"pm.test(\"Every entry has the text, in any case, and lies in the range\", function () {",
+									"    const from = Date.parse(pm.collectionVariables.get('logFrom'));",
+									"    entity.entries.forEach(function (entry) {",
+									"        const haystack = (entry.message + ' ' + (entry.thrown || '')).toLowerCase();",
+									"        pm.expect(haystack).to.include('a');",
+									"        pm.expect(entry.timestamp).to.be.at.least(from);",
+									"    });",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs at TRACE for a package that writes less explains why",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?level=TRACE&names=com.dotcms.observability.postmanquiet",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "level",
+									"value": "TRACE"
+								},
+								{
+									"key": "names",
+									"value": "com.dotcms.observability.postmanquiet"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"pm.test(\"The answer has the documented fields\", function () {",
+									"    pm.expect(entity).to.have.all.keys('node', 'generatedAt', 'entries', 'matched', 'skipped', 'missed',",
+									"        'cursor', 'earliestTimestamp', 'heldEntries', 'capturingSince', 'maxEntries', 'maxBytes', 'notHeld',",
+									"        'levelNotes');",
+									"    pm.expect(entity.node.serverId).to.be.a('string').and.not.empty;",
+									"    pm.expect(new Date(entity.generatedAt).getTime()).to.not.be.NaN;",
+									"    pm.expect(entity.notHeld).to.have.all.keys('count', 'first', 'last');",
+									"    pm.expect(entity.heldEntries).to.be.a('number');",
+									"    pm.expect(entity.maxEntries).to.be.at.least(20000);",
+									"    pm.expect(entity.maxBytes).to.eql(50331648);",
+									"});",
+									"pm.test(\"Every entry has the documented fields, oldest first\", function () {",
+									"    pm.expect(entity.entries.length).to.be.at.most(2000);",
+									"    entity.entries.forEach(function (entry, i) {",
+									"        pm.expect(entry).to.have.all.keys('seq', 'timestamp', 'level', 'logger', 'thread', 'message', 'thrown',",
+									"            'messageTruncated', 'thrownTruncated');",
+									"        if (i > 0) { pm.expect(entry.seq).to.be.above(entity.entries[i - 1].seq); }",
+									"    });",
+									"    pm.expect(entity.matched).to.be.at.least(entity.entries.length);",
+									"});",
+									"pm.test(\"A level note names the package and its effective level\", function () {",
+									"    pm.expect(entity.levelNotes).to.have.lengthOf(1);",
+									"    pm.expect(entity.levelNotes[0].name).to.eql('com.dotcms.observability.postmanquiet');",
+									"    pm.expect(['DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL', 'OFF']).to.include(entity.levelNotes[0].effectiveLevel);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs with an unknown level answers 400",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?level=VERBOSE",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "level",
+									"value": "VERBOSE"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 400\", function () {",
+									"    pm.response.to.have.status(400);",
+									"});",
+									"pm.test(\"The error is INVALID_LOG_LEVEL on level\", function () {",
+									"    const error = pm.response.json().errors[0];",
+									"    pm.expect(error.errorCode).to.eql('INVALID_LOG_LEVEL');",
+									"    pm.expect(error.fieldName).to.eql('level');",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs with a name that is not a logger name answers 400",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?names=com.dotcms%20auth",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "names",
+									"value": "com.dotcms%20auth"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 400\", function () {",
+									"    pm.response.to.have.status(400);",
+									"});",
+									"pm.test(\"The error is INVALID_NAMES_FILTER on names\", function () {",
+									"    const error = pm.response.json().errors[0];",
+									"    pm.expect(error.errorCode).to.eql('INVALID_NAMES_FILTER');",
+									"    pm.expect(error.fieldName).to.eql('names');",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs with a reversed range answers 400",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?from=2026-12-09T14:00:01Z&to=2026-12-09T14:00:00Z",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "from",
+									"value": "2026-12-09T14:00:01Z"
+								},
+								{
+									"key": "to",
+									"value": "2026-12-09T14:00:00Z"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 400\", function () {",
+									"    pm.response.to.have.status(400);",
+									"});",
+									"pm.test(\"The error is INVALID_RANGE on from\", function () {",
+									"    const error = pm.response.json().errors[0];",
+									"    pm.expect(error.errorCode).to.eql('INVALID_RANGE');",
+									"    pm.expect(error.fieldName).to.eql('from');",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs with a limit of 0 answers 400",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs?limit=0",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs"
+							],
+							"query": [
+								{
+									"key": "limit",
+									"value": "0"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 400\", function () {",
+									"    pm.response.to.have.status(400);",
+									"});",
+									"pm.test(\"The error is INVALID_LOG_PAGING on limit\", function () {",
+									"    const error = pm.response.json().errors[0];",
+									"    pm.expect(error.errorCode).to.eql('INVALID_LOG_PAGING');",
+									"    pm.expect(error.fieldName).to.eql('limit');",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs/download returns the matching entries as text",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs/download?level=WARN&tz=Europe/Paris",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs",
+								"download"
+							],
+							"query": [
+								{
+									"key": "level",
+									"value": "WARN"
+								},
+								{
+									"key": "tz",
+									"value": "Europe/Paris"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test(\"It is a UTF-8 text file named for the node and the time\", function () {",
+									"    pm.expect(pm.response.headers.get('Content-Type').toLowerCase()).to.eql('text/plain; charset=utf-8');",
+									"    pm.expect(pm.response.headers.get('Content-Disposition'))",
+									"        .to.match(/^attachment; filename=\"?dotcms-log-[A-Za-z0-9._-]+-\\d{8}-\\d{6}\\.txt\"?$/);",
+									"});",
+									"pm.test(\"Each entry starts with its time and offset from UTC, then its level\", function () {",
+									"    const first = pm.response.text().split('\\n').find(function (line) {",
+									"        return /^\\d{4}-/.test(line);",
+									"    });",
+									"    if (first) {",
+									"        pm.expect(first).to.match(/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}[+-]\\d\\d:\\d\\d (WARN|ERROR|FATAL) \\[/);",
+									"    }",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs/download with an unknown time zone answers 400",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs/download?tz=Mars/Olympus",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs",
+								"download"
+							],
+							"query": [
+								{
+									"key": "tz",
+									"value": "Mars/Olympus"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 400\", function () {",
+									"    pm.response.to.have.status(400);",
+									"});",
+									"pm.test(\"The error is INVALID_TIME_ZONE on tz\", function () {",
+									"    const error = pm.response.json().errors[0];",
+									"    pm.expect(error.errorCode).to.eql('INVALID_TIME_ZONE');",
+									"    pm.expect(error.fieldName).to.eql('tz');",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/logs/download for unknown nodes answers 400",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/logs/download?nodes=some",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"logs",
+								"download"
+							],
+							"query": [
+								{
+									"key": "nodes",
+									"value": "some"
+								}
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 400\", function () {",
+									"    pm.response.to.have.status(400);",
+									"});",
+									"pm.test(\"The error is INVALID_NODES on nodes\", function () {",
+									"    const error = pm.response.json().errors[0];",
+									"    pm.expect(error.errorCode).to.eql('INVALID_NODES');",
+									"    pm.expect(error.fieldName).to.eql('nodes');",
+									"});"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
 			"name": "Cleanup: remove the users, the role and the layout",
 			"item": [
 				{
@@ -1359,6 +2413,22 @@
 		},
 		{
 			"key": "lastCheckedBefore",
+			"value": ""
+		},
+		{
+			"key": "logCursor",
+			"value": ""
+		},
+		{
+			"key": "logOldestSeq",
+			"value": ""
+		},
+		{
+			"key": "logFrom",
+			"value": ""
+		},
+		{
+			"key": "logTo",
 			"value": ""
 		}
 	]

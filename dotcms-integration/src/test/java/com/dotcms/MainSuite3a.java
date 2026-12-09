@@ -106,6 +106,7 @@ import org.junit.runners.Suite;
         RequestCostReportTest.class,
     com.dotcms.contenttype.business.NewFieldSearchMappingTest.class,
     com.dotcms.rest.api.v1.observability.ObservabilityResourceIntegrationTest.class,
+    com.dotcms.rest.api.v1.observability.ObservabilityLogResourceIntegrationTest.class,
     com.dotcms.rest.api.v1.observability.ObservabilityLoggingResourceIntegrationTest.class,
         OpenAIVisionAPIImplTest.class,
         com.dotcms.rest.api.v1.container.ContainerResourceCallerPermissionTest.class,
