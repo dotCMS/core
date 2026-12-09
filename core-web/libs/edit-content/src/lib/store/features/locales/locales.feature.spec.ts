@@ -257,7 +257,7 @@ describe('LocalesFeature', () => {
             } as DotCMSContentlet;
 
             expect(store.currentLocale()).toEqual(MOCK_LANGUAGES[2]);
-            expect(store.contentletMode()).toEqual('copy');
+            expect(store.editMode()).toEqual('translate');
             expect(store.contentlet()).toEqual(expectedContentlet);
             expect(store.workflowTask()).toEqual(null);
             expect(store.translationMode()).toBe('populate');
@@ -274,7 +274,7 @@ describe('LocalesFeature', () => {
             store.switchLocale(MOCK_LANGUAGES[2]);
             tick();
 
-            expect(store.contentletMode()).toEqual('copy');
+            expect(store.editMode()).toEqual('translate');
             expect(
                 spectator.inject(DotWorkflowService).getSchemaContentType
             ).not.toHaveBeenCalled();
@@ -300,7 +300,7 @@ describe('LocalesFeature', () => {
             store.switchLocale(MOCK_LANGUAGES[2]);
             tick();
 
-            expect(store.contentletMode()).toEqual('copy');
+            expect(store.editMode()).toEqual('translate');
             expect(store.schemeId()).toBe(blogsId);
         }));
 
@@ -376,7 +376,8 @@ describe('LocalesFeature', () => {
                 spectator.flushEffects();
                 // An existing, saved version is on screen.
                 patchState(store as unknown as WritableStateSource<object>, {
-                    contentletMode: 'existing'
+                    editMode: 'edit',
+                    hasWorkflowStep: true
                 });
                 const shownLocale = store.currentLocale();
                 const shownContentlet = store.contentlet();
@@ -389,7 +390,7 @@ describe('LocalesFeature', () => {
                 // Nothing else moves: the editor stays on the version it shows.
                 expect(store.currentLocale()).toEqual(shownLocale);
                 expect(store.contentlet()).toEqual(shownContentlet);
-                expect(store.contentletMode()).toEqual('existing');
+                expect(store.editMode()).toEqual('edit');
                 expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
             }));
 
@@ -430,7 +431,7 @@ describe('LocalesFeature', () => {
 
                 spectator.flushEffects();
                 patchState(store as unknown as WritableStateSource<object>, {
-                    contentletMode: 'new'
+                    editMode: 'create'
                 });
                 const shownLocale = store.currentLocale();
                 store.switchLocale(MOCK_LANGUAGES[2]);

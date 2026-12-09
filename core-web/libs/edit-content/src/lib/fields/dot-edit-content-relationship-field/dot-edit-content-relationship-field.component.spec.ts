@@ -144,7 +144,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
                 hasAttemptedSubmit: submitAttempted,
                 contentType: vi.fn().mockReturnValue(null),
                 currentLocale: vi.fn().mockReturnValue(null),
-                isCopyingLocale: vi.fn().mockReturnValue(false),
+                isTranslating: vi.fn().mockReturnValue(false),
                 contentlet: vi.fn().mockReturnValue(null)
             }),
             mockProvider(DotEditContentService, {
@@ -633,7 +633,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             hasAttemptedSubmit: submitAttempted,
             contentType: vi.fn().mockReturnValue(null),
             currentLocale: vi.fn().mockReturnValue(null),
-            isCopyingLocale: vi.fn().mockReturnValue(false),
+            isTranslating: vi.fn().mockReturnValue(false),
             contentlet: vi.fn().mockReturnValue(null)
         }),
         mockProvider(DotEditContentService, {

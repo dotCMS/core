@@ -1269,7 +1269,7 @@ describe('HistoryFeature', () => {
             // What `initializeExistingContent` does: empties the lists to INIT and flips
             // state to LOADING while KEEPING the outgoing contentlet on screen.
             patchState(store, {
-                state: ComponentStatus.LOADING,
+                contentStatus: ComponentStatus.LOADING,
                 versions: [],
                 versionsPagination: null,
                 versionsStatus: { status: ComponentStatus.INIT, error: null },
@@ -1290,7 +1290,7 @@ describe('HistoryFeature', () => {
                 identifier: 'incoming-identifier',
                 inode: 'incoming-inode'
             };
-            patchState(store, { contentlet: incoming, state: ComponentStatus.LOADED });
+            patchState(store, { contentlet: incoming, contentStatus: ComponentStatus.LOADED });
             spectator.flushEffects();
             tick();
 
@@ -1330,7 +1330,7 @@ describe('HistoryFeature', () => {
             // the inode mismatch reads as a new live version and fires a request for the
             // identifier we are leaving.
             patchState(store, {
-                state: ComponentStatus.LOADING,
+                contentStatus: ComponentStatus.LOADING,
                 versions: [],
                 versionsPagination: null,
                 versionsStatus: { status: ComponentStatus.INIT, error: null },
@@ -1354,7 +1354,7 @@ describe('HistoryFeature', () => {
                 identifier: 'incoming-identifier',
                 inode: 'incoming-inode'
             };
-            patchState(store, { contentlet: incoming, state: ComponentStatus.LOADED });
+            patchState(store, { contentlet: incoming, contentStatus: ComponentStatus.LOADED });
             spectator.flushEffects();
             tick();
 

@@ -65,7 +65,7 @@ export function withLock() {
 
                 if (
                     !contentlet?.locked ||
-                    store.contentletMode() === 'copy' ||
+                    store.editMode() === 'translate' ||
                     !locker ||
                     !loggedUser ||
                     loggedUser.userId === locker.userId
@@ -80,13 +80,13 @@ export function withLock() {
                 /**
                  * Determines if the content is currently locked
                  *
-                 * @returns boolean - True if content is locked and not in copy locale mode
+                 * @returns boolean - True if content is locked and not a translation being created
                  */
                 isContentLocked: computed((): boolean => {
                     const contentlet = store.contentlet();
-                    const isCopyingLocale = store.contentletMode() === 'copy';
+                    const isTranslating = store.editMode() === 'translate';
 
-                    return !!contentlet?.locked && !isCopyingLocale;
+                    return !!contentlet?.locked && !isTranslating;
                 }),
 
                 /**
@@ -105,7 +105,7 @@ export function withLock() {
                 isReadOnly: computed(() => {
                     const contentlet = store.contentlet();
 
-                    if (!contentlet?.inode || store.contentletMode() === 'new') {
+                    if (!contentlet?.inode || store.editMode() === 'create') {
                         return false;
                     }
 

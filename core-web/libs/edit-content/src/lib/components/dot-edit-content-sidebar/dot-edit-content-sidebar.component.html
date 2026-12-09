@@ -159,7 +159,7 @@
                             @if ($store.canSwitchScheme()) {
                                 <dot-edit-content-sidebar-workflow-selector
                                     class="pb-3"
-                                    state="select"
+                                    status="select"
                                     [schemeOptions]="$store.schemeOptions()"
                                     [schemeId]="$store.schemeId()"
                                     [disabled]="isWorkflowBusy"
@@ -186,7 +186,7 @@
                         @default {
                             <dot-edit-content-sidebar-workflow-selector
                                 class="border-b border-surface-200 pb-4"
-                                [state]="workflowAreaStatus"
+                                [status]="workflowAreaStatus"
                                 [schemeOptions]="$store.schemeOptions()"
                                 (schemeSelected)="$store.selectScheme($event)"
                                 data-testId="sidebar-workflow-selector" />
@@ -266,7 +266,7 @@
             <p-tabpanel [value]="2" class="flex h-full min-h-0 flex-col">
                 <!-- Activities section -->
                 <dot-edit-content-sidebar-activities
-                    [contentletMode]="$contentletMode()"
+                    [isNew]="isNew"
                     [activities]="$activities()"
                     [status]="$activitiesStatus()"
                     [isActive]="activeIndex === 2"

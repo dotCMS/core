@@ -237,7 +237,7 @@ export class DotRelationshipFieldComponent
      * @memberof DotEditContentRelationshipFieldComponent
      */
     $inputs = computed(() => {
-        const locale = this.#editContentStore.isCopyingLocale()
+        const locale = this.#editContentStore.isTranslating()
             ? this.#editContentStore.currentLocale()
             : undefined;
 

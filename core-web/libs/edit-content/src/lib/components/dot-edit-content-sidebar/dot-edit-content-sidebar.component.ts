@@ -79,7 +79,6 @@ export class DotEditContentSidebarComponent {
 
     // Activities
     readonly $activities = this.$store.activities;
-    readonly $contentletMode = this.$store.contentletMode;
     readonly $activitiesStatus = computed(() => this.$store.activitiesStatus().status);
 
     // History properties

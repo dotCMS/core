@@ -31,7 +31,7 @@ import {
     DotBinaryOptionSelectorComponent
 } from '@dotcms/ui';
 
-import { ContentletMode, TranslationMode } from '../../../models/dot-edit-content.model';
+import { TranslationMode } from '../../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import {
@@ -41,12 +41,6 @@ import {
 import { getRememberedWorkflowScheme } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
 import { toWorkflowSlice } from '../workflow/workflow.updaters';
-
-/**
- * Editor states with no saved version in the language on screen: new content, or a new translation
- * copied from another language. The URL keeps naming that language as pending.
- */
-const UNSAVED_CONTENT_STATES: readonly ContentletMode[] = ['new', 'copy'];
 
 export function withLocales() {
     return signalStoreFeature(
@@ -64,7 +58,8 @@ export function withLocales() {
                 () => store.localesStatus().status === ComponentStatus.LOADING
             ),
 
-            isCopyingLocale: computed(() => store.contentletMode() === 'copy')
+            /** Whether a new translation is being created from another locale (not saved yet). */
+            isTranslating: computed(() => store.editMode() === 'translate')
         })),
         withMethods(
             (
@@ -288,9 +283,7 @@ export function withLocales() {
                                             if (!value) {
                                                 host.reportUrlLanguage?.(
                                                     currentLocale.id,
-                                                    UNSAVED_CONTENT_STATES.includes(
-                                                        store.contentletMode()
-                                                    )
+                                                    store.editMode() !== 'edit'
                                                 );
                                             }
                                         }),
@@ -316,10 +309,9 @@ export function withLocales() {
                                                     ? getRememberedWorkflowScheme(contentTypeId)
                                                     : null
                                             ),
-                                            state: ComponentStatus.LOADED,
-                                            contentletMode: 'copy',
+                                            contentStatus: ComponentStatus.LOADED,
+                                            editMode: 'translate',
                                             translationMode: copyType,
-                                            error: null,
                                             // A new translation starts on the first tab (#38858).
                                             activeTab: 0,
                                             translationSourceInode,
@@ -358,7 +350,7 @@ export function withLocales() {
                     const contentType = store.contentType();
 
                     untracked(() => {
-                        if (store.contentletMode() !== 'copy') {
+                        if (store.editMode() !== 'translate') {
                             if (contentlet) {
                                 store.loadContentLocales(contentlet);
                             } else if (contentType) {

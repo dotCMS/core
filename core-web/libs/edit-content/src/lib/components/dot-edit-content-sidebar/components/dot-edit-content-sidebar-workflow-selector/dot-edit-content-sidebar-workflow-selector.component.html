@@ -1,4 +1,4 @@
-@let state = $state();
+@let status = $status();
 
 <div class="flex flex-col gap-3" data-testId="sidebar-workflow-selector-content">
     <!-- Switching a current scheme needs no notice: the select alone is shown. -->
@@ -11,7 +11,7 @@
                  link; the message places it where its {0} is. The pieces are bound with
                  textContent, so the formatter's whitespace never reaches the sentence (Angular
                  drops the whitespace-only text between elements): no space before the full stop. -->
-            @switch (state) {
+            @switch (status) {
                 @case ('no-scheme') {
                     @if ($canAccessWorkflowSchemes()) {
                         @let parts = $noSchemeAdminParts();
@@ -49,7 +49,7 @@
 
     <!-- Pick one of the content's schemes, or switch the current one; picking it is the action,
          no button. -->
-    @if (state === 'select') {
+    @if (status === 'select') {
         <div class="form">
             <div class="field">
                 <label id="workflow-select-label">

@@ -62,7 +62,7 @@ import { DotEditContentSidebarWorkflowComponent } from './components/dot-edit-co
 import { DotEditContentSidebarWorkflowSelectorComponent } from './components/dot-edit-content-sidebar-workflow-selector/dot-edit-content-sidebar-workflow-selector.component';
 import { DotEditContentSidebarComponent } from './dot-edit-content-sidebar.component';
 
-import { Activity, ContentletMode } from '../../models/dot-edit-content.model';
+import { Activity, EditMode } from '../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
@@ -506,11 +506,11 @@ describe('DotEditContentSidebarComponent', () => {
             const lockState = ({
                 lockedBy,
                 canLock,
-                contentletMode = 'existing'
+                editMode = 'edit'
             }: {
                 lockedBy?: { userId: string; firstName: string; lastName: string };
                 canLock: boolean | null;
-                contentletMode?: ContentletMode;
+                editMode?: EditMode;
             }) => {
                 dotContentletService.canLock.mockReturnValue(
                     canLock === null
@@ -523,7 +523,7 @@ describe('DotEditContentSidebarComponent', () => {
                         locked: !!lockedBy,
                         lockedBy
                     },
-                    contentletMode,
+                    editMode,
                     // The re-check runs only when the inode changes; set its answer directly.
                     canLock
                 });
@@ -656,14 +656,14 @@ describe('DotEditContentSidebarComponent', () => {
                 expect(lockButton()?.disabled).toBe(false);
             });
 
-            it('shows no notice while copying a locale from content locked by another user', () => {
-                lockState({ lockedBy: ANN, canLock: true, contentletMode: 'copy' });
+            it('shows no notice while translating content locked by another user', () => {
+                lockState({ lockedBy: ANN, canLock: true, editMode: 'translate' });
 
                 expect(spectator.query(byTestId('sidebar-lock-notice'))).toBeNull();
             });
 
             it('renders no lock section for new content or a historical version', () => {
-                lockState({ lockedBy: ANN, canLock: true, contentletMode: 'new' });
+                lockState({ lockedBy: ANN, canLock: true, editMode: 'create' });
                 expect(spectator.query(byTestId('sidebar-lock-section'))).toBeNull();
 
                 lockState({ lockedBy: ANN, canLock: true });
@@ -725,7 +725,8 @@ describe('DotEditContentSidebarComponent', () => {
                 const onOneOfTwo = () => {
                     patchState(writable(), {
                         contentType: { ...CONTENT_TYPE_MOCK, workflows: [SYSTEM, BLOGS] },
-                        contentletMode: 'reset',
+                        editMode: 'edit',
+                        hasWorkflowStep: false,
                         schemesById: TWO_SCHEMES,
                         schemeId: SYSTEM.id,
                         actionsByScheme: { [SYSTEM.id]: [SYSTEM_ACTION] }
@@ -738,7 +739,7 @@ describe('DotEditContentSidebarComponent', () => {
 
                     expect(store.canSwitchScheme()).toBe(true);
                     expect(spectator.query(byTestId('sidebar-workflow-actions'))).toExist();
-                    expect(selector()?.$state()).toBe('select');
+                    expect(selector()?.$status()).toBe('select');
                     expect(selector()?.$schemeId()).toBe(SYSTEM.id);
                     expect(selector()?.$schemeOptions()).toEqual([
                         { value: BLOGS.id, label: BLOGS.name },
@@ -760,7 +761,7 @@ describe('DotEditContentSidebarComponent', () => {
                 // dotreviewer, round 2: a switch mid-save kept the new scheme after the
                 // response, while the content had moved into the fired action's scheme.
                 it.each([
-                    ['saving', { state: ComponentStatus.SAVING }],
+                    ['saving', { contentStatus: ComponentStatus.SAVING }],
                     ['locking', { lockStatus: ComponentStatus.LOADING }],
                     ['loading the actions', { actionsStatus: ComponentStatus.LOADING }]
                 ])('should disable the select while %s, like the action buttons', (_, patch) => {
@@ -775,7 +776,7 @@ describe('DotEditContentSidebarComponent', () => {
 
                 it('should not show the select on content already in a workflow step', () => {
                     onOneOfTwo();
-                    patchState(writable(), { contentletMode: 'existing' });
+                    patchState(writable(), { editMode: 'edit', hasWorkflowStep: true });
                     spectator.detectChanges();
 
                     expect(store.canSwitchScheme()).toBe(false);
@@ -819,7 +820,7 @@ describe('DotEditContentSidebarComponent', () => {
 
                 expect(store.workflowAreaStatus()).toBe('no-scheme');
                 expect(spectator.query(byTestId('sidebar-workflow-selector'))).toExist();
-                expect(selector()?.$state()).toBe('no-scheme');
+                expect(selector()?.$status()).toBe('no-scheme');
                 expect(spectator.query(byTestId('sidebar-workflow-actions'))).toBeNull();
             });
 
@@ -842,7 +843,7 @@ describe('DotEditContentSidebarComponent', () => {
                 });
                 spectator.detectChanges();
 
-                expect(selector()?.$state()).toBe('select');
+                expect(selector()?.$status()).toBe('select');
                 expect(selector()?.$schemeOptions()).toEqual([
                     { value: BLOGS.id, label: BLOGS.name },
                     { value: SYSTEM.id, label: SYSTEM.name }
@@ -874,7 +875,7 @@ describe('DotEditContentSidebarComponent', () => {
                 });
                 spectator.detectChanges();
 
-                expect(selector()?.$state()).toBe('no-actions');
+                expect(selector()?.$status()).toBe('no-actions');
             });
         });
 

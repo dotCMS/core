@@ -24,11 +24,7 @@ import { ComponentStatus, DotContentletDepths } from '@dotcms/dotcms-models';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { saveStoreUIState, transformFormDataFn } from '../../../utils/functions.util';
-import {
-    getContentletModeFromStatus,
-    parseActionsByScheme,
-    rememberWorkflowScheme
-} from '../../../utils/workflows.utils';
+import { parseActionsByScheme, rememberWorkflowScheme } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
 import { rememberTab } from '../ui/remembered-tab';
 
@@ -137,8 +133,7 @@ export function withWorkflow() {
                  */
                 const failAction = (error: HttpErrorResponse) => {
                     patchState(store, {
-                        state: ComponentStatus.LOADED,
-                        error: 'Error firing workflow action'
+                        contentStatus: ComponentStatus.LOADED
                     });
                     showFailedAction(error, {
                         messageService,
@@ -183,7 +178,7 @@ export function withWorkflow() {
                      * navigation full-screen, in-place/no-op in a dialog). Before that, the tab
                      * shown is remembered under the saved contentlet's identifier, so new content
                      * saved from a later tab reopens on it (#38858).
-                     * In case of an error, it sets the state back to LOADED with an error message
+                     * In case of an error, it sets `contentStatus` back to LOADED
                      * (which makes the form editable again) and clears the "processing" toast.
                      * Every action fires in the experiment variant the editor was opened on, when
                      * there is one (#38303).
@@ -195,7 +190,7 @@ export function withWorkflow() {
                     >(
                         pipe(
                             tap(() => {
-                                patchState(store, { state: ComponentStatus.SAVING });
+                                patchState(store, { contentStatus: ComponentStatus.SAVING });
                                 messageService.clear();
                                 messageService.add({
                                     severity: 'info',
@@ -232,8 +227,7 @@ export function withWorkflow() {
                                                 // Set before leaving so the unsaved-changes guard
                                                 // lets the navigation through.
                                                 patchState(store, {
-                                                    state: ComponentStatus.LOADED,
-                                                    error: null,
+                                                    contentStatus: ComponentStatus.LOADED,
                                                     savedContentlet: currentContentlet
                                                 });
                                                 showActionApplied();
@@ -282,19 +276,19 @@ export function withWorkflow() {
                                                 contentlet,
                                                 actionsByScheme: parseActionsByScheme(actions),
                                                 workflowTask: status.task,
-                                                state: ComponentStatus.LOADED,
-                                                error: null,
+                                                contentStatus: ComponentStatus.LOADED,
                                                 savedContentlet: contentlet,
                                                 // Saved: no longer a translation being created.
                                                 translationMode: null,
                                                 // The saved content, as loading it would read it: a
                                                 // host that does not reload (the dialog) must not
-                                                // keep treating it as new, a copy or reset (#38648).
+                                                // keep treating it as new or a translation (#38648).
+                                                editMode: 'edit',
                                                 // A reset leaves every step; with several schemes
                                                 // the author picks one again.
                                                 ...(isReset
                                                     ? {
-                                                          contentletMode: 'reset' as const,
+                                                          hasWorkflowStep: false,
                                                           workflowStep: null,
                                                           schemeId:
                                                               Object.keys(store.schemesById())
@@ -303,8 +297,9 @@ export function withWorkflow() {
                                                                   : store.schemeId()
                                                       }
                                                     : {
-                                                          contentletMode:
-                                                              getContentletModeFromStatus(status),
+                                                          hasWorkflowStep: !!(
+                                                              status.scheme && status.step
+                                                          ),
                                                           workflowStep: status.step
                                                       })
                                             });
@@ -355,8 +350,7 @@ export function withWorkflow() {
                                             // it saved: the author is told to reload, which shows
                                             // the saved version.
                                             patchState(store, {
-                                                state: ComponentStatus.LOADED,
-                                                error: 'Error reloading the content after a workflow action'
+                                                contentStatus: ComponentStatus.LOADED
                                             });
                                             showRefreshFailure({
                                                 messageService,

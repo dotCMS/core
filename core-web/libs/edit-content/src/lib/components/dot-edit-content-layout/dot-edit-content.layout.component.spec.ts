@@ -835,7 +835,8 @@ describe('EditContentLayoutComponent', () => {
                 dotEditContentService.getPushPublishHistory.mockReturnValue(of(emptyPage));
                 patchState(unprotected(store), {
                     contentlet: MOCK_CONTENTLET_1_TAB,
-                    contentletMode: 'existing',
+                    editMode: 'edit',
+                    hasWorkflowStep: true,
                     canLock: false,
                     actionsByScheme: {}
                 });
@@ -880,7 +881,8 @@ describe('EditContentLayoutComponent', () => {
                         locked: true,
                         lockedBy: { userId: 'someone-else', firstName: 'Ann', lastName: 'Lee' }
                     } as unknown as DotCMSContentlet,
-                    contentletMode: 'existing',
+                    editMode: 'edit',
+                    hasWorkflowStep: true,
                     canLock: false,
                     actionsByScheme: {}
                 });
@@ -969,7 +971,8 @@ describe('EditContentLayoutComponent', () => {
                         ? { userId: options.lockedBy, firstName: 'Ann', lastName: 'Lee' }
                         : undefined
                 } as unknown as DotCMSContentlet,
-                contentletMode: 'existing',
+                editMode: 'edit',
+                hasWorkflowStep: true,
                 canLock: null,
                 actionsByScheme: {}
             });
@@ -1028,7 +1031,7 @@ describe('EditContentLayoutComponent', () => {
         it('does not open the sidebar while copying a locale from content locked by someone else', fakeAsync(() => {
             load({ lockedBy: 'someone-else', savedOpen: true });
             store.toggleSidebar();
-            patchState(unprotected(store), { contentletMode: 'copy' });
+            patchState(unprotected(store), { editMode: 'translate' });
             spectator.detectChanges();
             tick();
             spectator.detectChanges();
@@ -1047,7 +1050,8 @@ describe('EditContentLayoutComponent', () => {
                     locked: true,
                     lockedBy: { userId: 'someone-else', firstName: 'Ann', lastName: 'Lee' }
                 } as unknown as DotCMSContentlet,
-                contentletMode: 'existing',
+                editMode: 'edit',
+                hasWorkflowStep: true,
                 canLock: null
             });
             spectator.detectChanges();
@@ -1613,7 +1617,7 @@ describe.each([
             patchState(unprotected(store), {
                 contentlet,
                 contentType: CONTENT_TYPE_MOCK,
-                state: ComponentStatus.LOADED
+                contentStatus: ComponentStatus.LOADED
             });
             spectator.detectChanges();
         };
@@ -1646,7 +1650,7 @@ describe.each([
             // never mounted — yet the data must still load, because the store owns it.
             patchState(unprotected(store), {
                 contentlet: MOCK_CONTENTLET_1_TAB,
-                state: ComponentStatus.LOADING
+                contentStatus: ComponentStatus.LOADING
             });
             spectator.detectChanges();
             tick();
@@ -1660,7 +1664,10 @@ describe.each([
         // Before there is any content the editor renders nothing, so a spinner fills it.
         it('should show a spinner on the first load, until the content is loaded', () => {
             const loading = () => spectator.query(byTestId('edit-content-layout__loading'));
-            patchState(unprotected(store), { contentType: null, state: ComponentStatus.LOADING });
+            patchState(unprotected(store), {
+                contentType: null,
+                contentStatus: ComponentStatus.LOADING
+            });
             spectator.detectChanges();
 
             expect(loading()).not.toBeNull();
@@ -1681,7 +1688,7 @@ describe.each([
             patchState(unprotected(store), {
                 contentlet: MOCK_CONTENTLET_1_TAB,
                 contentType: CONTENT_TYPE_MOCK,
-                state: ComponentStatus.LOADED,
+                contentStatus: ComponentStatus.LOADED,
                 canLock: null
             });
             spectator.detectChanges();
@@ -1706,7 +1713,7 @@ describe.each([
             patchState(unprotected(store), {
                 contentlet: null,
                 contentType: CONTENT_TYPE_MOCK,
-                state: ComponentStatus.LOADED,
+                contentStatus: ComponentStatus.LOADED,
                 canLock: null
             });
             spectator.detectChanges();
@@ -1737,7 +1744,10 @@ describe.each([
             expect(spectator.query(byTestId('edit-content-layout__body'))).not.toBeNull();
 
             // Reload starts: stale-while-revalidate keeps the form, arms the overlay.
-            patchState(unprotected(store), { state: ComponentStatus.LOADING, canLock: null });
+            patchState(unprotected(store), {
+                contentStatus: ComponentStatus.LOADING,
+                canLock: null
+            });
             spectator.detectChanges();
             expect(
                 spectator.query(byTestId('edit-content-layout__reloading-overlay'))
@@ -1745,7 +1755,7 @@ describe.each([
 
             // Content loaded, permission still unknown.
             patchState(unprotected(store), {
-                state: ComponentStatus.LOADED,
+                contentStatus: ComponentStatus.LOADED,
                 contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: 'new-inode' }
             });
             spectator.detectChanges();
@@ -1773,7 +1783,10 @@ describe.each([
             dotEditContentService.getVersions.mockClear();
 
             // Flip the `@if` off — Angular destroys the sidebar and, before this fix, its effects.
-            patchState(unprotected(store), { contentType: null, state: ComponentStatus.LOADING });
+            patchState(unprotected(store), {
+                contentType: null,
+                contentStatus: ComponentStatus.LOADING
+            });
             spectator.detectChanges();
             tick();
             expect(spectator.query('dot-edit-content-sidebar')).toBeNull();

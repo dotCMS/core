@@ -75,7 +75,7 @@ describe('WorkflowSelectionFeature', () => {
         signalStoreFeature(
             withState<EditContentState>(initialRootState),
             withComputed((store) => ({
-                isLoaded: computed(() => store.state() === ComponentStatus.LOADED)
+                isLoaded: computed(() => store.contentStatus() === ComponentStatus.LOADED)
             })),
             withMethods(() => ({ openSidebarTemporarily: vi.fn<() => void>() }))
         );
@@ -115,8 +115,8 @@ describe('WorkflowSelectionFeature', () => {
 
     /** New content of a type with no scheme: the main case of the issue. */
     const NEW_UNASSIGNED: Partial<EditContentState> = {
-        state: ComponentStatus.LOADED,
-        contentletMode: 'new',
+        contentStatus: ComponentStatus.LOADED,
+        editMode: 'create',
         contentlet: null,
         contentType: RENDERED_TYPE,
         schemesById: {},
@@ -126,8 +126,9 @@ describe('WorkflowSelectionFeature', () => {
 
     /** Existing content on a scheme with actions. */
     const EXISTING_OK: Partial<EditContentState> = {
-        state: ComponentStatus.LOADED,
-        contentletMode: 'existing',
+        contentStatus: ComponentStatus.LOADED,
+        editMode: 'edit',
+        hasWorkflowStep: true,
         contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet,
         contentType: MOCK_CONTENTTYPE_1_TAB,
         schemesById: ONE_SCHEME,
@@ -144,7 +145,7 @@ describe('WorkflowSelectionFeature', () => {
 
     describe('workflowAreaStatus', () => {
         it('should be loading while the editor loads', () => {
-            setup({ ...NEW_UNASSIGNED, state: ComponentStatus.LOADING });
+            setup({ ...NEW_UNASSIGNED, contentStatus: ComponentStatus.LOADING });
 
             expect(store.workflowAreaStatus()).toBe('loading');
         });
@@ -323,7 +324,8 @@ describe('WorkflowSelectionFeature', () => {
         it('should allow switching on reset content (not in a workflow step)', () => {
             setup({
                 ...NEW_ON_ONE_OF_TWO,
-                contentletMode: 'reset',
+                editMode: 'edit',
+                hasWorkflowStep: false,
                 contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet
             });
 
@@ -334,7 +336,7 @@ describe('WorkflowSelectionFeature', () => {
         it('should allow switching on a translation copy', () => {
             setup({
                 ...NEW_ON_ONE_OF_TWO,
-                contentletMode: 'copy',
+                editMode: 'translate',
                 contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: '' } as DotCMSContentlet
             });
 
@@ -350,7 +352,8 @@ describe('WorkflowSelectionFeature', () => {
         it('should not allow switching on content already in a workflow step', () => {
             setup({
                 ...NEW_ON_ONE_OF_TWO,
-                contentletMode: 'existing',
+                editMode: 'edit',
+                hasWorkflowStep: true,
                 contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet
             });
 
@@ -379,7 +382,8 @@ describe('WorkflowSelectionFeature', () => {
             setup(
                 {
                     ...NEW_ON_ONE_OF_TWO,
-                    contentletMode: 'reset',
+                    editMode: 'edit',
+                    hasWorkflowStep: false,
                     contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet,
                     actionsByScheme: {}
                 },

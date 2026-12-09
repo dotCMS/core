@@ -107,8 +107,7 @@ describe('DotEditContentStore', () => {
     });
 
     it('should create store with initial state', () => {
-        expect(store.state()).toBe(ComponentStatus.INIT);
-        expect(store.error()).toBeNull();
+        expect(store.contentStatus()).toBe(ComponentStatus.INIT);
     });
 
     it('should initialize push publish history state correctly', () => {

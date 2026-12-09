@@ -270,8 +270,7 @@ describe('ContentFeature', () => {
             store.initializeNewContent('testContentType');
             tick();
 
-            expect(store.state()).toBe(ComponentStatus.ERROR);
-            expect(store.error()).toBeTruthy();
+            expect(store.contentStatus()).toBe(ComponentStatus.ERROR);
         }));
 
         it('should return isContentEditor2Enabled based on content type metadata', fakeAsync(() => {
@@ -318,7 +317,7 @@ describe('ContentFeature', () => {
     describe('isEditorReady', () => {
         it('should stay false while the lock permission of an existing content is unknown', () => {
             patchState(store, {
-                state: ComponentStatus.LOADED,
+                contentStatus: ComponentStatus.LOADED,
                 contentlet: { inode: 'inode-1', identifier: 'id-1' } as DotCMSContentlet,
                 uiState: { ...store.uiState(), isSidebarOpen: false },
                 canLock: null
@@ -337,7 +336,7 @@ describe('ContentFeature', () => {
     describe('isEditorReady with the sidebar open only for this item', () => {
         it('should wait for reference pages and activities', () => {
             patchState(store, {
-                state: ComponentStatus.LOADED,
+                contentStatus: ComponentStatus.LOADED,
                 contentlet: { inode: 'inode-1', identifier: 'id-1' } as DotCMSContentlet,
                 uiState: { ...store.uiState(), isSidebarOpen: false },
                 sidebarOpenOverride: true,
@@ -404,7 +403,7 @@ describe('ContentFeature', () => {
             const parsedSchemes = parseWorkflows(MOCK_SINGLE_WORKFLOW_ACTIONS);
 
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
-            expect(store.state()).toBe(ComponentStatus.LOADED);
+            expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
             expect(store.schemesById()).toEqual(parsedSchemes);
             expect(store.schemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
         }));
@@ -459,7 +458,7 @@ describe('ContentFeature', () => {
             store.initializeNewContent('testContentType');
 
             expect(store.hiddenFields()).toEqual({});
-            expect(store.state()).toBe(ComponentStatus.LOADING);
+            expect(store.contentStatus()).toBe(ComponentStatus.LOADING);
 
             tick();
         }));
@@ -473,10 +472,7 @@ describe('ContentFeature', () => {
             store.initializeNewContent('testContentType');
             tick();
 
-            expect(store.state()).toBe(ComponentStatus.ERROR);
-            expect(store.error()).toBe(
-                'edit.content.sidebar.information.error.initializing.content'
-            );
+            expect(store.contentStatus()).toBe(ComponentStatus.ERROR);
         }));
     });
 
@@ -517,7 +513,7 @@ describe('ContentFeature', () => {
             expect(store.contentlet()).toEqual(mockContentlet);
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
             expect(store.actionsByScheme()).toEqual(parseActionsByScheme(mockActions));
-            expect(store.state()).toBe(ComponentStatus.LOADED);
+            expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
             // The assigned schemes come with the content type: no extra request (#38648).
             expect(workflowService.getSchemaContentType).not.toHaveBeenCalled();
         }));
@@ -594,7 +590,7 @@ describe('ContentFeature', () => {
             store.initializeExistingContent({ inode: '123' });
             tick();
 
-            expect(store.state()).toBe(ComponentStatus.ERROR);
+            expect(store.contentStatus()).toBe(ComponentStatus.ERROR);
             expect(store.canLock()).toBe(true);
         }));
 
@@ -605,7 +601,7 @@ describe('ContentFeature', () => {
             store.initializeExistingContent({ inode: '123' });
 
             expect(store.hiddenFields()).toEqual({});
-            expect(store.state()).toBe(ComponentStatus.LOADING);
+            expect(store.contentStatus()).toBe(ComponentStatus.LOADING);
 
             tick();
         }));
@@ -627,10 +623,7 @@ describe('ContentFeature', () => {
 
             store.initializeExistingContent({ inode: '123' });
             tick();
-            expect(store.state()).toBe(ComponentStatus.ERROR);
-            expect(store.error()).toBe(
-                'edit.content.sidebar.information.error.initializing.content'
-            );
+            expect(store.contentStatus()).toBe(ComponentStatus.ERROR);
 
             expect(router.navigate).toHaveBeenCalledWith(['/c/content']);
         }));
@@ -645,7 +638,7 @@ describe('ContentFeature', () => {
             );
         }));
 
-        it('should set contentletMode to reset when no scheme or step', fakeAsync(() => {
+        it('should load content with no scheme or step as edit with no workflow step', fakeAsync(() => {
             const mockContentlet = {
                 inode: '123',
                 contentType: 'testContentType',
@@ -669,7 +662,8 @@ describe('ContentFeature', () => {
             store.initializeExistingContent({ inode: '123' });
             tick();
 
-            expect(store.contentletMode()).toBe('reset');
+            expect(store.editMode()).toBe('edit');
+            expect(store.hasWorkflowStep()).toBe(false);
         }));
 
         // Developer review 2026-12-01 (AC-011): only content not in a step uses the remembered scheme.
@@ -695,7 +689,8 @@ describe('ContentFeature', () => {
                 store.initializeExistingContent({ inode: '123' });
                 tick();
 
-                expect(store.contentletMode()).toBe('reset');
+                expect(store.editMode()).toBe('edit');
+                expect(store.hasWorkflowStep()).toBe(false);
                 expect(store.schemeId()).toBe(BLOGS_ACTIONS.scheme.id);
                 expect(store.workflowStep()).toEqual(BLOGS_ACTIONS.firstStep);
             }));
@@ -708,7 +703,8 @@ describe('ContentFeature', () => {
                 store.initializeExistingContent({ inode: '123' });
                 tick();
 
-                expect(store.contentletMode()).toBe('existing');
+                expect(store.editMode()).toBe('edit');
+                expect(store.hasWorkflowStep()).toBe(true);
                 expect(store.schemeId()).toBe(SYSTEM_ACTIONS.scheme.id);
             }));
         });

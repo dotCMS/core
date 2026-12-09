@@ -13,7 +13,7 @@ import { ActionsByScheme } from '../models/dot-edit-content-field.type';
 import { EditContentFormState } from '../models/dot-edit-content-form.interface';
 import {
     Activity,
-    ContentletMode,
+    EditMode,
     TranslationMode,
     UIState,
     DotPushPublishHistoryItem
@@ -28,8 +28,8 @@ export interface RequestState {
 
 export interface EditContentState {
     // Root state
-    state: ComponentStatus;
-    error: string | null;
+    /** Progress of loading and saving the content; not what the content is (see `editMode`). */
+    contentStatus: ComponentStatus;
 
     // Content state
     /** The content type being edited, with its rendered layout; `null` before the first load. */
@@ -38,8 +38,8 @@ export interface EditContentState {
     contentlet: DotCMSContentlet | null;
     /** The version shown next to `contentlet` in the compare view; `null` outside it. */
     compareContentlet: DotCMSContentlet | null;
-    /** What the content is (see `ContentletMode`); not a request status. */
-    contentletMode: ContentletMode;
+    /** What the content is (see `EditMode`); not a request status. */
+    editMode: EditMode;
 
     // Workflow state
     /** The content type's schemes with their actions and first step, keyed by scheme id. */
@@ -51,6 +51,11 @@ export interface EditContentState {
     workflowStep: WorkflowStep | null;
     /** The content's workflow task (its Assignee), from the same status as `workflowStep`. */
     workflowTask: WorkflowTask | null;
+    /**
+     * The content has its own step in its workflow status; false for create, translate and reset
+     * content.
+     */
+    hasWorkflowStep: boolean;
     /**
      * Status of the allowed-actions re-fetch (`loadActions`), so the UI disables
      * the workflow actions while the list refreshes (e.g. after a lock toggle). Not a form status.
@@ -120,7 +125,7 @@ export interface EditContentState {
     localesStatus: RequestState;
     /**
      * How the translation being created was started (see `TranslationMode`); `null` unless a
-     * translation is being created. Set together with `contentletMode: 'copy'`.
+     * translation is being created. Set together with `editMode: 'translate'`.
      */
     translationMode: TranslationMode;
     /**

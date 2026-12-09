@@ -44,7 +44,7 @@ export function withUI() {
              * Computed property that returns the active sidebar tab
              */
             activeSidebarTab: computed(() =>
-                store.contentletMode() === 'new' ? 0 : store.uiState().activeSidebarTab
+                store.editMode() === 'create' ? 0 : store.uiState().activeSidebarTab
             ),
 
             /**

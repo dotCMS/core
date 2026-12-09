@@ -21,19 +21,19 @@ export interface DotWorkflowActionParams {
 
 /**
  * What the content in the editor is, independent of any request status:
- * - `new`: not saved yet.
- * - `existing`: saved, on a workflow scheme and step.
- * - `reset`: saved, outside any workflow step.
- * - `copy`: a translation being created from another locale.
+ * - `create`: new content, not saved yet.
+ * - `translate`: a new translation, not saved yet, created from another locale; populated or
+ *   empty per `TranslationMode`.
+ * - `edit`: saved content. Whether it is in a workflow step is `hasWorkflowStep`.
  */
-export type ContentletMode = 'new' | 'existing' | 'reset' | 'copy';
+export type EditMode = 'create' | 'translate' | 'edit';
 
 /**
  * How the translation being created was started, as the author picked it:
  * - `populate`: prefilled from the version in the locale we came from.
  * - `manual`: started empty.
  *
- * `null` unless a translation is being created (`contentletMode` is `'copy'`).
+ * `null` unless a translation is being created (`editMode` is `'translate'`).
  */
 export type TranslationMode = 'populate' | 'manual' | null;
 

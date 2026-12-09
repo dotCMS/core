@@ -416,18 +416,18 @@ export class DotEditContentFormComponent implements OnInit {
         /**
          * Effect that initializes the form and form listener when copying locale.
          *
-         * This effect listens for changes in the `isCopyingLocale` state from the store.
-         * If `isCopyingLocale` is true, it initializes the form and sets up the form listener.
+         * This effect listens for changes in the `isTranslating` state from the store.
+         * If `isTranslating` is true, it initializes the form and sets up the form listener.
          * For manual translation, field components are destroyed and recreated so that
          * components with internal state (binary, date, relationship) start fresh with empty values.
          *
-         * All work inside the `isCopyingLocale` branch runs inside `untracked` so that
+         * All work inside the `isTranslating` branch runs inside `untracked` so that
          * `translationMode` and other reads do not become reactive dependencies of this
-         * effect — only `isCopyingLocale` should drive re-execution.
+         * effect — only `isTranslating` should drive re-execution.
          */
         effect(() => {
-            const isCopyingLocale = this.$store.isCopyingLocale();
-            if (!isCopyingLocale) {
+            const isTranslating = this.$store.isTranslating();
+            if (!isTranslating) {
                 return;
             }
 

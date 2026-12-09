@@ -196,7 +196,7 @@ describe('DotRelationshipFieldComponent', () => {
                 hasAttemptedSubmit: vi.fn().mockReturnValue(false),
                 contentType: vi.fn().mockReturnValue(null),
                 currentLocale: vi.fn().mockReturnValue(null),
-                isCopyingLocale: vi.fn().mockReturnValue(false),
+                isTranslating: vi.fn().mockReturnValue(false),
                 contentlet: vi.fn().mockReturnValue(null),
                 translationSourceInode: vi.fn().mockReturnValue(null),
                 // Every system language, which is what the endpoint behind this slice returns.

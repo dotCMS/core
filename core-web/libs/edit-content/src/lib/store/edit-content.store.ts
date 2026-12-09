@@ -28,14 +28,13 @@ import { EDIT_CONTENT_HOST } from '../services/host/edit-content-host.model';
 
 export const initialRootState: EditContentState = {
     // Root state
-    state: ComponentStatus.INIT,
-    error: null,
+    contentStatus: ComponentStatus.INIT,
 
     // Content state
     contentType: null,
     contentlet: null,
     compareContentlet: null,
-    contentletMode: 'new',
+    editMode: 'create',
 
     // Workflow state
     schemesById: {},
@@ -43,6 +42,7 @@ export const initialRootState: EditContentState = {
     actionsByScheme: {},
     workflowStep: null,
     workflowTask: null,
+    hasWorkflowStep: false,
     actionsStatus: ComponentStatus.INIT,
     savedContentlet: null,
 

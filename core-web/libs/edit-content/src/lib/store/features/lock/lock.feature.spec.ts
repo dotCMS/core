@@ -47,11 +47,11 @@ describe('LockFeature', () => {
             }),
             // The content feature's `isLoaded` and `isLoadingOrSaving`, which the lock feature reads.
             withComputed((store) => ({
-                isLoaded: computed(() => store.state() === ComponentStatus.LOADED),
+                isLoaded: computed(() => store.contentStatus() === ComponentStatus.LOADED),
                 isLoadingOrSaving: computed(
                     () =>
-                        store.state() === ComponentStatus.LOADING ||
-                        store.state() === ComponentStatus.SAVING
+                        store.contentStatus() === ComponentStatus.LOADING ||
+                        store.contentStatus() === ComponentStatus.SAVING
                 )
             })),
             withMethods((store) => ({
@@ -290,7 +290,7 @@ describe('LockFeature', () => {
                 locked: true,
                 lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' }
             });
-            patchState(store, { contentletMode: 'copy' });
+            patchState(store, { editMode: 'translate' });
 
             expect(store.isLockedByAnotherUser()).toBe(false);
         });
@@ -353,7 +353,7 @@ describe('LockFeature', () => {
                     locked: true,
                     lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
                 });
-                patchState(store, { contentletMode: 'copy' });
+                patchState(store, { editMode: 'translate' });
 
                 expect(store.isLockedByAnotherUser()).toBe(false);
             });
@@ -371,7 +371,8 @@ describe('LockFeature', () => {
                 setLoggedUser('456');
                 patchState(store, {
                     contentlet: { inode: 'inode-1', locked: false } as DotCMSContentlet,
-                    contentletMode: 'existing',
+                    editMode: 'edit',
+                    hasWorkflowStep: true,
                     canLock: false,
                     actionsByScheme: {}
                 });
@@ -413,7 +414,7 @@ describe('LockFeature', () => {
 
             it('should be false for new content', () => {
                 readOnlyState();
-                patchState(store, { contentletMode: 'new' });
+                patchState(store, { editMode: 'create' });
 
                 expect(store.isReadOnly()).toBe(false);
             });
@@ -446,10 +447,10 @@ describe('LockFeature', () => {
         describe('isFormEditable', () => {
             /**
              * A saved item whose `_canlock` answer is `canLock` (null = not answered yet), with
-             * workflow actions unless `hasActions` is false, and the content in `state`.
+             * workflow actions unless `hasActions` is false, and the content in `contentStatus`.
              */
             const setScenario = ({
-                state = ComponentStatus.LOADED,
+                contentStatus = ComponentStatus.LOADED,
                 canLock = true as boolean | null,
                 hasActions = true
             } = {}) => {
@@ -462,8 +463,9 @@ describe('LockFeature', () => {
                         identifier: 'id-1',
                         locked: false
                     } as DotCMSContentlet,
-                    contentletMode: 'existing',
-                    state,
+                    editMode: 'edit',
+                    hasWorkflowStep: true,
+                    contentStatus,
                     canLock,
                     actionsByScheme: hasActions
                         ? ({ scheme: [{ id: 'publish', name: 'Publish' }] } as any)
@@ -477,7 +479,7 @@ describe('LockFeature', () => {
                 ComponentStatus.ERROR,
                 ComponentStatus.IDLE
             ])('should be true when the user may edit and the content is %s', (state) => {
-                setScenario({ state });
+                setScenario({ contentStatus: state });
 
                 expect(store.isFormEditable()).toBe(true);
             });
@@ -485,7 +487,7 @@ describe('LockFeature', () => {
             it.each([ComponentStatus.LOADING, ComponentStatus.SAVING])(
                 'should be false while the content is %s',
                 (state) => {
-                    setScenario({ state });
+                    setScenario({ contentStatus: state });
 
                     expect(store.isFormEditable()).toBe(false);
                 }
@@ -515,10 +517,10 @@ describe('LockFeature', () => {
             });
 
             it('should come back after a failed save (SAVING -> LOADED)', () => {
-                setScenario({ state: ComponentStatus.SAVING });
+                setScenario({ contentStatus: ComponentStatus.SAVING });
                 expect(store.isFormEditable()).toBe(false);
 
-                patchState(store, { state: ComponentStatus.LOADED });
+                patchState(store, { contentStatus: ComponentStatus.LOADED });
                 expect(store.isFormEditable()).toBe(true);
             });
         });
@@ -550,7 +552,7 @@ describe('LockFeature', () => {
                     locked: true,
                     lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
                 });
-                patchState(store, { contentletMode: 'copy' });
+                patchState(store, { editMode: 'translate' });
 
                 expect(store.lockedByName()).toBeNull();
             });
@@ -874,7 +876,7 @@ describe('LockFeature', () => {
                 );
                 setLoggedUser('456');
                 patchState(store, {
-                    state,
+                    contentStatus: state,
                     uiState: { ...store.uiState(), isSidebarOpen: false }
                 });
                 store.updateContent(lockedByJohn);
@@ -893,7 +895,7 @@ describe('LockFeature', () => {
                 dotContentletService.canLock.mockReturnValue(new Subject<DotContentletCanLock>());
                 setLoggedUser('456');
                 patchState(store, {
-                    state: ComponentStatus.LOADED,
+                    contentStatus: ComponentStatus.LOADED,
                     uiState: { ...store.uiState(), isSidebarOpen: false }
                 });
                 store.updateContent(lockedByJohn);
@@ -911,7 +913,7 @@ describe('LockFeature', () => {
             });
 
             it('leaves it closed while copying a locale', () => {
-                patchState(store, { contentletMode: 'copy' });
+                patchState(store, { editMode: 'translate' });
                 openLockedContent();
                 spectator.flushEffects();
 

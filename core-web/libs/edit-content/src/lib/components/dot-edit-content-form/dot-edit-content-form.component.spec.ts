@@ -1539,28 +1539,28 @@ describe('DotFormComponent', () => {
             });
 
             it('should disable every field while saving', () => {
-                patchState(unprotected(store), { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.SAVING });
                 spectator.detectChanges();
 
                 expectEditableState(false);
             });
 
             it('should re-enable every non-read-only field after LOADED -> SAVING -> LOADED', () => {
-                patchState(unprotected(store), { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.SAVING });
                 spectator.detectChanges();
-                patchState(unprotected(store), { state: ComponentStatus.LOADED });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.LOADED });
                 spectator.detectChanges();
 
                 expectEditableState(true);
             });
 
             it('should re-enable every non-read-only field even when the group status is stale', () => {
-                patchState(unprotected(store), { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.SAVING });
                 spectator.detectChanges();
                 forceStaleGroupStatus();
                 expect(component.form.disabled).toBe(false);
 
-                patchState(unprotected(store), { state: ComponentStatus.LOADED });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.LOADED });
                 spectator.detectChanges();
 
                 expectEditableState(true);
@@ -1587,7 +1587,6 @@ describe('DotFormComponent', () => {
                 response$.error(new HttpErrorResponse({ status: 500 }));
                 spectator.detectChanges();
 
-                expect(store.error()).toBe('Error firing workflow action');
                 expect(messageService.clear).toHaveBeenCalled();
                 expect(store.isFormEditable()).toBe(true);
                 expectEditableState(true);
@@ -3460,7 +3459,7 @@ describe('DotFormComponent', () => {
         });
 
         it('should toggle $shouldRenderFields false then back to true when translationMode is manual', fakeAsync(() => {
-            patchState(store, { contentletMode: 'copy', translationMode: 'manual' });
+            patchState(store, { editMode: 'translate', translationMode: 'manual' });
             spectator.detectChanges();
 
             expect(component.$shouldRenderFields()).toBe(false);
@@ -3471,7 +3470,7 @@ describe('DotFormComponent', () => {
         }));
 
         it('should toggle $shouldRenderFields false then back to true when translationMode is populate', fakeAsync(() => {
-            patchState(store, { contentletMode: 'copy', translationMode: 'populate' });
+            patchState(store, { editMode: 'translate', translationMode: 'populate' });
             spectator.detectChanges();
 
             expect(component.$shouldRenderFields()).toBe(false);

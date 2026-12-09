@@ -778,7 +778,7 @@ export function withHistory() {
                     // keeping the OUTGOING contentlet on screen (stale-while-revalidate),
                     // so acting on the cleared flag mid-reload would fetch the identifier
                     // we are leaving. Waiting for LOADING to clear is safe: the reload
-                    // patches `contentlet` and `state: LOADED` together while the statuses
+                    // patches `contentlet` and `contentStatus: LOADED` together while the statuses
                     // are still INIT, so this fires on that same pass.
                     //
                     // INVARIANT this depends on — do not break it: nothing writes INIT
@@ -789,11 +789,11 @@ export function withHistory() {
                     // cannot re-trigger them. A loader that reset to INIT on completion or
                     // error would turn this into a fetch loop.
                     //
-                    // Nor can the cleared-list fetch be deferred forever: `state: LOADING`
+                    // Nor can the cleared-list fetch be deferred forever: `contentStatus: LOADING`
                     // is written only by the two initialize methods, there is no retry that
                     // re-enters it, and the failure path navigates away from the editor
                     // (content.feature.ts) — which tears down this store.
-                    const isReloading = store.state() === ComponentStatus.LOADING;
+                    const isReloading = store.contentStatus() === ComponentStatus.LOADING;
                     const versionsCleared =
                         !isReloading && store.versionsStatus().status === ComponentStatus.INIT;
                     const pushPublishCleared =
@@ -819,7 +819,7 @@ export function withHistory() {
                         // Also skipped mid-reload, for the same reason the cleared-list
                         // checks are: `initializeExistingContent` resets
                         // `isViewingHistoricalVersion` to false in the SAME patch that flips
-                        // state to LOADING, while keeping the outgoing contentlet on screen.
+                        // `contentStatus` to LOADING, while keeping the outgoing contentlet on screen.
                         // If that contentlet was a historical version, its inode differs from
                         // the live baseline and this would read as a new live version —
                         // firing a request for the identifier we are leaving. The incoming

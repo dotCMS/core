@@ -7,8 +7,7 @@ Todo el estado se declara en un solo `withState` del store principal, así que *
 ## Main store — `edit-content.store.ts`
 
 **Root**
-- `state` (s)
-- `error` (s)
+- `contentStatus` (s)
 
 **Content**
 - `contentType` (s)
@@ -130,7 +129,7 @@ _(sin computed)_
 
 ## `withLocales`
 - `isLoadingLocales` (c)
-- `isCopyingLocale` (c)
+- `isTranslating` (c)
 
 ## `withActivities`
 _(sin computed)_

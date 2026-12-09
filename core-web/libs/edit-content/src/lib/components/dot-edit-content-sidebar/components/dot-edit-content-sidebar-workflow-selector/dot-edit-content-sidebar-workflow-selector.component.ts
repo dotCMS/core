@@ -41,7 +41,7 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
      * Which message and controls to show. The component renders `no-scheme`, `select` and
      * `no-actions`; the sidebar handles `loading`, `ok` and `none` itself.
      */
-    readonly $state = input.required<WorkflowAreaStatus>({ alias: 'state' });
+    readonly $status = input.required<WorkflowAreaStatus>({ alias: 'status' });
 
     /** Schemes the author can pick for this content (`value` is the scheme id). */
     readonly $schemeOptions = input<SelectItem[]>([], { alias: 'schemeOptions' });
@@ -68,13 +68,15 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
     protected readonly workflowSchemesUrl = `/dotAdmin/#/c/${WORKFLOW_SCHEMES_PORTLET_ID}`;
 
     /**
-     * Whether the state's message links to the Workflows portlet. A `computed`, so moving between
+     * Whether the status's message links to the Workflows portlet. A `computed`, so moving between
      * `no-scheme` and `no-actions` does not change the resource's params and ask again.
      */
-    readonly #needsPortletAccess = computed(() => STATES_WITH_PORTLET_LINK.includes(this.$state()));
+    readonly #needsPortletAccess = computed(() =>
+        STATES_WITH_PORTLET_LINK.includes(this.$status())
+    );
 
     /**
-     * Whether the user can open the Workflows portlet. Asked only while the state is `no-scheme`
+     * Whether the user can open the Workflows portlet. Asked only while the status is `no-scheme`
      * or `no-actions`, the two messages that link to it, and once for as long as the area stays
      * in either of them. A failed check counts as no access: the plain message is shown, with no
      * error toast, and the failure is logged to the console.

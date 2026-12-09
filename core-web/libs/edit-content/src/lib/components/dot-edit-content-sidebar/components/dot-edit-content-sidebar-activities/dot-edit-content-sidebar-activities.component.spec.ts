@@ -14,7 +14,7 @@ import { DotFieldValidationMessageComponent, DotGravatarDirective } from '@dotcm
 
 import { DotEditContentSidebarActivitiesComponent } from './dot-edit-content-sidebar-activities.component';
 
-import { Activity, ContentletMode } from '../../../../models/dot-edit-content.model';
+import { Activity } from '../../../../models/dot-edit-content.model';
 
 describe('DotEditContentSidebarActivitiesComponent', () => {
     let spectator: Spectator<DotEditContentSidebarActivitiesComponent>;
@@ -149,16 +149,15 @@ describe('DotEditContentSidebarActivitiesComponent', () => {
 
     describe('Comment Form', () => {
         beforeEach(() => {
-            const state: ContentletMode = 'existing';
             spectator.setInput({
                 status: ComponentStatus.LOADED,
-                contentletMode: state
+                isNew: false
             });
             spectator.detectChanges();
             vi.spyOn(spectator.component.commentSubmitted, 'emit');
         });
 
-        it('should show comment form when contentletMode is not new', () => {
+        it('should show comment form when the content is not new', () => {
             expect(spectator.query(byTestId('activities-form'))).toBeVisible();
         });
 
@@ -166,9 +165,8 @@ describe('DotEditContentSidebarActivitiesComponent', () => {
             expect(spectator.query(DotFieldValidationMessageComponent)).toBeTruthy();
         });
 
-        it('should hide comment form when contentletMode is new', () => {
-            const state: ContentletMode = 'new';
-            spectator.setInput('contentletMode', state);
+        it('should hide comment form when the content is new', () => {
+            spectator.setInput('isNew', true);
             spectator.detectChanges();
             expect(spectator.query(byTestId('activities-form'))).not.toBeVisible();
         });
@@ -578,11 +576,11 @@ describe('DotEditContentSidebarActivitiesComponent', () => {
         });
 
         it('should correctly compute hideForm state', () => {
-            spectator.setInput('contentletMode', 'new');
+            spectator.setInput('isNew', true);
             spectator.detectChanges();
             expect(spectator.component['$hideForm']()).toBe(true);
 
-            spectator.setInput('contentletMode', 'existing');
+            spectator.setInput('isNew', false);
             spectator.detectChanges();
             expect(spectator.component['$hideForm']()).toBe(false);
         });

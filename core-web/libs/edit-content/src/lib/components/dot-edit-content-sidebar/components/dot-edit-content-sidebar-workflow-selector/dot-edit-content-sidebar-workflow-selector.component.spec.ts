@@ -18,7 +18,7 @@ const BLOGS = MOCK_WORKFLOW_DATA[1].scheme as DotCMSWorkflow;
 
 /** The selector's inputs, by alias, so a test table with a misspelt input fails to compile. */
 type SelectorInputs = {
-    state: WorkflowAreaStatus;
+    status: WorkflowAreaStatus;
     schemeOptions?: SelectItem[];
     schemeId?: string | null;
     disabled?: boolean;
@@ -52,8 +52,8 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
     /**
      * Creates the selector with its inputs set by alias, and the given answer to the Workflows
-     * portlet access check. Spectator types `props` by class field (`$state`), not by alias
-     * (`state`), so the one cast lives here and the callers stay typed.
+     * portlet access check. Spectator types `props` by class field (`$status`), not by alias
+     * (`status`), so the one cast lives here and the callers stay typed.
      */
     const createSelector = (props: SelectorInputs, canAccessWorkflowSchemes = true) => {
         const created = createComponent({ props: props as never });
@@ -101,20 +101,23 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
     describe('notice icon', () => {
         it.each([
-            { state: 'no-scheme' },
-            { state: 'select', schemeOptions: [] },
-            { state: 'no-actions' }
-        ] satisfies SelectorInputs[])('should show the warning symbol in $state', async (props) => {
-            spectator = createSelector(props);
-            await render();
+            { status: 'no-scheme' },
+            { status: 'select', schemeOptions: [] },
+            { status: 'no-actions' }
+        ] satisfies SelectorInputs[])(
+            'should show the warning symbol in $status',
+            async (props) => {
+                spectator = createSelector(props);
+                await render();
 
-            expect(noticeIcon()?.textContent?.trim()).toBe('warning');
-        });
+                expect(noticeIcon()?.textContent?.trim()).toBe('warning');
+            }
+        );
     });
 
     describe('no-scheme: the content type has no scheme', () => {
         it('should link to the Workflows portlet for a user who can open it', async () => {
-            spectator = createSelector({ state: 'no-scheme' });
+            spectator = createSelector({ status: 'no-scheme' });
             await render();
 
             expect(notice()).toContainText('edit.content.sidebar.workflow.no.scheme.admin');
@@ -124,7 +127,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should read as one sentence around the link, with no stray spaces', async () => {
-            spectator = createSelector({ state: 'no-scheme' });
+            spectator = createSelector({ status: 'no-scheme' });
             useTexts({
                 'edit.content.sidebar.workflow.no.scheme.admin':
                     "This content type doesn't have a workflow assigned. Check your {0}.",
@@ -138,7 +141,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should tell the author to contact an admin when the user cannot open the portlet', async () => {
-            spectator = createSelector({ state: 'no-scheme' }, false);
+            spectator = createSelector({ status: 'no-scheme' }, false);
             await render();
 
             expect(notice()).toContainText('edit.content.sidebar.workflow.no.scheme');
@@ -147,7 +150,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should show no control', async () => {
-            spectator = createSelector({ state: 'no-scheme' });
+            spectator = createSelector({ status: 'no-scheme' });
             await render();
 
             expect(spectator.query(Select)).toBeNull();
@@ -162,7 +165,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         ];
 
         beforeEach(() => {
-            spectator = createSelector({ state: 'select', schemeOptions: OPTIONS });
+            spectator = createSelector({ status: 'select', schemeOptions: OPTIONS });
             spectator.detectChanges();
         });
 
@@ -210,7 +213,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
         beforeEach(() => {
             spectator = createSelector({
-                state: 'select',
+                status: 'select',
                 schemeOptions: OPTIONS,
                 schemeId: BLOGS.id
             });
@@ -254,7 +257,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
     describe('no-actions: schemes assigned, no action available', () => {
         it('should link to the Workflows portlet for a user who can open it', async () => {
-            spectator = createSelector({ state: 'no-actions' });
+            spectator = createSelector({ status: 'no-actions' });
             await render();
 
             expect(notice()).toContainText('edit.content.sidebar.workflow.no.actions.admin');
@@ -265,7 +268,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
         // qa final: whitespace around the link rendered "Check your workflow scheme ."
         it('should read as one sentence around the link, with no stray spaces', async () => {
-            spectator = createSelector({ state: 'no-actions' });
+            spectator = createSelector({ status: 'no-actions' });
             useTexts({
                 'edit.content.sidebar.workflow.no.actions.admin':
                     'There are no workflow actions available for this step. Check your {0}.',
@@ -279,7 +282,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should tell the author to contact an admin when the user cannot open the portlet', async () => {
-            spectator = createSelector({ state: 'no-actions' }, false);
+            spectator = createSelector({ status: 'no-actions' }, false);
             await render();
 
             expect(notice()).toContainText('edit.content.sidebar.workflow.no.actions');
@@ -288,7 +291,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should show no control', async () => {
-            spectator = createSelector({ state: 'no-actions' });
+            spectator = createSelector({ status: 'no-actions' });
             await render();
 
             expect(spectator.query(Select)).toBeNull();
@@ -299,8 +302,8 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
     describe('Workflows portlet access check', () => {
         it.each(['no-scheme', 'no-actions'] satisfies WorkflowAreaStatus[])(
             'should ask once whether the user can open the Workflows portlet in %s',
-            async (state) => {
-                spectator = createSelector({ state });
+            async (status) => {
+                spectator = createSelector({ status });
                 await render();
                 await render();
 
@@ -312,29 +315,29 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         );
 
         it('should not ask in select', async () => {
-            spectator = createSelector({ state: 'select', schemeOptions: [] });
+            spectator = createSelector({ status: 'select', schemeOptions: [] });
             await render();
 
             expect(dotCurrentUserService.hasAccessToPortlet).not.toHaveBeenCalled();
         });
 
-        it('should not ask again when the state moves between no-scheme and no-actions', async () => {
-            spectator = createSelector({ state: 'no-scheme' });
+        it('should not ask again when the status moves between no-scheme and no-actions', async () => {
+            spectator = createSelector({ status: 'no-scheme' });
             await render();
 
-            spectator.setInput('state', 'no-actions');
+            spectator.setInput('status', 'no-actions');
             await render();
 
             expect(dotCurrentUserService.hasAccessToPortlet).toHaveBeenCalledTimes(1);
             expect(link()).toExist();
         });
 
-        it('should ask when the state moves from select to no-actions', async () => {
-            spectator = createSelector({ state: 'select', schemeOptions: [] });
+        it('should ask when the status moves from select to no-actions', async () => {
+            spectator = createSelector({ status: 'select', schemeOptions: [] });
             await render();
             expect(dotCurrentUserService.hasAccessToPortlet).not.toHaveBeenCalled();
 
-            spectator.setInput('state', 'no-actions');
+            spectator.setInput('status', 'no-actions');
             await render();
 
             expect(dotCurrentUserService.hasAccessToPortlet).toHaveBeenCalledTimes(1);
@@ -342,7 +345,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should show no link while the check is running', () => {
-            spectator = createSelector({ state: 'no-scheme' });
+            spectator = createSelector({ status: 'no-scheme' });
             dotCurrentUserService.hasAccessToPortlet.mockReturnValue(new Subject<boolean>());
             spectator.detectChanges();
 
@@ -356,7 +359,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             it('should treat it as no access and log the error with the portlet id', async () => {
                 const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
                 const error = new Error('network');
-                spectator = createSelector({ state: 'no-scheme' });
+                spectator = createSelector({ status: 'no-scheme' });
                 dotCurrentUserService.hasAccessToPortlet.mockReturnValue(throwError(() => error));
                 await render();
 

@@ -73,7 +73,7 @@ export function withWorkflowSelection() {
                  */
                 workflowAreaStatus: computed<WorkflowAreaStatus>(() => {
                     if (
-                        store.state() === ComponentStatus.LOADING ||
+                        store.contentStatus() === ComponentStatus.LOADING ||
                         !store.isPermissionsSettled()
                     ) {
                         return 'loading';
@@ -102,16 +102,16 @@ export function withWorkflowSelection() {
 
                 /**
                  * Whether the author may switch the current scheme from the select above the
-                 * action buttons: the rule of the old pencil, plus translation copies. The type has
-                 * two or more usable schemes, one is current, the content is new, a translation
-                 * copy or reset (not in a workflow step), the scheme has no reset action, and the
+                 * action buttons: the rule of the old pencil, plus translations. The type has
+                 * two or more usable schemes, one is current, the content has no step of its own
+                 * (new, a translation or reset), the scheme has no reset action, and the
                  * content is editable.
                  */
                 canSwitchScheme: computed(
                     () =>
                         !!store.schemeId() &&
                         Object.keys(store.schemesById()).length >= 2 &&
-                        ['new', 'copy', 'reset'].includes(store.contentletMode()) &&
+                        !store.hasWorkflowStep() &&
                         !resetAction() &&
                         !store.isReadOnly() &&
                         !store.isViewingHistoricalVersion()

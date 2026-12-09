@@ -124,7 +124,7 @@ const FIELD_TYPES_COMPONENTS: Partial<
                 // BaseWrapperField gates required errors on this.
                 hasAttemptedSubmit: vi.fn().mockReturnValue(false),
                 contentType: signal(null),
-                isCopyingLocale: signal(false),
+                isTranslating: signal(false),
                 currentLocale: signal(undefined),
                 isDialogMode: signal(false),
                 contentlet: signal(null)
