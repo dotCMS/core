@@ -20,6 +20,8 @@ import org.apache.velocity.context.Context;
 import java.io.PrintWriter;
 import java.io.Serializable;
 import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Converts the json into a map and gets returned when it is requested like this $contentlet.storyBlock (var name of the field is storyBlock).
@@ -105,6 +107,12 @@ public class StoryBlockMap implements Renderable, Serializable {
         return ToStringBuilder.reflectionToString(this);
     }
 
+    /**
+     * Renders the Story Block as HTML using the default templates under {@code static/storyblock/}.
+     * Attributes left empty in the editor are left out of the output, see {@link #renderableItems()}.
+     *
+     * @return the rendered HTML, or the raw value when the field holds plain HTML instead of JSON
+     */
     @Override
     public String toHtml() {
         final StringBuilder builder = new StringBuilder();
@@ -113,7 +121,7 @@ public class StoryBlockMap implements Renderable, Serializable {
             return builder.toString();
         }
         try {
-            final JSONArray items = this.jsonContFieldValue.getJSONArray("content");
+            final JSONArray items = this.renderableItems();
             for (int i = 0; i < items.length(); ++i) {
                 final JSONObject jsonObjectItem = items.getJSONObject(i);
                 final Renderable renderable = renderableFactory.create(jsonObjectItem, NodeTypes.typeKey(jsonObjectItem), this.context);
@@ -153,6 +161,14 @@ public class StoryBlockMap implements Renderable, Serializable {
                 TiptapMarkdown.flavorOf(flavor));
     }
 
+    /**
+     * Renders the Story Block as HTML, looking for a custom template for each block under
+     * {@code baseTemplatePath} first and falling back to the default templates when there is none.
+     * Attributes left empty in the editor are left out of the output, see {@link #renderableItems()}.
+     *
+     * @param baseTemplatePath folder holding the custom block templates, optionally prefixed with a host
+     * @return the rendered HTML, or the raw value when the field holds plain HTML instead of JSON
+     */
     @Override
     public String toHtml(final String baseTemplatePath) {
         final StringBuilder builder = new StringBuilder();
@@ -161,7 +177,7 @@ public class StoryBlockMap implements Renderable, Serializable {
             return builder.toString();
         }
         try {
-            final JSONArray items = this.jsonContFieldValue.getJSONArray("content");
+            final JSONArray items = this.renderableItems();
             for (int i = 0; i < items.length(); ++i) {
                 final JSONObject jsonObjectItem = items.getJSONObject(i);
                 final Renderable renderable = renderableFactory.create(jsonObjectItem, NodeTypes.typeKey(jsonObjectItem), this.context);
@@ -173,6 +189,56 @@ public class StoryBlockMap implements Renderable, Serializable {
         }
 
         return builder.toString();
+    }
+
+    /**
+     * Returns the top-level blocks to hand to the templates, with every attribute saved as JSON
+     * {@code null} removed.
+     * <p>
+     * The editor saves an empty attribute (a table caption, a link title, a paragraph alignment...)
+     * as JSON {@code null}, which the parser keeps as {@link JSONObject#NULL}. That object is not a
+     * Java {@code null}: Velocity treats it as set in {@code #if($item.attrs.caption)} and prints it
+     * as the word {@code "null"}. Removing those keys makes them behave like attributes that were
+     * never written, so every template, default or custom, can rely on a plain {@code #if} check.
+     * <p>
+     * A copy is cleaned so that {@link #getJson()} and {@link #getContent()} keep returning the
+     * saved value untouched.
+     *
+     * @return a cleaned copy of the {@code content} array of this Story Block
+     * @throws JSONException if the saved value has no {@code content} array
+     */
+    private JSONArray renderableItems() throws JSONException {
+        final JSONArray items = new JSONObject(this.jsonContFieldValue.toString()).getJSONArray(CONTENT_KEY);
+        removeNullAttributes(items);
+        return items;
+    }
+
+    /**
+     * Walks a parsed JSON tree and removes, in place, every object key whose value is
+     * {@link JSONObject#NULL}. Array entries are kept as they are so positions don't shift
+     * (e.g. a {@code colwidth} array that holds a {@code null} width for one column).
+     *
+     * @param node a {@link JSONObject}, a {@link JSONArray} or a plain value (ignored)
+     */
+    static void removeNullAttributes(final Object node) {
+        if (node instanceof JSONObject) {
+            final JSONObject object = (JSONObject) node;
+            final List<String> nullKeys = new ArrayList<>();
+            for (final Object key : object.keySet()) {
+                final Object value = object.opt(key.toString());
+                if (JSONObject.NULL.equals(value)) {
+                    nullKeys.add(key.toString());
+                } else {
+                    removeNullAttributes(value);
+                }
+            }
+            nullKeys.forEach(object::remove);
+        } else if (node instanceof JSONArray) {
+            final JSONArray array = (JSONArray) node;
+            for (int i = 0; i < array.length(); ++i) {
+                removeNullAttributes(array.opt(i));
+            }
+        }
     }
 
     /**

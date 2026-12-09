@@ -1,11 +1,11 @@
 #set($allowedAligns = ["left", "center", "right", "justify"])
 
 ## Link href/target set on the dotImage node. Both are checked against "null"
-## and "": an unset attribute reaches this template as the literal string
-## "null", while "" is a state the Block Editor holds transiently and other
-## write paths (REST, imports) can persist. Empty means "no link", so it must
-## not produce an anchor — this matches the four SDK renderers, which guard
-## the same two forms.
+## and "": StoryBlockMap removes attributes saved as JSON null before rendering,
+## but a literal "null" string can still arrive from older content or other
+## write paths (REST, imports), and "" is a state the Block Editor holds
+## transiently. Empty means "no link", so it must not produce an anchor — this
+## matches the four SDK renderers, which guard the same two forms.
 #set($imageHref = "$!item.attrs.href")
 #set($imageTarget = "$!item.attrs.target")
 

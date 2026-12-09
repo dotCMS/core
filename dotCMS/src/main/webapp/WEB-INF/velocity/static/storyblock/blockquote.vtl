@@ -1,6 +1,6 @@
 #parse( "static/storyblock/render.vtl" )
 
-<blockquote#if($item.attrs.textAlign) style="text-align: $item.attrs.textAlign;"#end>
+<blockquote#if("$!item.attrs.textAlign" != "") style="text-align: $item.attrs.textAlign;"#end>
     #renderContentBlock($!item.content)
 
 </blockquote>
