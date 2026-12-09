@@ -4,13 +4,13 @@ import {
     DotCMSWorkflowStatus
 } from '@dotcms/dotcms-models';
 
-import { parseCurrentActions, parseWorkflowsWithDefault } from '../../../utils/workflows.utils';
+import { parseActionsByScheme, parseWorkflowsWithDefault } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
 
 /** The workflow part of the editor state, as one load or reload writes it. */
 export type WorkflowSlice = Pick<
     EditContentState,
-    'schemes' | 'schemeId' | 'currentContentActions' | 'step' | 'task'
+    'schemes' | 'schemeId' | 'actionsByScheme' | 'workflowStep' | 'workflowTask'
 >;
 
 /**
@@ -28,7 +28,7 @@ export type WorkflowSlice = Pick<
  * @param status The saved content's workflow status, when it was asked for.
  * @returns The workflow slice to patch.
  */
-export function workflowFromSchemes(
+export function toWorkflowSlice(
     data: DotCMSContentletWorkflowActions[],
     preferredSchemeId: string | null,
     actions?: DotCMSWorkflowAction[],
@@ -42,8 +42,8 @@ export function workflowFromSchemes(
     return {
         schemes,
         schemeId: defaultSchemeId ?? status?.scheme?.id ?? null,
-        currentContentActions: parseCurrentActions(actions ?? defaultScheme?.actions ?? []),
-        step: status?.scheme ? status.step : (defaultScheme?.firstStep ?? null),
-        task: status?.task ?? null
+        actionsByScheme: parseActionsByScheme(actions ?? defaultScheme?.actions ?? []),
+        workflowStep: status?.scheme ? status.step : (defaultScheme?.firstStep ?? null),
+        workflowTask: status?.task ?? null
     };
 }

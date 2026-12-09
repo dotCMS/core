@@ -353,7 +353,7 @@ describe('LockFeature', () => {
                     contentlet: { inode: 'inode-1', locked: false } as DotCMSContentlet,
                     initialContentletState: 'existing',
                     canLock: false,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
             };
 
@@ -372,7 +372,7 @@ describe('LockFeature', () => {
 
             it('should be false when the user has workflow actions to run', () => {
                 readOnlyState();
-                patchState(store, { currentContentActions: { scheme: [ACTION] } as any });
+                patchState(store, { actionsByScheme: { scheme: [ACTION] } as any });
 
                 expect(store.isReadOnly()).toBe(false);
             });

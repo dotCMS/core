@@ -1,6 +1,6 @@
 import { DotCMSWorkflow, DotCMSWorkflowAction, WorkflowStep } from '@dotcms/dotcms-models';
 
-import { CurrentContentActionsWithScheme } from '../models/dot-edit-content-field.type';
+import { ActionsByScheme } from '../models/dot-edit-content-field.type';
 
 /**
  * Parses an array of workflow data and returns a new object with key-value pairs.
@@ -40,7 +40,7 @@ export const parseWorkflows = (
 export const WORKFLOW_SCHEMES_PORTLET_ID = 'workflow-schemes';
 
 /** A content type's workflow schemes keyed by scheme id, as the editor state holds them. */
-export type ParsedWorkflowSchemes = Record<
+export type SchemesById = Record<
     string,
     {
         scheme: DotCMSWorkflow;
@@ -63,7 +63,7 @@ export const parseWorkflowsWithDefault = (
     data: Parameters<typeof parseWorkflows>[0],
     preferredSchemeId: string | null = null
 ) => {
-    const schemes: ParsedWorkflowSchemes = parseWorkflows(data);
+    const schemes: SchemesById = parseWorkflows(data);
     const schemeIds = Object.keys(schemes);
     const preferred =
         preferredSchemeId && schemeIds.includes(preferredSchemeId) ? preferredSchemeId : null;
@@ -154,11 +154,9 @@ export const rememberWorkflowScheme = (contentTypeId: string, schemeId: string):
  * Parses current workflow actions into a map of scheme ID to actions
  *
  * @param actions Array of workflow actions
- * @returns CurrentContentActionsWithScheme - Record of scheme IDs mapped to their corresponding actions
+ * @returns ActionsByScheme - Record of scheme IDs mapped to their corresponding actions
  */
-export const parseCurrentActions = (
-    actions: DotCMSWorkflowAction[]
-): CurrentContentActionsWithScheme => {
+export const parseActionsByScheme = (actions: DotCMSWorkflowAction[]): ActionsByScheme => {
     if (!Array.isArray(actions)) {
         return {};
     }
@@ -173,5 +171,5 @@ export const parseCurrentActions = (
         acc[schemeId].push(action);
 
         return acc;
-    }, {} as CurrentContentActionsWithScheme);
+    }, {} as ActionsByScheme);
 };

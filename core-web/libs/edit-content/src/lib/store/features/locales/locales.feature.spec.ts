@@ -259,7 +259,7 @@ describe('LocalesFeature', () => {
             expect(store.currentLocale()).toEqual(MOCK_LANGUAGES[2]);
             expect(store.initialContentletState()).toEqual('copy');
             expect(store.contentlet()).toEqual(expectedContentlet);
-            expect(store.task()).toEqual(null);
+            expect(store.workflowTask()).toEqual(null);
             expect(store.isManualTranslation()).toBe(false);
         }));
 

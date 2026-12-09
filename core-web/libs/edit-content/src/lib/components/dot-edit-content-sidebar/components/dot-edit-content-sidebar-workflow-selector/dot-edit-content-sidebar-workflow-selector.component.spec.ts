@@ -13,7 +13,7 @@ import { DotCMSWorkflow } from '@dotcms/dotcms-models';
 
 import { DotEditContentSidebarWorkflowSelectorComponent } from './dot-edit-content-sidebar-workflow-selector.component';
 
-import { WorkflowSelectionState } from '../../../../models/dot-edit-content.model';
+import { WorkflowAreaStatus } from '../../../../models/dot-edit-content.model';
 import { MOCK_WORKFLOW_DATA } from '../../../../utils/edit-content.mock';
 import { DotEditContentSidebarNoticeComponent } from '../dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 
@@ -25,14 +25,14 @@ const ASSIGN_SELECT = '[data-testid="sidebar-workflow-assign-select"]';
 
 /** The selector's inputs, by alias, so a test table with a misspelt input fails to compile. */
 type SelectorInputs = {
-    state: WorkflowSelectionState;
+    state: WorkflowAreaStatus;
     contentTypeName?: string;
     assignOptions?: DotCMSWorkflow[];
-    assignOptionsLoading?: boolean;
-    assigning?: boolean;
-    selectOptions?: SelectItem[];
+    isLoadingAssignOptions?: boolean;
+    isAssigning?: boolean;
+    schemeOptions?: SelectItem[];
     canAccessWorkflowSchemes?: boolean | null;
-    selectedSchemeId?: string | null;
+    schemeId?: string | null;
     disabled?: boolean;
 };
 
@@ -81,7 +81,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         it.each([
             { state: 'assign', assignOptions: [SYSTEM] },
             { state: 'assign-denied', assignOptions: [SYSTEM] },
-            { state: 'select', selectOptions: [] },
+            { state: 'select', schemeOptions: [] },
             { state: 'no-actions', canAccessWorkflowSchemes: false }
         ] satisfies SelectorInputs[])('should show the warning symbol in $state', (props) => {
             spectator = createSelector(props);
@@ -160,7 +160,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         // empty: nothing can be picked, so nothing can be assigned.
         it('should keep Assign disabled when there are no options', () => {
             spectator.setInput('assignOptions', []);
-            spectator.setInput('assignOptionsLoading', false);
+            spectator.setInput('isLoadingAssignOptions', false);
             spectator.detectChanges();
 
             expect(multiSelect()?.options).toEqual([]);
@@ -168,7 +168,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         it('should show the multiselect loading while the options load', () => {
-            spectator.setInput('assignOptionsLoading', true);
+            spectator.setInput('isLoadingAssignOptions', true);
             spectator.detectChanges();
 
             expect(multiSelect()?.loading).toBe(true);
@@ -189,7 +189,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
         // dotreviewer: the pick could change while the earlier one was being saved.
         it('should disable the multiselect while saving', () => {
-            spectator.setInput('assigning', true);
+            spectator.setInput('isAssigning', true);
             spectator.detectChanges();
 
             expect(multiSelect()?.$disabled()).toBe(true);
@@ -197,7 +197,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
         it('should disable Assign and show it loading while saving', () => {
             spectator.triggerEventHandler(ASSIGN_SELECT, 'ngModelChange', [SYSTEM]);
-            spectator.setInput('assigning', true);
+            spectator.setInput('isAssigning', true);
             spectator.detectChanges();
 
             expect(assignButton()?.disabled).toBe(true);
@@ -249,7 +249,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         ];
 
         beforeEach(() => {
-            spectator = createSelector({ state: 'select', selectOptions: OPTIONS });
+            spectator = createSelector({ state: 'select', schemeOptions: OPTIONS });
             spectator.detectChanges();
         });
 
@@ -300,8 +300,8 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         beforeEach(() => {
             spectator = createSelector({
                 state: 'select',
-                selectOptions: OPTIONS,
-                selectedSchemeId: BLOGS.id
+                schemeOptions: OPTIONS,
+                schemeId: BLOGS.id
             });
             spectator.detectChanges();
         });

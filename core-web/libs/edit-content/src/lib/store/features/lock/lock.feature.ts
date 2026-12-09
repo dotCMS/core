@@ -126,7 +126,7 @@ export function withLock() {
                     return false;
                 }
 
-                return !Object.values(store.currentContentActions()).some(
+                return !Object.values(store.actionsByScheme()).some(
                     (actions) => actions.length > 0
                 );
             }),

@@ -145,8 +145,8 @@
                          there is no action yet (assign schemes to the type, pick one, or "no
                          actions"; #38648). The bottom border + padding separate it from the
                          collapsible sections. -->
-                    @let workflowState = $store.workflowSelectionState();
-                    @switch (workflowState) {
+                    @let workflowAreaStatus = $store.workflowAreaStatus();
+                    @switch (workflowAreaStatus) {
                         @case ('ok') {
                             <!-- While an action saves, the lock changes or the actions reload,
                                  neither the buttons nor the scheme switch can be used. -->
@@ -156,14 +156,14 @@
                                 $store.isLoadingActions();
                             <!-- With 2+ schemes on new or reset content, the author can switch
                                  the current one, as the old pencil allowed (#38648). -->
-                            @if ($store.canSwitchWorkflow()) {
+                            @if ($store.canSwitchScheme()) {
                                 <dot-edit-content-sidebar-workflow-selector
                                     class="pb-3"
                                     state="select"
-                                    [selectOptions]="$store.schemeOptions()"
-                                    [selectedSchemeId]="$store.schemeId()"
+                                    [schemeOptions]="$store.schemeOptions()"
+                                    [schemeId]="$store.schemeId()"
                                     [disabled]="isWorkflowBusy"
-                                    (schemeSelected)="$store.setSelectedWorkflow($event)"
+                                    (schemeSelected)="$store.selectScheme($event)"
                                     data-testId="sidebar-workflow-switch" />
                             }
                             <dot-workflow-actions
@@ -186,16 +186,16 @@
                         @default {
                             <dot-edit-content-sidebar-workflow-selector
                                 class="border-b border-surface-200 pb-4"
-                                [state]="workflowState"
+                                [state]="workflowAreaStatus"
                                 [contentTypeName]="$store.contentType()?.name ?? ''"
-                                [assignOptions]="$store.workflowAssign.options()"
-                                [assignOptionsLoading]="$store.isLoadingWorkflowAssignOptions()"
-                                [assigning]="$store.isAssigningWorkflow()"
-                                [selectOptions]="$store.schemeOptions()"
+                                [assignOptions]="$store.schemeAssign.options()"
+                                [isLoadingAssignOptions]="$store.isLoadingSchemeAssignOptions()"
+                                [isAssigning]="$store.isAssigningSchemes()"
+                                [schemeOptions]="$store.schemeOptions()"
                                 [canAccessWorkflowSchemes]="$store.canAccessWorkflowSchemes()"
-                                (schemeSelected)="$store.setSelectedWorkflow($event)"
-                                (assign)="$store.assignWorkflowsToContentType($event)"
-                                (assignOptionsRequested)="$store.loadWorkflowSchemeOptions()"
+                                (schemeSelected)="$store.selectScheme($event)"
+                                (assign)="$store.assignSchemesToContentType($event)"
+                                (assignOptionsRequested)="$store.loadSchemeAssignOptions()"
                                 data-testId="sidebar-workflow-selector" />
                         }
                     }

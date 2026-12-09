@@ -10,7 +10,7 @@ import { DotMessageService } from '@dotcms/data-access';
 import { DotCMSWorkflow } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { WorkflowSelectionState } from '../../../../models/dot-edit-content.model';
+import { WorkflowAreaStatus } from '../../../../models/dot-edit-content.model';
 import { WORKFLOW_SCHEMES_PORTLET_ID } from '../../../../utils/workflows.utils';
 import { DotEditContentSidebarNoticeComponent } from '../dot-edit-content-sidebar-notice/dot-edit-content-sidebar-notice.component';
 
@@ -36,7 +36,7 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
      * Which message and controls to show. The component renders `assign`, `assign-rejected`,
      * `assign-denied`, `select` and `no-actions`; the sidebar handles `loading`, `ok` and `none` itself.
      */
-    readonly $state = input.required<WorkflowSelectionState>({ alias: 'state' });
+    readonly $state = input.required<WorkflowAreaStatus>({ alias: 'state' });
 
     /** The content type's name, for the assign message. */
     readonly $contentTypeName = input<string>('', { alias: 'contentTypeName' });
@@ -45,19 +45,19 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
     readonly $assignOptions = input<DotCMSWorkflow[]>([], { alias: 'assignOptions' });
 
     /** Whether the assign options are still loading. */
-    readonly $assignOptionsLoading = input<boolean>(false, { alias: 'assignOptionsLoading' });
+    readonly $isLoadingAssignOptions = input<boolean>(false, { alias: 'isLoadingAssignOptions' });
 
     /** Whether an assignment is being saved. */
-    readonly $assigning = input<boolean>(false, { alias: 'assigning' });
+    readonly $isAssigning = input<boolean>(false, { alias: 'isAssigning' });
 
     /** Schemes the author can pick for this content (`value` is the scheme id). */
-    readonly $selectOptions = input<SelectItem[]>([], { alias: 'selectOptions' });
+    readonly $schemeOptions = input<SelectItem[]>([], { alias: 'schemeOptions' });
 
     /**
      * The current scheme, when the select is shown above the action buttons to switch it. With
      * one, the select shows it and the "pick a workflow" notice is left out.
      */
-    readonly $selectedSchemeId = input<string | null>(null, { alias: 'selectedSchemeId' });
+    readonly $schemeId = input<string | null>(null, { alias: 'schemeId' });
 
     /**
      * Disables the scheme select, as the action buttons are while an action saves, the lock
@@ -103,7 +103,7 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
      * The schemes picked in the assign multiselect. Cleared whenever the state changes, so a
      * denied assign does not leave the refused pick in the disabled multiselect.
      */
-    protected readonly $selectedSchemes = linkedSignal<WorkflowSelectionState, DotCMSWorkflow[]>({
+    protected readonly $selectedSchemes = linkedSignal<WorkflowAreaStatus, DotCMSWorkflow[]>({
         source: this.$state,
         computation: () => []
     });

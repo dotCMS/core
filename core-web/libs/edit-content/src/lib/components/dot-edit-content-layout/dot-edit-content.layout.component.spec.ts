@@ -256,30 +256,30 @@ describe('EditContentLayoutComponent', () => {
             const host = freshSpectator.inject(EDIT_CONTENT_HOST, true);
 
             const markFormPristineSpy = vi.spyOn(freshSpectator.component, 'markFormPristine');
-            vi.spyOn(freshStore, 'workflowActionSuccess').mockReturnValue(MOCK_CONTENTLET_1_TAB);
-            vi.spyOn(freshStore, 'clearWorkflowActionSuccess');
+            vi.spyOn(freshStore, 'savedContentlet').mockReturnValue(MOCK_CONTENTLET_1_TAB);
+            vi.spyOn(freshStore, 'clearSavedContentlet');
 
             freshSpectator.detectChanges();
 
             expect(host.reportSaved).toHaveBeenCalledWith(MOCK_CONTENTLET_1_TAB);
             expect(markFormPristineSpy).toHaveBeenCalledTimes(1);
-            expect(freshStore.clearWorkflowActionSuccess).toHaveBeenCalledTimes(1);
+            expect(freshStore.clearSavedContentlet).toHaveBeenCalledTimes(1);
         });
 
-        it('should be a no-op when there is no workflow action success', () => {
+        it('should be a no-op when there is no saved contentlet', () => {
             const freshSpectator = createComponent({ detectChanges: false });
             const freshStore = freshSpectator.inject(DotEditContentStore, true);
             const host = freshSpectator.inject(EDIT_CONTENT_HOST, true);
 
             const markFormPristineSpy = vi.spyOn(freshSpectator.component, 'markFormPristine');
-            vi.spyOn(freshStore, 'workflowActionSuccess').mockReturnValue(null);
-            vi.spyOn(freshStore, 'clearWorkflowActionSuccess');
+            vi.spyOn(freshStore, 'savedContentlet').mockReturnValue(null);
+            vi.spyOn(freshStore, 'clearSavedContentlet');
 
             freshSpectator.detectChanges();
 
             expect(host.reportSaved).not.toHaveBeenCalled();
             expect(markFormPristineSpy).not.toHaveBeenCalled();
-            expect(freshStore.clearWorkflowActionSuccess).not.toHaveBeenCalled();
+            expect(freshStore.clearSavedContentlet).not.toHaveBeenCalled();
         });
     });
 
@@ -491,7 +491,7 @@ describe('EditContentLayoutComponent', () => {
     describe('confirmClose (chrome-agnostic close guard)', () => {
         it('bypasses the prompt while the editor is loading/saving (form disabled, nothing to discard)', () => {
             vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
-            vi.spyOn(store, 'workflowActionSuccess').mockReturnValue(null);
+            vi.spyOn(store, 'savedContentlet').mockReturnValue(null);
             vi.spyOn(store, 'isLoading').mockReturnValue(true);
             const onProceed = vi.fn();
 
@@ -503,7 +503,7 @@ describe('EditContentLayoutComponent', () => {
         it('does NOT bypass the prompt once loading has settled, even if the sidebar has not (isFullyLoaded no longer gates this)', () => {
             const confirmationService = spectator.inject(ConfirmationService, true);
             vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
-            vi.spyOn(store, 'workflowActionSuccess').mockReturnValue(null);
+            vi.spyOn(store, 'savedContentlet').mockReturnValue(null);
             vi.spyOn(store, 'isLoading').mockReturnValue(false);
             // A real edit made while `isFullyLoaded()` was still false (sidebar still settling)
             // must still prompt once loading has finished — the previous `!isFullyLoaded()` bypass
@@ -541,7 +541,7 @@ describe('EditContentLayoutComponent', () => {
 
         const openDialog = (onProceed: () => void) => {
             vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
-            vi.spyOn(store, 'workflowActionSuccess').mockReturnValue(null);
+            vi.spyOn(store, 'savedContentlet').mockReturnValue(null);
             vi.spyOn(store, 'isLoading').mockReturnValue(false);
 
             spectator.component.confirmClose(onProceed);
@@ -831,7 +831,7 @@ describe('EditContentLayoutComponent', () => {
                     contentlet: MOCK_CONTENTLET_1_TAB,
                     initialContentletState: 'existing',
                     canLock: false,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
                 spectator.detectChanges();
                 tick();
@@ -876,7 +876,7 @@ describe('EditContentLayoutComponent', () => {
                     } as unknown as DotCMSContentlet,
                     initialContentletState: 'existing',
                     canLock: false,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
                 spectator.detectChanges();
                 tick();
@@ -965,7 +965,7 @@ describe('EditContentLayoutComponent', () => {
                 } as unknown as DotCMSContentlet,
                 initialContentletState: 'existing',
                 canLock: null,
-                currentContentActions: {}
+                actionsByScheme: {}
             });
             spectator.detectChanges();
             tick();

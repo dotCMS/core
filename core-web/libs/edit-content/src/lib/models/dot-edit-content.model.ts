@@ -40,7 +40,7 @@ export type DotContentletState = 'new' | 'existing' | 'reset' | 'copy';
  * - `select`: no current scheme and two or more usable ones; the user picks one.
  * - `no-actions`: schemes are assigned but none offers an action in this state.
  */
-export type WorkflowSelectionState =
+export type WorkflowAreaStatus =
     | 'loading'
     | 'ok'
     | 'none'

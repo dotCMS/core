@@ -34,7 +34,7 @@ import {
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
 import { resolveTabOnLoad } from '../ui/remembered-tab';
-import { workflowFromSchemes } from '../workflow/workflow.updaters';
+import { toWorkflowSlice } from '../workflow/workflow.updaters';
 
 export function withContent() {
     return signalStoreFeature(
@@ -221,7 +221,7 @@ export function withContent() {
 
                                         patchState(store, {
                                             contentType,
-                                            ...workflowFromSchemes(
+                                            ...toWorkflowSlice(
                                                 schemes,
                                                 getRememberedWorkflowScheme(contentType.id)
                                             ),
@@ -329,7 +329,7 @@ export function withContent() {
                                             inode
                                         ),
                                         // Allowed actions for this inode
-                                        currentContentActions: workflowActionService.getByInode(
+                                        actionsByScheme: workflowActionService.getByInode(
                                             inode,
                                             DotRenderMode.EDITING
                                         ),
@@ -344,7 +344,7 @@ export function withContent() {
                                 tapResponse({
                                     next: ({
                                         contentType,
-                                        currentContentActions,
+                                        actionsByScheme,
                                         schemes,
                                         contentlet,
                                         workflowStatus
@@ -379,10 +379,10 @@ export function withContent() {
                                             store.uiState().lastTab
                                         );
 
-                                        const workflowSlice = workflowFromSchemes(
+                                        const workflowSlice = toWorkflowSlice(
                                             schemes,
                                             getRememberedWorkflowScheme(contentType.id),
-                                            currentContentActions,
+                                            actionsByScheme,
                                             workflowStatus
                                         );
 

@@ -97,8 +97,8 @@ export class DotEditContentSidebarComponent {
      */
     readonly $workflow = computed<DotWorkflowState>(() => ({
         scheme: this.$store.schemes()[this.$store.schemeId() ?? '']?.scheme,
-        step: this.$store.step(),
-        task: this.$store.task(),
+        step: this.$store.workflowStep(),
+        task: this.$store.workflowTask(),
         resetAction: this.$store.resetAction()
     }));
 

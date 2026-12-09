@@ -4,7 +4,7 @@ export type DotEditContentFieldSingleSelectableDataTypes = string | boolean | nu
 
 export type ContentletIdentifier = string;
 
-export type CurrentContentActionsWithScheme = Record<string, DotCMSWorkflowAction[]>;
+export type ActionsByScheme = Record<string, DotCMSWorkflowAction[]>;
 
 /**
  * Represents the field type.

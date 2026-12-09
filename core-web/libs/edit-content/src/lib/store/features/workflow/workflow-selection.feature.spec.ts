@@ -53,7 +53,7 @@ import {
 } from '../../../utils/edit-content.mock';
 import {
     getRememberedWorkflowScheme,
-    parseCurrentActions,
+    parseActionsByScheme,
     parseWorkflows,
     WORKFLOW_SCHEMES_PORTLET_ID
 } from '../../../utils/workflows.utils';
@@ -175,7 +175,7 @@ describe('WorkflowSelectionFeature', () => {
         contentType: RENDERED_TYPE,
         schemes: {},
         schemeId: null,
-        currentContentActions: {}
+        actionsByScheme: {}
     };
 
     /** Existing content on a scheme with actions. */
@@ -186,7 +186,7 @@ describe('WorkflowSelectionFeature', () => {
         contentType: MOCK_CONTENTTYPE_1_TAB,
         schemes: ONE_SCHEME,
         schemeId: SYSTEM.id,
-        currentContentActions: parseCurrentActions([WORKFLOW_DATA[0].action])
+        actionsByScheme: parseActionsByScheme([WORKFLOW_DATA[0].action])
     };
 
     beforeEach(() => {
@@ -210,59 +210,59 @@ describe('WorkflowSelectionFeature', () => {
         );
     });
 
-    describe('workflowSelectionState', () => {
+    describe('workflowAreaStatus', () => {
         it('should be loading while the editor loads', () => {
             setup({ ...NEW_UNASSIGNED, state: ComponentStatus.LOADING });
 
-            expect(store.workflowSelectionState()).toBe('loading');
+            expect(store.workflowAreaStatus()).toBe('loading');
         });
 
         it('should be loading while the lock permission of existing content is unknown', () => {
-            setup({ ...EXISTING_OK, currentContentActions: {} }, null);
+            setup({ ...EXISTING_OK, actionsByScheme: {} }, null);
 
-            expect(store.workflowSelectionState()).toBe('loading');
+            expect(store.workflowAreaStatus()).toBe('loading');
         });
 
         it('should be ok with a current scheme that has actions', () => {
             setup(EXISTING_OK);
 
-            expect(store.workflowSelectionState()).toBe('ok');
+            expect(store.workflowAreaStatus()).toBe('ok');
         });
 
         it('should stay ok on a historical version that shows actions', () => {
             setup({ ...EXISTING_OK, isViewingHistoricalVersion: true });
 
-            expect(store.workflowSelectionState()).toBe('ok');
+            expect(store.workflowAreaStatus()).toBe('ok');
         });
 
         it('should be none for read-only content', () => {
             // `_canlock` false and no action: what the backend answers a user with READ only.
-            setup({ ...EXISTING_OK, contentType: RENDERED_TYPE, currentContentActions: {} }, false);
+            setup({ ...EXISTING_OK, contentType: RENDERED_TYPE, actionsByScheme: {} }, false);
 
-            expect(store.workflowSelectionState()).toBe('none');
+            expect(store.workflowAreaStatus()).toBe('none');
         });
 
         it('should be none on a historical version without actions', () => {
             setup({
                 ...EXISTING_OK,
                 contentType: RENDERED_TYPE,
-                currentContentActions: {},
+                actionsByScheme: {},
                 isViewingHistoricalVersion: true
             });
 
-            expect(store.workflowSelectionState()).toBe('none');
+            expect(store.workflowAreaStatus()).toBe('none');
         });
 
         it('should be none without a content type', () => {
             setup({ ...NEW_UNASSIGNED, contentType: null });
 
-            expect(store.workflowSelectionState()).toBe('none');
+            expect(store.workflowAreaStatus()).toBe('none');
         });
 
         it('should be assign when the content type has no scheme', () => {
             setup(NEW_UNASSIGNED);
 
-            expect(store.workflowSelectionState()).toBe('assign');
+            expect(store.workflowAreaStatus()).toBe('assign');
         });
 
         it('should be assign for existing content of a type with no scheme', () => {
@@ -271,36 +271,36 @@ describe('WorkflowSelectionFeature', () => {
                 contentType: RENDERED_TYPE,
                 schemes: {},
                 schemeId: null,
-                currentContentActions: {}
+                actionsByScheme: {}
             });
 
-            expect(store.workflowSelectionState()).toBe('assign');
+            expect(store.workflowAreaStatus()).toBe('assign');
         });
 
         it('should be assign-rejected once assigning to this type came back 403', () => {
             setup({
                 ...NEW_UNASSIGNED,
-                workflowAssign: {
-                    ...initialRootState.workflowAssign,
+                schemeAssign: {
+                    ...initialRootState.schemeAssign,
                     contentTypeId: RENDERED_TYPE.id,
-                    denied: true
+                    isDenied: true
                 }
             });
 
-            expect(store.workflowSelectionState()).toBe('assign-rejected');
+            expect(store.workflowAreaStatus()).toBe('assign-rejected');
         });
 
         it('should be assign when the 403 belongs to another content type', () => {
             setup({
                 ...NEW_UNASSIGNED,
-                workflowAssign: {
-                    ...initialRootState.workflowAssign,
+                schemeAssign: {
+                    ...initialRootState.schemeAssign,
                     contentTypeId: 'another-type',
-                    denied: true
+                    isDenied: true
                 }
             });
 
-            expect(store.workflowSelectionState()).toBe('assign');
+            expect(store.workflowAreaStatus()).toBe('assign');
         });
     });
 
@@ -323,7 +323,7 @@ describe('WorkflowSelectionFeature', () => {
             setup(NEW_UNASSIGNED);
 
             expect(store.canEditContentTypes()).toBe(false);
-            expect(store.workflowSelectionState()).toBe('assign-denied');
+            expect(store.workflowAreaStatus()).toBe('assign-denied');
             expect(dotWorkflowService.getSchemaContentType).not.toHaveBeenCalled();
             expect(dotContentTypeService.updateContentType).not.toHaveBeenCalled();
         });
@@ -333,7 +333,7 @@ describe('WorkflowSelectionFeature', () => {
 
             setup(NEW_UNASSIGNED);
 
-            expect(store.workflowSelectionState()).toBe('loading');
+            expect(store.workflowAreaStatus()).toBe('loading');
         });
 
         it('should offer to assign when the check fails, leaving the 403 to decide', () => {
@@ -343,7 +343,7 @@ describe('WorkflowSelectionFeature', () => {
 
             setup(NEW_UNASSIGNED);
 
-            expect(store.workflowSelectionState()).toBe('assign');
+            expect(store.workflowAreaStatus()).toBe('assign');
             expect(dotHttpErrorManagerService.handle).not.toHaveBeenCalled();
         });
 
@@ -373,7 +373,7 @@ describe('WorkflowSelectionFeature', () => {
 
             setup(NEW_UNASSIGNED);
 
-            expect(store.workflowSelectionState()).toBe('assign');
+            expect(store.workflowAreaStatus()).toBe('assign');
             expect(dotCurrentUserService.getUserPermissions).not.toHaveBeenCalled();
             expect(dotHttpErrorManagerService.handle).not.toHaveBeenCalled();
         });
@@ -403,12 +403,12 @@ describe('WorkflowSelectionFeature', () => {
                     contentType: RENDERED_TYPE,
                     schemes: {},
                     schemeId: null,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 },
                 false
             );
 
-            expect(store.workflowSelectionState()).toBe('none');
+            expect(store.workflowAreaStatus()).toBe('none');
             expect(dotCurrentUserService.getUserPermissions).not.toHaveBeenCalled();
         });
 
@@ -418,11 +418,11 @@ describe('WorkflowSelectionFeature', () => {
                 contentType: RENDERED_TYPE,
                 schemes: {},
                 schemeId: null,
-                currentContentActions: {},
+                actionsByScheme: {},
                 isViewingHistoricalVersion: true
             });
 
-            expect(store.workflowSelectionState()).toBe('none');
+            expect(store.workflowAreaStatus()).toBe('none');
             expect(dotCurrentUserService.getUserPermissions).not.toHaveBeenCalled();
         });
 
@@ -461,7 +461,7 @@ describe('WorkflowSelectionFeature', () => {
         });
     });
 
-    describe('workflowSelectionState with schemes assigned', () => {
+    describe('workflowAreaStatus with schemes assigned', () => {
         it('should be select with no current scheme and two or more usable ones', () => {
             setup({
                 ...NEW_UNASSIGNED,
@@ -469,25 +469,25 @@ describe('WorkflowSelectionFeature', () => {
                 schemes: SCHEMES
             });
 
-            expect(store.workflowSelectionState()).toBe('select');
+            expect(store.workflowAreaStatus()).toBe('select');
         });
 
         it('should be no-actions when the assigned schemes offer no action', () => {
             setup({ ...NEW_UNASSIGNED, contentType: { ...RENDERED_TYPE, workflows: [SYSTEM] } });
 
-            expect(store.workflowSelectionState()).toBe('no-actions');
+            expect(store.workflowAreaStatus()).toBe('no-actions');
         });
 
         it('should be no-actions when the only assigned scheme is archived', () => {
             setup({ ...NEW_UNASSIGNED, contentType: { ...RENDERED_TYPE, workflows: [ARCHIVED] } });
 
-            expect(store.workflowSelectionState()).toBe('no-actions');
+            expect(store.workflowAreaStatus()).toBe('no-actions');
         });
 
         it('should be no-actions when the current scheme has no action in this step', () => {
-            setup({ ...EXISTING_OK, currentContentActions: {} });
+            setup({ ...EXISTING_OK, actionsByScheme: {} });
 
-            expect(store.workflowSelectionState()).toBe('no-actions');
+            expect(store.workflowAreaStatus()).toBe('no-actions');
         });
     });
 
@@ -545,7 +545,7 @@ describe('WorkflowSelectionFeature', () => {
         });
     });
 
-    describe('loadWorkflowSchemeOptions', () => {
+    describe('loadSchemeAssignOptions', () => {
         it('should load the options once the state is assign, and store them as given', () => {
             dotWorkflowService.getSchemaContentType.mockReturnValue(
                 of({ contentTypeSchemes: [], schemes: [SYSTEM, ARCHIVED] })
@@ -555,9 +555,9 @@ describe('WorkflowSelectionFeature', () => {
 
             expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledTimes(1);
             expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledWith(RENDERED_TYPE.id);
-            expect(store.workflowAssign.options()).toEqual([SYSTEM, ARCHIVED]);
-            expect(store.workflowAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
-            expect(store.workflowAssign.contentTypeId()).toBe(RENDERED_TYPE.id);
+            expect(store.schemeAssign.options()).toEqual([SYSTEM, ARCHIVED]);
+            expect(store.schemeAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
+            expect(store.schemeAssign.contentTypeId()).toBe(RENDERED_TYPE.id);
         });
 
         it('should show the loading flag while the options load', () => {
@@ -565,14 +565,14 @@ describe('WorkflowSelectionFeature', () => {
 
             setup(NEW_UNASSIGNED);
 
-            expect(store.isLoadingWorkflowAssignOptions()).toBe(true);
+            expect(store.isLoadingSchemeAssignOptions()).toBe(true);
         });
 
         it('should not load them again for the same content type', () => {
             setup(NEW_UNASSIGNED);
             store.set({ hiddenFields: { any: true } });
             spectator.flushEffects();
-            store.loadWorkflowSchemeOptions();
+            store.loadSchemeAssignOptions();
 
             expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledTimes(1);
         });
@@ -593,13 +593,13 @@ describe('WorkflowSelectionFeature', () => {
             dotWorkflowService.getSchemaContentType.mockReturnValue(options$);
             setup(NEW_UNASSIGNED);
 
-            store.loadWorkflowSchemeOptions();
+            store.loadSchemeAssignOptions();
             options$.next({ contentTypeSchemes: [], schemes: [SYSTEM] });
             options$.complete();
 
             expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledTimes(1);
-            expect(store.workflowAssign.options()).toEqual([SYSTEM]);
-            expect(store.workflowAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
+            expect(store.schemeAssign.options()).toEqual([SYSTEM]);
+            expect(store.schemeAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
         });
 
         it('should report an error without touching the editor state', () => {
@@ -609,8 +609,8 @@ describe('WorkflowSelectionFeature', () => {
             setup(NEW_UNASSIGNED);
 
             expect(dotHttpErrorManagerService.handle).toHaveBeenCalledWith(error);
-            expect(store.workflowAssign.optionsStatus()).toBe(ComponentStatus.ERROR);
-            expect(store.workflowAssign.options()).toEqual([]);
+            expect(store.schemeAssign.optionsStatus()).toBe(ComponentStatus.ERROR);
+            expect(store.schemeAssign.options()).toEqual([]);
             expect(store.state()).toBe(ComponentStatus.LOADED);
         });
 
@@ -623,30 +623,30 @@ describe('WorkflowSelectionFeature', () => {
                 of({ contentTypeSchemes: [], schemes: [SYSTEM] })
             );
 
-            store.loadWorkflowSchemeOptions();
+            store.loadSchemeAssignOptions();
 
             expect(dotWorkflowService.getSchemaContentType).toHaveBeenCalledTimes(2);
-            expect(store.workflowAssign.options()).toEqual([SYSTEM]);
-            expect(store.workflowAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
+            expect(store.schemeAssign.options()).toEqual([SYSTEM]);
+            expect(store.schemeAssign.optionsStatus()).toBe(ComponentStatus.LOADED);
         });
     });
 
     /** Developer review 2026-12-01 (AC-010, Q3): the old pencil's rule. */
-    describe('canSwitchWorkflow', () => {
+    describe('canSwitchScheme', () => {
         /** New content on one of two schemes, with actions: switching is allowed. */
         const NEW_ON_ONE_OF_TWO: Partial<EditContentState> = {
             ...NEW_UNASSIGNED,
             contentType: { ...RENDERED_TYPE, workflows: [SYSTEM, BLOGS] },
             schemes: SCHEMES,
             schemeId: SYSTEM.id,
-            currentContentActions: parseCurrentActions([WORKFLOW_DATA[0].action])
+            actionsByScheme: parseActionsByScheme([WORKFLOW_DATA[0].action])
         };
 
         it('should allow switching on new content of a type with two or more schemes', () => {
             setup(NEW_ON_ONE_OF_TWO);
 
-            expect(store.workflowSelectionState()).toBe('ok');
-            expect(store.canSwitchWorkflow()).toBe(true);
+            expect(store.workflowAreaStatus()).toBe('ok');
+            expect(store.canSwitchScheme()).toBe(true);
         });
 
         it('should allow switching on reset content (not in a workflow step)', () => {
@@ -656,7 +656,7 @@ describe('WorkflowSelectionFeature', () => {
                 contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet
             });
 
-            expect(store.canSwitchWorkflow()).toBe(true);
+            expect(store.canSwitchScheme()).toBe(true);
         });
 
         // Developer, 2026-12-01 (qa r4): a translation copy isn't saved yet, like new content.
@@ -667,13 +667,13 @@ describe('WorkflowSelectionFeature', () => {
                 contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: '' } as DotCMSContentlet
             });
 
-            expect(store.canSwitchWorkflow()).toBe(true);
+            expect(store.canSwitchScheme()).toBe(true);
         });
 
         it('should not allow switching with a single scheme', () => {
             setup({ ...NEW_ON_ONE_OF_TWO, schemes: ONE_SCHEME });
 
-            expect(store.canSwitchWorkflow()).toBe(false);
+            expect(store.canSwitchScheme()).toBe(false);
         });
 
         it('should not allow switching on content already in a workflow step', () => {
@@ -683,13 +683,13 @@ describe('WorkflowSelectionFeature', () => {
                 contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet
             });
 
-            expect(store.canSwitchWorkflow()).toBe(false);
+            expect(store.canSwitchScheme()).toBe(false);
         });
 
         it('should not allow switching when the scheme has a reset action', () => {
             setup({
                 ...NEW_ON_ONE_OF_TWO,
-                currentContentActions: parseCurrentActions([
+                actionsByScheme: parseActionsByScheme([
                     {
                         ...WORKFLOW_DATA[0].action,
                         hasResetActionlet: true,
@@ -700,7 +700,7 @@ describe('WorkflowSelectionFeature', () => {
 
             expect(store.resetAction()?.hasResetActionlet).toBe(true);
 
-            expect(store.canSwitchWorkflow()).toBe(false);
+            expect(store.canSwitchScheme()).toBe(false);
         });
 
         it('should not allow switching on read-only content', () => {
@@ -710,24 +710,24 @@ describe('WorkflowSelectionFeature', () => {
                     ...NEW_ON_ONE_OF_TWO,
                     initialContentletState: 'reset',
                     contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 },
                 false
             );
 
             expect(store.isReadOnly()).toBe(true);
-            expect(store.canSwitchWorkflow()).toBe(false);
+            expect(store.canSwitchScheme()).toBe(false);
         });
 
         it('should not allow switching before a scheme is picked', () => {
-            setup({ ...NEW_ON_ONE_OF_TWO, schemeId: null, currentContentActions: {} });
+            setup({ ...NEW_ON_ONE_OF_TWO, schemeId: null, actionsByScheme: {} });
 
-            expect(store.workflowSelectionState()).toBe('select');
-            expect(store.canSwitchWorkflow()).toBe(false);
+            expect(store.workflowAreaStatus()).toBe('select');
+            expect(store.canSwitchScheme()).toBe(false);
         });
     });
 
-    describe('assignWorkflowsToContentType', () => {
+    describe('assignSchemesToContentType', () => {
         beforeEach(() => {
             dotContentTypeService.getContentType.mockReturnValue(of(RAW_TYPE));
             dotContentTypeService.updateContentType.mockReturnValue(of(RAW_TYPE));
@@ -737,7 +737,7 @@ describe('WorkflowSelectionFeature', () => {
         it('should save the raw content type with only the workflow ids added', () => {
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(dotContentTypeService.getContentType).toHaveBeenCalledWith(RENDERED_TYPE.id);
             expect(dotContentTypeService.updateContentType).toHaveBeenCalledTimes(1);
@@ -758,7 +758,7 @@ describe('WorkflowSelectionFeature', () => {
         it('should not send the system action mappings back', () => {
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             const [, payload] = (dotContentTypeService.updateContentType as Mock).mock.calls[0];
             expect('systemActionMappings' in payload).toBe(false);
@@ -767,7 +767,7 @@ describe('WorkflowSelectionFeature', () => {
         it('should keep the rendered content type and add the assigned schemes to it', () => {
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(store.contentType()?.workflows).toEqual([SYSTEM]);
             expect(store.contentType()?.fields).toEqual(RENDERED_TYPE.fields);
@@ -776,14 +776,14 @@ describe('WorkflowSelectionFeature', () => {
         it('should load the actions of new content and select its only scheme', () => {
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(workflowActionService.getDefaultActions).toHaveBeenCalledWith(
                 RENDERED_TYPE.variable
             );
             expect(store.schemeId()).toBe(SYSTEM.id);
-            expect(store.step()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
-            expect(store.workflowSelectionState()).toBe('ok');
+            expect(store.workflowStep()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
+            expect(store.workflowAreaStatus()).toBe('ok');
         });
 
         it('should load the actions of a translation copy the same way as new content', () => {
@@ -793,7 +793,7 @@ describe('WorkflowSelectionFeature', () => {
                 contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: '' } as DotCMSContentlet
             });
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(workflowActionService.getDefaultActions).toHaveBeenCalledWith(
                 RENDERED_TYPE.variable
@@ -809,10 +809,10 @@ describe('WorkflowSelectionFeature', () => {
                 contentType: RENDERED_TYPE,
                 schemes: {},
                 schemeId: null,
-                currentContentActions: {}
+                actionsByScheme: {}
             });
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(workflowActionService.getWorkFlowActions).toHaveBeenCalledWith(
                 RENDERED_TYPE.variable
@@ -823,7 +823,7 @@ describe('WorkflowSelectionFeature', () => {
             );
             expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
             expect(store.schemeId()).toBe(SYSTEM.id);
-            expect(store.workflowSelectionState()).toBe('ok');
+            expect(store.workflowAreaStatus()).toBe('ok');
         });
 
         // Developer review 2026-12-01 (AC-002, Q4/Q5): the first assigned in list order, remembered.
@@ -832,23 +832,23 @@ describe('WorkflowSelectionFeature', () => {
             setup(NEW_UNASSIGNED);
 
             // Blogs is ticked first, but System Workflow comes first in the options list.
-            store.assignWorkflowsToContentType([BLOGS.id, SYSTEM.id]);
+            store.assignSchemesToContentType([BLOGS.id, SYSTEM.id]);
 
             expect(store.schemes()).toEqual(SCHEMES);
             expect(store.schemeId()).toBe(SYSTEM.id);
-            expect(store.currentContentActions()).toEqual(
-                parseCurrentActions([WORKFLOW_DATA[0].action])
+            expect(store.actionsByScheme()).toEqual(
+                parseActionsByScheme([WORKFLOW_DATA[0].action])
             );
-            expect(store.step()).toEqual(WORKFLOW_DATA[0].firstStep);
-            expect(store.workflowSelectionState()).toBe('ok');
-            expect(store.canSwitchWorkflow()).toBe(true);
+            expect(store.workflowStep()).toEqual(WORKFLOW_DATA[0].firstStep);
+            expect(store.workflowAreaStatus()).toBe('ok');
+            expect(store.canSwitchScheme()).toBe(true);
             expect(getRememberedWorkflowScheme(RENDERED_TYPE.id)).toBe(SYSTEM.id);
         });
 
         it('should not remember anything when a single scheme results', () => {
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(getRememberedWorkflowScheme(RENDERED_TYPE.id)).toBeNull();
         });
@@ -857,15 +857,15 @@ describe('WorkflowSelectionFeature', () => {
             workflowActionService.getDefaultActions.mockReturnValue(of([]));
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
-            expect(store.workflowSelectionState()).toBe('no-actions');
+            expect(store.workflowAreaStatus()).toBe('no-actions');
         });
 
         it('should show a success toast that names the content type', () => {
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(messageService.add).toHaveBeenCalledWith(
                 expect.objectContaining({
@@ -880,16 +880,16 @@ describe('WorkflowSelectionFeature', () => {
             dotContentTypeService.updateContentType.mockReturnValue(put$);
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
-            expect(store.isAssigningWorkflow()).toBe(true);
+            expect(store.isAssigningSchemes()).toBe(true);
             expect(dotContentTypeService.updateContentType).toHaveBeenCalledTimes(1);
 
             put$.next(RAW_TYPE);
             put$.complete();
 
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.isAssigningSchemes()).toBe(false);
         });
 
         // dotreviewer F4: the dialog reuses the store when it moves to related content.
@@ -899,7 +899,7 @@ describe('WorkflowSelectionFeature', () => {
             const OTHER_TYPE: DotCMSContentType = { ...RENDERED_TYPE, id: 'another-type' };
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
             store.set({ contentType: OTHER_TYPE });
             put$.next(RAW_TYPE);
             put$.complete();
@@ -907,7 +907,7 @@ describe('WorkflowSelectionFeature', () => {
             expect(store.contentType()).toEqual(OTHER_TYPE);
             expect(store.schemeId()).toBeNull();
             expect(store.schemes()).toEqual({});
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.isAssigningSchemes()).toBe(false);
             expect(messageService.add).not.toHaveBeenCalled();
         });
 
@@ -917,13 +917,13 @@ describe('WorkflowSelectionFeature', () => {
             const OTHER_TYPE: DotCMSContentType = { ...RENDERED_TYPE, id: 'another-type' };
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
             store.set({ contentType: OTHER_TYPE });
             spectator.flushEffects();
             put$.error(new HttpErrorResponse({ status: 403 }));
 
-            expect(store.isAssigningWorkflow()).toBe(false);
-            expect(store.workflowSelectionState()).not.toBe('assign-rejected');
+            expect(store.isAssigningSchemes()).toBe(false);
+            expect(store.workflowAreaStatus()).not.toBe('assign-rejected');
         });
 
         it('should not reload the workflow when the editor moved to another content type', () => {
@@ -931,7 +931,7 @@ describe('WorkflowSelectionFeature', () => {
             dotContentTypeService.updateContentType.mockReturnValue(put$);
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
             store.set({ contentType: { ...RENDERED_TYPE, id: 'another-type' } });
             put$.next(RAW_TYPE);
             put$.complete();
@@ -956,10 +956,10 @@ describe('WorkflowSelectionFeature', () => {
                 contentType: RENDERED_TYPE,
                 schemes: {},
                 schemeId: null,
-                currentContentActions: {}
+                actionsByScheme: {}
             });
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
             // The item shown arrives with a copy of the type loaded before the save.
             store.set({
                 contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: 'another-inode' },
@@ -973,10 +973,10 @@ describe('WorkflowSelectionFeature', () => {
                 DotRenderMode.EDITING
             );
             expect(store.contentType()?.workflows).toEqual([SYSTEM]);
-            expect(store.currentContentActions()).toEqual(parseCurrentActions([shownItemAction]));
+            expect(store.actionsByScheme()).toEqual(parseActionsByScheme([shownItemAction]));
             expect(store.schemeId()).toBe(SYSTEM.id);
-            expect(store.workflowSelectionState()).toBe('ok');
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.workflowAreaStatus()).toBe('ok');
+            expect(store.isAssigningSchemes()).toBe(false);
         });
 
         // Round 3 review: the reload for the item shown runs once, not in a loop. If the editor
@@ -994,10 +994,10 @@ describe('WorkflowSelectionFeature', () => {
                 contentType: RENDERED_TYPE,
                 schemes: {},
                 schemeId: null,
-                currentContentActions: {}
+                actionsByScheme: {}
             });
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
             store.set({ contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: 'second-inode' } });
             firstItemActions$.next([WORKFLOW_DATA[0].action]);
             firstItemActions$.complete();
@@ -1008,8 +1008,8 @@ describe('WorkflowSelectionFeature', () => {
             expect(workflowActionService.getByInode).toHaveBeenCalledTimes(2);
             expect(store.contentType()?.workflows).toEqual([]);
             expect(store.schemeId()).toBeNull();
-            expect(store.currentContentActions()).toEqual({});
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.actionsByScheme()).toEqual({});
+            expect(store.isAssigningSchemes()).toBe(false);
             expect(messageService.add).not.toHaveBeenCalled();
         });
 
@@ -1017,21 +1017,21 @@ describe('WorkflowSelectionFeature', () => {
         it('should do nothing for an empty list of schemes', () => {
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([]);
+            store.assignSchemesToContentType([]);
 
             expect(dotContentTypeService.getContentType).not.toHaveBeenCalled();
             expect(dotContentTypeService.updateContentType).not.toHaveBeenCalled();
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.isAssigningSchemes()).toBe(false);
         });
 
         it('should do nothing without a content type', () => {
             setup({ ...NEW_UNASSIGNED, contentType: null });
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(dotContentTypeService.getContentType).not.toHaveBeenCalled();
             expect(dotContentTypeService.updateContentType).not.toHaveBeenCalled();
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.isAssigningSchemes()).toBe(false);
         });
 
         it('should report a failed fetch of the raw content type and stay in assign', () => {
@@ -1039,13 +1039,13 @@ describe('WorkflowSelectionFeature', () => {
             dotContentTypeService.getContentType.mockReturnValue(throwError(() => error));
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(dotHttpErrorManagerService.handle).toHaveBeenCalledWith(error);
             expect(dotContentTypeService.updateContentType).not.toHaveBeenCalled();
-            expect(store.workflowSelectionState()).toBe('assign');
-            expect(store.workflowAssign.denied()).toBe(false);
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.workflowAreaStatus()).toBe('assign');
+            expect(store.schemeAssign.isDenied()).toBe(false);
+            expect(store.isAssigningSchemes()).toBe(false);
         });
 
         it('should switch to assign-rejected on a 403, without a toast or a reload', () => {
@@ -1054,10 +1054,10 @@ describe('WorkflowSelectionFeature', () => {
             );
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
-            expect(store.workflowSelectionState()).toBe('assign-rejected');
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.workflowAreaStatus()).toBe('assign-rejected');
+            expect(store.isAssigningSchemes()).toBe(false);
             expect(messageService.add).not.toHaveBeenCalled();
             expect(dotHttpErrorManagerService.handle).not.toHaveBeenCalled();
             expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
@@ -1068,12 +1068,12 @@ describe('WorkflowSelectionFeature', () => {
             dotContentTypeService.updateContentType.mockReturnValue(throwError(() => error));
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(dotHttpErrorManagerService.handle).toHaveBeenCalledWith(error);
-            expect(store.workflowSelectionState()).toBe('assign');
-            expect(store.workflowAssign.denied()).toBe(false);
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.workflowAreaStatus()).toBe('assign');
+            expect(store.schemeAssign.isDenied()).toBe(false);
+            expect(store.isAssigningSchemes()).toBe(false);
         });
 
         // The save went through, so the type has schemes now even though its actions could not
@@ -1083,12 +1083,12 @@ describe('WorkflowSelectionFeature', () => {
             workflowActionService.getDefaultActions.mockReturnValue(throwError(() => error));
             setup(NEW_UNASSIGNED);
 
-            store.assignWorkflowsToContentType([SYSTEM.id]);
+            store.assignSchemesToContentType([SYSTEM.id]);
 
             expect(store.contentType()?.workflows).toEqual([SYSTEM]);
-            expect(store.workflowSelectionState()).toBe('no-actions');
-            expect(store.workflowAssign.denied()).toBe(false);
-            expect(store.isAssigningWorkflow()).toBe(false);
+            expect(store.workflowAreaStatus()).toBe('no-actions');
+            expect(store.schemeAssign.isDenied()).toBe(false);
+            expect(store.isAssigningSchemes()).toBe(false);
             expect(dotHttpErrorManagerService.handle).toHaveBeenCalledTimes(1);
             expect(dotHttpErrorManagerService.handle).toHaveBeenCalledWith(error);
             expect(messageService.add).toHaveBeenCalledWith(

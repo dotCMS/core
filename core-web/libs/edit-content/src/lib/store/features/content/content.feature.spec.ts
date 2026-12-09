@@ -48,7 +48,7 @@ import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.mode
 import { MOCK_WORKFLOW_DATA, MOCK_WORKFLOW_STATUS } from '../../../utils/edit-content.mock';
 import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import {
-    parseCurrentActions,
+    parseActionsByScheme,
     parseWorkflows,
     rememberWorkflowScheme
 } from '../../../utils/workflows.utils';
@@ -167,16 +167,16 @@ describe('ContentFeature', () => {
             expect(store.schemes()).toEqual(parsedSchemes);
             expect(store.schemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
             // New content starts on the selected scheme's first step, with no task
-            expect(store.step()).toEqual(MOCK_SINGLE_WORKFLOW_ACTIONS[0].firstStep);
-            expect(store.task()).toBeNull();
+            expect(store.workflowStep()).toEqual(MOCK_SINGLE_WORKFLOW_ACTIONS[0].firstStep);
+            expect(store.workflowTask()).toBeNull();
         }));
 
         // #36883: this is the seeding point the reported bug takes — a single-scheme content
-        // type auto-selects its scheme here and seeds `currentContentActions` straight from the
+        // type auto-selects its scheme here and seeds `actionsByScheme` straight from the
         // default-actions payload. The missing `actionInputs` is fixed in
         // DotWorkflowsActionsService (which is mocked here), so this asserts the remaining half:
         // that the store's reshape carries the array through instead of dropping it.
-        it('should carry actionInputs through into currentContentActions for new content', fakeAsync(() => {
+        it('should carry actionInputs through into actionsByScheme for new content', fakeAsync(() => {
             const commentableActions = [
                 {
                     ...MOCK_SINGLE_WORKFLOW_ACTIONS[0],
@@ -195,7 +195,7 @@ describe('ContentFeature', () => {
 
             const schemeId = commentableActions[0].scheme.id;
             expect(store.schemeId()).toBe(schemeId);
-            expect(store.currentContentActions()[schemeId][0].actionInputs).toEqual([
+            expect(store.actionsByScheme()[schemeId][0].actionInputs).toEqual([
                 { id: 'commentable', body: {} }
             ]);
         }));
@@ -242,7 +242,7 @@ describe('ContentFeature', () => {
             // Verify all the expected values
             expect(store.contentlet()).toEqual(mockContentlet);
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
-            expect(store.currentContentActions()).toEqual(parseCurrentActions(expectedActions));
+            expect(store.actionsByScheme()).toEqual(parseActionsByScheme(expectedActions));
             expect(store.schemes()).toEqual(parseWorkflows(MOCK_SINGLE_WORKFLOW_ACTIONS));
         }));
 
@@ -414,8 +414,8 @@ describe('ContentFeature', () => {
                 tick();
 
                 expect(store.schemeId()).toBe(BLOGS_ACTIONS.scheme.id);
-                expect(store.currentContentActions()).toEqual(
-                    parseCurrentActions([BLOGS_ACTIONS.action])
+                expect(store.actionsByScheme()).toEqual(
+                    parseActionsByScheme([BLOGS_ACTIONS.action])
                 );
             }));
 
@@ -424,7 +424,7 @@ describe('ContentFeature', () => {
                 tick();
 
                 expect(store.schemeId()).toBeNull();
-                expect(store.currentContentActions()).toEqual({});
+                expect(store.actionsByScheme()).toEqual({});
             }));
         });
 
@@ -495,7 +495,7 @@ describe('ContentFeature', () => {
 
             expect(store.contentlet()).toEqual(mockContentlet);
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
-            expect(store.currentContentActions()).toEqual(parseCurrentActions(mockActions));
+            expect(store.actionsByScheme()).toEqual(parseActionsByScheme(mockActions));
             expect(store.state()).toBe(ComponentStatus.LOADED);
             // The assigned schemes come with the content type: no extra request (#38648).
             expect(workflowService.getSchemaContentType).not.toHaveBeenCalled();
@@ -676,7 +676,7 @@ describe('ContentFeature', () => {
 
                 expect(store.initialContentletState()).toBe('reset');
                 expect(store.schemeId()).toBe(BLOGS_ACTIONS.scheme.id);
-                expect(store.step()).toEqual(BLOGS_ACTIONS.firstStep);
+                expect(store.workflowStep()).toEqual(BLOGS_ACTIONS.firstStep);
             }));
 
             it('should keep the scheme of content already in a workflow step', fakeAsync(() => {

@@ -11,7 +11,7 @@ import {
     WorkflowTask
 } from '@dotcms/dotcms-models';
 
-import { CurrentContentActionsWithScheme } from '../models/dot-edit-content-field.type';
+import { ActionsByScheme } from '../models/dot-edit-content-field.type';
 import { EditContentFormState } from '../models/dot-edit-content-form.interface';
 import {
     Activity,
@@ -19,7 +19,7 @@ import {
     UIState,
     DotPushPublishHistoryItem
 } from '../models/dot-edit-content.model';
-import { ParsedWorkflowSchemes } from '../utils/workflows.utils';
+import { SchemesById } from '../utils/workflows.utils';
 
 /** Progress of one request the store makes, with its error message when it fails. */
 export interface RequestState {
@@ -29,19 +29,19 @@ export interface RequestState {
 
 /**
  * Assigning workflow schemes to a content type that has none, from the Actions tab (#38648).
- * Keyed by `contentTypeId`: the options and the denied flag belong to that type only, so another
+ * Keyed by `contentTypeId`: the options and `isDenied` belong to that type only, so another
  * content type starts clean without any reset in the init paths.
  */
-export interface WorkflowAssignState {
+export interface SchemeAssignState {
     contentTypeId: string | null;
     /** Non-archived schemes offered for assignment, as the backend returns them. */
     options: DotCMSWorkflow[];
     /** Load status of `options`: INIT, LOADING, LOADED or ERROR. */
     optionsStatus: ComponentStatus;
     /** IDLE, or SAVING while the assign request chain runs. */
-    status: ComponentStatus;
+    saveStatus: ComponentStatus;
     /** True once assigning to `contentTypeId` came back 403. */
-    denied: boolean;
+    isDenied: boolean;
 }
 
 /**
@@ -62,7 +62,7 @@ export interface EditContentState {
     contentType: DotCMSContentType | null;
     contentlet: DotCMSContentlet | null;
     compareContentlet: DotCMSContentlet | null;
-    schemes: ParsedWorkflowSchemes;
+    schemes: SchemesById;
     /** What the content is (new, in a step, reset, translation copy); not a request status. */
     initialContentletState: DotContentletState;
     isManualTranslation: boolean;
@@ -70,13 +70,13 @@ export interface EditContentState {
     // Workflow state
     /** The selected scheme; `null` while none is (the author picks one among several). */
     schemeId: string | null;
-    currentContentActions: CurrentContentActionsWithScheme;
+    actionsByScheme: ActionsByScheme;
     /** The content's step: the workflow status's, or the selected scheme's first step. */
-    step: WorkflowStep | null;
-    /** The content's workflow task (its Assignee), from the same status as `step`. */
-    task: WorkflowTask | null;
+    workflowStep: WorkflowStep | null;
+    /** The content's workflow task (its Assignee), from the same status as `workflowStep`. */
+    workflowTask: WorkflowTask | null;
     /**
-     * Status of the allowed-actions re-fetch (`updateCurrentContentActions`), so the UI disables
+     * Status of the allowed-actions re-fetch (`loadActions`), so the UI disables
      * the workflow actions while the list refreshes (e.g. after a lock toggle). Not a form status.
      */
     actionsStatus: ComponentStatus;
@@ -85,8 +85,8 @@ export interface EditContentState {
      * Both the "saved" event the layout reports to the host and, while set, the free pass the
      * unsaved-changes guard and the close check give to the navigation that follows the action.
      */
-    workflowActionSuccess: DotCMSContentlet | null;
-    workflowAssign: WorkflowAssignState;
+    savedContentlet: DotCMSContentlet | null;
+    schemeAssign: SchemeAssignState;
     /**
      * Whether the user can open the Workflows portlet, for the link in the "no workflow actions"
      * message. `null` until asked; asked only when that message shows.

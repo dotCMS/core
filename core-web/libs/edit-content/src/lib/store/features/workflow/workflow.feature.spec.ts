@@ -32,7 +32,7 @@ import { GlobalStore } from '@dotcms/store';
 
 import { withWorkflow } from './workflow.feature';
 
-import { CurrentContentActionsWithScheme } from '../../../models/dot-edit-content-field.type';
+import { ActionsByScheme } from '../../../models/dot-edit-content-field.type';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import {
@@ -45,7 +45,7 @@ import { getStoredUIState, transformFormDataFn } from '../../../utils/functions.
 import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import {
     getRememberedWorkflowScheme,
-    parseCurrentActions,
+    parseActionsByScheme,
     WORKFLOW_SCHEME_STORAGE_KEY
 } from '../../../utils/workflows.utils';
 import { initialRootState } from '../../edit-content.store';
@@ -78,8 +78,8 @@ const TestStore = signalStore(
         updateContent: (content: DotCMSContentlet) => {
             patchState(store, { contentlet: content });
         },
-        setCurrentContentActions: (currentContentActions: CurrentContentActionsWithScheme) => {
-            patchState(store, { currentContentActions });
+        setCurrentContentActions: (actionsByScheme: ActionsByScheme) => {
+            patchState(store, { actionsByScheme });
         },
         setContentType: (contentType: DotCMSContentType) => {
             patchState(store, { contentType });
@@ -266,8 +266,8 @@ describe('WorkflowFeature', () => {
 
                 expect(store.state()).toBe(ComponentStatus.LOADED);
                 expect(store.contentlet()).toEqual(updatedContentlet);
-                expect(store.currentContentActions()).toEqual(
-                    parseCurrentActions(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
+                expect(store.actionsByScheme()).toEqual(
+                    parseActionsByScheme(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
                 );
 
                 expect(mockHost.goToSavedContent).toHaveBeenCalled();
@@ -491,7 +491,7 @@ describe('WorkflowFeature', () => {
                         ).not.toHaveBeenCalled();
                         // Editable again; the author's edits stay in the form.
                         expect(store.state()).toBe(ComponentStatus.LOADED);
-                        expect(store.workflowActionSuccess()).toBeNull();
+                        expect(store.savedContentlet()).toBeNull();
                     }
                 );
 
@@ -541,7 +541,7 @@ describe('WorkflowFeature', () => {
                 tick();
                 flush();
 
-                expect(store.step()).toBeNull();
+                expect(store.workflowStep()).toBeNull();
                 expect(messageService.add).toHaveBeenCalledWith(
                     expect.objectContaining({
                         detail: 'Success Message',
@@ -589,7 +589,7 @@ describe('WorkflowFeature', () => {
                         expect(workflowActionService.getByInode).not.toHaveBeenCalled();
                         expect(dotWorkflowService.getWorkflowStatus).not.toHaveBeenCalled();
                         expect(store.state()).toBe(ComponentStatus.LOADED);
-                        expect(store.workflowActionSuccess()).toEqual(deletedContentlet);
+                        expect(store.savedContentlet()).toEqual(deletedContentlet);
                         expect(messageService.add).toHaveBeenCalledWith(
                             expect.objectContaining({ severity: 'success' })
                         );
@@ -643,12 +643,12 @@ describe('WorkflowFeature', () => {
             });
         });
 
-        describe('setSelectedWorkflow', () => {
+        describe('selectScheme', () => {
             it('should set selected workflow', () => {
                 const newSchemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
-                store.setSelectedWorkflow(newSchemeId);
+                store.selectScheme(newSchemeId);
                 expect(store.schemeId()).toBe(newSchemeId);
-                expect(store.step()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
+                expect(store.workflowStep()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
             });
 
             // Developer review 2026-12-01 (AC-011): the pick is remembered per content type.
@@ -659,13 +659,13 @@ describe('WorkflowFeature', () => {
                     const schemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
                     store.setContentType(CONTENT_TYPE_MOCK);
 
-                    store.setSelectedWorkflow(schemeId);
+                    store.selectScheme(schemeId);
 
                     expect(getRememberedWorkflowScheme(CONTENT_TYPE_MOCK.id)).toBe(schemeId);
                 });
 
                 it('should remember nothing without a content type', () => {
-                    store.setSelectedWorkflow(MOCK_WORKFLOW_DATA[0].scheme.id);
+                    store.selectScheme(MOCK_WORKFLOW_DATA[0].scheme.id);
 
                     expect(localStorage.getItem(WORKFLOW_SCHEME_STORAGE_KEY)).toBeNull();
                 });
@@ -712,9 +712,9 @@ describe('WorkflowFeature', () => {
                 });
                 tick();
 
-                expect(store.step()).toEqual(MOCK_WORKFLOW_STATUS.step);
+                expect(store.workflowStep()).toEqual(MOCK_WORKFLOW_STATUS.step);
                 // The Assignee follows the action instead of keeping the one loaded with the content
-                expect(store.task()).toEqual(MOCK_WORKFLOW_STATUS.task);
+                expect(store.workflowTask()).toEqual(MOCK_WORKFLOW_STATUS.task);
             }));
         });
     });
@@ -733,15 +733,15 @@ describe('WorkflowFeature', () => {
 
                 spectator.flushEffects();
 
-                // Verify the effect called updateCurrentContentActions
+                // Verify the effect called loadActions
                 expect(workflowActionService.getByInode).toHaveBeenCalledWith(
                     updatedContentlet.inode,
                     'EDITING'
                 );
 
                 // Verify the state was updated with the new actions
-                expect(store.currentContentActions()).toEqual(
-                    parseCurrentActions(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
+                expect(store.actionsByScheme()).toEqual(
+                    parseActionsByScheme(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
                 );
 
                 // The actions re-fetch should settle into a non-loading state

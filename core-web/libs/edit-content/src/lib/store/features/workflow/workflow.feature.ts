@@ -26,7 +26,7 @@ import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.mode
 import { saveStoreUIState, transformFormDataFn } from '../../../utils/functions.util';
 import {
     getContentletStateFromStatus,
-    parseCurrentActions,
+    parseActionsByScheme,
     rememberWorkflowScheme
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
@@ -156,7 +156,7 @@ export function withWorkflow() {
                      *
                      * @param schemeId The ID of the workflow scheme to select.
                      */
-                    setSelectedWorkflow: (schemeId: string) => {
+                    selectScheme: (schemeId: string) => {
                         const contentTypeId = store.contentType()?.id;
 
                         if (contentTypeId) {
@@ -167,10 +167,10 @@ export function withWorkflow() {
 
                         patchState(store, {
                             schemeId,
-                            step: firstStep,
+                            workflowStep: firstStep,
                             ...(store.contentlet()?.inode
                                 ? {}
-                                : { currentContentActions: parseCurrentActions(actions) })
+                                : { actionsByScheme: parseActionsByScheme(actions) })
                         });
                     },
 
@@ -218,7 +218,7 @@ export function withWorkflow() {
 
                                 // Delete/Destroy remove the content, so the post-action refetch
                                 // below would 404. Leave the editor instead of reloading it.
-                                const firedAction = Object.values(store.currentContentActions())
+                                const firedAction = Object.values(store.actionsByScheme())
                                     .flat()
                                     .find((action) => action.id === options.actionId);
                                 const deletesContent =
@@ -234,7 +234,7 @@ export function withWorkflow() {
                                                 patchState(store, {
                                                     state: ComponentStatus.LOADED,
                                                     error: null,
-                                                    workflowActionSuccess: currentContentlet
+                                                    savedContentlet: currentContentlet
                                                 });
                                                 showActionApplied();
                                                 host.leaveDeletedContent(
@@ -274,17 +274,17 @@ export function withWorkflow() {
                                     }),
                                     tapResponse({
                                         next: ({ contentlet, actions, status }) => {
-                                            // Patch state BEFORE navigating so `workflowActionSuccess`
+                                            // Patch state BEFORE navigating so `savedContentlet`
                                             // is set when the route guard runs canDeactivate. The
                                             // guard treats a post-save navigation as a free pass —
                                             // the user's changes have already been committed.
                                             patchState(store, {
                                                 contentlet,
-                                                currentContentActions: parseCurrentActions(actions),
-                                                task: status.task,
+                                                actionsByScheme: parseActionsByScheme(actions),
+                                                workflowTask: status.task,
                                                 state: ComponentStatus.LOADED,
                                                 error: null,
-                                                workflowActionSuccess: contentlet,
+                                                savedContentlet: contentlet,
                                                 // The saved content, as loading it would read it: a
                                                 // host that does not reload (the dialog) must not
                                                 // keep treating it as new, a copy or reset (#38648).
@@ -293,7 +293,7 @@ export function withWorkflow() {
                                                 ...(isReset
                                                     ? {
                                                           initialContentletState: 'reset' as const,
-                                                          step: null,
+                                                          workflowStep: null,
                                                           schemeId:
                                                               Object.keys(store.schemes()).length >
                                                               1
@@ -303,7 +303,7 @@ export function withWorkflow() {
                                                     : {
                                                           initialContentletState:
                                                               getContentletStateFromStatus(status),
-                                                          step: status.step
+                                                          workflowStep: status.step
                                                       })
                                             });
 
@@ -371,7 +371,7 @@ export function withWorkflow() {
                      * Re-fetches the allowed actions of the current contentlet, e.g. after a lock
                      * toggle changed what the user may do.
                      */
-                    updateCurrentContentActions: rxMethod<void>(
+                    loadActions: rxMethod<void>(
                         pipe(
                             switchMap(() => {
                                 const inode = store.contentlet()?.inode;
@@ -388,8 +388,7 @@ export function withWorkflow() {
                                         tapResponse({
                                             next: (actions) =>
                                                 patchState(store, {
-                                                    currentContentActions:
-                                                        parseCurrentActions(actions),
+                                                    actionsByScheme: parseActionsByScheme(actions),
                                                     actionsStatus: ComponentStatus.LOADED
                                                 }),
                                             error: (error: HttpErrorResponse) => {
@@ -405,11 +404,11 @@ export function withWorkflow() {
                     ),
 
                     /**
-                     * Clears the workflow action success signal.
+                     * Clears `savedContentlet`.
                      * Used to reset the signal after it has been processed to prevent duplicate emissions.
                      */
-                    clearWorkflowActionSuccess: () => {
-                        patchState(store, { workflowActionSuccess: null });
+                    clearSavedContentlet: () => {
+                        patchState(store, { savedContentlet: null });
                     }
                 };
             }
@@ -423,7 +422,7 @@ export function withWorkflow() {
 
                     untracked(() => {
                         if (contentlet?.inode) {
-                            store.updateCurrentContentActions();
+                            store.loadActions();
                         }
                     });
                 });

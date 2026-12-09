@@ -67,7 +67,7 @@ import { DotEditContentStore } from '../../store/edit-content.store';
 import { MOCK_WORKFLOW_STATUS } from '../../utils/edit-content.mock';
 import * as utils from '../../utils/functions.util';
 import { CONTENT_TYPE_MOCK, WORKFLOW_MOCKS } from '../../utils/mocks';
-import { ParsedWorkflowSchemes } from '../../utils/workflows.utils';
+import { SchemesById } from '../../utils/workflows.utils';
 
 describe('DotEditContentSidebarComponent', () => {
     let spectator: Spectator<DotEditContentSidebarComponent>;
@@ -245,7 +245,7 @@ describe('DotEditContentSidebarComponent', () => {
 
         // Read-only content shows no workflow message at all (#38648, decision 6).
         it('should show no workflow selector or placeholder', () => {
-            expect(store.workflowSelectionState()).toBe('none');
+            expect(store.workflowAreaStatus()).toBe('none');
             expect(spectator.query(byTestId('sidebar-workflow-selector'))).toBeNull();
             expect(spectator.query(byTestId('sidebar-workflow-loading'))).toBeNull();
         });
@@ -660,7 +660,7 @@ describe('DotEditContentSidebarComponent', () => {
             });
         });
 
-        // The workflow area under the lock section follows the store's workflowSelectionState
+        // The workflow area under the lock section follows the store's workflowAreaStatus
         // (#38648): the action buttons, a placeholder, nothing, or the selector.
         describe('workflow selection', () => {
             const writable = () => store as unknown as WritableStateSource<object>;
@@ -670,7 +670,7 @@ describe('DotEditContentSidebarComponent', () => {
             const SYSTEM = { ...scheme, id: 'system-id', name: 'System Workflow' };
             const BLOGS = { ...scheme, id: 'blogs-id', name: 'Blogs' };
             /** Two usable schemes, as parsed from the actions (only id and name matter here). */
-            const TWO_SCHEMES: ParsedWorkflowSchemes = {
+            const TWO_SCHEMES: SchemesById = {
                 [SYSTEM.id]: { scheme: SYSTEM, actions: [], firstStep: step },
                 [BLOGS.id]: { scheme: BLOGS, actions: [], firstStep: step }
             };
@@ -696,7 +696,7 @@ describe('DotEditContentSidebarComponent', () => {
                         initialContentletState: 'reset',
                         schemes: TWO_SCHEMES,
                         schemeId: SYSTEM.id,
-                        currentContentActions: { [SYSTEM.id]: [SYSTEM_ACTION] }
+                        actionsByScheme: { [SYSTEM.id]: [SYSTEM_ACTION] }
                     });
                     spectator.detectChanges();
                 };
@@ -704,11 +704,11 @@ describe('DotEditContentSidebarComponent', () => {
                 it('should keep the select, with the current scheme, above the actions', () => {
                     onOneOfTwo();
 
-                    expect(store.canSwitchWorkflow()).toBe(true);
+                    expect(store.canSwitchScheme()).toBe(true);
                     expect(spectator.query(byTestId('sidebar-workflow-actions'))).toExist();
                     expect(selector()?.$state()).toBe('select');
-                    expect(selector()?.$selectedSchemeId()).toBe(SYSTEM.id);
-                    expect(selector()?.$selectOptions()).toEqual([
+                    expect(selector()?.$schemeId()).toBe(SYSTEM.id);
+                    expect(selector()?.$schemeOptions()).toEqual([
                         { value: BLOGS.id, label: BLOGS.name },
                         { value: SYSTEM.id, label: SYSTEM.name }
                     ]);
@@ -717,7 +717,7 @@ describe('DotEditContentSidebarComponent', () => {
                 it('should switch the scheme the select emits', () => {
                     onOneOfTwo();
                     const selectSpy = vi
-                        .spyOn(store, 'setSelectedWorkflow')
+                        .spyOn(store, 'selectScheme')
                         .mockImplementation(() => undefined as never);
 
                     selector()?.schemeSelected.emit(BLOGS.id);
@@ -746,7 +746,7 @@ describe('DotEditContentSidebarComponent', () => {
                     patchState(writable(), { initialContentletState: 'existing' });
                     spectator.detectChanges();
 
-                    expect(store.canSwitchWorkflow()).toBe(false);
+                    expect(store.canSwitchScheme()).toBe(false);
                     expect(spectator.query(byTestId('sidebar-workflow-actions'))).toExist();
                     expect(selector()).toBeNull();
                 });
@@ -758,7 +758,7 @@ describe('DotEditContentSidebarComponent', () => {
                     patchState(writable(), {
                         contentType: UNASSIGNED_TYPE,
                         schemeId: null,
-                        currentContentActions: {}
+                        actionsByScheme: {}
                     });
                     spectator.detectChanges();
 
@@ -772,7 +772,7 @@ describe('DotEditContentSidebarComponent', () => {
             });
 
             it('should show the action buttons and no selector in the ok state', () => {
-                expect(store.workflowSelectionState()).toBe('ok');
+                expect(store.workflowAreaStatus()).toBe('ok');
                 expect(spectator.query(byTestId('sidebar-workflow-actions'))).toExist();
                 expect(selector()).toBeNull();
             });
@@ -781,11 +781,11 @@ describe('DotEditContentSidebarComponent', () => {
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
                     schemeId: null,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
                 spectator.detectChanges();
 
-                expect(store.workflowSelectionState()).toBe('assign');
+                expect(store.workflowAreaStatus()).toBe('assign');
                 expect(spectator.query(byTestId('sidebar-workflow-selector'))).toExist();
                 expect(selector()?.$state()).toBe('assign');
                 expect(selector()?.$contentTypeName()).toBe(UNASSIGNED_TYPE.name);
@@ -796,11 +796,11 @@ describe('DotEditContentSidebarComponent', () => {
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
                     schemeId: null,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
                 spectator.detectChanges();
                 const loadSpy = vi
-                    .spyOn(store, 'loadWorkflowSchemeOptions')
+                    .spyOn(store, 'loadSchemeAssignOptions')
                     .mockImplementation(() => undefined as never);
 
                 selector()?.assignOptionsRequested.emit();
@@ -812,13 +812,13 @@ describe('DotEditContentSidebarComponent', () => {
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
                     schemeId: null,
-                    currentContentActions: {},
-                    workflowAssign: {
+                    actionsByScheme: {},
+                    schemeAssign: {
                         contentTypeId: UNASSIGNED_TYPE.id,
                         options: [],
                         optionsStatus: ComponentStatus.LOADED,
-                        status: ComponentStatus.IDLE,
-                        denied: true
+                        saveStatus: ComponentStatus.IDLE,
+                        isDenied: true
                     }
                 });
                 spectator.detectChanges();
@@ -827,10 +827,10 @@ describe('DotEditContentSidebarComponent', () => {
             });
 
             it('should show a placeholder while the lock permission is unknown', () => {
-                patchState(writable(), { canLock: null, currentContentActions: {} });
+                patchState(writable(), { canLock: null, actionsByScheme: {} });
                 spectator.detectChanges();
 
-                expect(store.workflowSelectionState()).toBe('loading');
+                expect(store.workflowAreaStatus()).toBe('loading');
                 expect(spectator.query(byTestId('sidebar-workflow-loading'))).toExist();
                 expect(selector()).toBeNull();
                 expect(spectator.query(byTestId('sidebar-workflow-actions'))).toBeNull();
@@ -841,12 +841,12 @@ describe('DotEditContentSidebarComponent', () => {
                     contentType: CONTENT_TYPE_MOCK,
                     schemes: TWO_SCHEMES,
                     schemeId: null,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
                 spectator.detectChanges();
 
                 expect(selector()?.$state()).toBe('select');
-                expect(selector()?.$selectOptions()).toEqual([
+                expect(selector()?.$schemeOptions()).toEqual([
                     { value: BLOGS.id, label: BLOGS.name },
                     { value: SYSTEM.id, label: SYSTEM.name }
                 ]);
@@ -854,13 +854,13 @@ describe('DotEditContentSidebarComponent', () => {
 
             it('should select the scheme the selector emits for this content', () => {
                 const selectSpy = vi
-                    .spyOn(store, 'setSelectedWorkflow')
+                    .spyOn(store, 'selectScheme')
                     .mockImplementation(() => undefined as never);
                 patchState(writable(), {
                     contentType: CONTENT_TYPE_MOCK,
                     schemes: TWO_SCHEMES,
                     schemeId: null,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
                 spectator.detectChanges();
 
@@ -873,7 +873,7 @@ describe('DotEditContentSidebarComponent', () => {
             it('should pass the portlet access in the no-actions state', () => {
                 patchState(writable(), {
                     contentType: CONTENT_TYPE_MOCK,
-                    currentContentActions: {},
+                    actionsByScheme: {},
                     canAccessWorkflowSchemes: true
                 });
                 spectator.detectChanges();
@@ -884,12 +884,12 @@ describe('DotEditContentSidebarComponent', () => {
 
             it('should assign the schemes the selector emits', () => {
                 const assignSpy = vi
-                    .spyOn(store, 'assignWorkflowsToContentType')
+                    .spyOn(store, 'assignSchemesToContentType')
                     .mockImplementation(() => undefined as never);
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
                     schemeId: null,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
                 spectator.detectChanges();
 

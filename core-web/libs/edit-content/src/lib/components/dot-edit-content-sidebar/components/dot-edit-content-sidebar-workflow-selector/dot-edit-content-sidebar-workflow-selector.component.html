@@ -2,7 +2,7 @@
 
 <div class="flex flex-col gap-3" data-testId="sidebar-workflow-selector-content">
     <!-- Switching a current scheme needs no notice: the select alone is shown. -->
-    @if (!$selectedSchemeId()) {
+    @if (!$schemeId()) {
         <!-- Soft red only when the server refused the assign; a denial known up front stays a
              yellow warning. -->
         <dot-edit-content-sidebar-notice
@@ -61,8 +61,8 @@
                     dataKey="id"
                     [maxSelectedLabels]="3"
                     [options]="$assignOptions()"
-                    [loading]="$assignOptionsLoading()"
-                    [disabled]="isDenied || $assigning()"
+                    [loading]="$isLoadingAssignOptions()"
+                    [disabled]="isDenied || $isAssigning()"
                     [placeholder]="'edit.content.sidebar.workflow.assign.placeholder' | dm"
                     [ngModel]="$selectedSchemes()"
                     (ngModelChange)="$selectedSchemes.set($event)"
@@ -76,8 +76,8 @@
             type="button"
             [fluid]="true"
             [label]="'edit.content.sidebar.workflow.assign.button' | dm"
-            [loading]="$assigning()"
-            [disabled]="isDenied || $assigning() || !$selectedSchemes().length"
+            [loading]="$isAssigning()"
+            [disabled]="isDenied || $isAssigning() || !$selectedSchemes().length"
             (click)="onAssign()"
             data-testId="sidebar-workflow-assign-button"></button>
     }
@@ -96,10 +96,10 @@
                     appendTo="body"
                     optionLabel="label"
                     optionValue="value"
-                    [options]="$selectOptions()"
+                    [options]="$schemeOptions()"
                     [placeholder]="'edit.content.sidebar.workflow.select.placeholder' | dm"
                     [disabled]="$disabled()"
-                    [ngModel]="$selectedSchemeId()"
+                    [ngModel]="$schemeId()"
                     (onChange)="schemeSelected.emit($event.value)"
                     data-testId="sidebar-workflow-select" />
             </div>

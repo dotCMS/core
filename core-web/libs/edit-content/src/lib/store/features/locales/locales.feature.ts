@@ -40,7 +40,7 @@ import {
 } from '../../../utils/functions.util';
 import { getRememberedWorkflowScheme } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
-import { workflowFromSchemes } from '../workflow/workflow.updaters';
+import { toWorkflowSlice } from '../workflow/workflow.updaters';
 
 /**
  * Editor states with no saved version in the language on screen: new content, or a new translation
@@ -310,7 +310,7 @@ export function withLocales() {
                                             store.contentlet()?.inode ?? null;
                                         patchState(store, {
                                             currentLocale: locale,
-                                            ...workflowFromSchemes(
+                                            ...toWorkflowSlice(
                                                 schemes,
                                                 contentTypeId
                                                     ? getRememberedWorkflowScheme(contentTypeId)

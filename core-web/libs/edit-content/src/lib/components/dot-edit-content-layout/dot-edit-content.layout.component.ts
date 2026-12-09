@@ -272,7 +272,7 @@ export class DotEditContentLayoutComponent {
         // guard does not re-prompt, and clear the signal so the same contentlet
         // can trigger another save event.
         effect(() => {
-            const success = this.$store.workflowActionSuccess();
+            const success = this.$store.savedContentlet();
             if (!success) {
                 return;
             }
@@ -286,7 +286,7 @@ export class DotEditContentLayoutComponent {
                 // source of truth), the dialog forwards it to whoever opened it.
                 this.#host.reportSaved(success);
 
-                this.$store.clearWorkflowActionSuccess();
+                this.$store.clearSavedContentlet();
             });
         });
     }
@@ -423,11 +423,7 @@ export class DotEditContentLayoutComponent {
         // make the form dirty: the store adopts them as the baseline.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
         // which also waits on the sidebar and would leave a window where the form is visible and
         // editable but the guard is still bypassed, discarding a real edit silently.
-        if (
-            !this.hasUnsavedChanges() ||
-            this.$store.workflowActionSuccess() ||
-            this.$store.isLoading()
-        ) {
+        if (!this.hasUnsavedChanges() || this.$store.savedContentlet() || this.$store.isLoading()) {
             onProceed();
 
             return;
