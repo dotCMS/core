@@ -708,6 +708,25 @@ Search rows. Then:
 | `physicalName` | The exact name on that server (cluster-prefixed; `.os`-tagged on OpenSearch) — copy/paste it into `_cat/indices` to verify by hand |
 | `recommendation` | The concrete action (re-crawl / reindex). A trailing `NOTE:` flags an alias that is really an index name (see above) |
 
+**In Phase 3, a row's `verdict` is not the health signal.** Elasticsearch stops receiving writes at the
+cutover, so its copy is frozen there and drifts from OpenSearch from then on. A healthy install keeps
+showing `COUNT_DRIFT` on its content rows, and `MISSING_COUNTERPART` on any index that exists on one
+engine only. The row `verdict` still states that Elasticsearch ↔ OpenSearch fact, because a rollback
+depends on it (`safeToRollback` compares the same two counts). What says whether Phase 3 is healthy is
+`verdict.outOfSyncCount`,
+the summary and each row's `recommendation`, and they judge OpenSearch against the database
+(`osIndexedPercent`) instead (issue #38951):
+
+- A content row whose OpenSearch copy matches the database needs no action, whatever Elasticsearch
+  holds. Its `recommendation` says the difference matters only for a rollback, and it never carries an
+  incomplete-copy `NOTE:` for Elasticsearch.
+- A content row whose OpenSearch copy is missing, unmeasured, or below 95% of the database is counted,
+  and its `recommendation` asks for a full reindex.
+- A Site Search index that exists only on Elasticsearch is the copy kept from before the cutover: the
+  first re-crawl in Phase 3 builds a new index, under a new name, on OpenSearch alone. It is not
+  counted when its alias is served by an OpenSearch index. When no OpenSearch index serves its alias,
+  searches against it return nothing, so it is counted and the fix is a re-crawl, not a reindex.
+
 **Worked example — the downgrade case.** After going 3 → 2 → 1, a Site Search index created by a
 crawl while in Phase 3 exists **only** on OpenSearch:
 

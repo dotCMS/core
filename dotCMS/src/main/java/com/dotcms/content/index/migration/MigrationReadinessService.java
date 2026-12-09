@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -75,8 +76,9 @@ public class MigrationReadinessService {
         all.addAll(content);
         all.addAll(siteSearch);
 
+        final Set<String> openSearchAliases = openSearchServedAliases(siteSearch);
         final List<MirrorStatus> outOfSync = all.stream()
-                .filter(s -> needsAttentionIn(phase, s))
+                .filter(s -> needsAttentionIn(phase, s, openSearchAliases))
                 .collect(Collectors.toList());
         final boolean esBehindAnywhere = all.stream()
                 .anyMatch(MigrationReadinessService::blocksRollback);
@@ -108,11 +110,7 @@ public class MigrationReadinessService {
                     ? "Phase 3 (OpenSearch only) — the final phase, nothing to advance to. "
                         // Phase 3 counts what it depends on — the OpenSearch copy against the
                         // database — so a non-zero count here is actionable; say so next to it.
-                        + (outOfSync.isEmpty() ? ""
-                            : String.format("%s %s an OpenSearch copy that is missing, could not be "
-                                    + "measured, or holds materially less than the database; run a "
-                                    + "full reindex. ", plural(outOfSync.size(), "index", "indices"),
-                                    outOfSync.size() == 1 ? "has" : "have"))
+                        + finalPhaseOutOfSyncSentence(outOfSync)
                         + finalPhaseDriftSentence(all, outOfSync, esBehindAnywhere,
                             unreachable.get(MirrorStatus.ELASTICSEARCH))
                     : String.format("Phase 3 (OpenSearch only), but this report measured nothing: %s "
@@ -277,6 +275,54 @@ public class MigrationReadinessService {
     }
 
     /**
+     * The aliases that an existing OpenSearch site-search index carries. In Phase 3 those are the
+     * aliases searches actually resolve, so an Elasticsearch-only index under one of them is retired.
+     */
+    private static Set<String> openSearchServedAliases(final List<MirrorStatus> siteSearch) {
+        return siteSearch.stream()
+                .filter(s -> s.os().exists() && s.os().alias() != null)
+                .map(s -> s.os().alias())
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Whether a row is the site-search index Elasticsearch kept from before the cutover, whose alias
+     * OpenSearch already serves from another index. See {@link #needsAttentionInFinalPhase}.
+     */
+    private static boolean isRetiredSiteSearchCopy(final MirrorStatus status,
+            final Set<String> openSearchAliases) {
+        return status.kind() == IndexKind.SITE_SEARCH
+                && status.es().exists() && status.es().docCount() >= 0
+                && status.os().wasRead() && !status.os().exists()
+                && status.es().alias() != null && openSearchAliases.contains(status.es().alias());
+    }
+
+    /**
+     * The Phase 3 summary sentence for the counted rows, split by family because the fix differs: a
+     * content index is rebuilt by a full reindex, a site-search index by a re-crawl. Empty when nothing
+     * is counted.
+     */
+    private static String finalPhaseOutOfSyncSentence(final List<MirrorStatus> outOfSync) {
+        final long siteSearchCount = outOfSync.stream()
+                .filter(s -> s.kind() == IndexKind.SITE_SEARCH).count();
+        final long contentCount = outOfSync.size() - siteSearchCount;
+        final StringBuilder sentence = new StringBuilder();
+        if (contentCount > 0) {
+            sentence.append(String.format("%s %s an OpenSearch copy that is missing, could not be "
+                    + "measured, or holds materially less than the database; run a full reindex. ",
+                    plural((int) contentCount, "content index", "content indices"),
+                    contentCount == 1 ? "has" : "have"));
+        }
+        if (siteSearchCount > 0) {
+            sentence.append(String.format("%s %s no OpenSearch copy that Phase 3 can read, or one that "
+                    + "could not be measured; re-crawl %s (Site Search → Run now). ",
+                    plural((int) siteSearchCount, "site-search index", "site-search indices"),
+                    siteSearchCount == 1 ? "has" : "have", siteSearchCount == 1 ? "it" : "them"));
+        }
+        return sentence.toString();
+    }
+
+    /**
      * Whether an index needs operator attention <em>in this phase</em> — i.e. whether it belongs in
      * {@code outOfSyncCount}. Same as {@link MirrorStatus#needsAttention()} except in Phase 0, where the
      * OpenSearch counterparts have not been built yet (they are created during dual-write): a missing
@@ -286,10 +332,13 @@ public class MigrationReadinessService {
      * is still unexpected in Phase 0 and stays reported.
      *
      * <p>Phase 3 is judged differently altogether — see {@link #needsAttentionInFinalPhase}.</p>
+     *
+     * @param openSearchAliases the site-search aliases an OpenSearch index serves; read in Phase 3 only
      */
-    private static boolean needsAttentionIn(final MigrationPhase phase, final MirrorStatus status) {
+    private static boolean needsAttentionIn(final MigrationPhase phase, final MirrorStatus status,
+            final Set<String> openSearchAliases) {
         if (phase.isMigrationComplete()) {
-            return needsAttentionInFinalPhase(status);
+            return needsAttentionInFinalPhase(status, openSearchAliases);
         }
         if (!status.needsAttention()) {
             return false;
@@ -319,8 +368,21 @@ public class MigrationReadinessService {
      * the engine-to-engine comparison would have missed whenever the frozen copy happened to match
      * it. An unmeasurable Elasticsearch count also stays counted: it is an unknown, not a lag. Rows
      * with no database denominator (Site Search) are judged on the first two conditions alone.</p>
+     *
+     * <p>One site-search case is not counted: the index Elasticsearch kept from before the cutover,
+     * when its alias is served on OpenSearch by another index. The first re-crawl in Phase 3 builds a
+     * new index on OpenSearch alone, under a new name, so the old one is left on Elasticsearch with no
+     * OpenSearch copy of the same name; what Phase 3 reads under that alias is complete. An
+     * Elasticsearch-only index whose alias no OpenSearch index serves stays counted: searches against
+     * it now return nothing (issue #38951).</p>
+     *
+     * @param openSearchAliases the site-search aliases an OpenSearch index serves
      */
-    private static boolean needsAttentionInFinalPhase(final MirrorStatus status) {
+    private static boolean needsAttentionInFinalPhase(final MirrorStatus status,
+            final Set<String> openSearchAliases) {
+        if (isRetiredSiteSearchCopy(status, openSearchAliases)) {
+            return false;
+        }
         if (!status.os().exists() || status.os().docCount() < 0) {
             return true;
         }

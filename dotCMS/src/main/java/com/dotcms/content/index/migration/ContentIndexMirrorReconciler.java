@@ -235,10 +235,14 @@ public class ContentIndexMirrorReconciler {
                 : new MirrorStatus.EngineCopy(osExists, osCount, pointers.os());
 
         final Verdict verdict = MirrorStatus.verdictFor(esCopy, osCopy);
+        final boolean finalPhase = IndexConfigHelper.isMigrationComplete();
+        // In Phase 3 the Elasticsearch copy is frozen at the cutover, so its shortfall against the
+        // database only grows and is never a reason to reindex (issue #38951).
         final String recommendation = (verdict == Verdict.UNMEASURED
                 ? MirrorStatus.unmeasuredAdvice("content index", name, esCopy, osCopy)
-                : recommend(name, verdict, osExists))
-                + incompleteNote("Elasticsearch", esExists, esCount, databaseDocCount)
+                : recommend(name, verdict, osExists, finalPhase))
+                + (finalPhase ? ""
+                        : incompleteNote("Elasticsearch", esExists, esCount, databaseDocCount))
                 + incompleteNote("OpenSearch", osExists, osCount, databaseDocCount);
         out.add(new MirrorStatus(name, kind, esCopy, osCopy, verdict, recommendation,
                 databaseDocCount));
@@ -301,7 +305,24 @@ public class ContentIndexMirrorReconciler {
                 engine, count, databaseDocCount, indexedPercent);
     }
 
-    private static String recommend(final String name, final Verdict verdict, final boolean osExists) {
+    /**
+     * The advice for one row.
+     *
+     * <p>In Phase 3 Elasticsearch no longer receives writes, so its copy is frozen at the cutover and a
+     * difference from OpenSearch, or its absence, is expected: it matters only for a rollback, which
+     * {@code safeToRollback} already judges. The advice then never asks to rebuild OpenSearch on the
+     * strength of that comparison; whether OpenSearch is complete is measured against the database
+     * and stated by {@link #incompleteNote}, appended after this sentence (issue #38951). Before Phase
+     * 3 the two copies must match before promoting, and the advice says so.</p>
+     *
+     * @param osExists   whether the OpenSearch copy exists
+     * @param finalPhase whether the install is in Phase 3 (OpenSearch only)
+     */
+    private static String recommend(final String name, final Verdict verdict, final boolean osExists,
+            final boolean finalPhase) {
+        if (finalPhase) {
+            return recommendInFinalPhase(name, verdict, osExists);
+        }
         switch (verdict) {
             case IN_SYNC:
                 return "In sync — no action needed.";
@@ -316,6 +337,22 @@ public class ContentIndexMirrorReconciler {
                         + "of documents. Run a full reindex to rebuild the OpenSearch copy before "
                         + "promoting the phase.", name);
         }
+    }
+
+    /** The Phase 3 advice for one row. See {@link #recommend}. */
+    private static String recommendInFinalPhase(final String name, final Verdict verdict,
+            final boolean osExists) {
+        if (verdict == Verdict.IN_SYNC) {
+            return "In sync — no action needed.";
+        }
+        if (!osExists) {
+            return String.format("The OpenSearch copy of content index '%s' is missing, and Phase 3 "
+                    + "reads from OpenSearch only. Run a full reindex to rebuild it.", name);
+        }
+        return String.format("Elasticsearch stopped receiving writes at the cutover to Phase 3, so its "
+                + "copy of content index '%s' is expected to differ from OpenSearch, or to be gone; "
+                + "that matters only for a rollback. No action needed for OpenSearch on this account.",
+                name);
     }
 
     /**

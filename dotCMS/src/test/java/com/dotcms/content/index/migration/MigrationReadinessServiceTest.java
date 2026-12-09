@@ -828,4 +828,79 @@ public class MigrationReadinessServiceTest extends UnitTestBase {
 
         assertTrue(service.evaluate().unreachableEngines().isEmpty());
     }
+
+    // ---- Phase 3: a frozen Elasticsearch copy is not drift (issue #38951) ------------------------
+
+    /** A site-search row carrying the alias each engine attached to it. */
+    private static MirrorStatus ssAliased(final String name, final boolean esExists,
+            final long esCount, final String esAlias, final boolean osExists, final long osCount,
+            final String osAlias) {
+        return new MirrorStatus(name, IndexKind.SITE_SEARCH,
+                new MirrorStatus.EngineCopy(esExists, esCount, "cluster_x." + name, esAlias),
+                new MirrorStatus.EngineCopy(osExists, osCount, "cluster_x." + name + ".os", osAlias),
+                MirrorStatus.verdictFor(esExists, osExists, esCount, osCount), "advice");
+    }
+
+    /**
+     * The pre-cutover site-search index that only Elasticsearch still holds, and the index that serves
+     * the same alias on OpenSearch since the cutover: the shape a Phase 3 install keeps after its first
+     * re-crawl.
+     */
+    private static List<MirrorStatus> siteSearchRecrawledAfterCutover() {
+        return List.of(
+                ssAliased("sitesearch_old", true, 1310, "devsite", false, 0, null),
+                ssAliased("sitesearch_new", false, 0, null, true, 1248, "devsite"));
+    }
+
+    /**
+     * The healthy Phase 3 reading seen on a two-node environment right after a full reindex: the
+     * frozen Elasticsearch copies lag behind, OpenSearch matches the database, and the old site-search
+     * index survives on Elasticsearch while its alias is served from OpenSearch. Nothing here needs
+     * action, so nothing may be counted or told to reindex.
+     */
+    @Test
+    public void testEvaluate_WhenPhase3AndOnlyTheFrozenElasticsearchCopiesLag_ShouldReportNothingOutOfSync() {
+        setPhase(PHASE_3);
+        stubContent(List.of(
+                cc(IndexKind.CONTENT_WORKING, "working_1", true, 9611, true, 9843, 9843L),
+                cc(IndexKind.CONTENT_LIVE, "live_1", true, 8703, true, 8911, 8911L)));
+        when(siteSearch.statuses()).thenReturn(siteSearchRecrawledAfterCutover());
+
+        final MigrationReadiness r = service.evaluate();
+
+        assertEquals(0, r.verdict().outOfSyncCount());
+        assertFalse(r.verdict().summary(), r.verdict().summary().contains("run a full reindex"));
+    }
+
+    /**
+     * A site-search index that only Elasticsearch holds, whose alias no OpenSearch index serves, is a
+     * search that returns nothing in Phase 3. It stays counted, and the fix it calls for is a re-crawl,
+     * not a content reindex.
+     */
+    @Test
+    public void testEvaluate_WhenPhase3AndASiteSearchAliasHasNoOpenSearchIndex_ShouldCountItAndAskForARecrawl() {
+        setPhase(PHASE_3);
+        when(siteSearch.statuses()).thenReturn(List.of(
+                ssAliased("sitesearch_orphan", true, 500, "othersite", false, 0, null)));
+
+        final MigrationReadiness r = service.evaluate();
+
+        assertEquals(1, r.verdict().outOfSyncCount());
+        final String summary = r.verdict().summary();
+        assertTrue(summary, summary.toLowerCase().contains("re-crawl"));
+        assertFalse(summary, summary.contains("run a full reindex"));
+    }
+
+    /** Before Phase 3 a site-search index missing on OpenSearch still blocks the promotion. */
+    @Test
+    public void testEvaluate_WhenPhase1AndASiteSearchIndexExistsOnlyOnElasticsearch_ShouldStillBlock() {
+        setPhase(PHASE_1);
+        when(siteSearch.statuses()).thenReturn(siteSearchRecrawledAfterCutover());
+
+        final MigrationReadiness r = service.evaluate();
+
+        assertFalse(r.verdict().safeToAdvance());
+        assertTrue(r.verdict().blockers().toString(),
+                r.verdict().blockers().stream().anyMatch(b -> b.contains("sitesearch_old")));
+    }
 }
