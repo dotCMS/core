@@ -809,7 +809,7 @@ describe('DotEditContentSidebarComponent', () => {
                 expect(selector()).toBeNull();
             });
 
-            it('should show the selector to assign schemes when the type has none', () => {
+            it('should show the selector with the no-scheme message when the type has none', () => {
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
                     schemeId: null,
@@ -817,45 +817,10 @@ describe('DotEditContentSidebarComponent', () => {
                 });
                 spectator.detectChanges();
 
-                expect(store.workflowAreaStatus()).toBe('assign');
+                expect(store.workflowAreaStatus()).toBe('no-scheme');
                 expect(spectator.query(byTestId('sidebar-workflow-selector'))).toExist();
-                expect(selector()?.$state()).toBe('assign');
-                expect(selector()?.$contentTypeName()).toBe(UNASSIGNED_TYPE.name);
+                expect(selector()?.$state()).toBe('no-scheme');
                 expect(spectator.query(byTestId('sidebar-workflow-actions'))).toBeNull();
-            });
-
-            it('should load the options when the selector asks for them', () => {
-                patchState(writable(), {
-                    contentType: UNASSIGNED_TYPE,
-                    schemeId: null,
-                    actionsByScheme: {}
-                });
-                spectator.detectChanges();
-                const loadSpy = vi
-                    .spyOn(store, 'loadSchemeAssignOptions')
-                    .mockImplementation(() => undefined as never);
-
-                selector()?.assignOptionsRequested.emit();
-
-                expect(loadSpy).toHaveBeenCalledTimes(1);
-            });
-
-            it('should show the selector in assign-rejected after a 403', () => {
-                patchState(writable(), {
-                    contentType: UNASSIGNED_TYPE,
-                    schemeId: null,
-                    actionsByScheme: {},
-                    schemeAssign: {
-                        contentTypeId: UNASSIGNED_TYPE.id,
-                        options: [],
-                        optionsStatus: ComponentStatus.LOADED,
-                        saveStatus: ComponentStatus.IDLE,
-                        isDenied: true
-                    }
-                });
-                spectator.detectChanges();
-
-                expect(selector()?.$state()).toBe('assign-rejected');
             });
 
             it('should show a placeholder while the lock permission is unknown', () => {
@@ -902,33 +867,14 @@ describe('DotEditContentSidebarComponent', () => {
                 expect(selectSpy).toHaveBeenCalledWith(BLOGS.id);
             });
 
-            it('should pass the portlet access in the no-actions state', () => {
+            it('should show the selector in the no-actions state', () => {
                 patchState(writable(), {
                     contentType: CONTENT_TYPE_MOCK,
-                    actionsByScheme: {},
-                    canAccessWorkflowSchemes: true
-                });
-                spectator.detectChanges();
-
-                expect(selector()?.$state()).toBe('no-actions');
-                expect(selector()?.$canAccessWorkflowSchemes()).toBe(true);
-            });
-
-            it('should assign the schemes the selector emits', () => {
-                const assignSpy = vi
-                    .spyOn(store, 'assignSchemesToContentType')
-                    .mockImplementation(() => undefined as never);
-                patchState(writable(), {
-                    contentType: UNASSIGNED_TYPE,
-                    schemeId: null,
                     actionsByScheme: {}
                 });
                 spectator.detectChanges();
 
-                selector()?.assign.emit(['scheme-1', 'scheme-2']);
-
-                expect(assignSpy).toHaveBeenCalledTimes(1);
-                expect(assignSpy).toHaveBeenCalledWith(['scheme-1', 'scheme-2']);
+                expect(selector()?.$state()).toBe('no-actions');
             });
         });
 

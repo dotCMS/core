@@ -3,7 +3,6 @@ import {
     DotCMSContentlet,
     DotCMSContentletVersion,
     DotCMSContentType,
-    DotCMSWorkflow,
     DotLanguage,
     DotPagination,
     WorkflowStep,
@@ -24,23 +23,6 @@ import { SchemesById } from '../utils/workflows.utils';
 export interface RequestState {
     status: ComponentStatus;
     error: string | null;
-}
-
-/**
- * Assigning workflow schemes to a content type that has none, from the Actions tab (#38648).
- * Keyed by `contentTypeId`: the options and `isDenied` belong to that type only, so another
- * content type starts clean without any reset in the init paths.
- */
-export interface SchemeAssignState {
-    contentTypeId: string | null;
-    /** Non-archived schemes offered for assignment, as the backend returns them. */
-    options: DotCMSWorkflow[];
-    /** Load status of `options`: INIT, LOADING, LOADED or ERROR. */
-    optionsStatus: ComponentStatus;
-    /** IDLE, or SAVING while the assign request chain runs. */
-    saveStatus: ComponentStatus;
-    /** True once assigning to `contentTypeId` came back 403. */
-    isDenied: boolean;
 }
 
 /**
@@ -88,18 +70,6 @@ export interface EditContentState {
      * unsaved-changes guard and the close check give to the navigation that follows the action.
      */
     savedContentlet: DotCMSContentlet | null;
-    schemeAssign: SchemeAssignState;
-    /**
-     * Whether the user can open the Workflows portlet, for the link in the "no workflow actions"
-     * message. `null` until asked; asked only when that message shows.
-     */
-    canAccessWorkflowSchemes: boolean | null;
-    /**
-     * Whether the user may edit content types in general (STRUCTURES write permission), so the
-     * assign controls start disabled for users who may not. `null` until asked; asked once, when a
-     * content type with no scheme is shown. Not per type: a 403 on assign still means denied.
-     */
-    canEditContentTypes: boolean | null;
 
     // UI state
     /** UI preferences saved in sessionStorage on every change (see `withUI`). */

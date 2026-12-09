@@ -25,9 +25,6 @@ Todo el estado se declara en un solo `withState` del store principal, así que *
 - `lastTask` (s)
 - `actionsStatus` (s)
 - `workflowActionSuccess` (s)
-- `workflowAssign` (s)
-- `canAccessWorkflowSchemes` (s)
-- `canEditContentTypes` (s)
 
 **User**
 - `currentUser` (s)
@@ -117,18 +114,13 @@ _(sin computed)_
 - `isReadOnly` (c)
 - `isPermissionsSettled` (c)
 - `isLocking` (c)
-- `lockNoticeMessage` (c)
 - `isLockedByAnotherUser` (c)
 - `lockedByName` (c)
 - `isFormEditable` (c)
 
 ## `withWorkflowSelection`
-- `awaitsContentTypeWritePermission` (c)
-- `isWorkflowAssignRejected` (c)
 - `workflowSelectionState` (c)
 - `canSwitchWorkflow` (c)
-- `isLoadingWorkflowAssignOptions` (c)
-- `isAssigningWorkflow` (c)
 
 ## `withForm`
 - `isFormDirty` (c)

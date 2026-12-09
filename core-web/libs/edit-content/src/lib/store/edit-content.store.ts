@@ -45,15 +45,6 @@ export const initialRootState: EditContentState = {
     workflowTask: null,
     actionsStatus: ComponentStatus.INIT,
     savedContentlet: null,
-    schemeAssign: {
-        contentTypeId: null,
-        options: [],
-        optionsStatus: ComponentStatus.INIT,
-        saveStatus: ComponentStatus.IDLE,
-        isDenied: false
-    },
-    canAccessWorkflowSchemes: null,
-    canEditContentTypes: null,
 
     // UI state
     uiState: {

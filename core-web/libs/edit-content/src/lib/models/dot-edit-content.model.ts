@@ -35,21 +35,12 @@ export type ContentletMode = 'new' | 'existing' | 'reset' | 'copy';
  * - `loading`: the editor or the content's lock permission is still loading (a skeleton).
  * - `ok`: a current scheme with actions (the workflow action buttons).
  * - `none`: read-only content, a historical version, or no content type (nothing).
- * - `assign-rejected`: the type has no scheme and assigning one came back 403 (shown as an error).
- * - `assign-denied`: the type has no scheme and the user may not edit content types.
- * - `assign`: the type has no scheme; the user can assign some.
+ * - `no-scheme`: the content type has no workflow scheme assigned (a message; users who can open
+ *   the Workflows portlet get a link to it).
  * - `select`: no current scheme and two or more usable ones; the user picks one.
  * - `no-actions`: schemes are assigned but none offers an action in this state.
  */
-export type WorkflowAreaStatus =
-    | 'loading'
-    | 'ok'
-    | 'none'
-    | 'assign-rejected'
-    | 'assign-denied'
-    | 'assign'
-    | 'select'
-    | 'no-actions';
+export type WorkflowAreaStatus = 'loading' | 'ok' | 'none' | 'no-scheme' | 'select' | 'no-actions';
 
 /**
  * A contentlet as the lock and unlock endpoints return it. They add `lockedOn`, which the shared

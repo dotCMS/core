@@ -142,7 +142,7 @@
 
                     <!-- Workflow area: the action buttons, a placeholder while the editor or the
                          lock permission loads, nothing for read-only content, or the selector when
-                         there is no action yet (assign schemes to the type, pick one, or "no
+                         there is no action yet (the type has no scheme, pick one, or "no
                          actions"; #38648). The bottom border + padding separate it from the
                          collapsible sections. -->
                     @let workflowAreaStatus = $store.workflowAreaStatus();
@@ -187,15 +187,8 @@
                             <dot-edit-content-sidebar-workflow-selector
                                 class="border-b border-surface-200 pb-4"
                                 [state]="workflowAreaStatus"
-                                [contentTypeName]="$store.contentType()?.name ?? ''"
-                                [assignOptions]="$store.schemeAssign.options()"
-                                [isLoadingAssignOptions]="$store.isLoadingSchemeAssignOptions()"
-                                [isAssigning]="$store.isAssigningSchemes()"
                                 [schemeOptions]="$store.schemeOptions()"
-                                [canAccessWorkflowSchemes]="$store.canAccessWorkflowSchemes()"
                                 (schemeSelected)="$store.selectScheme($event)"
-                                (assign)="$store.assignSchemesToContentType($event)"
-                                (assignOptionsRequested)="$store.loadSchemeAssignOptions()"
                                 data-testId="sidebar-workflow-selector" />
                         }
                     }
