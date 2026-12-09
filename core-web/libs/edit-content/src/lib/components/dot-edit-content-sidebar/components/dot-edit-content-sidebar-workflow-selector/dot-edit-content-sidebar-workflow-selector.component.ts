@@ -33,8 +33,8 @@ import { DotEditContentSidebarNoticeComponent } from '../dot-edit-content-sideba
 })
 export class DotEditContentSidebarWorkflowSelectorComponent {
     /**
-     * Which message and controls to show. The component renders `assign`, `assign-denied`,
-     * `select` and `no-actions`; the sidebar handles `loading`, `ok` and `none` itself.
+     * Which message and controls to show. The component renders `assign`, `assign-rejected`,
+     * `assign-denied`, `select` and `no-actions`; the sidebar handles `loading`, `ok` and `none` itself.
      */
     readonly $state = input.required<WorkflowSelectionState>({ alias: 'state' });
 
@@ -58,12 +58,6 @@ export class DotEditContentSidebarWorkflowSelectorComponent {
      * one, the select shows it and the "pick a workflow" notice is left out.
      */
     readonly $selectedSchemeId = input<string | null>(null, { alias: 'selectedSchemeId' });
-
-    /**
-     * Whether the server refused the assign (403), as opposed to a denial known up front. Only
-     * then is the `assign-denied` notice shown as an error.
-     */
-    readonly $assignRejected = input<boolean>(false, { alias: 'assignRejected' });
 
     /**
      * Disables the scheme select, as the action buttons are while an action saves, the lock

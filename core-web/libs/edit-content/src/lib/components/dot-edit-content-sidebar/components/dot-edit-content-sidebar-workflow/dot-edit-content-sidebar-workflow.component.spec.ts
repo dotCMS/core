@@ -9,7 +9,6 @@ import { vi } from 'vitest';
 import { ButtonModule } from 'primeng/button';
 
 import { DotMessageService } from '@dotcms/data-access';
-import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
 import { DotMessagePipe, mockWorkflowsActions } from '@dotcms/utils-testing';
 
 import { DotEditContentSidebarWorkflowComponent } from './dot-edit-content-sidebar-workflow.component';
@@ -20,7 +19,6 @@ import { WORKFLOW_MOCKS } from '../../../../utils/mocks';
 /** The card's inputs, by alias. */
 type CardInputs = {
     workflow?: DotWorkflowState | null;
-    resetWorkflowAction?: DotCMSWorkflowAction | null;
 };
 
 /**

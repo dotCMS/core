@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 
 import { ButtonModule } from 'primeng/button';
 
-import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotWorkflowState } from '../../../../models/dot-edit-content.model';
@@ -38,15 +37,5 @@ export class DotEditContentSidebarWorkflowComponent {
      */
     $workflow = input<DotWorkflowState | null>(null, {
         alias: 'workflow'
-    });
-
-    /**
-     * The reset action of the current scheme, if any.
-     *
-     * @type {DotCMSWorkflowAction | null}
-     * @memberof DotEditContentSidebarWorkflowComponent
-     */
-    $resetWorkflowAction = input<DotCMSWorkflowAction | null>(null, {
-        alias: 'resetWorkflowAction'
     });
 }

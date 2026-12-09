@@ -259,7 +259,7 @@ describe('LocalesFeature', () => {
             expect(store.currentLocale()).toEqual(MOCK_LANGUAGES[2]);
             expect(store.initialContentletState()).toEqual('copy');
             expect(store.contentlet()).toEqual(expectedContentlet);
-            expect(store.lastTask()).toEqual(null);
+            expect(store.task()).toEqual(null);
             expect(store.isManualTranslation()).toBe(false);
         }));
 
@@ -301,7 +301,7 @@ describe('LocalesFeature', () => {
             tick();
 
             expect(store.initialContentletState()).toEqual('copy');
-            expect(store.currentSchemeId()).toBe(blogsId);
+            expect(store.schemeId()).toBe(blogsId);
         }));
 
         // #38858 defect 6: a new translation starts on the first tab, whichever tab was shown.

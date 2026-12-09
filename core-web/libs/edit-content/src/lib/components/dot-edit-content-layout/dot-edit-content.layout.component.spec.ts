@@ -782,7 +782,7 @@ describe('EditContentLayoutComponent', () => {
             spectator.component.closeMessage('betaMessage');
             spectator.detectChanges();
 
-            expect(store.currentSchemeId()).toBeNull();
+            expect(store.schemeId()).toBeNull();
             expect(
                 spectator.query(byTestId('edit-content-layout__select-workflow-warning'))
             ).toBeNull();

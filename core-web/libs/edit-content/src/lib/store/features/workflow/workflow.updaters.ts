@@ -1,0 +1,49 @@
+import {
+    DotCMSContentletWorkflowActions,
+    DotCMSWorkflowAction,
+    DotCMSWorkflowStatus
+} from '@dotcms/dotcms-models';
+
+import { parseCurrentActions, parseWorkflowsWithDefault } from '../../../utils/workflows.utils';
+import { EditContentState } from '../../edit-content.store.model';
+
+/** The workflow part of the editor state, as one load or reload writes it. */
+export type WorkflowSlice = Pick<
+    EditContentState,
+    'schemes' | 'schemeId' | 'currentContentActions' | 'step' | 'task'
+>;
+
+/**
+ * The workflow state for a content type's schemes, written the same way by every path that loads
+ * them (new content, translation copy, saved content, reload after assigning schemes).
+ *
+ * The scheme is the only one, else the one in the content's workflow status, else the preferred
+ * one. The step is the status's while the content is on a scheme; otherwise the selected scheme's
+ * first step, as picking it does. The task (the Assignee) always comes from the status.
+ *
+ * @param data The schemes as the workflow actions endpoints return them.
+ * @param preferredSchemeId The scheme to select among several (the one remembered for the type).
+ * Ignored when the status names a scheme.
+ * @param actions The saved content's allowed actions; unsaved content gets the selected scheme's.
+ * @param status The saved content's workflow status, when it was asked for.
+ * @returns The workflow slice to patch.
+ */
+export function workflowFromSchemes(
+    data: DotCMSContentletWorkflowActions[],
+    preferredSchemeId: string | null,
+    actions?: DotCMSWorkflowAction[],
+    status?: DotCMSWorkflowStatus
+): WorkflowSlice {
+    const { schemes, defaultSchemeId, defaultScheme } = parseWorkflowsWithDefault(
+        data,
+        status?.scheme ? null : preferredSchemeId
+    );
+
+    return {
+        schemes,
+        schemeId: defaultSchemeId ?? status?.scheme?.id ?? null,
+        currentContentActions: parseCurrentActions(actions ?? defaultScheme?.actions ?? []),
+        step: status?.scheme ? status.step : (defaultScheme?.firstStep ?? null),
+        task: status?.task ?? null
+    };
+}

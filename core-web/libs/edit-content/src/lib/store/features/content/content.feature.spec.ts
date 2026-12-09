@@ -165,7 +165,10 @@ describe('ContentFeature', () => {
 
             const parsedSchemes = parseWorkflows(MOCK_SINGLE_WORKFLOW_ACTIONS);
             expect(store.schemes()).toEqual(parsedSchemes);
-            expect(store.currentSchemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
+            expect(store.schemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
+            // New content starts on the selected scheme's first step, with no task
+            expect(store.step()).toEqual(MOCK_SINGLE_WORKFLOW_ACTIONS[0].firstStep);
+            expect(store.task()).toBeNull();
         }));
 
         // #36883: this is the seeding point the reported bug takes — a single-scheme content
@@ -191,7 +194,7 @@ describe('ContentFeature', () => {
             tick();
 
             const schemeId = commentableActions[0].scheme.id;
-            expect(store.currentSchemeId()).toBe(schemeId);
+            expect(store.schemeId()).toBe(schemeId);
             expect(store.currentContentActions()[schemeId][0].actionInputs).toEqual([
                 { id: 'commentable', body: {} }
             ]);
@@ -392,7 +395,7 @@ describe('ContentFeature', () => {
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
             expect(store.state()).toBe(ComponentStatus.LOADED);
             expect(store.schemes()).toEqual(parsedSchemes);
-            expect(store.currentSchemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
+            expect(store.schemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
         }));
 
         // Developer review 2026-12-01 (AC-011): a remembered scheme is pre-selected.
@@ -410,7 +413,7 @@ describe('ContentFeature', () => {
                 store.initializeNewContent('testContentType');
                 tick();
 
-                expect(store.currentSchemeId()).toBe(BLOGS_ACTIONS.scheme.id);
+                expect(store.schemeId()).toBe(BLOGS_ACTIONS.scheme.id);
                 expect(store.currentContentActions()).toEqual(
                     parseCurrentActions([BLOGS_ACTIONS.action])
                 );
@@ -420,7 +423,7 @@ describe('ContentFeature', () => {
                 store.initializeNewContent('testContentType');
                 tick();
 
-                expect(store.currentSchemeId()).toBeNull();
+                expect(store.schemeId()).toBeNull();
                 expect(store.currentContentActions()).toEqual({});
             }));
         });
@@ -672,8 +675,8 @@ describe('ContentFeature', () => {
                 tick();
 
                 expect(store.initialContentletState()).toBe('reset');
-                expect(store.currentSchemeId()).toBe(BLOGS_ACTIONS.scheme.id);
-                expect(store.currentStep()).toEqual(BLOGS_ACTIONS.firstStep);
+                expect(store.schemeId()).toBe(BLOGS_ACTIONS.scheme.id);
+                expect(store.step()).toEqual(BLOGS_ACTIONS.firstStep);
             }));
 
             it('should keep the scheme of content already in a workflow step', fakeAsync(() => {
@@ -685,7 +688,7 @@ describe('ContentFeature', () => {
                 tick();
 
                 expect(store.initialContentletState()).toBe('existing');
-                expect(store.currentSchemeId()).toBe(SYSTEM_ACTIONS.scheme.id);
+                expect(store.schemeId()).toBe(SYSTEM_ACTIONS.scheme.id);
             }));
         });
     });

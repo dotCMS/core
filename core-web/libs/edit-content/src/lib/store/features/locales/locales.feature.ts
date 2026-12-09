@@ -38,12 +38,9 @@ import {
     prepareContentletForCopy,
     sortLocalesTranslatedFirst
 } from '../../../utils/functions.util';
-import {
-    getRememberedWorkflowScheme,
-    parseCurrentActions,
-    parseWorkflowsWithDefault
-} from '../../../utils/workflows.utils';
+import { getRememberedWorkflowScheme } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
+import { workflowFromSchemes } from '../workflow/workflow.updaters';
 
 /**
  * Editor states with no saved version in the language on screen: new content, or a new translation
@@ -306,19 +303,6 @@ export function withLocales() {
                                     )
                                     .subscribe(({ copyType, schemes }) => {
                                         const contentTypeId = store.contentType()?.id;
-                                        const {
-                                            schemes: parsedSchemes,
-                                            defaultSchemeId,
-                                            defaultScheme
-                                        } = parseWorkflowsWithDefault(
-                                            schemes,
-                                            contentTypeId
-                                                ? getRememberedWorkflowScheme(contentTypeId)
-                                                : null
-                                        );
-                                        const parsedCurrentActions = parseCurrentActions(
-                                            defaultScheme?.actions ?? []
-                                        );
                                         // Remember the version we came from: the new translation has
                                         // no inode yet, so related-content navigation uses this as
                                         // the trail origin (see openRelated in the relationship field).
@@ -326,11 +310,12 @@ export function withLocales() {
                                             store.contentlet()?.inode ?? null;
                                         patchState(store, {
                                             currentLocale: locale,
-                                            schemes: parsedSchemes,
-                                            currentSchemeId: defaultSchemeId,
-                                            currentContentActions: parsedCurrentActions,
-                                            currentStep: null,
-                                            lastTask: null,
+                                            ...workflowFromSchemes(
+                                                schemes,
+                                                contentTypeId
+                                                    ? getRememberedWorkflowScheme(contentTypeId)
+                                                    : null
+                                            ),
                                             state: ComponentStatus.LOADED,
                                             initialContentletState: 'copy',
                                             isManualTranslation: copyType === 'manual',

@@ -13,7 +13,7 @@ import { EMPTY, forkJoin, Observable, of, pipe } from 'rxjs';
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { computed, effect, inject, Signal, untracked } from '@angular/core';
 
-import { MessageService } from 'primeng/api';
+import { MessageService, SelectItem } from 'primeng/api';
 
 import { catchError, exhaustMap, filter, map, switchMap } from 'rxjs/operators';
 
@@ -29,19 +29,18 @@ import {
 import {
     ComponentStatus,
     DotCMSContentType,
-    DotCMSWorkflowAction,
     PermissionsType,
     UserPermissions
 } from '@dotcms/dotcms-models';
 
+import { workflowFromSchemes, WorkflowSlice } from './workflow.updaters';
+
 import { WorkflowSelectionState } from '../../../models/dot-edit-content.model';
 import {
-    parseCurrentActions,
-    parseWorkflowsWithDefault,
     rememberWorkflowScheme,
     WORKFLOW_SCHEMES_PORTLET_ID
 } from '../../../utils/workflows.utils';
-import { EditContentState } from '../../edit-content.store.model';
+import { EditContentState, WorkflowAssignState } from '../../edit-content.store.model';
 
 /** Logged when the Workflows portlet access check fails; the link to it is then hidden. */
 const PORTLET_ACCESS_CHECK_FAILED =
@@ -52,12 +51,6 @@ const PORTLET_ACCESS_CHECK_FAILED =
 /** Logged when the content-type write permission check fails; assigning is then allowed. */
 const WRITE_PERMISSION_CHECK_FAILED =
     '[edit-content] The content-type write permission check failed; the save decides.';
-
-/** The workflow part of the state, as reloaded after assigning schemes to the content type. */
-type ReloadedWorkflow = Pick<
-    EditContentState,
-    'schemes' | 'currentSchemeId' | 'currentContentActions' | 'currentStep'
->;
 
 /**
  * What the workflow area of the sidebar Actions tab shows, and assigning workflow schemes to a
@@ -75,135 +68,125 @@ export function withWorkflowSelection() {
             props: type<{
                 isReadOnly: Signal<boolean>;
                 isPermissionsSettled: Signal<boolean>;
-                getResetWorkflowAction: Signal<DotCMSWorkflowAction | undefined>;
             }>()
         },
-        withComputed((store) => ({
-            /**
-             * Whether the user's content-type write permission is still needed: an editable
-             * content type with no scheme is shown and the permission is not known yet. The state
-             * is `loading` meanwhile, and the permission is asked for. Read-only content and
-             * historical versions never need it, and nothing is asked before the editor and the
-             * lock permission have loaded.
-             */
-            awaitsContentTypeWritePermission: computed(() => {
-                const contentType = store.contentType();
-
-                return (
-                    store.state() !== ComponentStatus.LOADING &&
-                    store.isPermissionsSettled() &&
-                    !!contentType &&
-                    !contentType.workflows?.length &&
-                    !store.isReadOnly() &&
-                    !store.isViewingHistoricalVersion() &&
-                    store.canEditContentTypes() === null
-                );
-            }),
+        withComputed((store) => {
+            /** The allowed actions of the selected scheme: the sidebar's action buttons. */
+            const schemeActions = computed(
+                () => store.currentContentActions()[store.schemeId() ?? ''] ?? []
+            );
 
             /**
-             * Whether the server refused to assign schemes to the shown content type (403). This
-             * tells that denial apart from one known up front, before any request: both are
-             * `assign-denied`, but only this one is shown as an error.
+             * The selected scheme's reset action: one of its allowed actions, with a reset
+             * actionlet and shown on EDITING. The Workflow card shows it as the reset button, and
+             * it keeps the author from switching schemes.
              */
-            isWorkflowAssignRejected: computed(() => {
-                const contentType = store.contentType();
-                const { denied, contentTypeId } = store.workflowAssign();
+            const resetAction = computed(() =>
+                schemeActions().find(
+                    (action) =>
+                        action.hasResetActionlet && action.showOn?.includes(DotRenderMode.EDITING)
+                )
+            );
 
-                return (
-                    !!contentType &&
-                    !contentType.workflows?.length &&
-                    denied &&
-                    contentTypeId === contentType.id
-                );
-            })
-        })),
-        withComputed((store) => ({
-            /**
-             * What the workflow area of the Actions tab shows. First match wins:
-             *
-             * 1. `loading` while the editor loads, or while the lock permission of existing content
-             *    is unknown, so a read-only user never sees a message flash before it goes away.
-             * 2. `ok` when the current scheme has actions. Checked before read-only so a historical
-             *    version keeps showing the actions it shows today.
-             * 3. `none` for read-only content, a historical version or no content type.
-             * 4. When the content type has no scheme (the schemes come with the content type, from
-             *    the render endpoint): `loading` until the user's content-type write permission is
-             *    known, then `assign-denied` if the user may not edit content types or assigning to
-             *    this type came back 403, `assign` otherwise.
-             * 5. `select` with no current scheme and two or more usable ones.
-             * 6. `no-actions` otherwise: schemes are assigned but none offers an action here.
-             */
-            workflowSelectionState: computed<WorkflowSelectionState>(() => {
-                if (store.state() === ComponentStatus.LOADING || !store.isPermissionsSettled()) {
-                    return 'loading';
-                }
+            return {
+                schemeActions,
+                resetAction,
 
-                const currentSchemeId = store.currentSchemeId();
-                const currentActions = currentSchemeId
-                    ? (store.currentContentActions()[currentSchemeId] ?? [])
-                    : [];
+                /** The schemes to pick from, sorted by name like the assign multiselect (#38648). */
+                schemeOptions: computed<SelectItem[]>(() =>
+                    Object.entries(store.schemes())
+                        .map(([id, data]) => ({ value: id, label: data.scheme.name }))
+                        .sort((a, b) => a.label.localeCompare(b.label))
+                ),
 
-                if (currentActions.length) {
-                    return 'ok';
-                }
-
-                const contentType = store.contentType();
-
-                if (!contentType || store.isReadOnly() || store.isViewingHistoricalVersion()) {
-                    return 'none';
-                }
-
-                if (!contentType.workflows?.length) {
-                    if (store.awaitsContentTypeWritePermission()) {
+                /**
+                 * What the workflow area of the Actions tab shows. First match wins:
+                 *
+                 * 1. `loading` while the editor loads, or while the lock permission of existing
+                 *    content is unknown, so a read-only user never sees a message flash before it
+                 *    goes away.
+                 * 2. `ok` when the current scheme has actions. Checked before read-only so a
+                 *    historical version keeps showing the actions it shows today.
+                 * 3. `none` for read-only content, a historical version or no content type.
+                 * 4. When the content type has no scheme (the schemes come with the content type,
+                 *    from the render endpoint): `loading` until the user's content-type write
+                 *    permission is known, `assign-rejected` if assigning to this type came back
+                 *    403, `assign-denied` if the user may not edit content types, `assign`
+                 *    otherwise.
+                 * 5. `select` with no current scheme and two or more usable ones.
+                 * 6. `no-actions` otherwise: schemes are assigned but none offers an action here.
+                 */
+                workflowSelectionState: computed<WorkflowSelectionState>(() => {
+                    if (
+                        store.state() === ComponentStatus.LOADING ||
+                        !store.isPermissionsSettled()
+                    ) {
                         return 'loading';
                     }
 
-                    const canEditContentTypes = store.canEditContentTypes();
+                    if (schemeActions().length) {
+                        return 'ok';
+                    }
 
-                    return !canEditContentTypes || store.isWorkflowAssignRejected()
-                        ? 'assign-denied'
-                        : 'assign';
-                }
+                    const contentType = store.contentType();
 
-                if (!currentSchemeId && Object.keys(store.schemes()).length >= 2) {
-                    return 'select';
-                }
+                    if (!contentType || store.isReadOnly() || store.isViewingHistoricalVersion()) {
+                        return 'none';
+                    }
 
-                return 'no-actions';
-            }),
+                    if (!contentType.workflows?.length) {
+                        const canEditContentTypes = store.canEditContentTypes();
+                        const { denied, contentTypeId } = store.workflowAssign();
 
-            /**
-             * Whether the author may switch the current scheme from the select above the action
-             * buttons: the rule of the old pencil, plus translation copies. The type has two or
-             * more usable schemes, one is current, the content is new, a translation copy or reset
-             * (not in a workflow step), the scheme has no reset action, and the content is
-             * editable.
-             */
-            canSwitchWorkflow: computed(() => {
-                const contentletState = store.initialContentletState();
+                        if (canEditContentTypes === null) {
+                            return 'loading';
+                        }
 
-                return (
-                    !!store.currentSchemeId() &&
-                    Object.keys(store.schemes()).length >= 2 &&
-                    (contentletState === 'new' ||
-                        contentletState === 'copy' ||
-                        contentletState === 'reset') &&
-                    !store.getResetWorkflowAction() &&
-                    !store.isReadOnly() &&
-                    !store.isViewingHistoricalVersion()
-                );
-            }),
+                        if (denied && contentTypeId === contentType.id) {
+                            return 'assign-rejected';
+                        }
 
-            /** Whether the schemes offered for assignment are loading. */
-            isLoadingWorkflowAssignOptions: computed(
-                () => store.workflowAssign().optionsStatus === ComponentStatus.LOADING
-            ),
+                        return canEditContentTypes ? 'assign' : 'assign-denied';
+                    }
 
-            /** Whether schemes are being assigned to the content type. */
-            isAssigningWorkflow: computed(
-                () => store.workflowAssign().status === ComponentStatus.SAVING
-            )
-        })),
+                    if (!store.schemeId() && Object.keys(store.schemes()).length >= 2) {
+                        return 'select';
+                    }
+
+                    return 'no-actions';
+                }),
+
+                /**
+                 * Whether the author may switch the current scheme from the select above the
+                 * action buttons: the rule of the old pencil, plus translation copies. The type has
+                 * two or more usable schemes, one is current, the content is new, a translation
+                 * copy or reset (not in a workflow step), the scheme has no reset action, and the
+                 * content is editable.
+                 */
+                canSwitchWorkflow: computed(
+                    () =>
+                        !!store.schemeId() &&
+                        Object.keys(store.schemes()).length >= 2 &&
+                        ['new', 'copy', 'reset'].includes(store.initialContentletState()) &&
+                        !resetAction() &&
+                        !store.isReadOnly() &&
+                        !store.isViewingHistoricalVersion()
+                ),
+
+                /** Whether the allowed actions are being re-fetched; they are disabled meanwhile. */
+                isLoadingActions: computed(() => store.actionsStatus() === ComponentStatus.LOADING),
+
+                /** Whether the schemes offered for assignment are loading. */
+                isLoadingWorkflowAssignOptions: computed(
+                    () => store.workflowAssign().optionsStatus === ComponentStatus.LOADING
+                ),
+
+                /** Whether schemes are being assigned to the content type. */
+                isAssigningWorkflow: computed(
+                    () => store.workflowAssign().status === ComponentStatus.SAVING
+                )
+            };
+        }),
         withMethods(
             (
                 store,
@@ -228,57 +211,24 @@ export function withWorkflowSelection() {
                 const reloadWorkflow = (
                     contentType: DotCMSContentType,
                     preferredSchemeId: string | null
-                ): Observable<ReloadedWorkflow> => {
-                    const contentlet = store.contentlet();
+                ): Observable<WorkflowSlice> => {
+                    const inode = store.contentlet()?.inode;
                     const contentletState = store.initialContentletState();
-                    const isSaved =
-                        !!contentlet?.inode &&
-                        contentletState !== 'new' &&
-                        contentletState !== 'copy';
 
-                    if (isSaved) {
-                        return forkJoin({
-                            schemes: workflowActionService.getWorkFlowActions(contentType.variable),
-                            actions: workflowActionService.getByInode(
-                                contentlet.inode,
-                                DotRenderMode.EDITING
+                    if (inode && contentletState !== 'new' && contentletState !== 'copy') {
+                        return forkJoin([
+                            workflowActionService.getWorkFlowActions(contentType.variable),
+                            workflowActionService.getByInode(inode, DotRenderMode.EDITING)
+                        ]).pipe(
+                            map(([schemes, actions]) =>
+                                workflowFromSchemes(schemes, preferredSchemeId, actions)
                             )
-                        }).pipe(
-                            map(({ schemes, actions }) => {
-                                const {
-                                    schemes: parsedSchemes,
-                                    defaultSchemeId,
-                                    defaultScheme
-                                } = parseWorkflowsWithDefault(schemes, preferredSchemeId);
-
-                                return {
-                                    schemes: parsedSchemes,
-                                    currentSchemeId: defaultSchemeId,
-                                    currentContentActions: parseCurrentActions(actions),
-                                    currentStep: defaultScheme?.firstStep ?? null
-                                };
-                            })
                         );
                     }
 
-                    return workflowActionService.getDefaultActions(contentType.variable).pipe(
-                        map((schemes) => {
-                            const {
-                                schemes: parsedSchemes,
-                                defaultSchemeId,
-                                defaultScheme
-                            } = parseWorkflowsWithDefault(schemes, preferredSchemeId);
-
-                            return {
-                                schemes: parsedSchemes,
-                                currentSchemeId: defaultSchemeId,
-                                currentContentActions: parseCurrentActions(
-                                    defaultScheme?.actions ?? []
-                                ),
-                                currentStep: defaultScheme?.firstStep ?? null
-                            };
-                        })
-                    );
+                    return workflowActionService
+                        .getDefaultActions(contentType.variable)
+                        .pipe(map((schemes) => workflowFromSchemes(schemes, preferredSchemeId)));
                 };
 
                 /**
@@ -298,6 +248,12 @@ export function withWorkflowSelection() {
                         .workflowAssign()
                         .options.filter(({ id }) => schemeIds.includes(id))
                 });
+
+                /** Patches the assign state with the given changes. */
+                const patchAssign = (changes: Partial<WorkflowAssignState>) =>
+                    patchState(store, {
+                        workflowAssign: { ...store.workflowAssign(), ...changes }
+                    });
 
                 /** Tells the author the schemes were assigned to the content type. */
                 const showAssignedToast = (contentType: DotCMSContentType) =>
@@ -415,35 +371,23 @@ export function withWorkflowSelection() {
                                 const assign = store.workflowAssign();
                                 const isSameType = assign.contentTypeId === contentType.id;
 
-                                patchState(store, {
-                                    workflowAssign: {
-                                        ...assign,
-                                        contentTypeId: contentType.id,
-                                        options: [],
-                                        optionsStatus: ComponentStatus.LOADING,
-                                        denied: isSameType && assign.denied
-                                    }
+                                patchAssign({
+                                    contentTypeId: contentType.id,
+                                    options: [],
+                                    optionsStatus: ComponentStatus.LOADING,
+                                    denied: isSameType && assign.denied
                                 });
 
                                 return dotWorkflowService.getSchemaContentType(contentType.id).pipe(
                                     tapResponse({
-                                        next: ({ schemes }) => {
-                                            patchState(store, {
-                                                workflowAssign: {
-                                                    ...store.workflowAssign(),
-                                                    options: schemes ?? [],
-                                                    optionsStatus: ComponentStatus.LOADED
-                                                }
-                                            });
-                                        },
+                                        next: ({ schemes }) =>
+                                            patchAssign({
+                                                options: schemes ?? [],
+                                                optionsStatus: ComponentStatus.LOADED
+                                            }),
                                         error: (error: HttpErrorResponse) => {
                                             dotHttpErrorManagerService.handle(error);
-                                            patchState(store, {
-                                                workflowAssign: {
-                                                    ...store.workflowAssign(),
-                                                    optionsStatus: ComponentStatus.ERROR
-                                                }
-                                            });
+                                            patchAssign({ optionsStatus: ComponentStatus.ERROR });
                                         }
                                     })
                                 );
@@ -485,12 +429,9 @@ export function withWorkflowSelection() {
                                 const hasLeftType = () =>
                                     store.contentType()?.id !== contentType.id;
 
-                                patchState(store, {
-                                    workflowAssign: {
-                                        ...store.workflowAssign(),
-                                        contentTypeId: contentType.id,
-                                        status: ComponentStatus.SAVING
-                                    }
+                                patchAssign({
+                                    contentTypeId: contentType.id,
+                                    status: ComponentStatus.SAVING
                                 });
 
                                 // In the options' list order, not the order they were ticked in.
@@ -559,17 +500,12 @@ export function withWorkflowSelection() {
                                                 hasLeftType() ||
                                                 store.contentlet()?.inode !== inode
                                             ) {
-                                                patchState(store, {
-                                                    workflowAssign: {
-                                                        ...store.workflowAssign(),
-                                                        status: ComponentStatus.IDLE
-                                                    }
-                                                });
+                                                patchAssign({ status: ComponentStatus.IDLE });
 
                                                 return;
                                             }
 
-                                            const schemeId = workflow?.currentSchemeId;
+                                            const schemeId = workflow?.schemeId;
 
                                             // Remember the default picked among several.
                                             if (
@@ -585,12 +521,11 @@ export function withWorkflowSelection() {
                                                 contentType: withAssignedSchemes(
                                                     store.contentType() ?? contentType,
                                                     schemeIds
-                                                ),
-                                                workflowAssign: {
-                                                    ...store.workflowAssign(),
-                                                    status: ComponentStatus.IDLE,
-                                                    denied: false
-                                                }
+                                                )
+                                            });
+                                            patchAssign({
+                                                status: ComponentStatus.IDLE,
+                                                denied: false
                                             });
 
                                             showAssignedToast(contentType);
@@ -607,19 +542,9 @@ export function withWorkflowSelection() {
                                             // The editor moved to another content type
                                             // meanwhile: only stop saving, so a late 403 does not
                                             // deny the type now shown.
-                                            const stillOnType = !hasLeftType();
-
-                                            patchState(store, {
-                                                workflowAssign: stillOnType
-                                                    ? {
-                                                          ...store.workflowAssign(),
-                                                          status: ComponentStatus.IDLE,
-                                                          denied: forbidden
-                                                      }
-                                                    : {
-                                                          ...store.workflowAssign(),
-                                                          status: ComponentStatus.IDLE
-                                                      }
+                                            patchAssign({
+                                                status: ComponentStatus.IDLE,
+                                                ...(hasLeftType() ? {} : { denied: forbidden })
                                             });
                                         }
                                     })
@@ -640,7 +565,12 @@ export function withWorkflowSelection() {
                  */
                 effect(() => {
                     const state = store.workflowSelectionState();
-                    const awaitsWritePermission = store.awaitsContentTypeWritePermission();
+                    // Once the editor and the lock permission have loaded, `loading` means the
+                    // content-type write permission is awaited.
+                    const awaitsWritePermission =
+                        state === 'loading' &&
+                        store.state() !== ComponentStatus.LOADING &&
+                        store.isPermissionsSettled();
 
                     untracked(() => {
                         if (awaitsWritePermission) {

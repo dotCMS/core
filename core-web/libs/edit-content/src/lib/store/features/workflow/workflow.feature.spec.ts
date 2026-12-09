@@ -541,7 +541,7 @@ describe('WorkflowFeature', () => {
                 tick();
                 flush();
 
-                expect(store.getCurrentStep()).toBeNull();
+                expect(store.step()).toBeNull();
                 expect(messageService.add).toHaveBeenCalledWith(
                     expect.objectContaining({
                         detail: 'Success Message',
@@ -647,7 +647,8 @@ describe('WorkflowFeature', () => {
             it('should set selected workflow', () => {
                 const newSchemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
                 store.setSelectedWorkflow(newSchemeId);
-                expect(store.currentSchemeId()).toBe(newSchemeId);
+                expect(store.schemeId()).toBe(newSchemeId);
+                expect(store.step()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
             });
 
             // Developer review 2026-12-01 (AC-011): the pick is remembered per content type.
@@ -673,54 +674,6 @@ describe('WorkflowFeature', () => {
     });
 
     describe('computed properties', () => {
-        // Options of the single select shown when 2+ schemes are usable (#38648).
-        describe('workflowSelectOptions', () => {
-            // Developer, 2026-12-01 (bug 2): the same order as the assign multiselect, which the
-            // backend sends sorted by name; the actions endpoint sends them in its own order.
-            it('should list the schemes by name', () => {
-                const [data] = MOCK_WORKFLOW_DATA;
-                const entry = (id: string, name: string) => ({
-                    scheme: { ...data.scheme, id, name },
-                    actions: [],
-                    firstStep: data.firstStep
-                });
-                patchState(store, {
-                    schemes: {
-                        system: entry('system', 'System Workflow'),
-                        blogs: entry('blogs', 'Blogs'),
-                        reload: entry('reload', 'Reload Test Workflow')
-                    }
-                });
-
-                expect(store.workflowSelectOptions()).toEqual([
-                    { value: 'blogs', label: 'Blogs' },
-                    { value: 'reload', label: 'Reload Test Workflow' },
-                    { value: 'system', label: 'System Workflow' }
-                ]);
-            });
-
-            it('should list the schemes of the parsed actions as value and label', () => {
-                expect(store.workflowSelectOptions()).toEqual([
-                    {
-                        value: MOCK_WORKFLOW_DATA[0].scheme.id,
-                        label: MOCK_WORKFLOW_DATA[0].scheme.name
-                    }
-                ]);
-            });
-        });
-
-        describe('getScheme', () => {
-            it('should return undefined when no scheme is selected', () => {
-                expect(store.getScheme()).toBeUndefined();
-            });
-
-            it('should return the correct scheme when one is selected', () => {
-                const schemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
-                store.setSelectedWorkflow(schemeId);
-                expect(store.getScheme()).toEqual(MOCK_WORKFLOW_DATA[0].scheme);
-            });
-        });
-
         describe('fireWorkflowAction', () => {
             const mockOptions = {
                 inode: '123',
@@ -745,17 +698,8 @@ describe('WorkflowFeature', () => {
             }));
         });
 
-        describe('getCurrentStep', () => {
-            it('should return first step for new content with selected workflow', () => {
-                // Set up a new content scenario by selecting a workflow
-                const schemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
-                store.setSelectedWorkflow(schemeId);
-
-                expect(store.getCurrentStep()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
-            });
-
-            it('should return current step for existing content', fakeAsync(() => {
-                // Mock a workflow action that would update the current step
+        describe('workflow status after an action', () => {
+            it('should keep the step and the task from the status the action refetched', fakeAsync(() => {
                 const updatedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
@@ -768,7 +712,9 @@ describe('WorkflowFeature', () => {
                 });
                 tick();
 
-                expect(store.getCurrentStep()).toBeDefined();
+                expect(store.step()).toEqual(MOCK_WORKFLOW_STATUS.step);
+                // The Assignee follows the action instead of keeping the one loaded with the content
+                expect(store.task()).toEqual(MOCK_WORKFLOW_STATUS.task);
             }));
         });
     });
@@ -799,8 +745,7 @@ describe('WorkflowFeature', () => {
                 );
 
                 // The actions re-fetch should settle into a non-loading state
-                expect(store.actionsStatus().status).toBe(ComponentStatus.LOADED);
-                expect(store.isLoadingActions()).toBe(false);
+                expect(store.actionsStatus()).toBe(ComponentStatus.LOADED);
             }));
 
             it('should flag the actions as loading while they are being re-fetched', fakeAsync(() => {
@@ -812,8 +757,7 @@ describe('WorkflowFeature', () => {
 
                 spectator.flushEffects();
 
-                expect(store.actionsStatus().status).toBe(ComponentStatus.LOADING);
-                expect(store.isLoadingActions()).toBe(true);
+                expect(store.actionsStatus()).toBe(ComponentStatus.LOADING);
             }));
 
             it('should clear the loading flag when the actions re-fetch fails', fakeAsync(() => {
@@ -828,8 +772,7 @@ describe('WorkflowFeature', () => {
                 tick();
 
                 // A failed re-fetch must not leave the workflow actions disabled forever
-                expect(store.actionsStatus().status).toBe(ComponentStatus.ERROR);
-                expect(store.isLoadingActions()).toBe(false);
+                expect(store.actionsStatus()).toBe(ComponentStatus.ERROR);
             }));
 
             it('should not update workflow actions when contentlet has no inode', fakeAsync(() => {

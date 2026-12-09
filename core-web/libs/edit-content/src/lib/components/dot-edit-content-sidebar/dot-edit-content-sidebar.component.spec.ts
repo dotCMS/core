@@ -272,7 +272,7 @@ describe('DotEditContentSidebarComponent', () => {
             // The card only renders once a scheme is current (AC-012, developer review 2026-12-01).
             it('should render DotEditContentSidebarWorkflowComponent', () => {
                 patchState(store as unknown as WritableStateSource<object>, {
-                    currentSchemeId: MOCK_WORKFLOW_STATUS.scheme.id
+                    schemeId: MOCK_WORKFLOW_STATUS.scheme.id
                 });
                 spectator.detectChanges();
                 const workflowComponent = spectator.query(DotEditContentSidebarWorkflowComponent);
@@ -334,7 +334,7 @@ describe('DotEditContentSidebarComponent', () => {
 
         it('should render workflow section with data-testId when on info tab', () => {
             patchState(store as unknown as WritableStateSource<object>, {
-                currentSchemeId: MOCK_WORKFLOW_STATUS.scheme.id
+                schemeId: MOCK_WORKFLOW_STATUS.scheme.id
             });
             spectator.detectChanges();
             const workflowElement = spectator.query(byTestId('workflow'));
@@ -403,7 +403,7 @@ describe('DotEditContentSidebarComponent', () => {
             dotEditContentService.getContentById.mockReturnValue(of(mockContentlet));
             dotContentTypeService.getContentTypeWithRender.mockReturnValue(of(CONTENT_TYPE_MOCK));
             // Flat actions for this inode keyed under the single scheme so that
-            // showWorkflowActions/getActions resolve to a non-empty list.
+            // schemeActions resolves to a non-empty list.
             workflowActionsService.getByInode.mockReturnValue(of(mockWorkflowsActions));
             workflowActionsService.getWorkFlowActions.mockReturnValue(
                 of(MOCK_SINGLE_WORKFLOW_ACTIONS)
@@ -645,7 +645,7 @@ describe('DotEditContentSidebarComponent', () => {
 
         describe('workflow actions', () => {
             it('should render the dot-workflow-actions component when there are actions', () => {
-                expect(store.showWorkflowActions()).toBe(true);
+                expect(store.schemeActions().length).toBeGreaterThan(0);
                 expect(spectator.query(byTestId('sidebar-workflow-actions'))).toExist();
             });
 
@@ -695,7 +695,7 @@ describe('DotEditContentSidebarComponent', () => {
                         contentType: { ...CONTENT_TYPE_MOCK, workflows: [SYSTEM, BLOGS] },
                         initialContentletState: 'reset',
                         schemes: TWO_SCHEMES,
-                        currentSchemeId: SYSTEM.id,
+                        schemeId: SYSTEM.id,
                         currentContentActions: { [SYSTEM.id]: [SYSTEM_ACTION] }
                     });
                     spectator.detectChanges();
@@ -730,10 +730,7 @@ describe('DotEditContentSidebarComponent', () => {
                 it.each([
                     ['saving', { state: ComponentStatus.SAVING }],
                     ['locking', { lockStatus: ComponentStatus.LOADING }],
-                    [
-                        'loading the actions',
-                        { actionsStatus: { status: ComponentStatus.LOADING, error: null } }
-                    ]
+                    ['loading the actions', { actionsStatus: ComponentStatus.LOADING }]
                 ])('should disable the select while %s, like the action buttons', (_, patch) => {
                     onOneOfTwo();
                     expect(selector()?.$disabled()).toBe(false);
@@ -760,7 +757,7 @@ describe('DotEditContentSidebarComponent', () => {
                 it('should be hidden while no scheme is current', () => {
                     patchState(writable(), {
                         contentType: UNASSIGNED_TYPE,
-                        currentSchemeId: null,
+                        schemeId: null,
                         currentContentActions: {}
                     });
                     spectator.detectChanges();
@@ -769,7 +766,7 @@ describe('DotEditContentSidebarComponent', () => {
                 });
 
                 it('should show once a scheme is current', () => {
-                    expect(store.currentSchemeId()).not.toBeNull();
+                    expect(store.schemeId()).not.toBeNull();
                     expect(spectator.query(byTestId('workflow'))).toExist();
                 });
             });
@@ -783,7 +780,7 @@ describe('DotEditContentSidebarComponent', () => {
             it('should show the selector to assign schemes when the type has none', () => {
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
-                    currentSchemeId: null,
+                    schemeId: null,
                     currentContentActions: {}
                 });
                 spectator.detectChanges();
@@ -798,7 +795,7 @@ describe('DotEditContentSidebarComponent', () => {
             it('should load the options when the selector asks for them', () => {
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
-                    currentSchemeId: null,
+                    schemeId: null,
                     currentContentActions: {}
                 });
                 spectator.detectChanges();
@@ -811,10 +808,10 @@ describe('DotEditContentSidebarComponent', () => {
                 expect(loadSpy).toHaveBeenCalledTimes(1);
             });
 
-            it('should show the selector in assign-denied after a 403', () => {
+            it('should show the selector in assign-rejected after a 403', () => {
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
-                    currentSchemeId: null,
+                    schemeId: null,
                     currentContentActions: {},
                     workflowAssign: {
                         contentTypeId: UNASSIGNED_TYPE.id,
@@ -826,8 +823,7 @@ describe('DotEditContentSidebarComponent', () => {
                 });
                 spectator.detectChanges();
 
-                expect(selector()?.$state()).toBe('assign-denied');
-                expect(selector()?.$assignRejected()).toBe(true);
+                expect(selector()?.$state()).toBe('assign-rejected');
             });
 
             it('should show a placeholder while the lock permission is unknown', () => {
@@ -844,7 +840,7 @@ describe('DotEditContentSidebarComponent', () => {
                 patchState(writable(), {
                     contentType: CONTENT_TYPE_MOCK,
                     schemes: TWO_SCHEMES,
-                    currentSchemeId: null,
+                    schemeId: null,
                     currentContentActions: {}
                 });
                 spectator.detectChanges();
@@ -863,7 +859,7 @@ describe('DotEditContentSidebarComponent', () => {
                 patchState(writable(), {
                     contentType: CONTENT_TYPE_MOCK,
                     schemes: TWO_SCHEMES,
-                    currentSchemeId: null,
+                    schemeId: null,
                     currentContentActions: {}
                 });
                 spectator.detectChanges();
@@ -892,7 +888,7 @@ describe('DotEditContentSidebarComponent', () => {
                     .mockImplementation(() => undefined as never);
                 patchState(writable(), {
                     contentType: UNASSIGNED_TYPE,
-                    currentSchemeId: null,
+                    schemeId: null,
                     currentContentActions: {}
                 });
                 spectator.detectChanges();

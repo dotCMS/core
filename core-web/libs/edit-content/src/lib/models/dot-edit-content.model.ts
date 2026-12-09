@@ -34,7 +34,8 @@ export type DotContentletState = 'new' | 'existing' | 'reset' | 'copy';
  * - `loading`: the editor or the content's lock permission is still loading (a skeleton).
  * - `ok`: a current scheme with actions (the workflow action buttons).
  * - `none`: read-only content, a historical version, or no content type (nothing).
- * - `assign-denied`: the type has no scheme and assigning one came back 403.
+ * - `assign-rejected`: the type has no scheme and assigning one came back 403 (shown as an error).
+ * - `assign-denied`: the type has no scheme and the user may not edit content types.
  * - `assign`: the type has no scheme; the user can assign some.
  * - `select`: no current scheme and two or more usable ones; the user picks one.
  * - `no-actions`: schemes are assigned but none offers an action in this state.
@@ -43,6 +44,7 @@ export type WorkflowSelectionState =
     | 'loading'
     | 'ok'
     | 'none'
+    | 'assign-rejected'
     | 'assign-denied'
     | 'assign'
     | 'select'
@@ -56,7 +58,6 @@ export type WorkflowSelectionState =
 export type LockedContentlet = DotCMSContentlet & { lockedOn?: string | number };
 
 export interface DotWorkflowState extends DotCMSWorkflowStatus {
-    contentState: DotContentletState;
     resetAction?: DotCMSWorkflowAction;
 }
 

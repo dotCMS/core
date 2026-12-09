@@ -33,7 +33,6 @@ type SelectorInputs = {
     selectOptions?: SelectItem[];
     canAccessWorkflowSchemes?: boolean | null;
     selectedSchemeId?: string | null;
-    assignRejected?: boolean;
     disabled?: boolean;
 };
 
@@ -206,7 +205,7 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
     });
 
-    describe('assign-denied: the user may not edit content types (up front, or after a 403)', () => {
+    describe('assign-denied / assign-rejected: the user may not edit content types (up front, or after a 403)', () => {
         beforeEach(() => {
             spectator = createSelector({
                 state: 'assign-denied',
@@ -225,12 +224,14 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
         });
 
         // Developer, 2026-12-01: a 403 after trying is shown as an error, with the same text.
-        it('should show the notice as an error when the server refused the assign', () => {
-            spectator.setInput('assignRejected', true);
+        it('should show the notice as an error, with disabled controls, in assign-rejected', () => {
+            spectator.setInput('state', 'assign-rejected');
             spectator.detectChanges();
 
             expect(noticeComponent()?.severity()).toBe('error');
             expect(notice()).toContainText('edit.content.sidebar.workflow.assign.denied');
+            expect(multiSelect()?.$disabled()).toBe(true);
+            expect(assignButton()?.disabled).toBe(true);
         });
 
         it('should show the multiselect and the Assign button, both disabled', () => {

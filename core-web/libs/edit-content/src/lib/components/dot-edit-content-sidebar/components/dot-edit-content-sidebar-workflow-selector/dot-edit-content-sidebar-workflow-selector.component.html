@@ -7,13 +7,16 @@
              yellow warning. -->
         <dot-edit-content-sidebar-notice
             icon="warning"
-            [severity]="state === 'assign-denied' && $assignRejected() ? 'error' : 'warning'"
+            [severity]="state === 'assign-rejected' ? 'error' : 'warning'"
             data-testId="sidebar-workflow-selector-notice">
             @switch (state) {
                 @case ('assign') {
                     {{ 'edit.content.sidebar.workflow.assign.message' | dm: [$contentTypeName()] }}
                 }
                 @case ('assign-denied') {
+                    {{ 'edit.content.sidebar.workflow.assign.denied' | dm }}
+                }
+                @case ('assign-rejected') {
                     {{ 'edit.content.sidebar.workflow.assign.denied' | dm }}
                 }
                 @case ('select') {
@@ -44,7 +47,8 @@
     <!-- Assign schemes to a content type that has none. A user who may not edit content types
          (known up front, or from a 403) sees the controls disabled, next to the "contact your
          admin" notice. -->
-    @if (state === 'assign' || state === 'assign-denied') {
+    @let isDenied = state === 'assign-denied' || state === 'assign-rejected';
+    @if (state === 'assign' || isDenied) {
         <div class="form">
             <div class="field">
                 <!-- No visible label (the notice above says what to do); the name is kept for
@@ -58,7 +62,7 @@
                     [maxSelectedLabels]="3"
                     [options]="$assignOptions()"
                     [loading]="$assignOptionsLoading()"
-                    [disabled]="state === 'assign-denied' || $assigning()"
+                    [disabled]="isDenied || $assigning()"
                     [placeholder]="'edit.content.sidebar.workflow.assign.placeholder' | dm"
                     [ngModel]="$selectedSchemes()"
                     (ngModelChange)="$selectedSchemes.set($event)"
@@ -73,7 +77,7 @@
             [fluid]="true"
             [label]="'edit.content.sidebar.workflow.assign.button' | dm"
             [loading]="$assigning()"
-            [disabled]="state === 'assign-denied' || $assigning() || !$selectedSchemes().length"
+            [disabled]="isDenied || $assigning() || !$selectedSchemes().length"
             (click)="onAssign()"
             data-testId="sidebar-workflow-assign-button"></button>
     }

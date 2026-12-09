@@ -160,8 +160,8 @@
                                 <dot-edit-content-sidebar-workflow-selector
                                     class="pb-3"
                                     state="select"
-                                    [selectOptions]="$store.workflowSelectOptions()"
-                                    [selectedSchemeId]="$store.currentSchemeId()"
+                                    [selectOptions]="$store.schemeOptions()"
+                                    [selectedSchemeId]="$store.schemeId()"
                                     [disabled]="isWorkflowBusy"
                                     (schemeSelected)="$store.setSelectedWorkflow($event)"
                                     data-testId="sidebar-workflow-switch" />
@@ -169,7 +169,7 @@
                             <dot-workflow-actions
                                 class="border-b border-surface-200 pb-4"
                                 data-testId="sidebar-workflow-actions"
-                                [actions]="$store.getActions()"
+                                [actions]="$store.schemeActions()"
                                 [stacked]="true"
                                 [loading]="$store.isSaving()"
                                 [disabled]="isWorkflowBusy"
@@ -191,9 +191,8 @@
                                 [assignOptions]="$store.workflowAssign.options()"
                                 [assignOptionsLoading]="$store.isLoadingWorkflowAssignOptions()"
                                 [assigning]="$store.isAssigningWorkflow()"
-                                [selectOptions]="$store.workflowSelectOptions()"
+                                [selectOptions]="$store.schemeOptions()"
                                 [canAccessWorkflowSchemes]="$store.canAccessWorkflowSchemes()"
-                                [assignRejected]="$store.isWorkflowAssignRejected()"
                                 (schemeSelected)="$store.setSelectedWorkflow($event)"
                                 (assign)="$store.assignWorkflowsToContentType($event)"
                                 (assignOptionsRequested)="$store.loadWorkflowSchemeOptions()"
@@ -217,7 +216,7 @@
 
                     <!-- The Workflow section shows once a scheme is current; without it, Locales is
                          the last section and drops the bottom border instead. -->
-                    @let showWorkflowSection = !!$store.currentSchemeId();
+                    @let showWorkflowSection = !!$store.schemeId();
                     <dot-edit-content-sidebar-section
                         key="actions.locales"
                         [title]="'edit.content.sidebar.locales' | dm"
@@ -246,7 +245,6 @@
                             [title]="'edit.content.sidebar.workflow.title' | dm"
                             class="[&_.dot-section]:border-b-0">
                             <dot-edit-content-sidebar-workflow
-                                [resetWorkflowAction]="$store.getResetWorkflowAction()"
                                 (onResetWorkflow)="fireResetWorkflowAction($event)"
                                 [workflow]="$workflow()"
                                 data-testId="workflow" />

@@ -96,11 +96,10 @@ export class DotEditContentSidebarComponent {
      * Computed property that returns the workflow state of the content.
      */
     readonly $workflow = computed<DotWorkflowState>(() => ({
-        scheme: this.$store.getScheme(),
-        step: this.$store.getCurrentStep(),
-        task: this.$store.lastTask(),
-        contentState: this.$store.initialContentletState(),
-        resetAction: this.$store.getResetWorkflowAction()
+        scheme: this.$store.schemes()[this.$store.schemeId() ?? '']?.scheme,
+        step: this.$store.step(),
+        task: this.$store.task(),
+        resetAction: this.$store.resetAction()
     }));
 
     /**

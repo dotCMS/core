@@ -10,7 +10,7 @@ import {
 
 import { inject, Signal } from '@angular/core';
 
-import { ComponentStatus, DotCMSWorkflowAction, DotContentletDepths } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotContentletDepths } from '@dotcms/dotcms-models';
 
 import { EditContentQueryParams, EditContentState } from './edit-content.store.model';
 import { withActivities } from './features/activities/activities.feature';
@@ -43,11 +43,11 @@ export const initialRootState: EditContentState = {
     isManualTranslation: false,
 
     // Workflow state
-    currentSchemeId: null,
+    schemeId: null,
     currentContentActions: {},
-    currentStep: null,
-    lastTask: null,
-    actionsStatus: { status: ComponentStatus.INIT, error: null },
+    step: null,
+    task: null,
+    actionsStatus: ComponentStatus.INIT,
     workflowActionSuccess: null,
     workflowAssign: {
         contentTypeId: null,
@@ -145,10 +145,7 @@ export const DotEditContentStore = signalStore(
     signalStoreFeature(
         {
             state: type<EditContentState>(),
-            props: type<{
-                isLoaded: Signal<boolean>;
-                getResetWorkflowAction: Signal<DotCMSWorkflowAction | undefined>;
-            }>(),
+            props: type<{ isLoaded: Signal<boolean> }>(),
             methods: type<{ openSidebarTemporarily(): void }>()
         },
         withLock(),

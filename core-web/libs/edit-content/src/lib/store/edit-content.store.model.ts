@@ -63,17 +63,28 @@ export interface EditContentState {
     contentlet: DotCMSContentlet | null;
     compareContentlet: DotCMSContentlet | null;
     schemes: ParsedWorkflowSchemes;
+    /** What the content is (new, in a step, reset, translation copy); not a request status. */
     initialContentletState: DotContentletState;
     isManualTranslation: boolean;
 
     // Workflow state
-    currentSchemeId: string | null;
+    /** The selected scheme; `null` while none is (the author picks one among several). */
+    schemeId: string | null;
     currentContentActions: CurrentContentActionsWithScheme;
-    currentStep: WorkflowStep | null;
-    lastTask: WorkflowTask | null;
-    // Re-fetch of the allowed actions (updateCurrentContentActions), so the UI can disable the
-    // workflow actions while the list is being refreshed (e.g. after a lock toggle).
-    actionsStatus: RequestState;
+    /** The content's step: the workflow status's, or the selected scheme's first step. */
+    step: WorkflowStep | null;
+    /** The content's workflow task (its Assignee), from the same status as `step`. */
+    task: WorkflowTask | null;
+    /**
+     * Status of the allowed-actions re-fetch (`updateCurrentContentActions`), so the UI disables
+     * the workflow actions while the list refreshes (e.g. after a lock toggle). Not a form status.
+     */
+    actionsStatus: ComponentStatus;
+    /**
+     * The contentlet a workflow action just saved (or, for delete/destroy, the one it removed).
+     * Both the "saved" event the layout reports to the host and, while set, the free pass the
+     * unsaved-changes guard and the close check give to the navigation that follows the action.
+     */
     workflowActionSuccess: DotCMSContentlet | null;
     workflowAssign: WorkflowAssignState;
     /**

@@ -126,7 +126,7 @@ describe('DotEditContentStore', () => {
         expect(store.currentLocale).toBeDefined();
         expect(store.currentIdentifier).toBeDefined();
         expect(store.localesStatus).toBeDefined();
-        expect(store.showWorkflowActions).toBeDefined();
+        expect(store.schemeActions).toBeDefined();
         // UI Feature
         expect(store.uiState).toBeDefined();
         expect(store.isSidebarOpen).toBeDefined();

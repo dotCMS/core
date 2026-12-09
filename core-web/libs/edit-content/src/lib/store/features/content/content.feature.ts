@@ -30,12 +30,11 @@ import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.mode
 import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
 import {
     getContentletStateFromStatus,
-    getRememberedWorkflowScheme,
-    parseCurrentActions,
-    parseWorkflowsWithDefault
+    getRememberedWorkflowScheme
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
 import { resolveTabOnLoad } from '../ui/remembered-tab';
+import { workflowFromSchemes } from '../workflow/workflow.updaters';
 
 export function withContent() {
     return signalStoreFeature(
@@ -209,18 +208,6 @@ export function withContent() {
                             }).pipe(
                                 tapResponse({
                                     next: ({ contentType, schemes }) => {
-                                        const {
-                                            schemes: parsedSchemes,
-                                            defaultSchemeId,
-                                            defaultScheme
-                                        } = parseWorkflowsWithDefault(
-                                            schemes,
-                                            getRememberedWorkflowScheme(contentType.id)
-                                        );
-                                        const parsedCurrentActions = parseCurrentActions(
-                                            defaultScheme?.actions ?? []
-                                        );
-
                                         const titleString = `${dotMessageService.get('New')} ${contentType.variable}`;
 
                                         // The host decides whether these apply: the full-screen
@@ -234,9 +221,10 @@ export function withContent() {
 
                                         patchState(store, {
                                             contentType,
-                                            schemes: parsedSchemes,
-                                            currentSchemeId: defaultSchemeId,
-                                            currentContentActions: parsedCurrentActions,
+                                            ...workflowFromSchemes(
+                                                schemes,
+                                                getRememberedWorkflowScheme(contentType.id)
+                                            ),
                                             state: ComponentStatus.LOADED,
                                             initialContentletState: 'new',
                                             error: null,
@@ -361,39 +349,6 @@ export function withContent() {
                                         contentlet,
                                         workflowStatus
                                     }) => {
-                                        const { step, task, scheme } = workflowStatus;
-                                        // Content already in a step keeps its scheme; otherwise the
-                                        // scheme remembered for the type is pre-selected.
-                                        const {
-                                            schemes: parsedSchemes,
-                                            defaultSchemeId,
-                                            defaultScheme
-                                        } = parseWorkflowsWithDefault(
-                                            schemes,
-                                            scheme
-                                                ? null
-                                                : getRememberedWorkflowScheme(contentType.id)
-                                        );
-                                        const isOnlyScheme =
-                                            Object.keys(parsedSchemes).length === 1;
-                                        // Parse the actions as an object with the schemeId as the key
-                                        const parsedCurrentActions =
-                                            parseCurrentActions(currentContentActions);
-
-                                        // The only scheme, otherwise the one from the workflow status
-                                        // or the remembered one
-                                        const currentSchemeId =
-                                            defaultSchemeId ?? (scheme?.id || null);
-                                        // A remembered scheme starts on its first step, as picking it does
-                                        const currentStep =
-                                            !isOnlyScheme && defaultScheme
-                                                ? defaultScheme.firstStep
-                                                : step;
-
-                                        // No scheme or no step: the content is in 'reset' state
-                                        const initialContentletState =
-                                            getContentletStateFromStatus(workflowStatus);
-
                                         const titleString = `${contentlet.title}`;
 
                                         // The host decides whether these apply: the full-screen
@@ -424,14 +379,21 @@ export function withContent() {
                                             store.uiState().lastTab
                                         );
 
+                                        const workflowSlice = workflowFromSchemes(
+                                            schemes,
+                                            getRememberedWorkflowScheme(contentType.id),
+                                            currentContentActions,
+                                            workflowStatus
+                                        );
+
                                         patchState(store, {
                                             ...(isSameItem ? {} : { sidebarOpenOverride: null }),
                                             activeTab,
                                             uiState: { ...store.uiState(), lastTab },
                                             contentType,
-                                            currentSchemeId,
-                                            schemes: parsedSchemes,
-                                            currentContentActions: parsedCurrentActions,
+                                            // Content already in a step keeps its scheme; otherwise
+                                            // the scheme remembered for the type is pre-selected.
+                                            ...workflowSlice,
                                             contentlet,
                                             // Unknown until this content's own `_canlock`
                                             // answers (the lock feature re-checks when the
@@ -444,9 +406,9 @@ export function withContent() {
                                             // stay or the loader never settles.
                                             canLock: null,
                                             state: ComponentStatus.LOADED,
-                                            currentStep,
-                                            lastTask: task,
-                                            initialContentletState,
+                                            // No scheme or no step: the content is 'reset'
+                                            initialContentletState:
+                                                getContentletStateFromStatus(workflowStatus),
                                             hiddenFields: {}
                                         });
                                     },
