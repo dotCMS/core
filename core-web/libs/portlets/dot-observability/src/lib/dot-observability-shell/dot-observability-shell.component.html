@@ -1,0 +1,36 @@
+<div class="sr-only" aria-live="polite" data-testid="observability-live-region">
+    @if (store.healthAnnouncement(); as announcement) {
+        {{ announcement | dm }}
+    }
+</div>
+
+@switch (store.accessStatus()) {
+    @case ('denied') {
+        <p-message severity="warn" [closable]="false" data-testid="observability-access-denied">
+            {{ 'observability.access.denied' | dm }}
+        </p-message>
+    }
+    @case ('error') {
+        <p-message severity="error" [closable]="false" data-testid="observability-access-error">
+            {{ 'observability.access.error' | dm }}
+        </p-message>
+    }
+    @case ('allowed') {
+        <p-tabs [value]="store.activeSection()" data-testid="observability-tabs">
+            <p-tablist>
+                @for (section of sections; track section.id) {
+                    <p-tab
+                        [value]="section.id"
+                        [routerLink]="['/observability-beta', section.id]"
+                        [attr.data-testid]="'observability-tab-' + section.id">
+                        {{ section.labelKey | dm }}
+                    </p-tab>
+                }
+            </p-tablist>
+        </p-tabs>
+
+        <div class="min-h-0 flex-1 overflow-auto" data-testid="observability-outlet">
+            <router-outlet />
+        </div>
+    }
+}

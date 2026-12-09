@@ -287,6 +287,17 @@ const PORTLETS_ANGULAR: Route[] = [
             import('@dotcms/portlets/dot-network/portlet').then((m) => m.dotNetworkRoutes)
     },
     {
+        // No `data: { reuseRoute: false }`: route data is inherited, so the flag would rebuild the
+        // shell and its store, and reload every area, on each section switch.
+        path: 'observability-beta',
+        canActivate: [MenuGuardService],
+        canActivateChild: [MenuGuardService],
+        loadChildren: () =>
+            import('@dotcms/portlets/dot-observability/portlet').then(
+                (m) => m.dotObservabilityRoutes
+            )
+    },
+    {
         // Deliberately NO `data: { reuseRoute: false }`. The route has no path params, so the flag
         // only ever rebuilt the page on a navigation to the Query Tool itself, which in practice is
         // browser Back: the router answers every Back with a navigation (`onSameUrlNavigation:

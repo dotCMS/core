@@ -1,0 +1,120 @@
+import { tapResponse } from '@ngrx/operators';
+import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
+import { rxMethod } from '@ngrx/signals/rxjs-interop';
+import { pipe } from 'rxjs';
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { inject } from '@angular/core';
+
+import { exhaustMap } from 'rxjs/operators';
+
+import { DotHttpErrorManagerService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
+
+import { ObservabilityHealth } from '../../models/observability.models';
+import { DotObservabilityService } from '../../services/dot-observability.service';
+
+export interface HealthState {
+    health: ObservabilityHealth | null;
+    /** LOADING until the first answer, then LOADED; ERROR only when there is nothing to show. */
+    healthStatus: ComponentStatus;
+    /** True when the last load failed and the data on screen is from before. */
+    healthStale: boolean;
+    /** When the data on screen arrived, in epoch milliseconds. */
+    healthLastGoodAt: number | null;
+    healthRerunning: boolean;
+    /** Message key for the live region once a re-run has finished, or null. */
+    healthAnnouncement: string | null;
+}
+
+const initialState: HealthState = {
+    health: null,
+    healthStatus: ComponentStatus.LOADING,
+    healthStale: false,
+    healthLastGoodAt: null,
+    healthRerunning: false,
+    healthAnnouncement: null
+};
+
+/**
+ * The health area: the node's checks and overall status. A failed load keeps what is on screen
+ * and marks it stale instead of clearing it. Only a 401 goes to the shared error handler, which
+ * sends an expired session to sign in; other failures show as stale data or the error state.
+ */
+export function withHealth() {
+    return signalStoreFeature(
+        withState<HealthState>(initialState),
+        withMethods((store) => {
+            const service = inject(DotObservabilityService);
+            const httpErrorManager = inject(DotHttpErrorManagerService);
+
+            const received = (health: ObservabilityHealth): Partial<HealthState> => ({
+                health,
+                healthStatus: ComponentStatus.LOADED,
+                healthStale: false,
+                healthLastGoodAt: Date.now()
+            });
+
+            const reportUnauthorized = (error: HttpErrorResponse): void => {
+                if (error.status === 401) {
+                    httpErrorManager.handle(error);
+                }
+            };
+
+            return {
+                /** Reads the node's health. A call while a read is in flight is ignored. */
+                loadHealth: rxMethod<void>(
+                    pipe(
+                        exhaustMap(() =>
+                            service.getHealth().pipe(
+                                tapResponse({
+                                    next: (health) => patchState(store, received(health)),
+                                    error: (error: HttpErrorResponse) => {
+                                        reportUnauthorized(error);
+                                        patchState(
+                                            store,
+                                            store.health()
+                                                ? { healthStale: true }
+                                                : { healthStatus: ComponentStatus.ERROR }
+                                        );
+                                    }
+                                })
+                            )
+                        )
+                    )
+                ),
+                /**
+                 * Runs every check once. The results on screen stay until the new ones arrive; a
+                 * call while a re-run is in flight is ignored.
+                 */
+                rerunHealth: rxMethod<void>(
+                    pipe(
+                        exhaustMap(() => {
+                            patchState(store, {
+                                healthRerunning: true,
+                                healthAnnouncement: null
+                            });
+
+                            return service.rerunHealth().pipe(
+                                tapResponse({
+                                    next: (health) =>
+                                        patchState(store, {
+                                            ...received(health),
+                                            healthAnnouncement:
+                                                health.rerun?.completed === false
+                                                    ? 'observability.health.rerun.incomplete'
+                                                    : 'observability.health.rerun.done'
+                                        }),
+                                    // A re-run is a chosen action, so any failure is reported.
+                                    error: (error: HttpErrorResponse) =>
+                                        httpErrorManager.handle(error),
+                                    finalize: () => patchState(store, { healthRerunning: false })
+                                })
+                            );
+                        })
+                    )
+                )
+            };
+        })
+    );
+}

@@ -66,7 +66,6 @@ describe('DotObservabilityShellComponent', () => {
             provideHttpClient(),
             provideHttpClientTesting(),
             mockProvider(DotHttpErrorManagerService),
-            mockProvider(GlobalStore),
             { provide: DotMessageService, useValue: new MockDotMessageService(messages) }
         ]
     });
@@ -76,6 +75,14 @@ describe('DotObservabilityShellComponent', () => {
             providers: [
                 mockProvider(DotCurrentUserService, {
                     getCurrentUser: vi.fn().mockReturnValue(of({ admin, userId: 'u1' }))
+                }),
+                // Signal-store methods are instance properties, so they must be listed to be
+                // mocked; fresh per test so call counts do not carry over.
+                mockProvider(GlobalStore, {
+                    setBreadcrumbs: vi.fn(),
+                    addNewBreadcrumb: vi.fn(),
+                    appendCrumb: vi.fn(),
+                    setLastBreadcrumb: vi.fn()
                 })
             ]
         });

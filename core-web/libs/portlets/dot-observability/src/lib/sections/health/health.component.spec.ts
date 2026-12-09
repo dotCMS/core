@@ -91,6 +91,8 @@ describe('DotObservabilityHealthComponent', () => {
 
     describe('every check', () => {
         beforeEach(() => {
+            // The fixtures ran at 13:59:41, so this is exactly two minutes later.
+            vi.setSystemTime(new Date('2026-12-09T14:01:41Z'));
             setLoadedHealth(
                 store,
                 createHealth({
