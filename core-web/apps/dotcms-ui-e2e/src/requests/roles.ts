@@ -13,11 +13,16 @@ const headers = () => ({
 
 /**
  * Creates a top-level role through the REST API, so a test can grant a role it owns instead of
- * depending on the roles of the demo data.
+ * depending on the roles of the demo data. Layouts can be given to the role only when it is
+ * created with `canEditLayouts`.
  *
  *   POST /api/v1/roles   { roleName, roleKey, description, canEdit* } -> 200, entity.roleId
  */
-export async function createRole(request: APIRequestContext, name: string): Promise<TestRole> {
+export async function createRole(
+    request: APIRequestContext,
+    name: string,
+    { canEditLayouts = false }: { canEditLayouts?: boolean } = {}
+): Promise<TestRole> {
     const response = await request.post('/api/v1/roles', {
         headers: headers(),
         data: {
@@ -26,7 +31,7 @@ export async function createRole(request: APIRequestContext, name: string): Prom
             description: 'Created by an e2e test',
             canEditUsers: true,
             canEditPermissions: false,
-            canEditLayouts: false
+            canEditLayouts
         }
     });
     expect(response.status(), await response.text()).toBe(200);
