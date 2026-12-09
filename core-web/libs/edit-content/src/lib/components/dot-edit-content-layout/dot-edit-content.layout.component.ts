@@ -140,7 +140,7 @@ export class DotEditContentLayoutComponent {
      * sidebar's data have finished loading — so navigating related content never
      * reveals the new content while the sidebar is still loading (the "two
      * loading timings" problem). Armed when a reload starts (`isReloading`) and
-     * disarmed only once everything has settled (`isFullyLoaded`). Only affects
+     * disarmed only once everything has settled (`isEditorReady`). Only affects
      * in-place reloads; the initial load is unchanged.
      */
     readonly #reloadWait = signal(false);
@@ -249,14 +249,14 @@ export class DotEditContentLayoutComponent {
 
         // Hold the in-place reload overlay until BOTH the new content and the
         // sidebar's data have loaded. Arm when a reload starts (`isReloading`), and
-        // disarm only once everything has settled (`isFullyLoaded`) — the window in
+        // disarm only once everything has settled (`isEditorReady`) — the window in
         // between (content loaded, sidebar still loading) keeps the overlay up so
         // the new content is not revealed before the sidebar. Only the in-place
         // reload path arms this; the initial load never sets `isReloading`.
         effect(() => {
             if (this.$store.isReloading()) {
                 untracked(() => this.#reloadWait.set(true));
-            } else if (this.$store.isFullyLoaded()) {
+            } else if (this.$store.isEditorReady()) {
                 untracked(() => this.#reloadWait.set(false));
             }
         });
@@ -420,10 +420,14 @@ export class DotEditContentLayoutComponent {
     confirmClose(onProceed: () => void): void {
         // While the content is still loading/saving the form is disabled, so the user cannot have
         // edited anything — close without prompting. (Load-time writes from async field CVAs never
-        // make the form dirty: the store adopts them as the baseline.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
+        // make the form dirty: the store adopts them as the baseline.) Gated on `isLoadingOrSaving()` — NOT `isEditorReady()`,
         // which also waits on the sidebar and would leave a window where the form is visible and
         // editable but the guard is still bypassed, discarding a real edit silently.
-        if (!this.hasUnsavedChanges() || this.$store.savedContentlet() || this.$store.isLoading()) {
+        if (
+            !this.hasUnsavedChanges() ||
+            this.$store.savedContentlet() ||
+            this.$store.isLoadingOrSaving()
+        ) {
             onProceed();
 
             return;

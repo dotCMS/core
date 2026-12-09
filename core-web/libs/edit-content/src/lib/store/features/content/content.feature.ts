@@ -17,19 +17,14 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import {
-    ComponentStatus,
-    DotCMSBaseTypesContentTypes,
-    DotContentletDepth,
-    FeaturedFlags
-} from '@dotcms/dotcms-models';
+import { ComponentStatus, DotContentletDepth, FeaturedFlags } from '@dotcms/dotcms-models';
 
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
 import {
-    getContentletStateFromStatus,
+    getContentletModeFromStatus,
     getRememberedWorkflowScheme
 } from '../../../utils/workflows.utils';
 import { EditContentState } from '../../edit-content.store.model';
@@ -41,12 +36,10 @@ export function withContent() {
         { state: type<EditContentState>() },
         withComputed((store) => ({
             /**
-             * Computed property that determines if the content is new.
-             * Content is considered new when there is no contentlet in the store.
-             *
-             * @returns {boolean} True if content is new, false otherwise
+             * Whether the content is not saved yet (`contentletMode` is `new`). Read from the
+             * mode, not from `state`, which only holds request progress.
              */
-            isNew: computed(() => store.initialContentletState() === 'new'),
+            isNew: computed(() => store.contentletMode() === 'new'),
 
             /**
              * Computed property that determines if the store's status is equal to ComponentStatus.LOADED.
@@ -56,31 +49,11 @@ export function withContent() {
             isLoaded: computed(() => store.state() === ComponentStatus.LOADED),
 
             /**
-             * A computed property that checks if an error exists in the store.
-             *
-             * @returns {boolean} True if there is an error in the store, false otherwise.
+             * Whether the content type opts in to this editor: its metadata has the
+             * `CONTENT_EDITOR2_ENABLED` flag set to `true`. Lives here because it reads the
+             * content type's metadata, which is content state.
              */
-            hasError: computed(() => !!store.error()),
-
-            /**
-             * Computed property that determines if the current content type is an HTML Page.
-             * Single source of truth shared by the form and sidebar components.
-             *
-             * @returns {boolean} True when the content type's base type is HTMLPAGE.
-             */
-            isPage: computed(
-                () => store.contentType()?.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE
-            ),
-
-            /**
-             * Computed property that determines if the new content editor feature is enabled.
-             *
-             * This function retrieves the content type from the store, accesses its metadata,
-             * and checks whether the content editor feature flag is set to true.
-             *
-             * @returns {boolean} True if the new content editor feature is enabled, false otherwise.
-             */
-            isEnabledNewContentEditor: computed(() => {
+            isContentEditor2Enabled: computed(() => {
                 const contentType = store.contentType();
                 const metadata = contentType?.metadata;
 
@@ -88,11 +61,10 @@ export function withContent() {
             }),
 
             /**
-             * A computed property that checks if the store is in a loading or saving state.
-             *
-             * @returns {boolean} True if the store's status is either LOADING or SAVING, false otherwise.
+             * Whether the content is loading or saving (`state` is LOADING or SAVING). Not
+             * `isEditorReady`'s opposite: it ignores the lock permission and the sidebar.
              */
-            isLoading: computed(
+            isLoadingOrSaving: computed(
                 () =>
                     store.state() === ComponentStatus.LOADING ||
                     store.state() === ComponentStatus.SAVING
@@ -118,7 +90,7 @@ export function withContent() {
             ),
 
             /**
-             * True when BOTH sides of the editor are ready: the content (left) is
+             * Whether the whole editor is ready to show: the content (left) is
              * LOADED and the sidebar's initial data (right — reference pages and
              * activities) has settled. Used to hold the initial loading state until
              * the whole screen is populated, instead of revealing the form while the
@@ -130,12 +102,12 @@ export function withContent() {
              * load for existing content). ERROR counts as settled so a failed sidebar
              * request never hangs the editor behind the loader.
              */
-            isFullyLoaded: computed(() => {
+            isEditorReady: computed(() => {
                 if (store.state() !== ComponentStatus.LOADED) {
                     return false;
                 }
 
-                // An existing content is not fully loaded until the backend has said whether
+                // An existing content is not ready until the backend has said whether
                 // the user may edit it: showing the form earlier renders it enabled and flips
                 // it to read-only when `_canlock` answers (#38724 R4). New content has no lock.
                 if (store.contentlet()?.identifier && store.canLock() === null) {
@@ -226,7 +198,7 @@ export function withContent() {
                                                 getRememberedWorkflowScheme(contentType.id)
                                             ),
                                             state: ComponentStatus.LOADED,
-                                            initialContentletState: 'new',
+                                            contentletMode: 'new',
                                             error: null,
                                             hiddenFields: {},
                                             // New content has no lock: a sidebar opened only for
@@ -285,11 +257,11 @@ export function withContent() {
                                 // new data loads (stale-while-revalidate).
                                 //
                                 // Reference pages + activities are reset to LOADING so that,
-                                // during an in-place reload, `isFullyLoaded` stays false until
+                                // during an in-place reload, `isEditorReady` stays false until
                                 // they are re-fetched for the new content (the store-level
                                 // effects in `withInformation`/`withActivities` refire when the
                                 // contentlet swaps). Without this, their stale LOADED status
-                                // from the previous content would make `isFullyLoaded` briefly
+                                // from the previous content would make `isEditorReady` briefly
                                 // true and drop the reload overlay before they actually reloaded.
                                 information: {
                                     status: ComponentStatus.LOADING,
@@ -407,8 +379,8 @@ export function withContent() {
                                             canLock: null,
                                             state: ComponentStatus.LOADED,
                                             // No scheme or no step: the content is 'reset'
-                                            initialContentletState:
-                                                getContentletStateFromStatus(workflowStatus),
+                                            contentletMode:
+                                                getContentletModeFromStatus(workflowStatus),
                                             hiddenFields: {}
                                         });
                                     },
@@ -437,13 +409,13 @@ export function withContent() {
                 ),
 
                 /**
-                 * Disables the new content editor for the current content type by updating the CONTENT_EDITOR2_ENABLED flag to false in the content type's metadata.
+                 * Turns this editor off for the content type by setting its CONTENT_EDITOR2_ENABLED metadata flag to false.
                  *
                  * This method retrieves the current contentlet from the store, constructs the appropriate payload, and calls the content type update API.
                  * On success, it redirects the user to the legacy edit content page for the content type with the configuration panel open.
                  * On error, it displays an error message using the DotHttpErrorManagerService.
                  */
-                disableNewContentEditor: rxMethod<void>(
+                disableContentEditor2: rxMethod<void>(
                     pipe(
                         switchMap(() => {
                             // Access the contentlet from the store and its id before calling the API

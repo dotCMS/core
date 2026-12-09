@@ -101,7 +101,7 @@
                                 <dot-edit-content-sidebar-notice
                                     icon="lock"
                                     data-testId="sidebar-lock-notice">
-                                    <span [innerHTML]="$store.lockNoticeMessage()"></span>
+                                    <span [innerHTML]="$lockNoticeMessage()"></span>
                                 </dot-edit-content-sidebar-notice>
                             }
                             <!-- A disabled button sends no mouse events, so the tooltip that
@@ -273,7 +273,7 @@
             <p-tabpanel [value]="2" class="flex h-full min-h-0 flex-col">
                 <!-- Activities section -->
                 <dot-edit-content-sidebar-activities
-                    [initialContentletState]="$initialContentletState()"
+                    [contentletMode]="$contentletMode()"
                     [activities]="$activities()"
                     [status]="$activitiesStatus()"
                     [isActive]="activeIndex === 2"

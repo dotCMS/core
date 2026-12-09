@@ -43,12 +43,9 @@ export function withUI() {
             /**
              * Computed property that returns the active sidebar tab
              */
-            activeSidebarTab: computed(() => {
-                const initialState = store.initialContentletState();
-                const uiState = store.uiState();
-
-                return initialState === 'new' ? 0 : uiState.activeSidebarTab;
-            }),
+            activeSidebarTab: computed(() =>
+                store.contentletMode() === 'new' ? 0 : store.uiState().activeSidebarTab
+            ),
 
             /**
              * Computed property that returns the beta message visibility state

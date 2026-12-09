@@ -132,6 +132,12 @@ describe('EditContentLayoutComponent', () => {
     let workflowActionsService: SpyObject<DotWorkflowsActionsService>;
     let dotLanguagesService: SpyObject<DotLanguagesService>;
 
+    /** Signs a user in through the app's GlobalStore, where the editor reads the logged user. */
+    const setLoggedUser = (userId: string) =>
+        patchState(unprotected(spectator.inject(GlobalStore)), {
+            loggedUser: { userId } as DotCurrentUser
+        });
+
     const createComponent = createComponentFactory({
         component: DotEditContentLayoutComponent,
         imports: [MessageModule, ButtonModule, DotMessagePipe],
@@ -492,7 +498,7 @@ describe('EditContentLayoutComponent', () => {
         it('bypasses the prompt while the editor is loading/saving (form disabled, nothing to discard)', () => {
             vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
             vi.spyOn(store, 'savedContentlet').mockReturnValue(null);
-            vi.spyOn(store, 'isLoading').mockReturnValue(true);
+            vi.spyOn(store, 'isLoadingOrSaving').mockReturnValue(true);
             const onProceed = vi.fn();
 
             spectator.component.confirmClose(onProceed);
@@ -500,15 +506,15 @@ describe('EditContentLayoutComponent', () => {
             expect(onProceed).toHaveBeenCalledTimes(1);
         });
 
-        it('does NOT bypass the prompt once loading has settled, even if the sidebar has not (isFullyLoaded no longer gates this)', () => {
+        it('does NOT bypass the prompt once loading has settled, even if the sidebar has not (isEditorReady no longer gates this)', () => {
             const confirmationService = spectator.inject(ConfirmationService, true);
             vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
             vi.spyOn(store, 'savedContentlet').mockReturnValue(null);
-            vi.spyOn(store, 'isLoading').mockReturnValue(false);
-            // A real edit made while `isFullyLoaded()` was still false (sidebar still settling)
-            // must still prompt once loading has finished — the previous `!isFullyLoaded()` bypass
+            vi.spyOn(store, 'isLoadingOrSaving').mockReturnValue(false);
+            // A real edit made while `isEditorReady()` was still false (sidebar still settling)
+            // must still prompt once loading has finished — the previous `!isEditorReady()` bypass
             // would have discarded it silently instead.
-            vi.spyOn(store, 'isFullyLoaded').mockReturnValue(false);
+            vi.spyOn(store, 'isEditorReady').mockReturnValue(false);
             const confirmSpy = vi.spyOn(confirmationService, 'confirm');
             const onProceed = vi.fn();
 
@@ -542,7 +548,7 @@ describe('EditContentLayoutComponent', () => {
         const openDialog = (onProceed: () => void) => {
             vi.spyOn(spectator.component, 'hasUnsavedChanges').mockReturnValue(true);
             vi.spyOn(store, 'savedContentlet').mockReturnValue(null);
-            vi.spyOn(store, 'isLoading').mockReturnValue(false);
+            vi.spyOn(store, 'isLoadingOrSaving').mockReturnValue(false);
 
             spectator.component.confirmClose(onProceed);
             spectator.detectChanges();
@@ -650,7 +656,7 @@ describe('EditContentLayoutComponent', () => {
 
             tick(); // Wait for the defer to load
 
-            expect(store.isEnabledNewContentEditor()).toBe(true);
+            expect(store.isContentEditor2Enabled()).toBe(true);
             expect(store.isSidebarOpen()).toBe(true);
 
             expect(spectator.query(byTestId('edit-content-layout__topBar'))).toBeTruthy();
@@ -723,7 +729,7 @@ describe('EditContentLayoutComponent', () => {
                 Object.defineProperty(event, 'preventDefault', { value: vi.fn() });
 
                 // Spy on the store method
-                const disableNewContentEditorSpy = vi.spyOn(store, 'disableNewContentEditor');
+                const disableContentEditor2Spy = vi.spyOn(store, 'disableContentEditor2');
 
                 const link = spectator.query(
                     byTestId('edit-content-layout__beta-message-link')
@@ -733,7 +739,7 @@ describe('EditContentLayoutComponent', () => {
                 link.dispatchEvent(event);
 
                 expect(event.preventDefault).toHaveBeenCalled();
-                expect(disableNewContentEditorSpy).toHaveBeenCalled();
+                expect(disableContentEditor2Spy).toHaveBeenCalled();
             });
         });
 
@@ -755,7 +761,7 @@ describe('EditContentLayoutComponent', () => {
             store.initializeNewContent('contentTypeName');
 
             spectator.detectChanges();
-            expect(store.isEnabledNewContentEditor()).toBe(false);
+            expect(store.isContentEditor2Enabled()).toBe(false);
             expect(spectator.query(byTestId('edit-content-layout__beta-message'))).toBeFalsy();
         });
     });
@@ -829,7 +835,7 @@ describe('EditContentLayoutComponent', () => {
                 dotEditContentService.getPushPublishHistory.mockReturnValue(of(emptyPage));
                 patchState(unprotected(store), {
                     contentlet: MOCK_CONTENTLET_1_TAB,
-                    initialContentletState: 'existing',
+                    contentletMode: 'existing',
                     canLock: false,
                     actionsByScheme: {}
                 });
@@ -867,14 +873,14 @@ describe('EditContentLayoutComponent', () => {
                 dotEditContentService.getActivities.mockReturnValue(of([]));
                 dotEditContentService.getVersions.mockReturnValue(of(emptyPage));
                 dotEditContentService.getPushPublishHistory.mockReturnValue(of(emptyPage));
+                setLoggedUser('viewer');
                 patchState(unprotected(store), {
-                    currentUser: { userId: 'viewer' } as DotCurrentUser,
                     contentlet: {
                         ...MOCK_CONTENTLET_1_TAB,
                         locked: true,
                         lockedBy: { userId: 'someone-else', firstName: 'Ann', lastName: 'Lee' }
                     } as unknown as DotCMSContentlet,
-                    initialContentletState: 'existing',
+                    contentletMode: 'existing',
                     canLock: false,
                     actionsByScheme: {}
                 });
@@ -938,7 +944,7 @@ describe('EditContentLayoutComponent', () => {
         /** Loads an existing content, locked or not, with the sidebar saved open or closed. */
         const load = (options: {
             lockedBy?: string;
-            currentUser?: string;
+            loggedUser?: string;
             identifier?: string;
             savedOpen: boolean;
             savedTab?: number;
@@ -948,8 +954,8 @@ describe('EditContentLayoutComponent', () => {
                 .canLock.mockReturnValue(
                     of({ canLock: false, locked: !!options.lockedBy } as DotContentletCanLock)
                 );
+            setLoggedUser(options.loggedUser ?? 'viewer');
             patchState(unprotected(store), {
-                currentUser: { userId: options.currentUser ?? 'viewer' } as DotCurrentUser,
                 uiState: {
                     ...store.uiState(),
                     isSidebarOpen: options.savedOpen,
@@ -963,7 +969,7 @@ describe('EditContentLayoutComponent', () => {
                         ? { userId: options.lockedBy, firstName: 'Ann', lastName: 'Lee' }
                         : undefined
                 } as unknown as DotCMSContentlet,
-                initialContentletState: 'existing',
+                contentletMode: 'existing',
                 canLock: null,
                 actionsByScheme: {}
             });
@@ -1022,7 +1028,7 @@ describe('EditContentLayoutComponent', () => {
         it('does not open the sidebar while copying a locale from content locked by someone else', fakeAsync(() => {
             load({ lockedBy: 'someone-else', savedOpen: true });
             store.toggleSidebar();
-            patchState(unprotected(store), { initialContentletState: 'copy' });
+            patchState(unprotected(store), { contentletMode: 'copy' });
             spectator.detectChanges();
             tick();
             spectator.detectChanges();
@@ -1033,15 +1039,15 @@ describe('EditContentLayoutComponent', () => {
 
         it('waits for the release permission before opening the sidebar', fakeAsync(() => {
             spectator.inject(DotContentletService, true).canLock.mockReturnValue(NEVER);
+            setLoggedUser('viewer');
             patchState(unprotected(store), {
-                currentUser: { userId: 'viewer' } as DotCurrentUser,
                 uiState: { ...store.uiState(), isSidebarOpen: false },
                 contentlet: {
                     ...MOCK_CONTENTLET_1_TAB,
                     locked: true,
                     lockedBy: { userId: 'someone-else', firstName: 'Ann', lastName: 'Lee' }
                 } as unknown as DotCMSContentlet,
-                initialContentletState: 'existing',
+                contentletMode: 'existing',
                 canLock: null
             });
             spectator.detectChanges();
@@ -1054,7 +1060,7 @@ describe('EditContentLayoutComponent', () => {
         }));
 
         it('does not open the sidebar for content the author locked', fakeAsync(() => {
-            load({ lockedBy: '123', currentUser: '123', savedOpen: false });
+            load({ lockedBy: '123', loggedUser: '123', savedOpen: false });
 
             expect(spectator.element).not.toHaveClass('edit-content--with-sidebar');
         }));

@@ -10,7 +10,7 @@ import { EditContentState } from '../../edit-content.store.model';
 /** The workflow part of the editor state, as one load or reload writes it. */
 export type WorkflowSlice = Pick<
     EditContentState,
-    'schemes' | 'schemeId' | 'actionsByScheme' | 'workflowStep' | 'workflowTask'
+    'schemesById' | 'schemeId' | 'actionsByScheme' | 'workflowStep' | 'workflowTask'
 >;
 
 /**
@@ -40,7 +40,7 @@ export function toWorkflowSlice(
     );
 
     return {
-        schemes,
+        schemesById: schemes,
         schemeId: defaultSchemeId ?? status?.scheme?.id ?? null,
         actionsByScheme: parseActionsByScheme(actions ?? defaultScheme?.actions ?? []),
         workflowStep: status?.scheme ? status.step : (defaultScheme?.firstStep ?? null),

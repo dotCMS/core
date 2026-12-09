@@ -64,7 +64,7 @@ const TestStore = signalStore(
     { protectedState: false },
     withState<EditContentState>({
         ...initialRootState,
-        schemes: {
+        schemesById: {
             [MOCK_WORKFLOW_DATA[0].scheme.id]: {
                 scheme: MOCK_WORKFLOW_DATA[0].scheme,
                 actions: [MOCK_WORKFLOW_DATA[0].action],
@@ -199,11 +199,11 @@ describe('WorkflowFeature', () => {
             // the editor itself must stop treating the content as new / a copy / reset once it
             // is in a workflow step; otherwise the scheme switch stays on screen.
             describe('content state after the action', () => {
-                const fireOn = (initialContentletState: 'new' | 'copy' | 'reset') => {
+                const fireOn = (contentletMode: 'new' | 'copy' | 'reset') => {
                     const savedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
                     dotEditContentService.getContentById.mockReturnValue(of(savedContentlet));
                     workflowActionsFireService.fireTo.mockReturnValue(of(savedContentlet));
-                    patchState(store, { initialContentletState });
+                    patchState(store, { contentletMode });
 
                     store.fireWorkflowAction(mockOptions);
                     tick();
@@ -215,7 +215,7 @@ describe('WorkflowFeature', () => {
 
                     fireOn('new');
 
-                    expect(store.initialContentletState()).toBe('existing');
+                    expect(store.contentletMode()).toBe('existing');
                 }));
 
                 it('should be existing for a translation copy now in a workflow step', fakeAsync(() => {
@@ -223,7 +223,7 @@ describe('WorkflowFeature', () => {
 
                     fireOn('copy');
 
-                    expect(store.initialContentletState()).toBe('existing');
+                    expect(store.contentletMode()).toBe('existing');
                 }));
 
                 it('should be existing for reset content now in a workflow step', fakeAsync(() => {
@@ -231,7 +231,7 @@ describe('WorkflowFeature', () => {
 
                     fireOn('reset');
 
-                    expect(store.initialContentletState()).toBe('existing');
+                    expect(store.contentletMode()).toBe('existing');
                 }));
 
                 it('should be reset when the content is still in no workflow step', fakeAsync(() => {
@@ -246,7 +246,7 @@ describe('WorkflowFeature', () => {
 
                     fireOn('new');
 
-                    expect(store.initialContentletState()).toBe('reset');
+                    expect(store.contentletMode()).toBe('reset');
                 }));
             });
 

@@ -37,11 +37,13 @@ import {
     DotWorkflowService
 } from '@dotcms/data-access';
 import {
+    DotCurrentUser,
     ComponentStatus,
     DotCMSWorkflowAction,
     DotContentletCanLock,
     DotContentletDepths
 } from '@dotcms/dotcms-models';
+import { GlobalStore } from '@dotcms/store';
 import { DotWorkflowActionsComponent } from '@dotcms/ui';
 import {
     createFakeContentlet,
@@ -60,7 +62,7 @@ import { DotEditContentSidebarWorkflowComponent } from './components/dot-edit-co
 import { DotEditContentSidebarWorkflowSelectorComponent } from './components/dot-edit-content-sidebar-workflow-selector/dot-edit-content-sidebar-workflow-selector.component';
 import { DotEditContentSidebarComponent } from './dot-edit-content-sidebar.component';
 
-import { Activity } from '../../models/dot-edit-content.model';
+import { Activity, ContentletMode } from '../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
@@ -156,6 +158,10 @@ describe('DotEditContentSidebarComponent', () => {
         spectator = createComponent({ detectChanges: false });
 
         store = spectator.inject(DotEditContentStore, true);
+        // The editor reads the logged user from the app's GlobalStore.
+        patchState(spectator.inject(GlobalStore) as unknown as WritableStateSource<object>, {
+            loggedUser: { userId: '123' } as DotCurrentUser
+        });
         dotEditContentService = spectator.inject(DotEditContentService);
         dotWorkflowService = spectator.inject(DotWorkflowService);
         dotContentletService = spectator.inject(DotContentletService);
@@ -500,11 +506,11 @@ describe('DotEditContentSidebarComponent', () => {
             const lockState = ({
                 lockedBy,
                 canLock,
-                contentletState = 'existing'
+                contentletMode = 'existing'
             }: {
                 lockedBy?: { userId: string; firstName: string; lastName: string };
                 canLock: boolean | null;
-                contentletState?: 'existing' | 'copy' | 'new';
+                contentletMode?: ContentletMode;
             }) => {
                 dotContentletService.canLock.mockReturnValue(
                     canLock === null
@@ -517,7 +523,7 @@ describe('DotEditContentSidebarComponent', () => {
                         locked: !!lockedBy,
                         lockedBy
                     },
-                    initialContentletState: contentletState,
+                    contentletMode,
                     // The re-check runs only when the inode changes; set its answer directly.
                     canLock
                 });
@@ -597,6 +603,32 @@ describe('DotEditContentSidebarComponent', () => {
                 expect(unlockSpy).not.toHaveBeenCalled();
             });
 
+            it('says "Content locked" when the locker has no display name', () => {
+                lockState({
+                    lockedBy: { userId: 'ann', firstName: '', lastName: '' },
+                    canLock: true
+                });
+
+                expect(
+                    spectator.query(
+                        '[data-testid="sidebar-lock-notice"] [data-testid="sidebar-notice-content"]'
+                    )
+                ).toHaveText('message.content.locked', true);
+            });
+
+            it('escapes the locker name before rendering it as HTML', () => {
+                lockState({
+                    lockedBy: { userId: 'ann', firstName: '<i>Ann</i>', lastName: 'Lee' },
+                    canLock: true
+                });
+
+                const content = spectator.query(
+                    '[data-testid="sidebar-lock-notice"] [data-testid="sidebar-notice-content"]'
+                );
+                expect(content?.querySelector('i')).toBeNull();
+                expect(content).toHaveText('Content locked by <i>Ann</i> Lee.', true);
+            });
+
             it('renders no lock section until the release permission is known', () => {
                 lockState({ lockedBy: ANN, canLock: null });
 
@@ -605,7 +637,7 @@ describe('DotEditContentSidebarComponent', () => {
             });
 
             it('shows no notice and an Unlock button when the user holds the lock', () => {
-                // The current user is '123' (DotCurrentUserService mock).
+                // The logged user is '123' (set on GlobalStore in beforeEach).
                 lockState({
                     lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' },
                     canLock: true
@@ -625,13 +657,13 @@ describe('DotEditContentSidebarComponent', () => {
             });
 
             it('shows no notice while copying a locale from content locked by another user', () => {
-                lockState({ lockedBy: ANN, canLock: true, contentletState: 'copy' });
+                lockState({ lockedBy: ANN, canLock: true, contentletMode: 'copy' });
 
                 expect(spectator.query(byTestId('sidebar-lock-notice'))).toBeNull();
             });
 
             it('renders no lock section for new content or a historical version', () => {
-                lockState({ lockedBy: ANN, canLock: true, contentletState: 'new' });
+                lockState({ lockedBy: ANN, canLock: true, contentletMode: 'new' });
                 expect(spectator.query(byTestId('sidebar-lock-section'))).toBeNull();
 
                 lockState({ lockedBy: ANN, canLock: true });
@@ -693,8 +725,8 @@ describe('DotEditContentSidebarComponent', () => {
                 const onOneOfTwo = () => {
                     patchState(writable(), {
                         contentType: { ...CONTENT_TYPE_MOCK, workflows: [SYSTEM, BLOGS] },
-                        initialContentletState: 'reset',
-                        schemes: TWO_SCHEMES,
+                        contentletMode: 'reset',
+                        schemesById: TWO_SCHEMES,
                         schemeId: SYSTEM.id,
                         actionsByScheme: { [SYSTEM.id]: [SYSTEM_ACTION] }
                     });
@@ -743,7 +775,7 @@ describe('DotEditContentSidebarComponent', () => {
 
                 it('should not show the select on content already in a workflow step', () => {
                     onOneOfTwo();
-                    patchState(writable(), { initialContentletState: 'existing' });
+                    patchState(writable(), { contentletMode: 'existing' });
                     spectator.detectChanges();
 
                     expect(store.canSwitchScheme()).toBe(false);
@@ -839,7 +871,7 @@ describe('DotEditContentSidebarComponent', () => {
             it('should pass the schemes to pick from in the select state', () => {
                 patchState(writable(), {
                     contentType: CONTENT_TYPE_MOCK,
-                    schemes: TWO_SCHEMES,
+                    schemesById: TWO_SCHEMES,
                     schemeId: null,
                     actionsByScheme: {}
                 });
@@ -858,7 +890,7 @@ describe('DotEditContentSidebarComponent', () => {
                     .mockImplementation(() => undefined as never);
                 patchState(writable(), {
                     contentType: CONTENT_TYPE_MOCK,
-                    schemes: TWO_SCHEMES,
+                    schemesById: TWO_SCHEMES,
                     schemeId: null,
                     actionsByScheme: {}
                 });

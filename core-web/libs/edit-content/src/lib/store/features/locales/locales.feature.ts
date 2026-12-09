@@ -31,7 +31,7 @@ import {
     DotBinaryOptionSelectorComponent
 } from '@dotcms/ui';
 
-import { DotContentletState } from '../../../models/dot-edit-content.model';
+import { ContentletMode } from '../../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import {
@@ -46,7 +46,7 @@ import { toWorkflowSlice } from '../workflow/workflow.updaters';
  * Editor states with no saved version in the language on screen: new content, or a new translation
  * copied from another language. The URL keeps naming that language as pending.
  */
-const UNSAVED_CONTENT_STATES: readonly DotContentletState[] = ['new', 'copy'];
+const UNSAVED_CONTENT_STATES: readonly ContentletMode[] = ['new', 'copy'];
 
 export function withLocales() {
     return signalStoreFeature(
@@ -64,7 +64,7 @@ export function withLocales() {
                 () => store.localesStatus().status === ComponentStatus.LOADING
             ),
 
-            isCopyingLocale: computed(() => store.initialContentletState() === 'copy')
+            isCopyingLocale: computed(() => store.contentletMode() === 'copy')
         })),
         withMethods(
             (
@@ -289,7 +289,7 @@ export function withLocales() {
                                                 host.reportUrlLanguage?.(
                                                     currentLocale.id,
                                                     UNSAVED_CONTENT_STATES.includes(
-                                                        store.initialContentletState()
+                                                        store.contentletMode()
                                                     )
                                                 );
                                             }
@@ -317,7 +317,7 @@ export function withLocales() {
                                                     : null
                                             ),
                                             state: ComponentStatus.LOADED,
-                                            initialContentletState: 'copy',
+                                            contentletMode: 'copy',
                                             isManualTranslation: copyType === 'manual',
                                             error: null,
                                             // A new translation starts on the first tab (#38858).
@@ -358,7 +358,7 @@ export function withLocales() {
                     const contentType = store.contentType();
 
                     untracked(() => {
-                        if (store.initialContentletState() !== 'copy') {
+                        if (store.contentletMode() !== 'copy') {
                             if (contentlet) {
                                 store.loadContentLocales(contentlet);
                             } else if (contentType) {

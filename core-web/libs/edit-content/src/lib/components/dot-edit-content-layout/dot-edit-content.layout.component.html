@@ -17,11 +17,11 @@
     @let isReadOnly = $store.isReadOnly();
     @let showBetaMessage = $store.isBetaMessageVisible();
     @let view = $store.uiState().view;
-    @let isEnabledNewContentEditor = $store.isEnabledNewContentEditor();
+    @let isContentEditor2Enabled = $store.isContentEditor2Enabled();
 
     @let relatingTrail = $relatedNavItems();
     @let topBarHasMessages =
-        (isEnabledNewContentEditor && showBetaMessage) ||
+        (isContentEditor2Enabled && showBetaMessage) ||
         (isReadOnly && !lockedByOther) ||
         relatingTrail.length >= 2;
     <div
@@ -29,7 +29,7 @@
         [class.border-b]="topBarHasMessages"
         [class.border-surface-200]="topBarHasMessages"
         data-testId="edit-content-layout__topBar">
-        @if (isEnabledNewContentEditor && showBetaMessage) {
+        @if (isContentEditor2Enabled && showBetaMessage) {
             <p-message
                 [dt]="bannerTokens"
                 [style.animation]="'slideIn 0.15s ease-out'"
@@ -47,7 +47,7 @@
                                 (click)="
                                     $event.preventDefault();
                                     closeMessage('betaMessage');
-                                    $store.disableNewContentEditor()
+                                    $store.disableContentEditor2()
                                 "
                                 data-testId="edit-content-layout__beta-message-link">
                                 {{ 'edit.content.layout.back.to.old.edit.content.switch' | dm }}
@@ -142,7 +142,7 @@
         (workflowActionFired)="onWorkflowActionFired($event)"
         data-testId="edit-content-layout__sidebar"
         class="edit-content-layout__sidebar min-w-0 overflow-x-hidden [grid-area:sidebar]" />
-} @else if ($store.isLoading() || !permissionsSettled) {
+} @else if ($store.isLoadingOrSaving() || !permissionsSettled) {
     <!-- The first load, before there is any content to show. The same spinner, in the same
          place, as the side-panel drawer shows while this component's chunk loads, so opening
          the panel reads as one continuous loading rather than two. -->

@@ -2,10 +2,6 @@ import { signalStoreFeature, type, withComputed } from '@ngrx/signals';
 
 import { computed, Signal } from '@angular/core';
 
-import { ComponentStatus } from '@dotcms/dotcms-models';
-
-import { EditContentState } from '../../edit-content.store.model';
-
 /**
  * Why the form is read-only regardless of what the editor is doing:
  * - `no-permission`: the backend says the user may only read this content (`isReadOnly`).
@@ -18,24 +14,19 @@ export type FormReadOnlyReason = 'no-permission' | 'permissions-pending';
  * field may be edited (the form's enable/disable, `BaseWrapperField`) reads `isFormEditable`
  * instead of combining loading and permission flags on its own.
  *
- * Needs `isReadOnly` and `isPermissionsSettled` from `withLock`, so it goes after it.
+ * Needs `isLoadingOrSaving` from `withContent` and `isReadOnly` / `isPermissionsSettled` from
+ * `withLock`, so it goes after both.
  */
 export function withFormEditability() {
     return signalStoreFeature(
         {
-            state: type<EditContentState>(),
             props: type<{
+                isLoadingOrSaving: Signal<boolean>;
                 isReadOnly: Signal<boolean>;
                 isPermissionsSettled: Signal<boolean>;
             }>()
         },
         withComputed((store) => {
-            const isBusy = computed(
-                () =>
-                    store.state() === ComponentStatus.LOADING ||
-                    store.state() === ComponentStatus.SAVING
-            );
-
             const readOnlyReason = computed((): FormReadOnlyReason | null => {
                 if (!store.isPermissionsSettled()) {
                     return 'permissions-pending';
@@ -45,20 +36,6 @@ export function withFormEditability() {
             });
 
             return {
-                /**
-                 * Whether the editor is loading or saving the content, so the form must not take
-                 * edits that the response would overwrite.
-                 *
-                 * A lock or unlock (`isLocking`) and the workflow-actions refetch
-                 * (`isLoadingActions`) are left out on purpose: they don't change field values,
-                 * and counting them would disable and re-enable the whole form on every lock
-                 * toggle, which makes async field CVAs re-emit and mark the form dirty (#35754).
-                 * The lock button and the workflow buttons have their own guards.
-                 *
-                 * @returns True while the store state is LOADING or SAVING.
-                 */
-                isBusy,
-
                 /**
                  * Why the form is read-only for this user, independent of loading.
                  * `permissions-pending` wins over `no-permission`: until `_canlock` answers,
@@ -70,7 +47,14 @@ export function withFormEditability() {
 
                 /**
                  * Whether the fields that are not read-only on the content type may be edited
-                 * right now: the user has permission and the editor is not busy.
+                 * right now: the user has permission and the content is not loading or saving
+                 * (`isLoadingOrSaving`), since the response would overwrite any edit.
+                 *
+                 * A lock or unlock (`isLocking`) and the workflow-actions refetch
+                 * (`isLoadingActions`) are left out on purpose: they don't change field values,
+                 * and counting them would disable and re-enable the whole form on every lock
+                 * toggle, which makes async field CVAs re-emit and mark the form dirty (#35754).
+                 * The lock button and the workflow buttons have their own guards.
                  *
                  * Viewing a historical version (`isViewingHistoricalVersion`) is not part of it
                  * yet: not every field has a disabled state, so disabling the form for it would
@@ -78,7 +62,9 @@ export function withFormEditability() {
                  *
                  * @returns True when the form must be enabled.
                  */
-                isFormEditable: computed(() => readOnlyReason() === null && !isBusy())
+                isFormEditable: computed(
+                    () => readOnlyReason() === null && !store.isLoadingOrSaving()
+                )
             };
         })
     );

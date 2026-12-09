@@ -14,7 +14,7 @@ import { DotFieldValidationMessageComponent, DotGravatarDirective } from '@dotcm
 
 import { DotEditContentSidebarActivitiesComponent } from './dot-edit-content-sidebar-activities.component';
 
-import { Activity, DotContentletState } from '../../../../models/dot-edit-content.model';
+import { Activity, ContentletMode } from '../../../../models/dot-edit-content.model';
 
 describe('DotEditContentSidebarActivitiesComponent', () => {
     let spectator: Spectator<DotEditContentSidebarActivitiesComponent>;
@@ -149,16 +149,16 @@ describe('DotEditContentSidebarActivitiesComponent', () => {
 
     describe('Comment Form', () => {
         beforeEach(() => {
-            const state: DotContentletState = 'existing';
+            const state: ContentletMode = 'existing';
             spectator.setInput({
                 status: ComponentStatus.LOADED,
-                initialContentletState: state
+                contentletMode: state
             });
             spectator.detectChanges();
             vi.spyOn(spectator.component.commentSubmitted, 'emit');
         });
 
-        it('should show comment form when initialContentletState is not new', () => {
+        it('should show comment form when contentletMode is not new', () => {
             expect(spectator.query(byTestId('activities-form'))).toBeVisible();
         });
 
@@ -166,9 +166,9 @@ describe('DotEditContentSidebarActivitiesComponent', () => {
             expect(spectator.query(DotFieldValidationMessageComponent)).toBeTruthy();
         });
 
-        it('should hide comment form when initialContentletState is new', () => {
-            const state: DotContentletState = 'new';
-            spectator.setInput('initialContentletState', state);
+        it('should hide comment form when contentletMode is new', () => {
+            const state: ContentletMode = 'new';
+            spectator.setInput('contentletMode', state);
             spectator.detectChanges();
             expect(spectator.query(byTestId('activities-form'))).not.toBeVisible();
         });
@@ -578,11 +578,11 @@ describe('DotEditContentSidebarActivitiesComponent', () => {
         });
 
         it('should correctly compute hideForm state', () => {
-            spectator.setInput('initialContentletState', 'new');
+            spectator.setInput('contentletMode', 'new');
             spectator.detectChanges();
             expect(spectator.component['$hideForm']()).toBe(true);
 
-            spectator.setInput('initialContentletState', 'existing');
+            spectator.setInput('contentletMode', 'existing');
             spectator.detectChanges();
             expect(spectator.component['$hideForm']()).toBe(false);
         });

@@ -19,14 +19,19 @@ import { initialRootState } from '../../edit-content.store';
 import { EditContentState } from '../../edit-content.store.model';
 
 /**
- * Stands in for `withLock`: the two lock computeds the feature reads, driven by plain state so
- * each row of the truth table can set them directly.
+ * Stands in for `withContent` and `withLock`: the computeds the feature reads, driven by plain
+ * state so each row of the truth table can set them directly.
  */
 function withTestLock() {
     return signalStoreFeature(
         { state: type<EditContentState>() },
         withState({ testIsReadOnly: false, testIsPermissionsSettled: true }),
         withComputed((store) => ({
+            isLoadingOrSaving: computed(
+                () =>
+                    store.state() === ComponentStatus.LOADING ||
+                    store.state() === ComponentStatus.SAVING
+            ),
             isReadOnly: computed(() => store.testIsReadOnly()),
             isPermissionsSettled: computed(() => store.testIsPermissionsSettled())
         })),
@@ -63,21 +68,6 @@ describe('withFormEditability', () => {
         store = spectator.service;
     });
 
-    describe('isBusy', () => {
-        it.each([
-            [ComponentStatus.INIT, false],
-            [ComponentStatus.LOADING, true],
-            [ComponentStatus.LOADED, false],
-            [ComponentStatus.SAVING, true],
-            [ComponentStatus.IDLE, false],
-            [ComponentStatus.ERROR, false]
-        ])('should be %s -> %s', (state, expected) => {
-            store.setScenario({ state, isReadOnly: false, isPermissionsSettled: true });
-
-            expect(store.isBusy()).toBe(expected);
-        });
-    });
-
     describe('readOnlyReason', () => {
         it.each([
             // [isPermissionsSettled, isReadOnly, expected]
@@ -106,6 +96,7 @@ describe('withFormEditability', () => {
             [ComponentStatus.LOADED, true, false, true],
             [ComponentStatus.INIT, true, false, true],
             [ComponentStatus.ERROR, true, false, true],
+            [ComponentStatus.IDLE, true, false, true],
             [ComponentStatus.LOADING, true, false, false],
             [ComponentStatus.SAVING, true, false, false],
             [ComponentStatus.LOADED, true, true, false],

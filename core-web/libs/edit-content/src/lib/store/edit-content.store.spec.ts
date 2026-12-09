@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -30,6 +31,7 @@ import {
     DotCMSContentlet,
     DotCMSWorkflowStatus
 } from '@dotcms/dotcms-models';
+import { GlobalStore } from '@dotcms/store';
 import { DOT_SYSTEM_CONFIG_SERVICE_MOCK } from '@dotcms/utils-testing';
 
 import { DotEditContentStore } from './edit-content.store';
@@ -68,8 +70,8 @@ describe('DotEditContentStore', () => {
             mockProvider(DotWorkflowActionsFireService),
             mockProvider(MessageService),
             mockProvider(DotMessageService),
-            // These three are piped from the store's own onInit effects — canLock() by
-            // withLock, get() by withLocales, getCurrentUser() by withUser. A bare
+            // These two are piped from the store's own onInit effects — canLock() by
+            // withLock, get() by withLocales. A bare
             // mockProvider returns undefined and the feature dereferences it; rxjs
             // reports that asynchronously, so Jest dropped it while Vitest counts one
             // unhandled error per test. Tests that assert on these set their own value.
@@ -77,7 +79,10 @@ describe('DotEditContentStore', () => {
                 canLock: () => of({ canLock: false, locked: false, inode: 'inode' })
             }),
             mockProvider(DotLanguagesService, { get: () => of([]) }),
+            // Asked by withWorkflowSelection when the logged user is not known yet.
             mockProvider(DotCurrentUserService, { getCurrentUser: () => of(null) }),
+            // withLock and withWorkflowSelection read the logged user from the app's store.
+            { provide: GlobalStore, useValue: { loggedUser: signal(null) } },
             mockProvider(DialogService),
             mockProvider(DotVersionableService),
             mockProvider(ConfirmationService),
@@ -132,8 +137,6 @@ describe('DotEditContentStore', () => {
         expect(store.isSidebarOpen).toBeDefined();
         expect(store.activeTab).toBeDefined();
         expect(store.activeSidebarTab).toBeDefined();
-        // User Feature
-        expect(store.currentUser).toBeDefined();
         // History Feature - Push Publish History
         expect(store.pushPublishHistory).toBeDefined();
         expect(store.pushPublishHistoryPagination).toBeDefined();

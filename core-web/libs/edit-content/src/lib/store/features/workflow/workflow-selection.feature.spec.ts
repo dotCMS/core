@@ -16,7 +16,7 @@ import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, expect, Mock, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed } from '@angular/core';
+import { computed, signal } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
 
@@ -42,6 +42,7 @@ import {
     PermissionsType,
     UserPermissions
 } from '@dotcms/dotcms-models';
+import { GlobalStore } from '@dotcms/store';
 
 import { withWorkflowSelection } from './workflow-selection.feature';
 
@@ -102,6 +103,8 @@ describe('WorkflowSelectionFeature', () => {
     } as unknown as DotCMSContentType;
 
     const CURRENT_USER = { userId: 'author-id' } as DotCurrentUser;
+    // The logged user comes from the app's GlobalStore; null until a test sets it.
+    const loggedUser = signal<DotCurrentUser | null>(null);
     /** The user's general content-type permissions, as `_bypermissiontype` returns them. */
     const structures = (canWrite: boolean): DotPermissionsType => ({
         STRUCTURES: { canRead: canWrite, canWrite }
@@ -152,7 +155,8 @@ describe('WorkflowSelectionFeature', () => {
             {
                 provide: EDIT_CONTENT_HOST,
                 useValue: { reportLockChanged: vi.fn() }
-            }
+            },
+            { provide: GlobalStore, useValue: { loggedUser } }
         ]
     });
 
@@ -170,10 +174,10 @@ describe('WorkflowSelectionFeature', () => {
     /** New content of a type with no scheme: the main case of the issue. */
     const NEW_UNASSIGNED: Partial<EditContentState> = {
         state: ComponentStatus.LOADED,
-        initialContentletState: 'new',
+        contentletMode: 'new',
         contentlet: null,
         contentType: RENDERED_TYPE,
-        schemes: {},
+        schemesById: {},
         schemeId: null,
         actionsByScheme: {}
     };
@@ -181,16 +185,17 @@ describe('WorkflowSelectionFeature', () => {
     /** Existing content on a scheme with actions. */
     const EXISTING_OK: Partial<EditContentState> = {
         state: ComponentStatus.LOADED,
-        initialContentletState: 'existing',
+        contentletMode: 'existing',
         contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet,
         contentType: MOCK_CONTENTTYPE_1_TAB,
-        schemes: ONE_SCHEME,
+        schemesById: ONE_SCHEME,
         schemeId: SYSTEM.id,
         actionsByScheme: parseActionsByScheme([WORKFLOW_DATA[0].action])
     };
 
     beforeEach(() => {
         localStorage.clear();
+        loggedUser.set(null);
         spectator = createStore();
         store = spectator.service;
         dotContentletService = spectator.inject(DotContentletService);
@@ -269,7 +274,7 @@ describe('WorkflowSelectionFeature', () => {
             setup({
                 ...EXISTING_OK,
                 contentType: RENDERED_TYPE,
-                schemes: {},
+                schemesById: {},
                 schemeId: null,
                 actionsByScheme: {}
             });
@@ -385,8 +390,9 @@ describe('WorkflowSelectionFeature', () => {
             expect(dotCurrentUserService.getUserPermissions).toHaveBeenCalledTimes(1);
         });
 
-        it('should use the editor current user without asking for it again', () => {
-            setup({ ...NEW_UNASSIGNED, currentUser: { ...CURRENT_USER, userId: 'editor-user' } });
+        it('should use the logged user without asking for it again', () => {
+            loggedUser.set({ ...CURRENT_USER, userId: 'editor-user' });
+            setup(NEW_UNASSIGNED);
 
             expect(dotCurrentUserService.getCurrentUser).not.toHaveBeenCalled();
             expect(dotCurrentUserService.getUserPermissions).toHaveBeenCalledWith(
@@ -401,7 +407,7 @@ describe('WorkflowSelectionFeature', () => {
                 {
                     ...EXISTING_OK,
                     contentType: RENDERED_TYPE,
-                    schemes: {},
+                    schemesById: {},
                     schemeId: null,
                     actionsByScheme: {}
                 },
@@ -416,7 +422,7 @@ describe('WorkflowSelectionFeature', () => {
             setup({
                 ...EXISTING_OK,
                 contentType: RENDERED_TYPE,
-                schemes: {},
+                schemesById: {},
                 schemeId: null,
                 actionsByScheme: {},
                 isViewingHistoricalVersion: true
@@ -446,7 +452,7 @@ describe('WorkflowSelectionFeature', () => {
                 firstStep: data.firstStep
             });
             store.set({
-                schemes: {
+                schemesById: {
                     system: entry('system', 'System Workflow'),
                     blogs: entry('blogs', 'Blogs'),
                     reload: entry('reload', 'Reload Test Workflow')
@@ -466,7 +472,7 @@ describe('WorkflowSelectionFeature', () => {
             setup({
                 ...NEW_UNASSIGNED,
                 contentType: { ...RENDERED_TYPE, workflows: [SYSTEM, BLOGS] },
-                schemes: SCHEMES
+                schemesById: SCHEMES
             });
 
             expect(store.workflowAreaStatus()).toBe('select');
@@ -637,7 +643,7 @@ describe('WorkflowSelectionFeature', () => {
         const NEW_ON_ONE_OF_TWO: Partial<EditContentState> = {
             ...NEW_UNASSIGNED,
             contentType: { ...RENDERED_TYPE, workflows: [SYSTEM, BLOGS] },
-            schemes: SCHEMES,
+            schemesById: SCHEMES,
             schemeId: SYSTEM.id,
             actionsByScheme: parseActionsByScheme([WORKFLOW_DATA[0].action])
         };
@@ -652,7 +658,7 @@ describe('WorkflowSelectionFeature', () => {
         it('should allow switching on reset content (not in a workflow step)', () => {
             setup({
                 ...NEW_ON_ONE_OF_TWO,
-                initialContentletState: 'reset',
+                contentletMode: 'reset',
                 contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet
             });
 
@@ -663,7 +669,7 @@ describe('WorkflowSelectionFeature', () => {
         it('should allow switching on a translation copy', () => {
             setup({
                 ...NEW_ON_ONE_OF_TWO,
-                initialContentletState: 'copy',
+                contentletMode: 'copy',
                 contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: '' } as DotCMSContentlet
             });
 
@@ -671,7 +677,7 @@ describe('WorkflowSelectionFeature', () => {
         });
 
         it('should not allow switching with a single scheme', () => {
-            setup({ ...NEW_ON_ONE_OF_TWO, schemes: ONE_SCHEME });
+            setup({ ...NEW_ON_ONE_OF_TWO, schemesById: ONE_SCHEME });
 
             expect(store.canSwitchScheme()).toBe(false);
         });
@@ -679,7 +685,7 @@ describe('WorkflowSelectionFeature', () => {
         it('should not allow switching on content already in a workflow step', () => {
             setup({
                 ...NEW_ON_ONE_OF_TWO,
-                initialContentletState: 'existing',
+                contentletMode: 'existing',
                 contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet
             });
 
@@ -708,7 +714,7 @@ describe('WorkflowSelectionFeature', () => {
             setup(
                 {
                     ...NEW_ON_ONE_OF_TWO,
-                    initialContentletState: 'reset',
+                    contentletMode: 'reset',
                     contentlet: MOCK_CONTENTLET_1_TAB as DotCMSContentlet,
                     actionsByScheme: {}
                 },
@@ -789,7 +795,7 @@ describe('WorkflowSelectionFeature', () => {
         it('should load the actions of a translation copy the same way as new content', () => {
             setup({
                 ...NEW_UNASSIGNED,
-                initialContentletState: 'copy',
+                contentletMode: 'copy',
                 contentlet: { ...MOCK_CONTENTLET_1_TAB, inode: '' } as DotCMSContentlet
             });
 
@@ -805,9 +811,9 @@ describe('WorkflowSelectionFeature', () => {
             workflowActionService.getByInode.mockReturnValue(of([WORKFLOW_DATA[0].action]));
             setup({
                 ...EXISTING_OK,
-                initialContentletState: 'reset',
+                contentletMode: 'reset',
                 contentType: RENDERED_TYPE,
-                schemes: {},
+                schemesById: {},
                 schemeId: null,
                 actionsByScheme: {}
             });
@@ -834,7 +840,7 @@ describe('WorkflowSelectionFeature', () => {
             // Blogs is ticked first, but System Workflow comes first in the options list.
             store.assignSchemesToContentType([BLOGS.id, SYSTEM.id]);
 
-            expect(store.schemes()).toEqual(SCHEMES);
+            expect(store.schemesById()).toEqual(SCHEMES);
             expect(store.schemeId()).toBe(SYSTEM.id);
             expect(store.actionsByScheme()).toEqual(
                 parseActionsByScheme([WORKFLOW_DATA[0].action])
@@ -906,7 +912,7 @@ describe('WorkflowSelectionFeature', () => {
 
             expect(store.contentType()).toEqual(OTHER_TYPE);
             expect(store.schemeId()).toBeNull();
-            expect(store.schemes()).toEqual({});
+            expect(store.schemesById()).toEqual({});
             expect(store.isAssigningSchemes()).toBe(false);
             expect(messageService.add).not.toHaveBeenCalled();
         });
@@ -952,9 +958,9 @@ describe('WorkflowSelectionFeature', () => {
                 .mockReturnValue(of([shownItemAction]));
             setup({
                 ...EXISTING_OK,
-                initialContentletState: 'reset',
+                contentletMode: 'reset',
                 contentType: RENDERED_TYPE,
-                schemes: {},
+                schemesById: {},
                 schemeId: null,
                 actionsByScheme: {}
             });
@@ -990,9 +996,9 @@ describe('WorkflowSelectionFeature', () => {
                 .mockReturnValueOnce(secondItemActions$);
             setup({
                 ...EXISTING_OK,
-                initialContentletState: 'reset',
+                contentletMode: 'reset',
                 contentType: RENDERED_TYPE,
-                schemes: {},
+                schemesById: {},
                 schemeId: null,
                 actionsByScheme: {}
             });

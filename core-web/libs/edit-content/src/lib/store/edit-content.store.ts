@@ -3,7 +3,6 @@ import {
     signalStore,
     signalStoreFeature,
     type,
-    withHooks,
     withState,
     withMethods
 } from '@ngrx/signals';
@@ -23,7 +22,6 @@ import { withInformation } from './features/information/information.feature';
 import { withLocales } from './features/locales/locales.feature';
 import { withLock } from './features/lock/lock.feature';
 import { withUI } from './features/ui/ui.feature';
-import { withUser } from './features/user/user.feature';
 import { withWorkflowSelection } from './features/workflow/workflow-selection.feature';
 import { withWorkflow } from './features/workflow/workflow.feature';
 
@@ -38,11 +36,10 @@ export const initialRootState: EditContentState = {
     contentType: null,
     contentlet: null,
     compareContentlet: null,
-    schemes: {},
-    initialContentletState: 'new',
-    isManualTranslation: false,
+    contentletMode: 'new',
 
     // Workflow state
+    schemesById: {},
     schemeId: null,
     actionsByScheme: {},
     workflowStep: null,
@@ -58,9 +55,6 @@ export const initialRootState: EditContentState = {
     },
     canAccessWorkflowSchemes: null,
     canEditContentTypes: null,
-
-    // User state
-    currentUser: null,
 
     // UI state
     uiState: {
@@ -96,6 +90,7 @@ export const initialRootState: EditContentState = {
     currentLocale: null,
     currentIdentifier: null,
     localesStatus: { status: ComponentStatus.INIT, error: null },
+    isManualTranslation: false,
     translationSourceInode: null,
 
     // Activities state
@@ -135,7 +130,6 @@ export const initialRootState: EditContentState = {
  */
 export const DotEditContentStore = signalStore(
     withState<EditContentState>(initialRootState),
-    withUser(),
     withUI(),
     withContent(),
     withWorkflow(),
@@ -145,11 +139,11 @@ export const DotEditContentStore = signalStore(
     signalStoreFeature(
         {
             state: type<EditContentState>(),
-            props: type<{ isLoaded: Signal<boolean> }>(),
+            props: type<{ isLoaded: Signal<boolean>; isLoadingOrSaving: Signal<boolean> }>(),
             methods: type<{ openSidebarTemporarily(): void }>()
         },
         withLock(),
-        // The form's single permission model; reads isReadOnly / isPermissionsSettled.
+        // The form's single permission model; reads isLoadingOrSaving / isReadOnly / isPermissionsSettled.
         withFormEditability(),
         withWorkflowSelection()
     ),
@@ -158,12 +152,6 @@ export const DotEditContentStore = signalStore(
     withLocales(),
     withActivities(),
     withHistory(),
-    withHooks({
-        onInit(store) {
-            // Always load the current user
-            store.loadCurrentUser();
-        }
-    }),
     // Add methods after all features to have access to all store methods
     // Now that withUI comes before withContent, this method can access both UI and content methods
     withMethods((store, host = inject(EDIT_CONTENT_HOST)) => ({

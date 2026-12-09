@@ -25,7 +25,7 @@ import { DotEditContentService } from '../../../services/dot-edit-content.servic
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { saveStoreUIState, transformFormDataFn } from '../../../utils/functions.util';
 import {
-    getContentletStateFromStatus,
+    getContentletModeFromStatus,
     parseActionsByScheme,
     rememberWorkflowScheme
 } from '../../../utils/workflows.utils';
@@ -163,7 +163,7 @@ export function withWorkflow() {
                             rememberWorkflowScheme(contentTypeId, schemeId);
                         }
 
-                        const { actions, firstStep } = store.schemes()[schemeId];
+                        const { actions, firstStep } = store.schemesById()[schemeId];
 
                         patchState(store, {
                             schemeId,
@@ -292,17 +292,17 @@ export function withWorkflow() {
                                                 // the author picks one again.
                                                 ...(isReset
                                                     ? {
-                                                          initialContentletState: 'reset' as const,
+                                                          contentletMode: 'reset' as const,
                                                           workflowStep: null,
                                                           schemeId:
-                                                              Object.keys(store.schemes()).length >
-                                                              1
+                                                              Object.keys(store.schemesById())
+                                                                  .length > 1
                                                                   ? null
                                                                   : store.schemeId()
                                                       }
                                                     : {
-                                                          initialContentletState:
-                                                              getContentletStateFromStatus(status),
+                                                          contentletMode:
+                                                              getContentletModeFromStatus(status),
                                                           workflowStep: status.step
                                                       })
                                             });

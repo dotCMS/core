@@ -27,7 +27,7 @@ import {
     DotRelativeDatePipe
 } from '@dotcms/ui';
 
-import { Activity, DotContentletState } from '../../../../models/dot-edit-content.model';
+import { Activity, ContentletMode } from '../../../../models/dot-edit-content.model';
 import { DotEditContentSidebarActivitiesSkeletonComponent } from '../dot-edit-content-sidebar-activities-skeleton/dot-edit-content-sidebar-activities-skeleton.component';
 
 const COMMENT_MAX_LENGTH = 500;
@@ -153,12 +153,11 @@ export class DotEditContentSidebarActivitiesComponent {
     });
 
     /**
-     * Initial state of the contentlet
-     * Used to determine if the comment form should be displayed
+     * What the content is (see `ContentletMode`); decides whether the comment form shows.
      * @readonly
      */
-    $initialContentletState = input<DotContentletState>('new', {
-        alias: 'initialContentletState'
+    $contentletMode = input<ContentletMode>('new', {
+        alias: 'contentletMode'
     });
 
     /**
@@ -179,7 +178,7 @@ export class DotEditContentSidebarActivitiesComponent {
     /**
      * Determines if the comment form should be hidden
      */
-    protected readonly $hideForm = computed(() => this.$initialContentletState() === 'new');
+    protected readonly $hideForm = computed(() => this.$contentletMode() === 'new');
 
     /**
      * Expose the comment max length for template use

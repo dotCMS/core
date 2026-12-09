@@ -32,6 +32,7 @@ import {
     PermissionsType,
     UserPermissions
 } from '@dotcms/dotcms-models';
+import { GlobalStore } from '@dotcms/store';
 
 import { toWorkflowSlice, WorkflowSlice } from './workflow.updaters';
 
@@ -94,7 +95,7 @@ export function withWorkflowSelection() {
 
                 /** The schemes to pick from, sorted by name like the assign multiselect (#38648). */
                 schemeOptions: computed<SelectItem[]>(() =>
-                    Object.entries(store.schemes())
+                    Object.entries(store.schemesById())
                         .map(([id, data]) => ({ value: id, label: data.scheme.name }))
                         .sort((a, b) => a.label.localeCompare(b.label))
                 ),
@@ -149,7 +150,7 @@ export function withWorkflowSelection() {
                         return canEditContentTypes ? 'assign' : 'assign-denied';
                     }
 
-                    if (!store.schemeId() && Object.keys(store.schemes()).length >= 2) {
+                    if (!store.schemeId() && Object.keys(store.schemesById()).length >= 2) {
                         return 'select';
                     }
 
@@ -166,8 +167,8 @@ export function withWorkflowSelection() {
                 canSwitchScheme: computed(
                     () =>
                         !!store.schemeId() &&
-                        Object.keys(store.schemes()).length >= 2 &&
-                        ['new', 'copy', 'reset'].includes(store.initialContentletState()) &&
+                        Object.keys(store.schemesById()).length >= 2 &&
+                        ['new', 'copy', 'reset'].includes(store.contentletMode()) &&
                         !resetAction() &&
                         !store.isReadOnly() &&
                         !store.isViewingHistoricalVersion()
@@ -196,7 +197,8 @@ export function withWorkflowSelection() {
                 dotHttpErrorManagerService = inject(DotHttpErrorManagerService),
                 messageService = inject(MessageService),
                 dotMessageService = inject(DotMessageService),
-                dotCurrentUserService = inject(DotCurrentUserService)
+                dotCurrentUserService = inject(DotCurrentUserService),
+                globalStore = inject(GlobalStore)
             ) => {
                 /**
                  * Reloads the workflow schemes and actions with the same requests as the matching
@@ -213,9 +215,9 @@ export function withWorkflowSelection() {
                     preferredSchemeId: string | null
                 ): Observable<WorkflowSlice> => {
                     const inode = store.contentlet()?.inode;
-                    const contentletState = store.initialContentletState();
+                    const contentletMode = store.contentletMode();
 
-                    if (inode && contentletState !== 'new' && contentletState !== 'copy') {
+                    if (inode && contentletMode !== 'new' && contentletMode !== 'copy') {
                         return forkJoin([
                             workflowActionService.getWorkFlowActions(contentType.variable),
                             workflowActionService.getByInode(inode, DotRenderMode.EDITING)
@@ -313,11 +315,11 @@ export function withWorkflowSelection() {
                                     return EMPTY;
                                 }
 
-                                // The editor loads the current user at init; ask only if it
+                                // The app loads the logged user on sign-in; ask only if it
                                 // has not arrived yet.
-                                const currentUser = store.currentUser();
-                                const user$ = currentUser
-                                    ? of(currentUser)
+                                const loggedUser = globalStore.loggedUser();
+                                const user$ = loggedUser
+                                    ? of(loggedUser)
                                     : dotCurrentUserService.getCurrentUser();
 
                                 return user$.pipe(
@@ -514,7 +516,7 @@ export function withWorkflowSelection() {
                                             // Remember the default picked among several.
                                             if (
                                                 schemeId &&
-                                                Object.keys(workflow.schemes).length >= 2
+                                                Object.keys(workflow.schemesById).length >= 2
                                             ) {
                                                 rememberWorkflowScheme(contentType.id, schemeId);
                                             }

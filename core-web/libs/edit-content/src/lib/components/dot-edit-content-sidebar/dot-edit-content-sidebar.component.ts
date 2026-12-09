@@ -79,7 +79,7 @@ export class DotEditContentSidebarComponent {
 
     // Activities
     readonly $activities = this.$store.activities;
-    readonly $initialContentletState = this.$store.initialContentletState;
+    readonly $contentletMode = this.$store.contentletMode;
     readonly $activitiesStatus = computed(() => this.$store.activitiesStatus().status);
 
     // History properties
@@ -93,10 +93,25 @@ export class DotEditContentSidebarComponent {
     );
 
     /**
+     * The lock notice, shown above the lock button while someone else holds the lock (#38655):
+     * "Content locked by <b>{name}.</b>", or "Content locked" when the locker's name is unknown,
+     * never "Content locked by .". The key already bolds {0} and the notice renders via
+     * [innerHTML], so the API-provided name is escaped first. Whether the user may release the
+     * lock is not part of it: the release button's tooltip says so.
+     */
+    readonly $lockNoticeMessage = computed(() => {
+        const safeName = escapeHtml(this.$store.lockedByName() ?? '');
+
+        return safeName
+            ? this.#dotMessageService.get('edit.content.locked.by.user', safeName)
+            : this.#dotMessageService.get('message.content.locked');
+    });
+
+    /**
      * Computed property that returns the workflow state of the content.
      */
     readonly $workflow = computed<DotWorkflowState>(() => ({
-        scheme: this.$store.schemes()[this.$store.schemeId() ?? '']?.scheme,
+        scheme: this.$store.schemesById()[this.$store.schemeId() ?? '']?.scheme,
         step: this.$store.workflowStep(),
         task: this.$store.workflowTask(),
         resetAction: this.$store.resetAction()

@@ -159,21 +159,25 @@ export class DotEditContentFormComponent implements OnInit {
     );
 
     /**
+     * Whether the content type is an HTML page. Drives the page-only Rules action and the
+     * preview link.
+     */
+    protected readonly $isPage = computed(
+        () => this.$store.contentType()?.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE
+    );
+
+    /**
      * Computed property that determines if the preview link should be shown.
      *
      * Shown for existing content that is either an HTML page or has a URL map.
      *
      * @memberof DotEditContentFormComponent
      */
-    $showPreviewLink = computed(() => {
-        const contentlet = this.$store.contentlet();
-
-        return (
+    $showPreviewLink = computed(
+        () =>
             !this.$store.isNew() &&
-            (contentlet?.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE ||
-                !!contentlet?.URL_MAP_FOR_CONTENT)
-        );
-    });
+            (this.$isPage() || !!this.$store.contentlet()?.URL_MAP_FOR_CONTENT)
+    );
 
     /**
      * Computed property that returns true when the contentlet has at least one page reference.
@@ -331,7 +335,7 @@ export class DotEditContentFormComponent implements OnInit {
             $store: this.$store,
             showSidebar: this.$store.isSidebarOpen(),
             $showPreviewLink: this.$showPreviewLink,
-            $isPage: this.$store.isPage,
+            $isPage: this.$isPage,
             $hasReferences: this.$hasReferences,
             contentlet: this.$store.contentlet(),
             contentType: this.$store.contentType(),

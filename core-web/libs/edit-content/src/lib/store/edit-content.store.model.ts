@@ -4,7 +4,6 @@ import {
     DotCMSContentletVersion,
     DotCMSContentType,
     DotCMSWorkflow,
-    DotCurrentUser,
     DotLanguage,
     DotPagination,
     WorkflowStep,
@@ -15,7 +14,7 @@ import { ActionsByScheme } from '../models/dot-edit-content-field.type';
 import { EditContentFormState } from '../models/dot-edit-content-form.interface';
 import {
     Activity,
-    DotContentletState,
+    ContentletMode,
     UIState,
     DotPushPublishHistoryItem
 } from '../models/dot-edit-content.model';
@@ -59,15 +58,18 @@ export interface EditContentState {
     error: string | null;
 
     // Content state
+    /** The content type being edited, with its rendered layout; `null` before the first load. */
     contentType: DotCMSContentType | null;
+    /** The content on screen; `null` for new content and before the first load. */
     contentlet: DotCMSContentlet | null;
+    /** The version shown next to `contentlet` in the compare view; `null` outside it. */
     compareContentlet: DotCMSContentlet | null;
-    schemes: SchemesById;
-    /** What the content is (new, in a step, reset, translation copy); not a request status. */
-    initialContentletState: DotContentletState;
-    isManualTranslation: boolean;
+    /** What the content is (see `ContentletMode`); not a request status. */
+    contentletMode: ContentletMode;
 
     // Workflow state
+    /** The content type's schemes with their actions and first step, keyed by scheme id. */
+    schemesById: SchemesById;
     /** The selected scheme; `null` while none is (the author picks one among several). */
     schemeId: string | null;
     actionsByScheme: ActionsByScheme;
@@ -98,9 +100,6 @@ export interface EditContentState {
      * content type with no scheme is shown. Not per type: a 403 on assign still means denied.
      */
     canEditContentTypes: boolean | null;
-
-    // User state: `null` until `loadCurrentUser` answers, or when it fails
-    currentUser: DotCurrentUser | null;
 
     // UI state
     /** UI preferences saved in sessionStorage on every change (see `withUI`). */
@@ -157,6 +156,8 @@ export interface EditContentState {
     currentLocale: DotLanguage | null;
     currentIdentifier: string | null;
     localesStatus: RequestState;
+    /** Whether the translation being created is a manual copy (`'manual'`), not a populated one (`'populate'`). */
+    isManualTranslation: boolean;
     /**
      * Inode of the content we were editing right before switching to an untranslated locale
      * (populate/manual). The new translation has no inode yet, so related-content navigation uses

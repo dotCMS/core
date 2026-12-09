@@ -156,7 +156,7 @@
                     [contentlet]="$store.contentlet()"
                     [identifier]="$store.currentIdentifier() ?? ''"
                     [languageId]="$store.contentlet()?.languageId ?? 0"
-                    [isPage]="$store.isPage()"
+                    [isPage]="$isPage()"
                     [hasReferences]="$hasReferences()"
                     [title]="$store.contentlet()?.title ?? ''"
                     data-testId="command-bar-actions" />

@@ -20,12 +20,13 @@ export interface DotWorkflowActionParams {
 }
 
 /**
- * Type for the internal contentlet state.
- *
- * @export
- * @type {DotContentletState}
+ * What the content in the editor is, independent of any request status:
+ * - `new`: not saved yet.
+ * - `existing`: saved, on a workflow scheme and step.
+ * - `reset`: saved, outside any workflow step.
+ * - `copy`: a translation being created from another locale.
  */
-export type DotContentletState = 'new' | 'existing' | 'reset' | 'copy';
+export type ContentletMode = 'new' | 'existing' | 'reset' | 'copy';
 
 /**
  * What the workflow area of the sidebar Actions tab shows (#38648). The store resolves it in

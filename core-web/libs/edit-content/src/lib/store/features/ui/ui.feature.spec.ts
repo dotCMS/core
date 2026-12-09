@@ -13,7 +13,7 @@ import {
 
 import { withUI } from './ui.feature';
 
-import { DotContentletState } from '../../../models/dot-edit-content.model';
+import { ContentletMode } from '../../../models/dot-edit-content.model';
 import { getStoredUIState, saveStoreUIState } from '../../../utils/functions.util';
 import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import { initialRootState } from '../../edit-content.store';
@@ -38,7 +38,7 @@ describe('UIFeature', () => {
         signalStoreFeature(
             withState({
                 ...initialRootState,
-                initialContentletState: 'edit' as DotContentletState
+                contentletMode: 'edit' as ContentletMode
             })
         );
 
@@ -214,7 +214,7 @@ describe('UIFeature', () => {
 
             it('should move the tabs of new content without remembering a tab', () => {
                 patchState(store, {
-                    initialContentletState: 'new' as DotContentletState,
+                    contentletMode: 'new' as ContentletMode,
                     contentlet: null
                 });
 
