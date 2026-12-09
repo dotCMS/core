@@ -1,0 +1,146 @@
+<!-- The chat tab's column without its settings panel: a transcript that scrolls, and the
+     composer pinned below it. -->
+<section class="flex h-full min-w-0 flex-col overflow-hidden">
+    <div #scroller class="min-h-0 flex-1 overflow-y-auto p-4" data-testid="dotai-agent-transcript">
+        @switch ($modelsStatus()) {
+            @case (status.LOADING) {
+                <div class="container mx-auto">
+                    <div class="mx-auto max-w-[70ch]">
+                        <dot-agent-thinking
+                            text="Loading models"
+                            data-testid="dotai-agent-models-loading" />
+                    </div>
+                </div>
+            }
+            @case (status.ERROR) {
+                <dot-empty-container
+                    [configuration]="modelsFailed"
+                    [hideContactUsLink]="true"
+                    data-testid="dotai-agent-models-error" />
+            }
+            @default {
+                @if (!$models().length) {
+                    <dot-empty-container
+                        [configuration]="noModels"
+                        [hideContactUsLink]="true"
+                        data-testid="dotai-agent-no-models" />
+                } @else {
+                    <div class="container mx-auto">
+                        <div class="mx-auto flex max-w-[70ch] flex-col gap-4">
+                            @for (message of $transcript(); track message.id) {
+                                @if (message.role === 'user') {
+                                    <div
+                                        class="flex justify-end"
+                                        data-testid="dotai-agent-user-message">
+                                        @for (part of message.parts; track part.key) {
+                                            @if (part.kind === 'text') {
+                                                <p
+                                                    class="max-w-[85%] rounded-lg bg-primary-50 p-3 whitespace-pre-wrap">
+                                                    {{ part.text }}
+                                                </p>
+                                            }
+                                        }
+                                    </div>
+                                } @else {
+                                    <div
+                                        class="flex flex-col gap-2"
+                                        data-testid="dotai-agent-assistant-message">
+                                        @for (part of message.parts; track part.key) {
+                                            @if (part.kind === 'text') {
+                                                <!-- Model output rendered as markdown; ngx-markdown sanitizes it. -->
+                                                <div
+                                                    class="prose max-w-none"
+                                                    data-testid="dotai-agent-text">
+                                                    <markdown [data]="part.text" />
+                                                </div>
+                                            } @else {
+                                                <dot-agent-message
+                                                    [message]="part.row"
+                                                    data-testid="dotai-agent-tool" />
+                                            }
+                                        }
+                                    </div>
+                                }
+                            } @empty {
+                                @if (!$busy()) {
+                                    <dot-empty-container
+                                        [configuration]="emptyConversation"
+                                        [hideContactUsLink]="true"
+                                        data-testid="dotai-agent-empty" />
+                                }
+                            }
+
+                            @if ($showThinking()) {
+                                <dot-agent-thinking
+                                    text="Thinking"
+                                    data-testid="dotai-agent-thinking" />
+                            }
+
+                            @if ($stopped() && !$busy()) {
+                                <p
+                                    class="text-xs text-muted-color"
+                                    data-testid="dotai-agent-stopped">
+                                    Stopped.
+                                </p>
+                            }
+
+                            @if (chat.error; as error) {
+                                <p class="text-sm text-red-500" data-testid="dotai-agent-error">
+                                    {{ error.message }}
+                                </p>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+        }
+    </div>
+
+    <div class="shrink-0 p-4">
+        <dot-ai-prompt-input
+            class="container mx-auto"
+            [value]="$draft()"
+            (valueChange)="$draft.set($event)"
+            (submitted)="onSend()"
+            [disabled]="!$modelId()"
+            ariaLabel="Message the agent"
+            placeholder="Ask about this site's content">
+            <p-select
+                promptStart
+                [options]="$models()"
+                [ngModel]="$modelId()"
+                (ngModelChange)="$modelId.set($event)"
+                [ngModelOptions]="{ standalone: true }"
+                [disabled]="$busy() || !$models().length"
+                ariaLabel="Chat model"
+                placeholder="Model"
+                appendTo="body"
+                data-testid="dotai-agent-model" />
+
+            @if ($busy()) {
+                <p-button
+                    promptEnd
+                    severity="secondary"
+                    [outlined]="true"
+                    label="Stop"
+                    (onClick)="onStop()"
+                    data-testid="dotai-agent-stop">
+                    <ng-template #icon>
+                        <i
+                            class="material-symbols-outlined animate-spin text-base!"
+                            aria-hidden="true">
+                            progress_activity
+                        </i>
+                    </ng-template>
+                </p-button>
+            } @else {
+                <p-button
+                    promptEnd
+                    label="Send"
+                    [disabled]="!$canSend()"
+                    (onClick)="onSend()"
+                    data-testid="dotai-agent-send" />
+            }
+        </dot-ai-prompt-input>
+    </div>
+</section>

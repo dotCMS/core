@@ -176,9 +176,15 @@ importers:
 
   .:
     dependencies:
+      '@ai-sdk/angular':
+        specifier: 3.0.187
+        version: 3.0.187(@angular/core@22.2.4(@angular/compiler@22.2.4)(rxjs@7.8.2)(zone.js@0.15.1))(zod@4.6.6)
       '@ai-sdk/anthropic':
-        specifier: ^3.0.71
-        version: 3.0.96(zod@4.6.6)
+        specifier: ^4.0.113
+        version: 4.0.113(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: ^3.0.98
+        version: 3.0.98(zod@4.6.6)
       '@angular/animations':
         specifier: 22.2.4
         version: 22.2.4(@angular/core@22.2.4(@angular/compiler@22.2.4)(rxjs@7.8.2)(zone.js@0.15.1))
@@ -288,8 +294,8 @@ importers:
         specifier: 23.3.1
         version: 23.3.1(@babel/traverse@7.29.7(supports-color@8.1.1))(@nx/jest@23.3.1(fda597c08b4ee672857cc79a5c8780c6))(@playwright/test@1.36.0)(@swc-node/register@1.11.1(@swc/core@1.15.8(@swc/helpers@0.5.23))(@swc/types@0.1.27)(supports-color@8.1.1)(typescript@6.0.3))(@swc/core@1.15.8(@swc/helpers@0.5.23))(@zkochan/js-yaml@0.0.7)(eslint@9.39.4(jiti@2.4.2)(supports-color@8.1.1))(nx@23.3.1(@swc-node/register@1.11.1(@swc/core@1.15.8(@swc/helpers@0.5.23))(@swc/types@0.1.27)(supports-color@8.1.1)(typescript@6.0.3))(@swc/core@1.15.8(@swc/helpers@0.5.23)))(supports-color@8.1.1)
       '@openrouter/ai-sdk-provider':
-        specifier: ^2.9.1
-        version: 2.10.0(ai@6.0.225(zod@4.6.6))(zod@4.6.6)
+        specifier: ^3.1.0
+        version: 3.1.0(ai@7.0.187(zod@4.6.6))(zod@4.6.6)
       '@primeuix/themes':
         specifier: 2.0.3
         version: 2.0.3
@@ -411,11 +417,11 @@ importers:
         specifier: 3.0.7
         version: 3.0.7(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(y-protocols@1.0.1)(yjs@13.5.38)
       ai:
-        specifier: ^6.0.168
-        version: 6.0.225(zod@4.6.6)
+        specifier: 7.0.187
+        version: 7.0.187(zod@4.6.6)
       ai-sdk-provider-opencode-sdk:
-        specifier: ^3.0.6
-        version: 3.0.6(zod@4.6.6)
+        specifier: ^4.1.3
+        version: 4.1.3(zod@4.6.6)
       cfonts:
         specifier: 3.3.1
         version: 3.3.1
@@ -1002,27 +1008,39 @@ packages:
   '@adobe/css-tools@4.5.0':
     resolution: {integrity: sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q==, tarball: https://registry.npmjs.org/@adobe/css-tools/-/css-tools-4.5.0.tgz}
 
-  '@ai-sdk/anthropic@3.0.96':
-    resolution: {integrity: sha512-6VQzaXQdm5FkX6NWOyKzV5GB11C8IqkgsKZE91lg/bdwyvnQJLDwal2qkE0+fC8CCGeW5d+VV8Mw/+H+OcDC1A==, tarball: https://registry.npmjs.org/@ai-sdk/anthropic/-/anthropic-3.0.96.tgz}
-    engines: {node: '>=18'}
+  '@ai-sdk/angular@3.0.187':
+    resolution: {integrity: sha512-NKPAKXj+ZdGxNvc1nTxvXOmXvo/o6bcrwco7CwUisxFR3+ETOqL9YuN6kvxqKn9iGY+Ah8GpDLhntqOI3PQGdA==, tarball: https://registry.npmjs.org/@ai-sdk/angular/-/angular-3.0.187.tgz}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@angular/core': '>=16.0.0'
+
+  '@ai-sdk/anthropic@4.0.113':
+    resolution: {integrity: sha512-suUNIYg845/2cFPp2iHZLZWTwdYyB5poipxIPJVEIEh2Li/Ps1s0DtQkc8QZLoqgOXg7nEltVl7zlmdPryLG0Q==, tarball: https://registry.npmjs.org/@ai-sdk/anthropic/-/anthropic-4.0.113.tgz}
+    engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  '@ai-sdk/gateway@3.0.149':
-    resolution: {integrity: sha512-+EVPEHqdJVJn0FZHBd6NyH4rvlTK7X79B6xFuW5bfZIP1G/7Y5OTEgxpL0hjOCAxDBG4ZFM6SZWnVBXxeR1x8w==, tarball: https://registry.npmjs.org/@ai-sdk/gateway/-/gateway-3.0.149.tgz}
-    engines: {node: '>=18'}
+  '@ai-sdk/gateway@4.0.160':
+    resolution: {integrity: sha512-CE5n2rOyNNcxX3Ao2NndCDXGnb7jhikeM581XPkzlIh1U6iOayZAibbcTDNRPdI5cWa5Ei4QNjN4ZuJWmt+IGA==, tarball: https://registry.npmjs.org/@ai-sdk/gateway/-/gateway-4.0.160.tgz}
+    engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  '@ai-sdk/provider-utils@4.0.38':
-    resolution: {integrity: sha512-/HHGmtKllqjg1OLc023v9w9kK3laW7Z6TzfZukYQWCsGBbzB9p60zTvvpXFVcs44NZBVXL3viOa1HRKUbeee8g==, tarball: https://registry.npmjs.org/@ai-sdk/provider-utils/-/provider-utils-4.0.38.tgz}
-    engines: {node: '>=18'}
+  '@ai-sdk/openai-compatible@3.0.98':
+    resolution: {integrity: sha512-u2v3HEoPsDo2Y+m5bHXHe3gZGTIq8D+EG5hVEa2325+ZH6GsER5NjutSejq/ll8VdKYWw9havDAJRj8g7XGMkw==, tarball: https://registry.npmjs.org/@ai-sdk/openai-compatible/-/openai-compatible-3.0.98.tgz}
+    engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  '@ai-sdk/provider@3.0.14':
-    resolution: {integrity: sha512-5X1k57JBJ4H7H1QjX7CnJYAB1I19r/trVZTMcSms7/kLNZ8RaU4Nt2agcwZzv82Hfx6Q7/TOLU7agAKeFfc8cA==, tarball: https://registry.npmjs.org/@ai-sdk/provider/-/provider-3.0.14.tgz}
-    engines: {node: '>=18'}
+  '@ai-sdk/provider-utils@5.0.87':
+    resolution: {integrity: sha512-sBCPLn2nKKgBw6p5Fn/w5CmNnBQaKfAcsQYe4MC2oNur87lz8/ZtwT/EM1lEqzFkqLyK4HQGxfjz+pPRkzmCzQ==, tarball: https://registry.npmjs.org/@ai-sdk/provider-utils/-/provider-utils-5.0.87.tgz}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/provider@4.0.40':
+    resolution: {integrity: sha512-NtOF+ZFG6L1LIADoPAWy3yKMJgUOMlnB26eF/Qo9G5rMT6QkorqjJ03jX+i0t0Qm8fpC6ZkL7cInn92r6cmngA==, tarball: https://registry.npmjs.org/@ai-sdk/provider/-/provider-4.0.40.tgz}
+    engines: {node: '>=22'}
 
   '@alloc/quick-lru@5.2.0':
     resolution: {integrity: sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw==, tarball: https://registry.npmjs.org/@alloc/quick-lru/-/quick-lru-5.2.0.tgz}
@@ -5551,12 +5569,12 @@ packages:
       '@angular/common': '>= 22.0.0'
       '@angular/router': '>= 22.0.0'
 
-  '@openrouter/ai-sdk-provider@2.10.0':
-    resolution: {integrity: sha512-FMsAEjLUt5pWuRE2LDC/LCvVrFjLlrEzUITH5+5SZtfq7KZ2wrOHjQVxzz92sju8S9ltpzW87CLW8/b0oBXVCw==, tarball: https://registry.npmjs.org/@openrouter/ai-sdk-provider/-/ai-sdk-provider-2.10.0.tgz}
-    engines: {node: '>=18'}
+  '@openrouter/ai-sdk-provider@3.1.0':
+    resolution: {integrity: sha512-BQy1TA9fKrh47s9ivsO6FY5QimN7GUF0i8Qon3pkxQclEgShso0dClpcWn8OIyPLEZZPFaFKgI8TW4S/O0p0Dw==, tarball: https://registry.npmjs.org/@openrouter/ai-sdk-provider/-/ai-sdk-provider-3.1.0.tgz}
+    engines: {node: '>=22'}
     peerDependencies:
-      ai: ^6.0.0
-      zod: ^3.25.0 || ^4.0.0
+      ai: ^7.0.0
+      zod: ^3.25.76 || ^4.1.8
 
   '@opentelemetry/api@1.9.1':
     resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==, tarball: https://registry.npmjs.org/@opentelemetry/api/-/api-1.9.1.tgz}
@@ -8334,6 +8352,9 @@ packages:
   '@webassemblyjs/wast-printer@1.14.1':
     resolution: {integrity: sha512-kPSSXE6De1XOR820C90RIo2ogvZG+c3KiHzqUoO/F34Y2shGzesfqv7o57xrxovZJH/MetF5UjroJ/R/3isoiw==, tarball: https://registry.npmjs.org/@webassemblyjs/wast-printer/-/wast-printer-1.14.1.tgz}
 
+  '@workflow/serde@4.1.0':
+    resolution: {integrity: sha512-pav4F2BoirECWR7Nf1TKt+2eETcBj7jj4cBefQ8VXQCA6NPkaKeLfj/zMgi+3zYV5ZIBT4GuUiphsj0/b9hPQQ==, tarball: https://registry.npmjs.org/@workflow/serde/-/serde-4.1.0.tgz}
+
   '@xtuc/ieee754@1.2.0':
     resolution: {integrity: sha512-DX8nKgqcGwsc0eJSqYt5lwP4DH5FlHnmuWWBRy7X0NcaGR0ZtuyeESgMwTYVEtxmsNGY+qit4QYT/MIYTOTPeA==, tarball: https://registry.npmjs.org/@xtuc/ieee754/-/ieee754-1.2.0.tgz}
 
@@ -8478,15 +8499,15 @@ packages:
     resolution: {integrity: sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==, tarball: https://registry.npmjs.org/agent-base/-/agent-base-9.0.0.tgz}
     engines: {node: '>= 20'}
 
-  ai-sdk-provider-opencode-sdk@3.0.6:
-    resolution: {integrity: sha512-CZ2I5z96HUdEKAT1ExhdxLE1bjD8efzT7I5GjBevWgwNGgYZjMPE7ZfQCJFVAzWqODwdTdxp7KSZjnmcd4h1Bw==, tarball: https://registry.npmjs.org/ai-sdk-provider-opencode-sdk/-/ai-sdk-provider-opencode-sdk-3.0.6.tgz}
-    engines: {node: '>=18'}
+  ai-sdk-provider-opencode-sdk@4.1.3:
+    resolution: {integrity: sha512-bK8Lqb90FAsEUVrwFl9JZ/GN3ZUiBNFVlr7SbSxQqRdFgj06uc5a1t8RKIteqOeJneHWUPH36lmcwmzHknNXgw==, tarball: https://registry.npmjs.org/ai-sdk-provider-opencode-sdk/-/ai-sdk-provider-opencode-sdk-4.1.3.tgz}
+    engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  ai@6.0.225:
-    resolution: {integrity: sha512-TCkt/NxyZFyXyHeGO/4FMsdTIoCdwV/e78jG9iEHIjnwrAHYlqOwVj7WDFsNRqXUeoUefgbiOkNuE5k8jdpFRg==, tarball: https://registry.npmjs.org/ai/-/ai-6.0.225.tgz}
-    engines: {node: '>=18'}
+  ai@7.0.187:
+    resolution: {integrity: sha512-/y9UgXmbqHSFdHjOMxBd5Q015rkopcGmmUYHUCZayN+N8qAd0FZBRxRw5pp6xck4KwmTLGksYlSP+lnB/TAxcw==, tarball: https://registry.npmjs.org/ai/-/ai-7.0.187.tgz}
+    engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
@@ -10464,6 +10485,10 @@ packages:
 
   eventsource-parser@3.1.0:
     resolution: {integrity: sha512-kJezFj9YFAMLeORyi7aCLxLbD5/qWMQnoMVlVPyHIll7lgRJCc3JVln9Vgl9nwQi0YkMnhdGTMNn7CkRRAptMg==, tarball: https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.1.0.tgz}
+    engines: {node: '>=18.0.0'}
+
+  eventsource-parser@3.1.1:
+    resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==, tarball: https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.1.1.tgz}
     engines: {node: '>=18.0.0'}
 
   eventsource@3.0.7:
@@ -16651,27 +16676,42 @@ snapshots:
 
   '@adobe/css-tools@4.5.0': {}
 
-  '@ai-sdk/anthropic@3.0.96(zod@4.6.6)':
+  '@ai-sdk/angular@3.0.187(@angular/core@22.2.4(@angular/compiler@22.2.4)(rxjs@7.8.2)(zone.js@0.15.1))(zod@4.6.6)':
     dependencies:
-      '@ai-sdk/provider': 3.0.14
-      '@ai-sdk/provider-utils': 4.0.38(zod@4.6.6)
+      '@ai-sdk/provider-utils': 5.0.87(zod@4.6.6)
+      '@angular/core': 22.2.4(@angular/compiler@22.2.4)(rxjs@7.8.2)(zone.js@0.15.1)
+      ai: 7.0.187(zod@4.6.6)
+    transitivePeerDependencies:
+      - zod
+
+  '@ai-sdk/anthropic@4.0.113(zod@4.6.6)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.40
+      '@ai-sdk/provider-utils': 5.0.87(zod@4.6.6)
       zod: 4.6.6
 
-  '@ai-sdk/gateway@3.0.149(zod@4.6.6)':
+  '@ai-sdk/gateway@4.0.160(zod@4.6.6)':
     dependencies:
-      '@ai-sdk/provider': 3.0.14
-      '@ai-sdk/provider-utils': 4.0.38(zod@4.6.6)
+      '@ai-sdk/provider': 4.0.40
+      '@ai-sdk/provider-utils': 5.0.87(zod@4.6.6)
       '@vercel/oidc': 3.2.0
       zod: 4.6.6
 
-  '@ai-sdk/provider-utils@4.0.38(zod@4.6.6)':
+  '@ai-sdk/openai-compatible@3.0.98(zod@4.6.6)':
     dependencies:
-      '@ai-sdk/provider': 3.0.14
-      '@standard-schema/spec': 1.1.0
-      eventsource-parser: 3.1.0
+      '@ai-sdk/provider': 4.0.40
+      '@ai-sdk/provider-utils': 5.0.87(zod@4.6.6)
       zod: 4.6.6
 
-  '@ai-sdk/provider@3.0.14':
+  '@ai-sdk/provider-utils@5.0.87(zod@4.6.6)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.40
+      '@standard-schema/spec': 1.1.0
+      '@workflow/serde': 4.1.0
+      eventsource-parser: 3.1.1
+      zod: 4.6.6
+
+  '@ai-sdk/provider@4.0.40':
     dependencies:
       json-schema: 0.4.0
 
@@ -22681,12 +22721,13 @@ snapshots:
       jquery: 3.7.1
       tslib: 2.8.1
 
-  '@openrouter/ai-sdk-provider@2.10.0(ai@6.0.225(zod@4.6.6))(zod@4.6.6)':
+  '@openrouter/ai-sdk-provider@3.1.0(ai@7.0.187(zod@4.6.6))(zod@4.6.6)':
     dependencies:
-      ai: 6.0.225(zod@4.6.6)
+      ai: 7.0.187(zod@4.6.6)
       zod: 4.6.6
 
-  '@opentelemetry/api@1.9.1': {}
+  '@opentelemetry/api@1.9.1':
+    optional: true
 
   '@oxc-parser/binding-android-arm-eabi@0.121.0':
     optional: true
@@ -25307,6 +25348,8 @@ snapshots:
       '@webassemblyjs/ast': 1.14.1
       '@xtuc/long': 4.2.2
 
+  '@workflow/serde@4.1.0': {}
+
   '@xtuc/ieee754@1.2.0': {}
 
   '@xtuc/long@4.2.2': {}
@@ -25405,19 +25448,18 @@ snapshots:
 
   agent-base@9.0.0: {}
 
-  ai-sdk-provider-opencode-sdk@3.0.6(zod@4.6.6):
+  ai-sdk-provider-opencode-sdk@4.1.3(zod@4.6.6):
     dependencies:
-      '@ai-sdk/provider': 3.0.14
-      '@ai-sdk/provider-utils': 4.0.38(zod@4.6.6)
+      '@ai-sdk/provider': 4.0.40
+      '@ai-sdk/provider-utils': 5.0.87(zod@4.6.6)
       '@opencode-ai/sdk': 1.18.13
       zod: 4.6.6
 
-  ai@6.0.225(zod@4.6.6):
+  ai@7.0.187(zod@4.6.6):
     dependencies:
-      '@ai-sdk/gateway': 3.0.149(zod@4.6.6)
-      '@ai-sdk/provider': 3.0.14
-      '@ai-sdk/provider-utils': 4.0.38(zod@4.6.6)
-      '@opentelemetry/api': 1.9.1
+      '@ai-sdk/gateway': 4.0.160(zod@4.6.6)
+      '@ai-sdk/provider': 4.0.40
+      '@ai-sdk/provider-utils': 5.0.87(zod@4.6.6)
       zod: 4.6.6
 
   ajv-draft-04@1.0.0(ajv@8.18.0):
@@ -26590,7 +26632,7 @@ snapshots:
 
   cssnano-preset-default@7.0.17(postcss@8.5.23):
     dependencies:
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       css-declaration-sorter: 7.4.0(postcss@8.5.23)
       cssnano-utils: 5.0.3(postcss@8.5.23)
       postcss: 8.5.23
@@ -27827,6 +27869,8 @@ snapshots:
   events@3.3.0: {}
 
   eventsource-parser@3.1.0: {}
+
+  eventsource-parser@3.1.1: {}
 
   eventsource@3.0.7:
     dependencies:
@@ -29600,7 +29644,7 @@ snapshots:
       chalk: 4.1.2
       ci-info: 4.4.0
       graceful-fs: 4.2.11
-      picomatch: 4.0.5
+      picomatch: 4.0.7
     optional: true
 
   jest-util@30.4.1:
@@ -31449,7 +31493,7 @@ snapshots:
   postcss-colormin@7.0.10(postcss@8.5.23):
     dependencies:
       '@colordx/core': 5.5.0
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       caniuse-api: 3.0.0
       postcss: 8.5.23
       postcss-value-parser: 4.2.0
@@ -31469,7 +31513,7 @@ snapshots:
 
   postcss-convert-values@7.0.12(postcss@8.5.23):
     dependencies:
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       postcss: 8.5.23
       postcss-value-parser: 4.2.0
     optional: true
@@ -31613,7 +31657,7 @@ snapshots:
 
   postcss-merge-rules@7.0.11(postcss@8.5.23):
     dependencies:
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       caniuse-api: 3.0.0
       cssnano-utils: 5.0.3(postcss@8.5.23)
       postcss: 8.5.23
@@ -31674,7 +31718,7 @@ snapshots:
 
   postcss-minify-params@7.0.9(postcss@8.5.23):
     dependencies:
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       cssnano-utils: 5.0.3(postcss@8.5.23)
       postcss: 8.5.23
       postcss-value-parser: 4.2.0
@@ -31692,7 +31736,7 @@ snapshots:
 
   postcss-minify-selectors@7.1.2(postcss@8.5.23):
     dependencies:
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       caniuse-api: 3.0.0
       cssesc: 3.0.0
       postcss: 8.5.23
@@ -31851,7 +31895,7 @@ snapshots:
 
   postcss-normalize-unicode@7.0.9(postcss@8.5.23):
     dependencies:
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       postcss: 8.5.23
       postcss-value-parser: 4.2.0
     optional: true
@@ -31922,7 +31966,7 @@ snapshots:
 
   postcss-reduce-initial@7.0.9(postcss@8.5.23):
     dependencies:
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       caniuse-api: 3.0.0
       postcss: 8.5.23
     optional: true
@@ -33550,7 +33594,7 @@ snapshots:
 
   stylehacks@7.0.11(postcss@8.5.23):
     dependencies:
-      browserslist: 4.28.7
+      browserslist: 4.29.5
       postcss: 8.5.23
       postcss-selector-parser: 7.1.6
     optional: true
