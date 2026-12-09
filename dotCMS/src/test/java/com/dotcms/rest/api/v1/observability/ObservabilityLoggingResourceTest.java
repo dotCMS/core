@@ -101,6 +101,24 @@ public class ObservabilityLoggingResourceTest {
     }
 
     /**
+     * Given: the active changes and the time the answer was built.
+     * When:  the answer of {@code GET /changes/active} is written as JSON.
+     * Then:  it carries {@code generatedAt} as ISO-8601 text beside the list, so the portlet can take its clock
+     *        offset from the server's clock, as the health and metrics answers allow.
+     */
+    @Test
+    public void activeChangesAnswer_carriesTheTimeItWasBuilt() {
+        final Instant generatedAt = Instant.parse("2026-12-09T14:00:00.120Z");
+
+        final JsonNode json = MAPPER.valueToTree(new ResponseEntityLoggingChangesView(
+                List.of(LoggingChangeView.from(profileChange(), null)), generatedAt));
+
+        assertEquals("2026-12-09T14:00:00.120Z", json.get("generatedAt").asText());
+        assertEquals(1, json.get("entity").size());
+        assertEquals("c-7f3e", json.get("entity").get(0).get("changeId").asText());
+    }
+
+    /**
      * Given: an until-restart level change, and a turned-off one.
      * When:  each is mapped.
      * Then:  {@code endsAt} is null for the first, and the second carries {@code endedBy {userId, name}} and
