@@ -3,22 +3,34 @@ package com.dotcms.observability.cluster;
 import com.dotcms.cluster.bean.Server;
 import com.dotcms.cluster.business.ServerAPI;
 import com.dotcms.cluster.business.ServerHeartbeats;
+import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import javax.enterprise.context.ApplicationScoped;
+import javax.inject.Inject;
 
 /**
  * The servers that count as running, held in memory: those the cluster registry reports alive whose last heartbeat is
  * no older than {@link ServerHeartbeats#staleThresholdSeconds()}. Reading the list makes no database call; it changes
  * only on {@link #refresh()}, which runs at start-up and with every logging reconcile.
  */
+@ApplicationScoped
 public class RunningNodes {
 
     private final ServerAPI serverAPI;
     private final Clock clock;
     private volatile Snapshot snapshot = new Snapshot(List.of(), List.of());
+
+    /**
+     * The list of this node, over the cluster registry and the system clock.
+     */
+    @Inject
+    public RunningNodes() {
+        this(APILocator.getServerAPI(), Clock.systemUTC());
+    }
 
     /**
      * @param serverAPI the cluster registry
