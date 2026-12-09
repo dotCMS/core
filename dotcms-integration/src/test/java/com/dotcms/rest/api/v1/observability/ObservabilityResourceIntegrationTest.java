@@ -10,6 +10,7 @@ import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
+import com.dotcms.health.checks.SystemHealthCheck;
 import com.dotcms.health.checks.ThreadHealthCheck;
 import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.mock.request.MockAttributeRequest;
@@ -63,6 +64,9 @@ public class ObservabilityResourceIntegrationTest {
         previous.put(DETAILED_AUTH, Config.getStringProperty(DETAILED_AUTH, null));
         Config.setProperty(THREADS_MODE, "DISABLED");
         HealthStateManager.getInstance().registerHealthCheck(new ThreadHealthCheck());
+        // The probe servlet registers the checks at web-app start, which this JVM never runs: register one
+        // switched-on check so a re-run has something to run.
+        HealthStateManager.getInstance().registerHealthCheck(new SystemHealthCheck());
 
         final Role backendRole = TestUserUtils.getBackendRole();
         observabilityLayout = new LayoutDataGen().portletIds("observability-beta").nextPersisted();
