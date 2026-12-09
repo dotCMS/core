@@ -114,7 +114,7 @@ public class AppsUtil {
     private static final int EXPORT_KEY_MIN_ITERATIONS = 100_000;
 
     /** Highest iteration count an export file may name to be read. */
-    private static final int EXPORT_KEY_MAX_ITERATIONS = 10_000_000;
+    private static final int EXPORT_KEY_MAX_ITERATIONS = 2_000_000;
 
     private static final int EXPORT_SALT_LENGTH = 16;
     private static final int EXPORT_IV_LENGTH = 12;
@@ -453,19 +453,19 @@ public class AppsUtil {
             throws DotDataException, IOException {
 
         final byte[] encryptedBytes = Files.readAllBytes(incomingFile);
-        final byte[] decryptedBytes;
         if (hasExportFormatMarker(encryptedBytes)) {
-            decryptedBytes = decryptExportFile(key, encryptedBytes);
-        } else {
-            Logger.warn(AppsUtil.class, "An Apps export file in the format of an earlier release was"
-                    + " imported. Export the Apps again to get a file in the current format.");
-            try {
-                decryptedBytes = AppsUtil.decrypt(key, encryptedBytes);
-            } catch (EncryptorException e) {
-                throw new IllegalArgumentException(DECRYPT_ERROR, e.getCause());
-            }
+            return readObject(decryptExportFile(key, encryptedBytes)).getSecrets();
         }
-        return readObject(decryptedBytes).getSecrets();
+        final byte[] decryptedBytes;
+        try {
+            decryptedBytes = AppsUtil.decrypt(key, encryptedBytes);
+        } catch (EncryptorException e) {
+            throw new IllegalArgumentException(DECRYPT_ERROR, e.getCause());
+        }
+        final Map<String, List<AppSecrets>> secrets = readObject(decryptedBytes).getSecrets();
+        Logger.warn(AppsUtil.class, "An Apps export file in the format of an earlier release was"
+                + " imported. Export the Apps again to get a file in the current format.");
+        return secrets;
     }
 
     /**
@@ -525,8 +525,8 @@ public class AppsUtil {
      * @param fileBytes the bytes of the export file
      * @return the decrypted contents
      * @throws IllegalArgumentException if the header is cut short, names an unknown version or an
-     *         iteration count outside the supported range, or the contents do not authenticate
-     *         with the key (wrong password, or the file was changed)
+     *         iteration count outside the supported range (100,000 to 2,000,000), or the
+     *         contents do not authenticate with the key (wrong password, or the file was changed)
      */
     private static byte[] decryptExportFile(final Key key, final byte[] fileBytes) {
         if (fileBytes.length < EXPORT_HEADER_LENGTH) {
@@ -651,8 +651,13 @@ public class AppsUtil {
             throws IOException, DotDataException {
         final byte[] encrypted = encryptExportFile(key, writeObject(exportedSecrets));
         final Path path = Files.createTempFile("secrets", ".export");
+        try {
+            Files.write(path, encrypted);
+        } catch (IOException e) {
+            Files.deleteIfExists(path);
+            throw e;
+        }
         path.toFile().deleteOnExit();
-        Files.write(path, encrypted);
         return path;
     }
 

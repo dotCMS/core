@@ -4,16 +4,19 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.Key;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -24,6 +27,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Unit tests for the file written by {@link AppsUtil#exportSecret(AppsSecretsImportExport, Key)}
@@ -35,8 +40,14 @@ class AppsUtilExportFileFormatTest {
 
     private static final String PASSWORD = "exportFormatTest12345";
 
-    /** Offset of the iteration count: an 8-byte format marker, then a 1-byte version. */
+    /** The 8-byte marker that opens a file in the current export format. */
+    private static final byte[] MARKER = "DOTAPPSX".getBytes(StandardCharsets.US_ASCII);
+
+    /** Offset of the iteration count: the marker, then a 1-byte version. */
     private static final int ITERATIONS_OFFSET = 9;
+
+    private static final int SALT_LENGTH = 16;
+    private static final int IV_LENGTH = 12;
 
     private final List<Path> createdFiles = new ArrayList<>();
 
@@ -144,20 +155,80 @@ class AppsUtilExportFileFormatTest {
     }
 
     /**
-     * Given: an export whose header names an iteration count far above the supported range
-     * Expected: it is refused before any key is derived with that count
+     * Given: a new export
+     * Expected: its header names the current format, version 1, at least 600,000 key-derivation
+     * iterations, and a 16-byte salt and 12-byte IV that change from one export to the next
      */
     @Test
-    void export_withAnIterationCountOutOfRange_isRefused() throws Exception {
+    void export_headerNamesTheFormatAndItsKeyDerivationSettings() throws Exception {
+        final Key key = AppsUtil.generateKey(PASSWORD);
+        final ByteBuffer first = ByteBuffer.wrap(Files.readAllBytes(export(key)));
+        final ByteBuffer second = ByteBuffer.wrap(Files.readAllBytes(export(key)));
+
+        final byte[] marker = new byte[MARKER.length];
+        first.get(marker);
+        assertArrayEquals(MARKER, marker);
+        assertEquals(1, first.get());
+        assertTrue(first.getInt() >= 600_000);
+        final byte[] saltAndIv = new byte[SALT_LENGTH + IV_LENGTH];
+        first.get(saltAndIv);
+        second.position(ITERATIONS_OFFSET + Integer.BYTES);
+        final byte[] otherSalt = new byte[SALT_LENGTH];
+        final byte[] otherIv = new byte[IV_LENGTH];
+        second.get(otherSalt).get(otherIv);
+        assertFalse(Arrays.equals(Arrays.copyOfRange(saltAndIv, 0, SALT_LENGTH), otherSalt));
+        assertFalse(Arrays.equals(Arrays.copyOfRange(saltAndIv, SALT_LENGTH, SALT_LENGTH + IV_LENGTH),
+                otherIv));
+    }
+
+    /**
+     * Given: an export whose header names an iteration count outside the supported range
+     * (100,000 to 2,000,000), on either side
+     * Expected: it is refused before any key is derived with that count
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {Integer.MIN_VALUE, 0, 1, 99_999, 2_000_001, Integer.MAX_VALUE})
+    void export_withAnIterationCountOutOfRange_isRefused(final int iterations) throws Exception {
         final Key key = AppsUtil.generateKey(PASSWORD);
         final byte[] exported = Files.readAllBytes(export(key));
-        ByteBuffer.wrap(exported).putInt(ITERATIONS_OFFSET, Integer.MAX_VALUE);
+        ByteBuffer.wrap(exported).putInt(ITERATIONS_OFFSET, iterations);
         final Path file = track(Files.createTempFile("apps-format-test", ".export"));
         Files.write(file, exported);
 
-        final long start = System.nanoTime();
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(
+                IllegalArgumentException.class, () -> AppsUtil.importSecrets(file, key)));
+    }
+
+    /**
+     * Given: an export whose header names a format version this release does not know
+     * Expected: it is refused as an invalid file
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {0, 2, -1})
+    void export_withAnUnknownVersion_isRefused(final byte version) throws Exception {
+        final Key key = AppsUtil.generateKey(PASSWORD);
+        final byte[] exported = Files.readAllBytes(export(key));
+        exported[MARKER.length] = version;
+        final Path file = track(Files.createTempFile("apps-format-test", ".export"));
+        Files.write(file, exported);
+
         assertThrows(IllegalArgumentException.class, () -> AppsUtil.importSecrets(file, key));
-        assertTrue(System.nanoTime() - start < 30_000_000_000L);
+    }
+
+    /**
+     * Given: a new export
+     * Expected: the file holds no readable serialized contents: it does not start with the
+     * serialization stream header, and the entry's value does not appear in it
+     */
+    @Test
+    void export_holdsNoReadableContents() throws Exception {
+        final byte[] exported = Files.readAllBytes(export(AppsUtil.generateKey(PASSWORD)));
+
+        assertFalse((exported[0] & 0xFF) == 0xAC && (exported[1] & 0xFF) == 0xED);
+        final String asText = new String(exported, StandardCharsets.ISO_8859_1);
+        assertFalse(asText.contains("value-one"));
+        assertFalse(asText.contains(new String("value-one".getBytes(StandardCharsets.UTF_16BE),
+                StandardCharsets.ISO_8859_1)));
     }
 
     /**

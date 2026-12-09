@@ -61,4 +61,25 @@ class AppsHelperExportStreamTest {
         assertArrayEquals(content, read);
         assertFalse(Files.exists(exported));
     }
+
+    /**
+     * Given: an export whose file the Apps API has written
+     * When: the stream returned for the response is closed before anything is read from it
+     * Expected: the file no longer exists
+     */
+    @Test
+    void exportFile_isRemovedWhenTheStreamIsClosedUnread() throws Exception {
+        exported = Files.createTempFile("apps-helper-test", ".export");
+        Files.write(exported, "export-file-content".getBytes(StandardCharsets.US_ASCII));
+        final AppsAPI appsAPI = mock(AppsAPI.class);
+        when(appsAPI.exportSecrets(any(Key.class), anyBoolean(), any(), any(User.class)))
+                .thenReturn(exported);
+        final AppsHelper helper = new AppsHelper(appsAPI, mock(HostAPI.class),
+                mock(PermissionAPI.class), mock(SecurityLoggerServiceAPI.class));
+
+        helper.exportSecrets(new ExportSecretForm("exportStreamTest1234", true, Map.of()),
+                mock(User.class)).close();
+
+        assertFalse(Files.exists(exported));
+    }
 }
