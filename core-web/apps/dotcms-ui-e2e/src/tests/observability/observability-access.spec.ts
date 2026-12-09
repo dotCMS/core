@@ -26,7 +26,7 @@ test.describe('Observability access', () => {
     test.beforeEach(async ({ request }) => {
         const suffix = uniqueSuffix();
         password = `E2e-Obs-${suffix}-Aa1!`;
-        role = await createRole(request, `E2EObservability${suffix}`);
+        role = await createRole(request, `E2EObservability${suffix}`, { canEditLayouts: true });
         layoutId = await createLayoutWithPortlets(request, `E2E Observability ${suffix}`, [
             'observability-beta'
         ]);
@@ -60,10 +60,15 @@ test.describe('Observability access', () => {
     });
 
     test('non-administrator with the portlet in their layout sees the access message @critical', async ({
-        browser
+        browser,
+        baseURL
     }) => {
-        // A fresh context: the project's stored admin session must not be reused here.
-        const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+        // A fresh context: the project's stored admin session must not be reused here. A context
+        // made by hand does not inherit the project's base URL, so it is passed on.
+        const context = await browser.newContext({
+            baseURL,
+            storageState: { cookies: [], origins: [] }
+        });
         const page = await context.newPage();
         try {
             await new LoginPage(page).login((user as TestUser).email, password);
