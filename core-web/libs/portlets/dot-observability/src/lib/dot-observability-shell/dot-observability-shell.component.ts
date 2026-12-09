@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 
 import { MessageModule } from 'primeng/message';
+import { SkeletonModule } from 'primeng/skeleton';
 import { TabsModule } from 'primeng/tabs';
 
 import { filter } from 'rxjs/operators';
@@ -26,7 +27,7 @@ const PORTLET_ID = 'observability-beta';
  */
 @Component({
     selector: 'dot-observability-shell',
-    imports: [RouterOutlet, RouterLink, TabsModule, MessageModule, DotMessagePipe],
+    imports: [RouterOutlet, RouterLink, TabsModule, MessageModule, SkeletonModule, DotMessagePipe],
     providers: [ObservabilityStore],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './dot-observability-shell.component.html',

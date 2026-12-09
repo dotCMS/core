@@ -5,6 +5,16 @@
 </div>
 
 @switch (store.accessStatus()) {
+    @case ('checking') {
+        <div
+            class="flex flex-col gap-2 p-4"
+            role="status"
+            [attr.aria-label]="'observability.access.checking' | dm"
+            data-testid="observability-access-checking">
+            <p-skeleton width="20rem" height="2.5rem" />
+            <p-skeleton height="10rem" />
+        </div>
+    }
     @case ('denied') {
         <p-message severity="warn" [closable]="false" data-testid="observability-access-denied">
             {{ 'observability.access.denied' | dm }}

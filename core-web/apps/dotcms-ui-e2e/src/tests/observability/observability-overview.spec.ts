@@ -36,7 +36,7 @@ test.describe('Observability overview', () => {
         await expect(observability.overviewHealthStatus).toBeInViewport();
         await expect(observability.overviewHealthStatus).toContainText('Degraded');
         await expect(observability.overviewHealthSummary).toHaveText(
-            '1 of 12 checks needs attention'
+            '1 of 12 checks need attention'
         );
         await expect(observability.overviewHealth).toContainText(
             'Search cluster did not answer within 750 ms'
