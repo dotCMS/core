@@ -142,6 +142,21 @@ describe('withHealth', () => {
             expect(store.health()).toEqual(after);
         });
 
+        it('should keep a first load that was in flight when a re-run failed', () => {
+            const read = new Subject<ObservabilityHealth>();
+            setUp(
+                vi.fn().mockReturnValue(read),
+                vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            );
+
+            store.rerunHealth();
+            read.next(createHealth());
+            read.complete();
+
+            expect(store.health()).toEqual(createHealth());
+            expect(store.healthStatus()).toBe(ComponentStatus.LOADED);
+        });
+
         it('should call only the re-run endpoint', () => {
             setUp(
                 vi.fn().mockReturnValue(of(createHealth())),
