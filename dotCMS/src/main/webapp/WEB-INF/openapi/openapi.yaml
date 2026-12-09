@@ -13446,45 +13446,101 @@ paths:
       - Administration
   /v1/logger:
     get:
+      description: "Lists the registered loggers, the configured logger configurations\
+        \ and the names held by a logging change, each with its effective level. Requires\
+        \ an administrator."
       operationId: getLoggers
       responses:
-        default:
+        "200":
           content:
-            application/javascript: {}
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggerListView"
+          description: The loggers
+        "401":
+          content:
             application/json: {}
-          description: default response
+          description: Not signed in
+        "403":
+          content:
+            application/json: {}
+          description: Not an administrator
+      summary: List the loggers and their levels
       tags:
       - System Logging
     put:
+      description: "Sets a level on one or more comma-separated logger, package or\
+        \ class names on every running node; a package reaches every class below it\
+        \ and ROOT is the root logger. Names are trimmed and empty parts dropped.\
+        \ A malformed name answers 400 INVALID_LOGGER_NAME; a name of the security,\
+        \ admin or activity loggers, or below one, refuses the whole request with\
+        \ 400 PROTECTED_LOGGER. durationMinutes (1 to 240) is optional; without it\
+        \ the change lasts until it is changed back or the node restarts. The change\
+        \ is recorded, and the answer adds which running nodes confirmed it, after\
+        \ waiting up to OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS. Requires an administrator."
       operationId: changeLoggerLevel
       requestBody:
         content:
-          '*/*':
+          application/json:
             schema:
               $ref: "#/components/schemas/ChangeLoggerForm"
+        description: "The names, the level and an optional duration"
+        required: true
       responses:
-        default:
+        "200":
           content:
-            application/javascript: {}
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggerChangeView"
+          description: Level set
+        "400":
+          content:
             application/json: {}
-          description: default response
+          description: "Invalid level, INVALID_LOGGER_NAME, PROTECTED_LOGGER or DURATION_OUT_OF_RANGE"
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in
+        "403":
+          content:
+            application/json: {}
+          description: Not an administrator
+        "404":
+          content:
+            application/json: {}
+          description: No logger name given
+      summary: Set the level of one or more loggers
       tags:
       - System Logging
   /v1/logger/{loggerName}:
     get:
+      description: "Returns the effective level of a logger, package or class name\
+        \ (ROOT is the root logger) without creating a logger for it. Requires an\
+        \ administrator."
       operationId: getLogger
       parameters:
-      - in: path
+      - description: "Logger, package or class name"
+        in: path
         name: loggerName
         required: true
         schema:
           type: string
       responses:
-        default:
+        "200":
           content:
-            application/javascript: {}
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggerView"
+          description: The logger and its level
+        "401":
+          content:
             application/json: {}
-          description: default response
+          description: Not signed in
+        "403":
+          content:
+            application/json: {}
+          description: Not an administrator
+      summary: Read the level of a logger
       tags:
       - System Logging
   /v1/loginform:
@@ -14364,6 +14420,296 @@ paths:
         "401":
           description: "Not signed in, or not a CMS Administrator"
       summary: Run every health check of this node once
+      tags:
+      - Observability
+  /v1/observability/logging/changes:
+    post:
+      description: "Turns a log profile on at DEBUG, or sets a level on a logger,\
+        \ package or class (ROOT is the root logger), on every running node. A profile,\
+        \ and a level more detailed than INFO, lasts durationMinutes (1 to 240, default\
+        \ 30); INFO or a less detailed level lasts until it is changed back or the\
+        \ node restarts and takes no duration. The security, admin and activity loggers\
+        \ cannot be changed. Waits up to OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS\
+        \ for the running nodes to confirm. Requires the CMS Administrator role."
+      operationId: createObservabilityLoggingChange
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoggingChangeForm"
+        description: The profile to turn on or the level to set
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggingChangeView"
+          description: Change made
+        "400":
+          content:
+            application/json: {}
+          description: "DURATION_OUT_OF_RANGE, DURATION_NOT_ALLOWED, INVALID_LEVEL,\
+            \ INVALID_LOGGER_NAME, PROTECTED_LOGGER or INVALID_CHANGE_TYPE"
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+        "404":
+          content:
+            application/json: {}
+          description: UNKNOWN_PROFILE
+        "409":
+          content:
+            application/json: {}
+          description: "PROFILE_ALREADY_ACTIVE, with the active change"
+      summary: Turn a log profile on or set a level
+      tags:
+      - Observability
+  /v1/observability/logging/changes/active:
+    get:
+      description: "Lists every active logging change, made in the portlet or through\
+        \ PUT /api/v1/logger (origin API), from this node's memory without a database\
+        \ read. Requires the CMS Administrator role."
+      operationId: getObservabilityActiveLoggingChanges
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggingChangesView"
+          description: Active changes listed
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+      summary: List the active logging changes
+      tags:
+      - Observability
+  /v1/observability/logging/changes/{changeId}:
+    delete:
+      description: Turns an active logging change off on every running node and puts
+        each logger it held back to its previous level. Any administrator may turn
+        off any change. Requires the CMS Administrator role.
+      operationId: turnOffObservabilityLoggingChange
+      parameters:
+      - description: The change id
+        in: path
+        name: changeId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggingChangeView"
+          description: Change turned off
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+        "404":
+          content:
+            application/json: {}
+          description: CHANGE_NOT_FOUND
+        "409":
+          content:
+            application/json: {}
+          description: "CHANGE_NOT_ACTIVE, with the change"
+      summary: Turn a logging change off
+      tags:
+      - Observability
+    get:
+      description: "Reads a logging change in any state, with the confirmations of\
+        \ its last write recomputed from the node states, so confirmations that arrived\
+        \ after the write answered can be seen. Requires the CMS Administrator role."
+      operationId: getObservabilityLoggingChange
+      parameters:
+      - description: The change id
+        in: path
+        name: changeId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggingChangeView"
+          description: The change
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+        "404":
+          content:
+            application/json: {}
+          description: CHANGE_NOT_FOUND
+      summary: Read a logging change
+      tags:
+      - Observability
+    patch:
+      description: "Adds extendByMinutes (1 to 240) to the end time of an active timed\
+        \ change. The new end may not be later than latestAllowedEndsAt, four hours\
+        \ after the change was first turned on. Requires the CMS Administrator role."
+      operationId: extendObservabilityLoggingChange
+      parameters:
+      - description: The change id
+        in: path
+        name: changeId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtendChangeForm"
+        description: The minutes to add
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggingChangeView"
+          description: Change extended
+        "400":
+          content:
+            application/json: {}
+          description: "DURATION_OUT_OF_RANGE, END_TIME_BEYOND_MAXIMUM or NOT_EXTENDABLE"
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+        "404":
+          content:
+            application/json: {}
+          description: CHANGE_NOT_FOUND
+        "409":
+          content:
+            application/json: {}
+          description: "CHANGE_NOT_ACTIVE, with the change"
+      summary: Extend a logging change
+      tags:
+      - Observability
+  /v1/observability/logging/history:
+    get:
+      description: "Lists the record of changes, newest first: every profile turned\
+        \ on, extended, turned off or ended by time, and every level set or reverted,\
+        \ with who and when. Served from this node's memory. Requires the CMS Administrator\
+        \ role."
+      operationId: getObservabilityLoggingHistory
+      parameters:
+      - description: "Earliest time, ISO-8601"
+        in: query
+        name: from
+        schema:
+          type: string
+      - description: "Latest time, ISO-8601"
+        in: query
+        name: to
+        schema:
+          type: string
+      - description: "Page, from 1"
+        in: query
+        name: page
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - description: "Entries per page, 1 to 100"
+        in: query
+        name: per_page
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityChangeRecordEntriesView"
+          description: Entries listed
+        "400":
+          content:
+            application/json: {}
+          description: INVALID_PAGING or INVALID_RANGE
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+      summary: Read the record of logging changes
+      tags:
+      - Observability
+  /v1/observability/logging/loggers:
+    get:
+      description: "Searches registered loggers, configured logger configurations\
+        \ and the names held by a logging change for a part of a name, and returns\
+        \ each with its effective level, its own level and where the level comes from.\
+        \ The search never creates a logger. Requires the CMS Administrator role."
+      operationId: getObservabilityLoggers
+      parameters:
+      - description: "Part of a logger, package or class name"
+        in: query
+        name: filter
+        schema:
+          type: string
+      - description: "Page, from 1"
+        in: query
+        name: page
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - description: "Entries per page, 1 to 100"
+        in: query
+        name: per_page
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLoggerStatesView"
+          description: Loggers listed
+        "400":
+          content:
+            application/json: {}
+          description: "INVALID_PAGING, or a filter over 300 characters"
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+      summary: Search the loggers and their levels
+      tags:
+      - Observability
+  /v1/observability/logging/profiles:
+    get:
+      description: "Lists the shipped log profiles with their translated name and\
+        \ description, volume, the packages and classes each sets to DEBUG, and the\
+        \ id of the profile's active change, if any. Requires the CMS Administrator\
+        \ role."
+      operationId: getObservabilityLogProfiles
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLogProfilesView"
+          description: Profiles listed
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+      summary: List the log profiles
       tags:
       - Observability
   /v1/osgi:
@@ -27956,9 +28302,42 @@ components:
     ChangeLoggerForm:
       type: object
       properties:
+        durationMinutes:
+          type: integer
+          format: int32
         level:
           type: string
         name:
+          type: string
+    ChangeRecordEntryView:
+      type: object
+      properties:
+        action:
+          type: string
+        at:
+          type: string
+        by:
+          $ref: "#/components/schemas/UserRefView"
+        changeId:
+          type: string
+        endsAt:
+          type: string
+        id:
+          type: integer
+          format: int64
+        level:
+          type: string
+        names:
+          type: array
+          items:
+            type: string
+        origin:
+          type: string
+        previousEndsAt:
+          type: string
+        profileId:
+          type: string
+        type:
           type: string
     ChatCompletionRequestView:
       type: object
@@ -28487,6 +28866,29 @@ components:
           type: string
         value:
           type: object
+    ConfirmationView:
+      type: object
+      properties:
+        changeId:
+          type: string
+        complete:
+          type: boolean
+        confirmed:
+          type: integer
+          format: int32
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeConfirmationView"
+        requested:
+          type: integer
+          format: int32
+        version:
+          type: integer
+          format: int64
+        waitedMillis:
+          type: integer
+          format: int64
     ConstantField:
       type: object
       allOf:
@@ -30845,6 +31247,12 @@ components:
               type: string
             last:
               type: string
+    ExtendChangeForm:
+      type: object
+      properties:
+        extendByMinutes:
+          type: integer
+          format: int32
     ExtraPackagesForm:
       type: object
       properties:
@@ -34069,6 +34477,107 @@ components:
             type: string
           variable:
             type: string
+    LogProfileView:
+      type: object
+      properties:
+        activeChangeId:
+          type: string
+        classes:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        descriptionKey:
+          type: string
+        id:
+          type: string
+        loggerCount:
+          type: integer
+          format: int32
+        name:
+          type: string
+        nameKey:
+          type: string
+        packages:
+          type: array
+          items:
+            type: string
+        volume:
+          type: string
+    LoggerStateView:
+      type: object
+      properties:
+        changeId:
+          type: string
+        inheritedFrom:
+          type: string
+        level:
+          type: string
+        name:
+          type: string
+        ownLevel:
+          type: string
+        profileId:
+          type: string
+        protected:
+          type: boolean
+        source:
+          type: string
+    LoggerView:
+      type: object
+      properties:
+        level:
+          type: string
+        name:
+          type: string
+    LoggingChangeForm:
+      type: object
+      properties:
+        durationMinutes:
+          type: integer
+          format: int32
+        level:
+          type: string
+        name:
+          type: string
+        profileId:
+          type: string
+        type:
+          type: string
+    LoggingChangeView:
+      type: object
+      properties:
+        changeId:
+          type: string
+        confirmation:
+          $ref: "#/components/schemas/ConfirmationView"
+        createdAt:
+          type: string
+        createdBy:
+          $ref: "#/components/schemas/UserRefView"
+        endedAt:
+          type: string
+        endedBy:
+          $ref: "#/components/schemas/UserRefView"
+        endsAt:
+          type: string
+        latestAllowedEndsAt:
+          type: string
+        level:
+          type: string
+        names:
+          type: array
+          items:
+            type: string
+        origin:
+          type: string
+        profileId:
+          type: string
+        state:
+          type: string
+        type:
+          type: string
     LoginAsForm:
       type: object
       properties:
@@ -34360,6 +34869,21 @@ components:
       required:
       - assetPath
       - data
+    NodeConfirmationView:
+      type: object
+      properties:
+        confirmedAt:
+          type: string
+        message:
+          type: string
+        name:
+          type: string
+        self:
+          type: boolean
+        serverId:
+          type: string
+        state:
+          type: string
     NodeView:
       type: object
       description: The node that built this answer
@@ -36328,6 +36852,31 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityChangeRecordEntriesView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChangeRecordEntryView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityClearedFailedRecordsView:
       type: object
       properties:
@@ -37735,6 +38284,179 @@ components:
           type: array
           items:
             type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLogProfilesView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/LogProfileView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLoggerChangeView:
+      type: object
+      properties:
+        confirmation:
+          $ref: "#/components/schemas/ConfirmationView"
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoggerView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLoggerListView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoggerView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLoggerStatesView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoggerStateView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLoggerView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/LoggerView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLoggingChangeView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/LoggingChangeView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLoggingChangesView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoggingChangeView"
         errors:
           type: array
           items:
@@ -44075,6 +44797,13 @@ components:
       - path
       - permissions
       - type
+    UserRefView:
+      type: object
+      properties:
+        name:
+          type: string
+        userId:
+          type: string
     UserSummary:
       type: object
       properties:
