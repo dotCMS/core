@@ -4,7 +4,7 @@ import {
     mockProvider,
     SpectatorRouting
 } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { NEVER, Observable, of } from 'rxjs';
 import { vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -30,6 +30,7 @@ class SectionStubComponent {}
 
 const messages = {
     'com.dotcms.repackage.javax.portlet.title.observability-beta': 'Observability (Beta)',
+    'observability.access.checking': 'Checking your access',
     'observability.access.denied': 'Observability needs the CMS Administrator role.',
     'observability.section.overview': 'Overview',
     'observability.section.health': 'Health',
@@ -70,11 +71,14 @@ describe('DotObservabilityShellComponent', () => {
         ]
     });
 
-    function setUp(admin: boolean): void {
+    function setUp(
+        admin: boolean,
+        currentUser$: Observable<unknown> = of({ admin, userId: 'u1' })
+    ): void {
         spectator = createComponent({
             providers: [
                 mockProvider(DotCurrentUserService, {
-                    getCurrentUser: vi.fn().mockReturnValue(of({ admin, userId: 'u1' }))
+                    getCurrentUser: vi.fn().mockReturnValue(currentUser$)
                 }),
                 // Signal-store methods are instance properties, so they must be listed to be
                 // mocked; fresh per test so call counts do not carry over.
@@ -93,6 +97,19 @@ describe('DotObservabilityShellComponent', () => {
 
     beforeEach(() => {
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    });
+
+    describe('while the current user is being checked', () => {
+        beforeEach(() => setUp(false, NEVER));
+
+        it('should show that access is being checked, and no sections', () => {
+            expect(spectator.query(byTestId('observability-access-checking'))).toHaveAttribute(
+                'aria-label',
+                'Checking your access'
+            );
+            expect(spectator.query(byTestId('observability-tabs'))).not.toExist();
+            expect(spectator.query(byTestId('observability-access-denied'))).not.toExist();
+        });
     });
 
     describe('for a user who is not a CMS Administrator', () => {

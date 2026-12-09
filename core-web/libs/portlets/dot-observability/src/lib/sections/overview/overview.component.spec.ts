@@ -116,7 +116,7 @@ describe('DotObservabilityOverviewComponent', () => {
 
         it('should say how many checks need attention out of how many', () => {
             expect(spectator.query(byTestId('overview-health-summary'))).toHaveText(
-                '1 of 12 checks needs attention'
+                '1 of 12 checks need attention'
             );
         });
 

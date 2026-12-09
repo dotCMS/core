@@ -16,7 +16,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.copy-name.copy': 'Copy {0}',
     'observability.overview.health.title': 'Health',
     'observability.overview.health.all-healthy': 'All {0} checks are healthy',
-    'observability.overview.health.attention': '{0} of {1} checks needs attention',
+    'observability.overview.health.attention': '{0} of {1} checks need attention',
     'observability.overview.health.loading': 'Loading health',
     'observability.overview.health.empty': 'This node has no health checks to show.',
     'observability.overview.health.error': 'Health could not be loaded.',
