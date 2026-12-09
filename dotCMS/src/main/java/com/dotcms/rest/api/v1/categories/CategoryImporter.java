@@ -31,8 +31,8 @@ public class CategoryImporter {
             while (csvreader.readRecord()) {
                 csvLine = csvreader.getValues();
                 try {
-                    result.add(new CategoryDTO(csvLine[0].trim(), csvLine[2].trim(),
-                            csvLine[1].trim(), null, csvLine[3].trim()));
+                    result.add(new CategoryDTO(readCell(csvLine[0]), readCell(csvLine[2]),
+                            readCell(csvLine[1]), null, csvLine[3].trim()));
 
                 } catch (Exception e) {
                     Logger.error(CategoryImporter.class,
@@ -49,6 +49,17 @@ public class CategoryImporter {
         }
 
         return result;
+    }
+
+    /**
+     * Reads a text cell of the file: surrounding whitespace removed, then the value the export
+     * wrote into the cell (see {@link CategoryCsvCells#fromCell(String)}).
+     *
+     * @param cell the cell as the CSV reader returns it
+     * @return the value to store
+     */
+    private static String readCell(final String cell) {
+        return CategoryCsvCells.fromCell(cell.trim()).trim();
     }
 
     private static boolean hasRequiredHeaders(final CsvReader csvreader) throws IOException {
