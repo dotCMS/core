@@ -1,12 +1,12 @@
 import { tapResponse } from '@ngrx/operators';
 import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { Observable, of, pipe } from 'rxjs';
+import { EMPTY, Observable, of, pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 
-import { exhaustMap, mergeMap, switchMap } from 'rxjs/operators';
+import { exhaustMap, finalize, mergeMap, switchMap } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
@@ -45,6 +45,8 @@ export interface LoggingState {
     loggingErrorKey: string | null;
     /** Message key of the last refused turn-off from the notice above the sections. */
     loggingNoticeErrorKey: string | null;
+    /** Ids of the changes whose turn-off is waiting for an answer. */
+    loggingTurningOff: string[];
     /** The change that already holds the profile, when turning on was refused for that reason. */
     loggingConflict: ObservabilityLoggingChange | null;
     loggingAnnouncement: LoggingAnnouncement | null;
@@ -62,6 +64,7 @@ const initialState: LoggingState = {
     loggingLastChange: null,
     loggingErrorKey: null,
     loggingNoticeErrorKey: null,
+    loggingTurningOff: [],
     loggingConflict: null,
     loggingAnnouncement: null
 };
@@ -100,6 +103,8 @@ export function withLogging() {
             // Moves on with every successful write. A read that started before the latest write is
             // dropped and made again, so an older answer never replaces what the write put on screen.
             let writeGeneration = 0;
+            // The change a refusal shown in the notice is about; a read without it clears the refusal.
+            let noticeErrorChangeId: string | null = null;
             const readActive = (): Observable<ObservabilityActiveChanges> => {
                 const generation = writeGeneration;
 
@@ -118,7 +123,7 @@ export function withLogging() {
                     exhaustMap(() =>
                         readActive().pipe(
                             tapResponse({
-                                next: ({ changes, generatedAt }) =>
+                                next: ({ changes, generatedAt }) => {
                                     patchState(store, {
                                         loggingActive: changes,
                                         loggingActiveStatus: ComponentStatus.LOADED,
@@ -127,7 +132,17 @@ export function withLogging() {
                                         loggingClockOffsetMs: generatedAt
                                             ? Date.parse(generatedAt) - Date.now()
                                             : 0
-                                    }),
+                                    });
+                                    if (
+                                        noticeErrorChangeId &&
+                                        !changes.some(
+                                            (change) => change.changeId === noticeErrorChangeId
+                                        )
+                                    ) {
+                                        noticeErrorChangeId = null;
+                                        patchState(store, { loggingNoticeErrorKey: null });
+                                    }
+                                },
                                 error: (error: HttpErrorResponse) => {
                                     reportUnauthorized(error);
                                     patchState(
@@ -253,12 +268,20 @@ export function withLogging() {
                 ),
                 /**
                  * Turns a change off; one that has already ended leaves the screen as well. Each row's
-                 * turn-off is sent even while another one waits, and a refusal is held for the notice.
+                 * turn-off is sent even while another one waits, a repeat for a change whose turn-off
+                 * is still waiting is ignored, and a refusal is held for the notice.
                  */
                 turnOffChange: rxMethod<string>(
                     pipe(
                         mergeMap((changeId) => {
-                            patchState(store, { loggingNoticeErrorKey: null });
+                            if (store.loggingTurningOff().includes(changeId)) {
+                                return EMPTY;
+                            }
+                            noticeErrorChangeId = null;
+                            patchState(store, {
+                                loggingNoticeErrorKey: null,
+                                loggingTurningOff: [...store.loggingTurningOff(), changeId]
+                            });
 
                             return write(
                                 service.turnOffChange(changeId),
@@ -271,6 +294,7 @@ export function withLogging() {
                                         }
                                     }),
                                 (code) => {
+                                    noticeErrorChangeId = changeId;
                                     patchState(store, {
                                         loggingNoticeErrorKey: store.loggingErrorKey()
                                     });
@@ -283,6 +307,14 @@ export function withLogging() {
                                         });
                                     }
                                 }
+                            ).pipe(
+                                finalize(() =>
+                                    patchState(store, {
+                                        loggingTurningOff: store
+                                            .loggingTurningOff()
+                                            .filter((id) => id !== changeId)
+                                    })
+                                )
                             );
                         })
                     )

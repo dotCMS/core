@@ -160,7 +160,9 @@ export class DotObservabilityProfileDialogComponent {
             .map((node) => node.name);
 
         let text: string;
-        if (confirmation.confirmed < confirmation.requested) {
+        if (confirmation.requested === 0) {
+            text = this.#messages.get('observability.logging.result.none');
+        } else if (confirmation.confirmed < confirmation.requested) {
             text = this.#messages.get(
                 'observability.logging.result.partial',
                 `${confirmation.confirmed}`,
