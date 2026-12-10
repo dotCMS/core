@@ -28,6 +28,10 @@ export interface LoggingState {
     loggingActive: ObservabilityLoggingChange[];
     /** LOADING until the first answer, then LOADED; ERROR only when there is nothing to show. */
     loggingActiveStatus: ComponentStatus;
+    /** True when the last read failed and the changes on screen are from an earlier one. */
+    loggingActiveStale: boolean;
+    /** Server time of the last answer that loaded, shown with the out-of-date notice. */
+    loggingActiveUpdatedAt: string | null;
     /** Server time minus browser time, from the last answer; added to the browser clock to count down. */
     loggingClockOffsetMs: number;
     loggingProfiles: ObservabilityLogProfile[];
@@ -46,6 +50,8 @@ export interface LoggingState {
 const initialState: LoggingState = {
     loggingActive: [],
     loggingActiveStatus: ComponentStatus.LOADING,
+    loggingActiveStale: false,
+    loggingActiveUpdatedAt: null,
     loggingClockOffsetMs: 0,
     loggingProfiles: [],
     loggingProfilesStatus: ComponentStatus.INIT,
@@ -132,30 +138,36 @@ export function withLogging() {
                                         patchState(store, {
                                             loggingActive: changes,
                                             loggingActiveStatus: ComponentStatus.LOADED,
+                                            loggingActiveStale: false,
+                                            loggingActiveUpdatedAt: generatedAt ?? null,
                                             loggingClockOffsetMs: generatedAt
                                                 ? Date.parse(generatedAt) - Date.now()
                                                 : 0
                                         }),
                                     error: (error: HttpErrorResponse) => {
                                         reportUnauthorized(error);
-                                        if (
+                                        patchState(
+                                            store,
                                             store.loggingActiveStatus() === ComponentStatus.LOADING
-                                        ) {
-                                            patchState(store, {
-                                                loggingActiveStatus: ComponentStatus.ERROR
-                                            });
-                                        }
+                                                ? { loggingActiveStatus: ComponentStatus.ERROR }
+                                                : { loggingActiveStale: true }
+                                        );
                                     }
                                 })
                             )
                         )
                     )
                 ),
-                /** Reads the profiles. */
+                /** Reads the profiles. Profiles already on screen stay there while they reload and if that fails. */
                 loadProfiles: rxMethod<void>(
                     pipe(
                         switchMap(() => {
-                            patchState(store, { loggingProfilesStatus: ComponentStatus.LOADING });
+                            const hasProfiles = store.loggingProfiles().length > 0;
+                            if (!hasProfiles) {
+                                patchState(store, {
+                                    loggingProfilesStatus: ComponentStatus.LOADING
+                                });
+                            }
 
                             return service.getLogProfiles().pipe(
                                 tapResponse({
@@ -166,9 +178,11 @@ export function withLogging() {
                                         }),
                                     error: (error: HttpErrorResponse) => {
                                         reportUnauthorized(error);
-                                        patchState(store, {
-                                            loggingProfilesStatus: ComponentStatus.ERROR
-                                        });
+                                        if (!hasProfiles) {
+                                            patchState(store, {
+                                                loggingProfilesStatus: ComponentStatus.ERROR
+                                            });
+                                        }
                                     }
                                 })
                             );
