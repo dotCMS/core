@@ -116,7 +116,9 @@ describe('log viewer query params', () => {
         });
 
         it('should drop the name filter when a change holds the root logger and another name', () => {
-            expect(logViewerLink({ names: ['ROOT', 'com.dotcms.content'] }).queryParams).toEqual({});
+            expect(logViewerLink({ names: ['ROOT', 'com.dotcms.content'] }).queryParams).toEqual(
+                {}
+            );
             expect(logViewerLink({ names: ['com.dotcms.content', ''] }).queryParams).toEqual({});
         });
 

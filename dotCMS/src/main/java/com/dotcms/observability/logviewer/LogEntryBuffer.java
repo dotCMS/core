@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
 
 /**
@@ -208,12 +209,26 @@ public class LogEntryBuffer {
     }
 
     /**
-     * Returns the held entries up to a sequence number, oldest first, in strictly increasing sequence order.
+     * Returns the held entries up to a sequence number, oldest first, in strictly increasing sequence order. The copy
+     * starts at the oldest entry still held when it finishes, so entries overwritten or evicted while it was made
+     * never leave a gap after its first entry.
      *
      * @param last the newest sequence number to return, normally {@link #publishedUpTo()}
      * @return a new list of the held entries
      */
     public List<LogEntry> snapshot(final long last) {
+        return snapshot(last, seq -> { });
+    }
+
+    /**
+     * Copies the held entries up to a sequence number, calling back after each slot is read. Split from
+     * {@link #snapshot(long)} so a test can write while the copy is under way.
+     *
+     * @param last the newest sequence number to return
+     * @param afterRead called with each sequence number once its slot has been read
+     * @return a new list of the held entries
+     */
+    List<LogEntry> snapshot(final long last, final LongConsumer afterRead) {
         final long first = firstCandidate(last);
         final List<LogEntry> entries = new ArrayList<>((int) Math.max(0, last - first + 1));
         for (long seq = first; seq <= last; seq++) {
@@ -221,7 +236,13 @@ public class LogEntryBuffer {
             if (entry != null && entry.seq() == seq) {
                 entries.add(entry);
             }
+            afterRead.accept(seq);
         }
+        // Writers may overwrite or evict entries while they are copied, oldest first, leaving a gap after an entry
+        // already copied. Everything below the oldest number that can still be held once the copy is done may be
+        // such a gap, so the copy starts there: a reader continuing from it counts what came before as missed.
+        final long stillHeld = firstCandidate(lastSeq.get());
+        entries.removeIf(entry -> entry.seq() < stillHeld);
         return entries;
     }
 

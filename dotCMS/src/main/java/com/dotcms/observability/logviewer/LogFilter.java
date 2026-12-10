@@ -218,7 +218,7 @@ public final class LogFilter {
     }
 
     /**
-     * Parses an ISO-8601 instant.
+     * Parses an ISO-8601 instant, refusing one that is not ISO-8601 or is too far from 1970 to count in milliseconds.
      *
      * @param value the parameter
      * @param field the parameter name, for the refusal
@@ -230,7 +230,8 @@ public final class LogFilter {
         }
         try {
             return Instant.parse(value.trim()).toEpochMilli();
-        } catch (final DateTimeParseException e) {
+        } catch (final DateTimeParseException | ArithmeticException e) {
+            // ArithmeticException: an instant too far from 1970 to count in milliseconds.
             throw new InvalidLogFilterException("INVALID_RANGE", field);
         }
     }
