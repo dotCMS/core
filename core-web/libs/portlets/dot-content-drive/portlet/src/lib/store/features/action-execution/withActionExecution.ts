@@ -1784,6 +1784,61 @@ function withRunExecution() {
                     reportUploadCompleted,
 
                     /**
+                     * Ends, with no outcome, the run of an upload, folder delete or duplicate the
+                     * server no longer knows: its status read answered 404, so no completion will
+                     * come to end it (#38378). Marked as reported, so a folder delete's busy marks
+                     * lift and nothing tracks the job again. A job already reported is left alone.
+                     */
+                    dropVanishedRun: (
+                        type: 'upload' | 'delete' | 'duplicate',
+                        jobId: string
+                    ): void => {
+                        if (type === 'duplicate') {
+                            if (!store.settledDuplicateJobs().includes(jobId)) {
+                                settleDuplicateJob(jobId);
+                            }
+
+                            return;
+                        }
+
+                        if (type === 'upload') {
+                            if (store.settledUploadJobs().includes(jobId)) {
+                                return;
+                            }
+
+                            const runId = store.uploadJobs()[jobId]?.runId;
+                            const remaining = { ...store.uploadJobs() };
+                            delete remaining[jobId];
+                            patchState(store, {
+                                uploadJobs: remaining,
+                                settledUploadJobs: [...store.settledUploadJobs(), jobId]
+                            });
+
+                            if (runId) {
+                                endRun(runId);
+                            }
+
+                            return;
+                        }
+
+                        if (store.settledFolderDeleteJobs().includes(jobId)) {
+                            return;
+                        }
+
+                        const runId = store.folderDeleteJobs()[jobId];
+                        const remaining = { ...store.folderDeleteJobs() };
+                        delete remaining[jobId];
+                        patchState(store, {
+                            folderDeleteJobs: remaining,
+                            settledFolderDeleteJobs: [...store.settledFolderDeleteJobs(), jobId]
+                        });
+
+                        if (runId) {
+                            endRun(runId);
+                        }
+                    },
+
+                    /**
                      * Publishes an outcome for a run this store did not fire itself.
                      *
                      * Add to Bundle and Push Publish from the row context menu hand off to shared

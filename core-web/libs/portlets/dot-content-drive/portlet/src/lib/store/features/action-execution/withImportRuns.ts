@@ -173,6 +173,31 @@ export function withImportRuns() {
                     trackImportRun(jobId, fileName);
                 },
 
+                /**
+                 * Ends, with no outcome, the run of an import the server no longer knows: its
+                 * status read answered 404, so no completion will come to end it (#38378). Marked
+                 * as reported, so nothing tracks it again. One already reported is left alone.
+                 */
+                dropVanishedImportRun: (jobId: string): void => {
+                    if (store.settledImportJobs().includes(jobId)) {
+                        return;
+                    }
+
+                    const tracked = store.importJobs()[jobId];
+                    const remaining = { ...store.importJobs() };
+                    delete remaining[jobId];
+                    patchState(store, {
+                        importJobs: remaining,
+                        settledImportJobs: [...store.settledImportJobs(), jobId].slice(
+                            -MAX_SETTLED_IMPORT_JOBS
+                        )
+                    });
+
+                    if (tracked) {
+                        store.endExternalRun(tracked.runId);
+                    }
+                },
+
                 /** Puts back the status of CSV imports still running after a reload. */
                 restoreImportRuns: (runs: DotActiveImport[]): void =>
                     runs.forEach((run) => trackImportRun(run.id, run.fileName ?? '')),

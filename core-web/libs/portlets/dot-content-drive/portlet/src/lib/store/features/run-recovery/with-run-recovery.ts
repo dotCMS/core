@@ -82,6 +82,8 @@ type RunTrackingMethods = {
         event: DotFolderBulkDuplicateCompletedEvent
     ) => void;
     reportImportCompleted: (event: DotImportCompletedEvent) => void;
+    dropVanishedRun: (type: 'upload' | 'delete' | 'duplicate', jobId: string) => void;
+    dropVanishedImportRun: (jobId: string) => void;
 };
 
 /**
@@ -218,7 +220,8 @@ export function withRunRecovery() {
             /**
              * Handles one status answer (plan D5): settle a run its completion event is sent for,
              * keep tracking one still going or between attempts, forget one the server no longer
-             * knows, and leave the record for next time on any other failure.
+             * knows and end its run quietly, and leave the record for next time on any other
+             * failure.
              */
             const handleAnswer = (
                 type: DotDriveRunType,
@@ -227,6 +230,13 @@ export function withRunRecovery() {
             ): void => {
                 if (answer.kind === 'gone') {
                     forgetDriveRuns([jobId]);
+                    // No completion will come for a job the server no longer knows, so a run
+                    // this page shows for it ends here, with no outcome: there is none to show.
+                    if (type === 'import') {
+                        store.dropVanishedImportRun(jobId);
+                    } else {
+                        store.dropVanishedRun(type, jobId);
+                    }
 
                     return;
                 }

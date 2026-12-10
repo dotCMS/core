@@ -525,6 +525,34 @@ describe('run recovery', () => {
             expect(readJobStatus).toHaveBeenCalledWith('job-u');
         });
 
+        it('should end, with no outcome, every tracked run the server no longer knows', () => {
+            build();
+            const uploadRun = store.startExternalRun({
+                operation: 'upload:job-u',
+                labelKey: 'content-drive.upload',
+                total: 1,
+                targets: []
+            });
+            store.trackUploadJob('job-u', ['//demo/a/'], uploadRun, 'FILEASSET');
+            store.executeFolderBulkDelete(['//demo/a/'], ['folder-a']);
+            store.executeDuplicate('Duplicate', ['//demo/a/']);
+            store.startImportRun('job-i', 'posts.csv');
+            ['job-u', 'job-d', 'job-dup', 'job-i'].forEach((jobId) => {
+                answers[jobId] = { kind: 'gone' };
+            });
+            expect(Object.keys(store.runs())).toHaveLength(4);
+
+            reconnect();
+
+            expect(store.runs()).toEqual({});
+            expect(store.uploadJobs()).toEqual({});
+            expect(store.folderDeleteJobs()).toEqual({});
+            expect(store.duplicateJobs()).toEqual({});
+            expect(store.importJobs()).toEqual({});
+            expect(store.actionExecutionResults()).toEqual([]);
+            expect(records()).toEqual({});
+        });
+
         it('should report a run settled by a status read once, when its late event arrives', () => {
             remember('job-1', 'import');
             answers['job-1'] = finished({
