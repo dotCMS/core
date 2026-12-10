@@ -84,7 +84,7 @@ public class ConfirmationCollector {
      *
      * @param changeId the change written
      * @param version  the version of the write
-     * @return the confirmation, complete when every running node confirmed
+     * @return the confirmation, complete when at least one running node was asked and every one asked confirmed
      */
     public Confirmation collect(final String changeId, final long version) {
         final Instant start = clock.instant();
@@ -166,7 +166,7 @@ public class ConfirmationCollector {
                 .count();
         final int confirmed = (int) nodes.stream().filter(n -> n.state() == NodeConfirmation.State.CONFIRMED).count();
         return ImmutableConfirmation.builder().changeId(changeId).version(version).requested(requested)
-                .confirmed(confirmed).complete(requested > 0 && confirmed == requested).waitedMillis(waitedMillis).nodes(nodes)
-                .build();
+                .confirmed(confirmed).complete(requested > 0 && confirmed == requested).waitedMillis(waitedMillis)
+                .nodes(nodes).build();
     }
 }

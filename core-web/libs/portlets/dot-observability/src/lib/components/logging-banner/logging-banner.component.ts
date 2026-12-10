@@ -33,20 +33,20 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
                 {{ 'observability.logging.notice.load-error' | dm }}
             </p>
         }
+        @if (store.loggingNoticeErrorKey(); as errorKey) {
+            <p
+                class="m-0 border-b border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800"
+                role="alert"
+                data-testid="logging-banner-error">
+                {{ errorKey | dm }}
+            </p>
+        }
         @if (rows().length) {
             <section
                 class="flex flex-col gap-2 border-b border-yellow-300 bg-yellow-50 px-4 py-2"
                 role="region"
                 [attr.aria-label]="'observability.logging.notice.label' | dm"
                 data-testid="logging-banner">
-                @if (store.loggingNoticeErrorKey(); as errorKey) {
-                    <p
-                        class="m-0 text-sm text-red-800"
-                        role="alert"
-                        data-testid="logging-banner-error">
-                        {{ errorKey | dm }}
-                    </p>
-                }
                 <ul class="m-0 flex list-none flex-col gap-1 p-0">
                     @for (row of rows(); track row.change.changeId) {
                         <li
@@ -70,6 +70,7 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
                                 [attr.aria-label]="
                                     'observability.logging.notice.turn-off.label' | dm: [row.label]
                                 "
+                                [disabled]="store.loggingTurningOff().includes(row.change.changeId)"
                                 (click)="turnOff(row.change, row.label)"
                                 data-testid="logging-banner-turn-off">
                                 {{ 'observability.logging.notice.turn-off' | dm }}
