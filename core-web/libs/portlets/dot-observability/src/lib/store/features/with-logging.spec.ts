@@ -1154,6 +1154,26 @@ describe('withLogging', () => {
             expect(service.getLoggers).not.toHaveBeenCalled();
         });
 
+        it('should keep the notice active when a read that started before the level change answers without it', () => {
+            const level = createLevelChange();
+            const earlier = new Subject<{ changes: unknown[]; generatedAt: string }>();
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(answer([]))
+                    .mockReturnValueOnce(earlier)
+                    .mockReturnValue(new Subject()),
+                setLevel: vi.fn().mockReturnValue(of(level))
+            });
+            store.loadActiveChanges();
+
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            earlier.next({ changes: [], generatedAt: NOW.toISOString() });
+
+            expect(store.levelNotice()?.state).toBe('ACTIVE');
+            expect(store.loggingActive()).toEqual([level]);
+        });
+
         it('should show the notice as ended, without Undo, when its change is no longer active', () => {
             const level = createLevelChange();
             setUp({
