@@ -13,6 +13,7 @@ import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.rendering.velocity.RecycledHttpServletRequest;
+import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.util.CollectionsUtils;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
@@ -583,4 +584,47 @@ public class ContentMapTest extends IntegrationTestBase {
         Assert.assertNull(contentMap.get(Contentlet.STYLE_PROPERTIES_KEY));
     }
 
+    /**
+     * Method to test: {@link ContentMap#get(String)} with the key {@code map}, through a real VTL
+     * template ({@code $item.map.title}).
+     * Given Scenario: templates written for {@code $estool.esSearch} read each result through
+     *          {@code $item.map.<field>}, which works on a {@code Contentlet}; the same template over
+     *          a {@code ContentMap} rendered nothing (#38914). Two content types: one without a field
+     *          named {@code map}, and one with a text field whose variable is {@code map}.
+     * ExpectedResult: without such a field, {@code $item.map} is the contentlet's map, so
+     *          {@code $item.map.title} prints the title; with it, {@code $item.map} is still that
+     *          field's value: a real field always wins over the special key.
+     */
+    @Test
+    public void testGet_map_WhenNoFieldNamedMap_ShouldReturnContentletMap() throws Exception {
+        ContentType withoutMapField = null;
+        ContentType withMapField = null;
+        try {
+            withoutMapField = createContentType("testNoMapField" + System.currentTimeMillis());
+            createTextField("title", withoutMapField.id());
+            final Contentlet plain = new ContentletDataGen(withoutMapField.id())
+                    .host(defaultHost).setProperty("title", "Plain title").nextPersisted();
+
+            withMapField = createContentType("testMapField" + System.currentTimeMillis());
+            createTextField("title", withMapField.id());
+            createTextField("map", withMapField.id());
+            final Contentlet withField = new ContentletDataGen(withMapField.id())
+                    .host(defaultHost).setProperty("title", "Other title")
+                    .setProperty("map", "the map field").nextPersisted();
+
+            final Context ctx = new VelocityContext();
+            ctx.put("plain", new ContentMap(plain, user, PageMode.LIVE, defaultHost, ctx));
+            ctx.put("withField", new ContentMap(withField, user, PageMode.LIVE, defaultHost, ctx));
+
+            assertEquals("Plain title|the map field",
+                    VelocityUtil.eval("$plain.map.title|$withField.map", ctx));
+        } finally {
+            if (withoutMapField != null) {
+                contentTypeAPI.delete(withoutMapField);
+            }
+            if (withMapField != null) {
+                contentTypeAPI.delete(withMapField);
+            }
+        }
+    }
 }

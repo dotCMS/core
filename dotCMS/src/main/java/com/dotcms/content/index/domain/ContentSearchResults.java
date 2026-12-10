@@ -70,8 +70,28 @@ public class ContentSearchResults<T> implements List<T>, Serializable {
      * / {@code getAggregations()} keep working. For the flat first-level terms map, use
      * {@link #getResponse()}.{@link ContentSearchResponse#aggregations() aggregations()}.
      */
-    public Map<String, Aggregation> getAggregations() {
-        return response.aggregationTree();
+    public AggregationMap getAggregations() {
+        return AggregationMap.of(response.aggregationTree());
+    }
+
+    /**
+     * The number of hits the search returned (not the total that matched), as Elasticsearch's
+     * {@code ESSearchResults.getCount()} computed it (#38914).
+     *
+     * @return the hits returned
+     */
+    public long getCount() {
+        return response.hits().getHits().size();
+    }
+
+    /**
+     * The suggestions, as Elasticsearch's {@code ESSearchResults.getSuggestions()} returned them
+     * (#38914).
+     *
+     * @return the suggestions by suggester name
+     */
+    public SuggestMap getSuggestions() {
+        return response.getSuggest();
     }
 
     public List<T> getContentlets() {

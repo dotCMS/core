@@ -38,7 +38,7 @@ import org.jetbrains.annotations.NotNull;
  * @param getMetadata the optional {@code meta} object attached to the aggregation in the query;
  *                    mirrors {@code org.elasticsearch.search.aggregations.Aggregation#getMetadata()}
  *                    (and OpenSearch's {@code Aggregate#meta()}) so it survives a rollback to the ES
- *                    type, which exposes the same accessor; empty map when no {@code meta} was set
+ *                    type, which exposes the same accessor; {@code null} when no {@code meta} was set
  * @see AggregationBucket
  */
 // The captured metric (#38766) and the wire-hidden marker are kept out of the neutral Jackson JSON;
@@ -49,19 +49,22 @@ public record Aggregation(
         String getType,
         List<AggregationBucket> getBuckets,
         @Nullable SearchHits getHits,
-        Map<String, Object> getMetadata,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @Nullable Map<String, Object> getMetadata,
         @com.fasterxml.jackson.annotation.JsonProperty("metric") @Nullable MetricValue getMetric,
         @com.fasterxml.jackson.annotation.JsonProperty("wireHidden") boolean isWireHidden) implements Iterable<AggregationBucket> {
 
     /**
-     * Canonical constructor. {@code getType} defaults to {@code "unknown"}, {@code getBuckets}
-     * to an empty list and {@code getMetadata} to an empty map when {@code null} (mirrors the
-     * previous Immutables defaults).
+     * Canonical constructor. {@code getType} defaults to {@code "unknown"} and {@code getBuckets}
+     * to an empty list when {@code null} (mirrors the previous Immutables defaults). An empty
+     * {@code getMetadata} becomes {@code null}: Elasticsearch returns {@code null} when the query
+     * set no {@code meta}, and Velocity templates written for it print and branch on that
+     * ({@code $!agg.metadata} prints nothing, {@code #if($agg.metadata)} is false).
      */
     public Aggregation {
         getType = getType == null ? "unknown" : getType;
         getBuckets = getBuckets == null ? Collections.emptyList() : getBuckets;
-        getMetadata = getMetadata == null ? Collections.emptyMap() : getMetadata;
+        getMetadata = getMetadata == null || getMetadata.isEmpty() ? null : getMetadata;
     }
 
     /**
@@ -92,14 +95,53 @@ public record Aggregation(
     }
 
     /**
-     * The engine's formatted value of a metric aggregation, read in templates as
-     * {@code $agg.valueAsString}.
+     * The formatted value of a metric aggregation, read in templates as {@code $agg.valueAsString}.
      *
-     * @return the formatted value, or {@code null} when there is none
+     * <p>The engine's own text when it sent one. OpenSearch sends it only when the query asks for a
+     * {@code format}, while Elasticsearch always had one, built from the value as a {@code double}
+     * ({@code 1.0}, and {@code 5.0} for a count). When it is missing it is built the same way here,
+     * so the template prints what it printed on Elasticsearch; the captured value stays
+     * {@code null} (#38914).</p>
+     *
+     * @return the formatted value, or {@code null} for non-metric aggregations or when there is no value
      */
     @Nullable
     public String getValueAsString() {
-        return getMetric == null ? null : getMetric.getValueAsString();
+        if (getMetric == null) {
+            return null;
+        }
+        if (getMetric.getValueAsString() != null) {
+            return getMetric.getValueAsString();
+        }
+        final Number value = getMetric.getValue();
+        return value == null ? null : String.valueOf(value.doubleValue());
+    }
+
+    /**
+     * The value of a metric aggregation as a {@code double}, as Elasticsearch's
+     * {@code SingleValue.value()} returned it (#38914).
+     *
+     * @return the value, or {@code NaN} when there is none
+     */
+    public double value() {
+        final Number value = getValue();
+        return value == null ? Double.NaN : value.doubleValue();
+    }
+
+    /**
+     * The bucket with the given key, as Elasticsearch's {@code Terms.getBucketByKey} (#38914).
+     *
+     * @param key the bucket key
+     * @return the bucket, or {@code null} when there is none with that key
+     */
+    @Nullable
+    public AggregationBucket getBucketByKey(final String key) {
+        for (final AggregationBucket bucket : getBuckets) {
+            if (bucket.getKey() != null && bucket.getKey().equals(key)) {
+                return bucket;
+            }
+        }
+        return null;
     }
 
     /** Iterate the buckets directly: {@code #foreach($bucket in $agg)}. */
@@ -314,7 +356,7 @@ public record Aggregation(
     private static Map<String, Object> fromOSMeta(
             final Map<String, org.opensearch.client.json.JsonData> osMeta) {
         if (osMeta == null || osMeta.isEmpty()) {
-            return Collections.emptyMap();
+            return null;
         }
         final Map<String, Object> meta = new LinkedHashMap<>();
         for (final Map.Entry<String, org.opensearch.client.json.JsonData> entry : osMeta.entrySet()) {

@@ -17,5 +17,25 @@ public record ShardFailureInfo(
         int getShard,
         @Nullable String getNode,
         String getStatus,
-        String getReason) {
+        String getReason)  {
+
+    /** @return the index of the failed shard, as Elasticsearch's {@code ShardSearchFailure.index()} (#38914) */
+    public String index() {
+        return getIndex;
+    }
+
+    /** @return the shard number, as Elasticsearch's {@code ShardSearchFailure.shardId()} (#38914) */
+    public int shardId() {
+        return getShard;
+    }
+
+    /** @return the reason message, as Elasticsearch's {@code ShardSearchFailure.reason()} (#38914) */
+    public String reason() {
+        return getReason;
+    }
+
+    /** @return the engine's status name, as Elasticsearch's {@code ShardSearchFailure.status()} printed (#38914) */
+    public String status() {
+        return getStatus;
+    }
 }

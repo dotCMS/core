@@ -1,5 +1,7 @@
 package com.dotcms.content.index.domain;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -153,8 +155,8 @@ public record ContentSearchResponse(
      * only as {@code aggregationTree}) by the class-level {@code @JsonIgnoreProperties("aggregations")}
      * instead — Jackson honours it, the vendored JSONObject does not.</p>
      */
-    public Map<String, Aggregation> getAggregations() {
-        return aggregationTree;
+    public AggregationMap getAggregations() {
+        return AggregationMap.of(aggregationTree);
     }
 
     /**
@@ -165,8 +167,91 @@ public record ContentSearchResponse(
      * {@code @JsonIgnoreProperties("suggest")}; the ES-wire {@code suggest} block is emitted only by the
      * {@code /api/es/search} legacy adapter.
      */
-    public Map<String, Object> getSuggest() {
-        return suggest;
+    public SuggestMap getSuggest() {
+        return new SuggestMap(suggest);
+    }
+
+    // -------------------------------------------------------------------------
+    // Elasticsearch member names (#38914)
+    // -------------------------------------------------------------------------
+    // Templates written for $estool.esRaw read the Elasticsearch SearchResponse. When that call is
+    // served by the neutral search, these answer the same names. Each is @JsonIgnore'd at method
+    // level on purpose: it keeps them out of the neutral Jackson JSON AND out of $json.generate
+    // (which honours @JsonIgnore), so neither output gains keys. Values that were not captured
+    // print the default Elasticsearch printed; the captured value itself stays null.
+
+    /**
+     * How long the search took, as Elasticsearch's {@code getTook()}: prints {@code 15ms} and
+     * answers {@code millis}, {@code seconds}, and so on.
+     *
+     * @return the duration
+     */
+    @JsonIgnore
+    public TookTime getTook() {
+        return new TookTime(tookMillis);
+    }
+
+    /** @return whether the search hit its time-out; {@code false} when not captured */
+    @JsonIgnore
+    public boolean isTimedOut() {
+        return runStatus != null && runStatus.isTimedOut();
+    }
+
+    /** @return whether the search stopped early, or {@code null} when not reported */
+    @JsonIgnore
+    @Nullable
+    public Boolean getTerminatedEarly() {
+        return runStatus == null ? null : runStatus.getTerminatedEarly();
+    }
+
+    /** @return the shards the search ran on; {@code 0} when not captured */
+    @JsonIgnore
+    public int getTotalShards() {
+        return runStatus == null ? 0 : runStatus.getTotalShards();
+    }
+
+    /** @return the shards that answered successfully; {@code 0} when not captured */
+    @JsonIgnore
+    public int getSuccessfulShards() {
+        return runStatus == null ? 0 : runStatus.getSuccessfulShards();
+    }
+
+    /** @return the shards the engine skipped; {@code 0} when not reported */
+    @JsonIgnore
+    public int getSkippedShards() {
+        return runStatus == null || runStatus.getSkippedShards() == null ? 0 : runStatus.getSkippedShards();
+    }
+
+    /** @return the shards that failed; {@code 0} when not captured */
+    @JsonIgnore
+    public int getFailedShards() {
+        return runStatus == null ? 0 : runStatus.getFailedShards();
+    }
+
+    /** @return one entry per failed shard; empty, never {@code null} */
+    @JsonIgnore
+    public List<ShardFailureInfo> getShardFailures() {
+        return runStatus == null ? List.of() : runStatus.getShardFailures();
+    }
+
+    /**
+     * The number of reduce phases. Not captured from either engine: {@code 1}, which is what
+     * Elasticsearch reported for any search that was not reduced in batches.
+     *
+     * @return {@code 1}
+     */
+    @JsonIgnore
+    public int getNumReducePhases() {
+        return 1;
+    }
+
+    /**
+     * The response as JSON shaped like Elasticsearch's, which is what {@code $resp} printed when a
+     * template wrote the response whole. Close to Elasticsearch's, not byte-identical.
+     */
+    @Override
+    public String toString() {
+        return EsShapedJson.write(EsShapedJson.response(this));
     }
 
     public static Builder builder() {

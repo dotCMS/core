@@ -54,6 +54,25 @@ public record TotalHits(
     }
 
     /**
+     * Velocity alias for {@link #relation()}, read in templates as {@code $totalHits.relation}
+     * (#38914). Serializes as the same {@code relation} field.
+     *
+     * @return the relation
+     */
+    public Relation getRelation() {
+        return relation;
+    }
+
+    /**
+     * Prints the total the way Elasticsearch did, which templates printing {@code $hits.totalHits}
+     * show: {@code 12 hits}, or {@code 12+ hits} when the total is a lower bound (#38914).
+     */
+    @Override
+    public String toString() {
+        return value + (relation == Relation.EQUAL_TO ? "" : "+") + " hits";
+    }
+
+    /**
      * Creates a new TotalHits builder.
      *
      * @return a new builder instance

@@ -361,20 +361,20 @@ public class SearchHitTest {
      *          {@link SearchHits#from(HitsMetadata)}.
      * Given scenario: hit lists with and without a maximum score; Elasticsearch reports a missing one
      *          as {@code NaN}, OpenSearch omits it.
-     * Expected result: {@code getMaxScore()} carries the value when present and is absent otherwise,
+     * Expected result: {@code maxScore()} carries the value when present and is absent otherwise,
      *          on both engines. The {@code NaN} of Elasticsearch is not stored.
      */
     @Test
     public void searchHitsFrom_capturesMaxScore_andAbsentAsNull() {
         final org.apache.lucene.search.TotalHits none = new org.apache.lucene.search.TotalHits(0, Relation.EQUAL_TO);
         assertEquals(Float.valueOf(3.2f), SearchHits.from(new org.elasticsearch.search.SearchHits(
-                new org.elasticsearch.search.SearchHit[0], none, 3.2f)).getMaxScore());
+                new org.elasticsearch.search.SearchHit[0], none, 3.2f)).maxScore());
         assertNull("ES NaN means no score", SearchHits.from(new org.elasticsearch.search.SearchHits(
-                new org.elasticsearch.search.SearchHit[0], none, Float.NaN)).getMaxScore());
+                new org.elasticsearch.search.SearchHit[0], none, Float.NaN)).maxScore());
 
         assertEquals(Float.valueOf(1.5f), SearchHits.from(
-                HitsMetadata.of(h -> h.hits(List.<Hit<Object>>of()).maxScore(1.5f))).getMaxScore());
-        assertNull(SearchHits.from(HitsMetadata.of(h -> h.hits(List.<Hit<Object>>of()))).getMaxScore());
+                HitsMetadata.of(h -> h.hits(List.<Hit<Object>>of()).maxScore(1.5f))).maxScore());
+        assertNull(SearchHits.from(HitsMetadata.of(h -> h.hits(List.<Hit<Object>>of()))).maxScore());
     }
 
     /**

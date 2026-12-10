@@ -1,6 +1,7 @@
 package com.dotcms.content.index.domain;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -126,6 +127,92 @@ public sealed interface SearchHit permits ContentSearchHit, SiteSearchHit {
     @Nullable
     default HitMetadata getMetadata() {
         return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // Elasticsearch member names (#38914)
+    // -------------------------------------------------------------------------
+    // Templates written for $estool.esRaw read Elasticsearch's SearchHit. When that call is served
+    // by the neutral search, these answer the same names. Each is @JsonIgnore'd so that neither the
+    // neutral Jackson JSON nor $json.generate gains keys. A value the query did not ask for prints
+    // the default Elasticsearch printed; the captured value in getMetadata() stays null.
+
+    /** @return the document version, or {@code -1} when the query did not ask for it */
+    @JsonIgnore
+    default long getVersion() {
+        final HitMetadata metadata = getMetadata();
+        return metadata == null || metadata.getVersion() == null ? -1L : metadata.getVersion();
+    }
+
+    /** @return the sequence number, or {@code -2} when the query did not ask for it */
+    @JsonIgnore
+    default long getSeqNo() {
+        final HitMetadata metadata = getMetadata();
+        return metadata == null || metadata.getSeqNo() == null ? -2L : metadata.getSeqNo();
+    }
+
+    /** @return the primary term, or {@code 0} when the query did not ask for it */
+    @JsonIgnore
+    default long getPrimaryTerm() {
+        final HitMetadata metadata = getMetadata();
+        return metadata == null || metadata.getPrimaryTerm() == null ? 0L : metadata.getPrimaryTerm();
+    }
+
+    /** @return how the score was computed, or {@code null} when the query did not ask for it */
+    @JsonIgnore
+    @Nullable
+    default HitExplanation getExplanation() {
+        final HitMetadata metadata = getMetadata();
+        return metadata == null ? null : metadata.getExplanation();
+    }
+
+    /** @return the inner hits by name, or {@code null} when there are none, as on Elasticsearch */
+    @JsonIgnore
+    @Nullable
+    default Map<String, SearchHits> getInnerHits() {
+        final HitMetadata metadata = getMetadata();
+        return metadata == null || metadata.getInnerHits().isEmpty() ? null : metadata.getInnerHits();
+    }
+
+    /** @return the names of the queries that matched; empty, never {@code null} */
+    @JsonIgnore
+    default List<String> getMatchedQueries() {
+        final HitMetadata metadata = getMetadata();
+        return metadata == null ? List.of() : metadata.getMatchedQueries();
+    }
+
+    /** @return the highlight fragments by field; empty when the query did not ask for highlighting */
+    @JsonIgnore
+    default Map<String, HitHighlightField> getHighlightFields() {
+        if (!(this instanceof SiteSearchHit)) {
+            return Map.of();
+        }
+        final Map<String, HitHighlightField> fields = new LinkedHashMap<>();
+        ((SiteSearchHit) this).getHighlights().forEach(
+                (name, fragments) -> fields.put(name, new HitHighlightField(name, fragments)));
+        return fields;
+    }
+
+    /**
+     * One of the fields the query asked for, as Elasticsearch's {@code field(name)}.
+     *
+     * @param name the field name
+     * @return the field, or {@code null} when it was not returned
+     */
+    default Object field(final String name) {
+        return getFields().get(name);
+    }
+
+    /** @return {@code _doc}, the only document type Elasticsearch 7 reported */
+    @JsonIgnore
+    default String getType() {
+        return "_doc";
+    }
+
+    /** @return the source document as JSON text */
+    @JsonIgnore
+    default String getSourceAsString() {
+        return EsShapedJson.write(getSourceAsMap());
     }
 
     /**
@@ -464,6 +551,14 @@ public sealed interface SearchHit permits ContentSearchHit, SiteSearchHit {
          *         {@link ContentSearchHit}
          */
         public SearchHit build() {
+            // OpenSearch hands requested field values over as raw values only; give templates the
+            // field objects Elasticsearch handed them ($hit.fields.x.value). An Elasticsearch hit
+            // already carries its own field objects here, so it is left as it is (#38914).
+            if (fields.isEmpty() && metadata != null && !metadata.getFieldValues().isEmpty()) {
+                final Map<String, Object> hitFields = new LinkedHashMap<>();
+                metadata.getFieldValues().forEach((name, values) -> hitFields.put(name, new HitField(name, values)));
+                fields = hitFields;
+            }
             if (highlights.isEmpty()) {
                 return new ContentSearchHit(id, index, sourceAsMap, score, fields, sortValues, metadata);
             }

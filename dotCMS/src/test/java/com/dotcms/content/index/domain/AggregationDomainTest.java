@@ -294,12 +294,11 @@ public class AggregationDomainTest {
     }
 
     /**
-     * A numeric {@code histogram} bucket key is a {@link Number} (a {@code Double} in ES); the
-     * conversion must take the {@code longValue()} branch of {@code histogramKey} and yield that
-     * number as the key.
+     * A numeric {@code histogram} bucket key is a {@link Number} (a {@code Double} in ES); the key
+     * must print as Elasticsearch prints it ({@code 50.0}), so templates keep their output (#38914).
      */
     @Test
-    public void esFactory_numericHistogram_normalizesNumberKeyToLong() {
+    public void esFactory_numericHistogram_keepsDoubleKeyAsElasticsearch() {
         final Aggregations emptySubAggs = emptyEsAggregations();
         final Histogram.Bucket bucket = mock(Histogram.Bucket.class);
         when(bucket.getKey()).thenReturn(Double.valueOf(50.0));   // ES numeric-histogram key type
@@ -315,8 +314,8 @@ public class AggregationDomainTest {
         when(esAggs.asList()).thenReturn(List.of(histogram));
 
         final AggregationBucket b = Aggregation.from(esAggs).get("by_len").getBuckets().get(0);
-        assertEquals("a numeric key must be preserved as a long", 50L, b.getKeyAsNumber().longValue());
-        assertEquals("50", b.getKeyAsString());
+        assertEquals("a numeric key must keep its value", 50.0, b.getKeyAsNumber().doubleValue(), 0.0);
+        assertEquals("printed as Elasticsearch prints it", "50.0", b.getKeyAsString());
     }
 
     /**
@@ -348,22 +347,25 @@ public class AggregationDomainTest {
 
     /**
      * The OpenSearch factory must also map a numeric {@code histogram}; its {@code double} key is
-     * normalized to its {@code long} form to match {@code AggregationBucket.fromHistogram} on the ES
-     * side (issue #36360, I-6).
+     * kept as Elasticsearch prints it ({@code 50.0}), matching {@code AggregationBucket.fromHistogram}
+     * (issue #36360, I-6; #38914), and a fractional interval keeps its buckets apart.
      */
     @Test
-    public void osFactory_numericHistogram_normalizesDoubleKeyToLong() {
+    public void osFactory_numericHistogram_keepsDoubleKeyAsElasticsearch() {
         final Aggregate histogram = Aggregate.of(a -> a.histogram(h -> h.buckets(
                 Buckets.of(bs -> bs.array(List.of(
-                        HistogramBucket.of(bk -> bk.key(50.0).docCount(2L))))))));
+                        HistogramBucket.of(bk -> bk.key(50.0).docCount(2L)),
+                        HistogramBucket.of(bk -> bk.key(50.5).docCount(1L))))))));
 
         final Aggregation byLen = Aggregation.fromOS(Map.of("by_len", histogram)).get("by_len");
         assertNotNull("numeric histogram aggregation must be mapped", byLen);
         assertEquals("histogram", byLen.getType());
 
         final AggregationBucket b = byLen.getBuckets().get(0);
-        assertEquals("a numeric key must be preserved as a long", 50L, b.getKeyAsNumber().longValue());
-        assertEquals("50", b.getKeyAsString());
+        assertEquals("a numeric key must keep its value", 50.0, b.getKeyAsNumber().doubleValue(), 0.0);
+        assertEquals("printed as Elasticsearch prints it", "50.0", b.getKeyAsString());
+        assertEquals("a fractional bucket must not merge into the previous one",
+                "50.5", byLen.getBuckets().get(1).getKeyAsString());
     }
 
     /**
@@ -431,12 +433,17 @@ public class AggregationDomainTest {
                 meta, Aggregation.from(esAggs).get("by_day").getMetadata());
     }
 
-    /** {@code getMetadata()} is never null — it defaults to an empty map when no meta was set. */
+    /**
+     * {@code getMetadata()} is {@code null} when no meta was set, or an empty one, as Elasticsearch
+     * returns it: Velocity templates print {@code $!agg.metadata} as nothing and skip
+     * {@code #if($agg.metadata)} (#38914).
+     */
     @Test
-    public void aggregation_metadata_defaultsToEmptyWhenUnset() {
-        final Aggregation agg = Aggregation.builder().name("x").type("sterms").build();
-        assertNotNull("metadata must never be null", agg.getMetadata());
-        assertTrue("metadata defaults to empty when unset", agg.getMetadata().isEmpty());
+    public void aggregation_metadata_isNullWhenUnsetOrEmpty() {
+        assertNull("metadata must be null when unset",
+                Aggregation.builder().name("x").type("sterms").build().getMetadata());
+        assertNull("an empty metadata map must read as unset",
+                Aggregation.builder().name("x").type("sterms").metadata(java.util.Map.of()).build().getMetadata());
     }
 
     // =========================================================================

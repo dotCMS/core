@@ -70,8 +70,8 @@ public record AggregationBucket(
     }
 
     /** Nested sub-aggregations, mirroring {@code Terms.Bucket#getAggregations()}. */
-    public Map<String, Aggregation> getAggregations() {
-        return subAggregations();
+    public AggregationMap getAggregations() {
+        return AggregationMap.of(subAggregations());
     }
 
     public static Builder builder() {
@@ -94,11 +94,11 @@ public record AggregationBucket(
 
     /**
      * Creates a bucket from an Elasticsearch histogram bucket (date or numeric), including its
-     * sub-aggregations. The key is normalized to its numeric form so {@link #getKeyAsNumber()}
-     * returns the epoch-millis (date histogram) or the numeric interval (numeric histogram):
-     * a date-histogram key is a {@code java.time.ZonedDateTime} in ES 7.x, not a number, so it is
-     * converted to epoch-millis here rather than via {@code getKeyAsString()} (which yields a
-     * formatted date).
+     * sub-aggregations. A date-histogram key is a {@code java.time.ZonedDateTime} in ES 7.x, not a
+     * number, so it is stored as epoch-millis rather than via {@code getKeyAsString()} (which
+     * yields a formatted date). A numeric-histogram key is a {@code double} and is stored as
+     * Elasticsearch prints it ({@code 1.0}, {@code 0.5}), so templates print the same text and
+     * buckets of a fractional interval stay distinct (#38914).
      */
     public static AggregationBucket fromHistogram(
             final org.elasticsearch.search.aggregations.bucket.histogram.Histogram.Bucket esBucket) {
@@ -109,13 +109,13 @@ public record AggregationBucket(
                 .build();
     }
 
-    /** Normalizes a histogram bucket key to a numeric String ({@link #getKeyAsNumber()}-friendly). */
+    /** A histogram bucket key as a numeric String ({@link #getKeyAsNumber()}-friendly). */
     private static String histogramKey(final Object key) {
         if (key instanceof java.time.ZonedDateTime) {
             return String.valueOf(((java.time.ZonedDateTime) key).toInstant().toEpochMilli());
         }
         if (key instanceof Number) {
-            return String.valueOf(((Number) key).longValue());
+            return String.valueOf(((Number) key).doubleValue());
         }
         return String.valueOf(key);
     }
@@ -171,13 +171,13 @@ public record AggregationBucket(
 
     /**
      * Creates a bucket from an OpenSearch numeric-histogram bucket, including its sub-aggregations.
-     * The key ({@code double}) is normalized to its {@code long} form so it matches the Elasticsearch
-     * numeric-histogram normalization in {@link #fromHistogram} (which calls {@code longValue()}).
+     * The key ({@code double}) is stored as Elasticsearch prints it ({@code 1.0}), matching
+     * {@link #fromHistogram}; truncating it would merge the buckets of a fractional interval.
      */
     public static AggregationBucket fromOS(
             final org.opensearch.client.opensearch._types.aggregations.HistogramBucket osBucket) {
         return builder()
-                .key(String.valueOf((long) osBucket.key()))
+                .key(String.valueOf(osBucket.key()))
                 .docCount(osBucket.docCount())
                 .subAggregations(Aggregation.fromOS(osBucket.aggregations()))
                 .build();

@@ -19,4 +19,15 @@ public record HitExplanation(
     public HitExplanation {
         getDetails = getDetails == null ? List.of() : List.copyOf(getDetails);
     }
+
+    /**
+     * Whether this node matched, read in templates as {@code $explanation.match} (#38914). Neither
+     * engine's client hands the flag over, so a node with a value other than zero counts as a
+     * match, which is how the engines build it.
+     *
+     * @return {@code true} when the value is set and not zero
+     */
+    public boolean isMatch() {
+        return getValue != null && getValue.doubleValue() != 0d;
+    }
 }

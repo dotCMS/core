@@ -40,14 +40,15 @@ import org.jetbrains.annotations.NotNull;
  * @see TotalHits
  * @see com.dotcms.content.index.ContentFactoryIndexOperations
  */
-// maxScore (#38766) is captured for the Velocity compatibility wrapper and kept out of the neutral
-// Jackson JSON; it stays visible to $json.generate, which reads getters.
+// maxScore (#38766) is captured for the Velocity templates and kept out of the neutral Jackson JSON.
+// Its Velocity getter, getMaxScore(), reports a missing score as NaN and is @JsonIgnore'd so that
+// $json.generate never meets a non-finite number (#38914).
 @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"maxScore"})
 public record SearchHits(
         @JsonProperty("hasError") boolean hasError,
         @JsonProperty("hits") List<SearchHit> getHits,
         @JsonProperty("totalHits") TotalHits getTotalHits,
-        @JsonProperty("maxScore") @Nullable Float getMaxScore) implements Iterable<SearchHit> {
+        @JsonProperty("maxScore") @Nullable Float maxScore) implements Iterable<SearchHit> {
 
     /**
      * Canonical constructor. {@code getHits} defaults to an empty list and {@code getTotalHits} to
@@ -74,6 +75,29 @@ public record SearchHits(
      */
     public SearchHits(final boolean hasError, final List<SearchHit> getHits, final TotalHits getTotalHits) {
         this(hasError, getHits, getTotalHits, null);
+    }
+
+    /**
+     * The best score among the hits, as Elasticsearch's {@code getMaxScore()} printed it in
+     * templates: {@code NaN} when the engine did not report one (#38914). The captured value, which
+     * stays {@code null} in that case, is {@link #maxScore()}. Ignored for JSON so that
+     * {@code $json.generate} never meets a non-finite number.
+     *
+     * @return the max score, or {@code NaN}
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public float getMaxScore() {
+        return maxScore == null ? Float.NaN : maxScore;
+    }
+
+    /**
+     * The hit at a position, as Elasticsearch's {@code getAt(int)} (#38914).
+     *
+     * @param position the position, from zero
+     * @return the hit
+     */
+    public SearchHit getAt(final int position) {
+        return getHits.get(position);
     }
 
     @Override
