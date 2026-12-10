@@ -8,7 +8,8 @@ import { vi } from 'vitest';
 
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 
 import { DotObservabilityLoggingComponent } from './logging.component';
 
@@ -31,7 +32,7 @@ describe('DotObservabilityLoggingComponent', () => {
         detectChanges: false,
         providers: [
             provideNoopAnimations(),
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
     });

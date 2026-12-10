@@ -16,11 +16,11 @@ import { ConfirmationService } from 'primeng/api';
 
 import {
     DotCurrentUserService,
-    DotFormatDateService,
     DotHttpErrorManagerService,
     DotMessageService,
     DotPropertiesService
 } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { GlobalStore } from '@dotcms/store';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
