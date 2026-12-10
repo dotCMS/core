@@ -13,6 +13,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -260,6 +261,33 @@ public class LoggingStateReconcilerTest {
         assertEquals(10, LoggingStateReconciler.reconcileIntervalSeconds());
         Config.setProperty(RECONCILE_SECONDS, "120");
         assertEquals(30, LoggingStateReconciler.reconcileIntervalSeconds());
+    }
+
+    /**
+     * Given: an engine that fails to apply the changes on two cycles in a row, then succeeds, then fails again.
+     * When:  the cycles run.
+     * Then:  one WARN line is logged for each run of failures, not one per cycle.
+     */
+    @Test
+    public void applyFailing_warnsOncePerRunOfFailures() throws Exception {
+        final CapturingAppender warnings = attachAppender(LoggingStateReconciler.class.getName());
+        try {
+            store.put(profile("p1", 1, START, START.plus(Duration.ofMinutes(10)), "pkg.a"));
+            final LoggingStateReconciler node = reconciler("self", engine);
+            doThrow(new IllegalStateException("update failed")).when(engine).reconcile(anyCollection());
+            node.reconcile();
+            node.reconcile();
+            assertEquals(1, warnings.events.stream().filter(e -> e.getLevel() == Level.WARN).count());
+
+            doReturn(ImmutableReconcileResult.builder().reloaded(false).loggersUpdated(false).build())
+                    .when(engine).reconcile(anyCollection());
+            node.reconcile();
+            doThrow(new IllegalStateException("update failed")).when(engine).reconcile(anyCollection());
+            node.reconcile();
+            assertEquals(2, warnings.events.stream().filter(e -> e.getLevel() == Level.WARN).count());
+        } finally {
+            detachAppender(LoggingStateReconciler.class.getName());
+        }
     }
 
     /**

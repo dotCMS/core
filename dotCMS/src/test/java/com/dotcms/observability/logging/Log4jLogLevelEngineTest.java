@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.config.DefaultConfiguration;
 import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.junit.After;
 import org.junit.Before;
@@ -83,6 +84,37 @@ public class Log4jLogLevelEngineTest {
         engine.reconcile(changes);
 
         assertTrue(context.getLogger("pkg.a.A").isDebugEnabled());
+    }
+
+    /**
+     * Given: a configuration that refuses the edit for a profile, and a push to the loggers that also fails.
+     * When:  the profile is reconciled.
+     * Then:  the edit's failure is the one thrown, with the push's failure attached as suppressed.
+     */
+    @Test
+    public void failedEditAndFailedPush_throwsTheEditFailureWithThePushSuppressed() {
+        context.setConfiguration(new RefusingConfiguration());
+        context.failNextUpdate = true;
+        try {
+            engine.reconcile(List.of(profile("p1", 1, t, plus30(t), "pkg")));
+            fail("the failed edit should be reported");
+        } catch (final IllegalStateException e) {
+            assertEquals("edit refused", e.getMessage());
+            assertEquals(1, e.getSuppressed().length);
+            assertEquals("update failed", e.getSuppressed()[0].getMessage());
+        }
+    }
+
+    /** A configuration that refuses a new logger configuration for package {@code pkg}. */
+    private static final class RefusingConfiguration extends DefaultConfiguration {
+
+        @Override
+        public synchronized void addLogger(final String loggerName, final LoggerConfig loggerConfig) {
+            if ("pkg".equals(loggerName)) {
+                throw new IllegalStateException("edit refused");
+            }
+            super.addLogger(loggerName, loggerConfig);
+        }
     }
 
     /**
