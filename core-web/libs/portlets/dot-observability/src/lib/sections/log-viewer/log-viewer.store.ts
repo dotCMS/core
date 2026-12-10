@@ -145,7 +145,9 @@ export const LogViewerStore = signalStore(
             request = fetch({ after: cursor, limit }).subscribe({
                 next: (answer) => {
                     if (answer.reset) {
-                        // The node numbered its entries from 1 again (a restart): start over.
+                        // The node numbered its entries from 1 again (a restart): start over, as on
+                        // opening. An older page still loading belongs to the old run.
+                        older?.unsubscribe();
                         cursor = answer.cursor;
                         maxEntries = answer.maxEntries;
                         capturingSince = answer.capturingSince;
@@ -153,7 +155,7 @@ export const LogViewerStore = signalStore(
                             ...bufferState(answer),
                             entries: answer.entries,
                             hasOlder: answer.skipped > 0,
-                            skipped: answer.skipped,
+                            skipped: 0,
                             missed: 0
                         });
 
@@ -166,6 +168,7 @@ export const LogViewerStore = signalStore(
                     ) {
                         // The node restarted and has already numbered past the cursor: the entries
                         // after it belong to another run, so start over from the newest page.
+                        older?.unsubscribe();
                         patchState(store, { skipped: 0, missed: 0 });
                         loadNewest();
 
