@@ -45,7 +45,7 @@
 
     @if (store.health(); as health) {
         <!-- No role="status": the shell's live region already announces the outcome. -->
-        @if (health.rerun?.completed === false) {
+        @if (store.healthRerunIncomplete()) {
             <p class="m-0" data-testid="health-rerun-incomplete">
                 {{ 'observability.health.rerun.incomplete' | dm }}
             </p>
