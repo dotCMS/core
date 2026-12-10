@@ -34651,7 +34651,8 @@ components:
         cursor:
           type: integer
           format: int64
-          description: Highest sequence number scanned; send it back as after
+          description: Newest sequence number published to readers; send it back as
+            after
           example: 81240
         earliestTimestamp:
           type: integer
@@ -34702,6 +34703,11 @@ components:
           $ref: "#/components/schemas/NodeView"
         notHeld:
           $ref: "#/components/schemas/NotHeldView"
+        reset:
+          type: boolean
+          description: "True when after was above every sequence number the node holds,\
+            \ as after a restart; entries then holds the newest page and replaces\
+            \ what the caller had"
         skipped:
           type: integer
           format: int64

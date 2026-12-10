@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.apache.logging.log4j.Level;
 
 /**
  * The Log viewer's filters, parsed and validated from the request parameters (FR-048). Every filter that is set must
@@ -27,7 +28,8 @@ public final class LogFilter {
     private static final LogFilter ALL = new LogFilter(null, List.of(), List.of(), null, null, null);
 
     private final String level;
-    private final int minRank;
+    /** Log4j's weight of the minimum level; a lower weight is more serious. */
+    private final int maxWeight;
     private final List<String> loggerParts;
     private final List<String> lowerLoggerParts;
     private final List<String> scopedNames;
@@ -38,7 +40,7 @@ public final class LogFilter {
     private LogFilter(final String level, final List<String> loggerParts, final List<String> scopedNames,
             final String text, final Long fromMillis, final Long toMillis) {
         this.level = level;
-        this.minRank = level == null ? 0 : LEVELS.indexOf(level);
+        this.maxWeight = level == null ? Integer.MAX_VALUE : Level.getLevel(level).intLevel();
         this.loggerParts = loggerParts;
         this.lowerLoggerParts = loggerParts.stream().map(p -> p.toLowerCase(Locale.ROOT)).collect(Collectors.toList());
         this.scopedNames = scopedNames;
@@ -99,7 +101,7 @@ public final class LogFilter {
      * @return {@code true} when it matches
      */
     public boolean matches(final LogEntry entry) {
-        if (level != null && LEVELS.indexOf(entry.level()) < minRank) {
+        if (level != null && weight(entry.level()) > maxWeight) {
             return false;
         }
         if (fromMillis != null && entry.timeMillis() < fromMillis
@@ -110,6 +112,18 @@ public final class LogFilter {
             return false;
         }
         return lowerText == null || contains(entry.message(), lowerText) || contains(entry.thrown(), lowerText);
+    }
+
+    /**
+     * Returns Log4j's weight of a level name, so a custom level is compared like the six standard ones. A name Log4j
+     * does not know is treated as the most serious, so a level filter never hides it.
+     *
+     * @param levelName the entry's level name
+     * @return the weight; lower is more serious
+     */
+    private static int weight(final String levelName) {
+        final Level known = Level.getLevel(levelName);
+        return known == null ? Level.OFF.intLevel() : known.intLevel();
     }
 
     /**
