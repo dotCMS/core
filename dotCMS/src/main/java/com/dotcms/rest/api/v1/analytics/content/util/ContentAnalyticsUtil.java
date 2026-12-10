@@ -47,7 +47,9 @@ import static com.dotmarketing.util.Constants.DONT_RESPECT_FRONT_END_ROLES;
  */
 public class ContentAnalyticsUtil {
 
-    private static final Lazy<String> SITE_KEY_FORMAT = Lazy.of(() -> Config.getStringProperty("CONTENT_ANALYTICS_SITE_KEY_FORMAT", "DOT.%s.%s"));
+    // The second format argument is random; do not encode the site ID by default.
+    private static final Lazy<String> SITE_KEY_FORMAT = Lazy.of(() ->
+            Config.getStringProperty("CONTENT_ANALYTICS_SITE_KEY_FORMAT", "%2$s"));
 
     private static final AnalyticsValidatorUtil analyticsValidatorUtil =  AnalyticsValidatorUtil.INSTANCE;
 
@@ -221,13 +223,9 @@ public class ContentAnalyticsUtil {
     }
 
     /**
-     * Generates the encrypted site key that will be used by JavaScript code in HTML Pages to send
-     * Analytics Events to our infrastructure. This allows us to provide customers with a secure
-     * token that must be passed down to our REST Endpoint in order to varify that the request is
-     * coming from a valid source.
-     * <p>The {@code DOT_CONTENT_ANALYTICS_SITE_KEY_FORMAT} environment variable allows you to
-     * customize the format of the generated site key, if required.By default, it requires both the
-     * Site ID, and the generated random Site Key.</p>
+     * Generates a Site Auth key for analytics event ingestion. The default contains only the
+     * random key. An explicit {@code DOT_CONTENT_ANALYTICS_SITE_KEY_FORMAT} can use the site ID
+     * as its first format argument and the random key as its second.
      *
      * @param siteId The Identifier of the Site that the Content Analytics configuration belongs
      *               to.
