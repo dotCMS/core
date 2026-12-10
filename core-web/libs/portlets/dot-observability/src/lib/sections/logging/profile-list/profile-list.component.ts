@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 import { ButtonModule } from 'primeng/button';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -11,15 +12,23 @@ import { DotObservabilityProfileDialogComponent } from '../../../dialogs/profile
 import { ObservabilityLoggingChange } from '../../../models/observability.models';
 import { ObservabilityStore } from '../../../store/observability.store';
 import { injectTickingNow, remainingText } from '../../../utils/logging-text';
+import { logViewerLink } from '../../log-viewer/log-viewer-query-params';
 
 /**
  * The log profiles with their logger count, expected volume and whether each is on, and a
- * turn-on or extend action that opens the profile dialog. Whether a profile is on comes from the
+ * turn-on or extend action that opens the profile dialog, and for a profile that is on a link to
+ * the Log viewer on its names since it was turned on. Whether a profile is on comes from the
  * active changes, which every refresh reads, so it stays current without reading the list again.
  */
 @Component({
     selector: 'dot-observability-profile-list',
-    imports: [ButtonModule, SkeletonModule, DotMessagePipe, DotObservabilityProfileDialogComponent],
+    imports: [
+        ButtonModule,
+        SkeletonModule,
+        DotMessagePipe,
+        RouterLink,
+        DotObservabilityProfileDialogComponent
+    ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './profile-list.component.html'
 })
@@ -58,7 +67,8 @@ export class DotObservabilityProfileListComponent {
             return {
                 profile,
                 change,
-                remaining: change ? remainingText(this.#messages, change.endsAt, serverNow) : ''
+                remaining: change ? remainingText(this.#messages, change.endsAt, serverNow) : '',
+                link: change ? logViewerLink({ names: change.names, from: change.createdAt }) : null
             };
         });
     });
