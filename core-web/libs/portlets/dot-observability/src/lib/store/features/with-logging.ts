@@ -248,13 +248,6 @@ export function withLogging() {
                 )
             );
 
-            /** Shows the loggers again after a level change, if they are on screen. */
-            const searchLoggersAgain = (): void => {
-                if (store.loggersStatus() !== ComponentStatus.INIT) {
-                    searchLoggers({ filter: store.loggersFilter(), page: store.loggersPage() });
-                }
-            };
-
             /**
              * Runs a write and reads the active changes again after it. A dialog write shows its progress,
              * result and refusal in the dialog's state; a write from the notice (dialog false) leaves that
@@ -288,7 +281,14 @@ export function withLogging() {
                             onDone(change);
                             writeGeneration++;
                             loadActiveChanges();
-                            // The record shows the new entry first, once it has been shown at all.
+                            // Any change can move a logger's level or source, and adds an entry
+                            // to the record: both are read again once they have been shown.
+                            if (store.loggersStatus() !== ComponentStatus.INIT) {
+                                searchLoggers({
+                                    filter: store.loggersFilter(),
+                                    page: store.loggersPage()
+                                });
+                            }
                             if (store.historyStatus() !== ComponentStatus.INIT) {
                                 loadHistory(1);
                             }
@@ -321,13 +321,12 @@ export function withLogging() {
                 setLevel: rxMethod<{ name: string; level: string; durationMinutes: number | null }>(
                     pipe(
                         exhaustMap(({ name, level, durationMinutes }) =>
-                            write(service.setLevel(name, level, durationMinutes), (change) => {
+                            write(service.setLevel(name, level, durationMinutes), (change) =>
                                 patchState(store, {
                                     loggingActive: [...withoutChange(change.changeId), change],
                                     levelNotice: change
-                                });
-                                searchLoggersAgain();
-                            })
+                                })
+                            )
                         )
                     )
                 ),
@@ -335,13 +334,12 @@ export function withLogging() {
                 undoLevel: rxMethod<string>(
                     pipe(
                         exhaustMap((changeId) =>
-                            write(service.turnOffChange(changeId), (change) => {
+                            write(service.turnOffChange(changeId), (change) =>
                                 patchState(store, {
                                     loggingActive: withoutChange(changeId),
                                     levelNotice: change
-                                });
-                                searchLoggersAgain();
-                            })
+                                })
+                            )
                         )
                     )
                 ),
@@ -445,7 +443,12 @@ export function withLogging() {
                                         loggingAnnouncement: {
                                             key: 'observability.logging.announce.off',
                                             change
-                                        }
+                                        },
+                                        // A level notice on this change says it ended, without Undo.
+                                        levelNotice:
+                                            store.levelNotice()?.changeId === changeId
+                                                ? change
+                                                : store.levelNotice()
                                     }),
                                 (code, _error, errorKey) => {
                                     patchState(store, {
@@ -457,7 +460,11 @@ export function withLogging() {
                                         code === 'CHANGE_NOT_FOUND'
                                     ) {
                                         patchState(store, {
-                                            loggingActive: withoutChange(changeId)
+                                            loggingActive: withoutChange(changeId),
+                                            levelNotice:
+                                                store.levelNotice()?.changeId === changeId
+                                                    ? null
+                                                    : store.levelNotice()
                                         });
                                     }
                                 },

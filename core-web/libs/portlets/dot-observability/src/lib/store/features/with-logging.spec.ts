@@ -958,6 +958,83 @@ describe('withLogging', () => {
         });
     });
 
+    describe('other logging changes', () => {
+        it('should search the loggers again after a profile is turned on, extended or turned off', () => {
+            setUp({
+                turnOnProfile: vi.fn().mockReturnValue(of(createLoggingChange())),
+                extendChange: vi.fn().mockReturnValue(of(createLoggingChange())),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(of(createLoggingChange({ state: 'TURNED_OFF' })))
+            });
+            store.searchLoggers({ filter: 'content', page: 2 });
+
+            (service.getLoggers as Mock).mockClear();
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+            expect(service.getLoggers).toHaveBeenCalledWith('content', 2);
+
+            (service.getLoggers as Mock).mockClear();
+            store.extendChange({ changeId: 'c-7f3e', extendByMinutes: 30 });
+            expect(service.getLoggers).toHaveBeenCalledWith('content', 2);
+
+            (service.getLoggers as Mock).mockClear();
+            store.turnOffChange('c-7f3e');
+            expect(service.getLoggers).toHaveBeenCalledWith('content', 2);
+        });
+
+        it('should not search the loggers when they have not been shown', () => {
+            setUp({ turnOnProfile: vi.fn().mockReturnValue(of(createLoggingChange())) });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            expect(service.getLoggers).not.toHaveBeenCalled();
+        });
+
+        it('should show the notice as ended when its change is turned off from the banner', () => {
+            const level = createLevelChange();
+            const ended = createLevelChange({ state: 'TURNED_OFF' });
+            setUp({
+                setLevel: vi.fn().mockReturnValue(of(level)),
+                turnOffChange: vi.fn().mockReturnValue(of(ended))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.turnOffChange('c-lvl1');
+
+            expect(store.levelNotice()).toEqual(ended);
+        });
+
+        it('should leave the notice alone when another change is turned off', () => {
+            const level = createLevelChange();
+            setUp({
+                setLevel: vi.fn().mockReturnValue(of(level)),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(of(createLoggingChange({ state: 'TURNED_OFF' })))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.turnOffChange('c-7f3e');
+
+            expect(store.levelNotice()).toEqual(level);
+        });
+
+        it('should take the notice away when its change had already ended', () => {
+            const level = createLevelChange();
+            setUp({
+                setLevel: vi.fn().mockReturnValue(of(level)),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => refusal(409, 'CHANGE_NOT_ACTIVE')))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.turnOffChange('c-lvl1');
+
+            expect(store.levelNotice()).toBeNull();
+        });
+    });
+
     describe('record of changes', () => {
         it('should not read the record until asked, and never with the refresh', () => {
             setUp();
