@@ -45,6 +45,8 @@ export interface LoggingState {
     loggingErrorKey: string | null;
     /** Message key of the last refused turn-off from the notice above the sections. */
     loggingNoticeErrorKey: string | null;
+    /** The change that refused turn-off was for; the refusal's text names it, and a read without it clears it. */
+    loggingNoticeErrorChangeId: string | null;
     /** Ids of the changes whose turn-off is waiting for an answer. */
     loggingTurningOff: string[];
     /** The change that already holds the profile, when turning on was refused for that reason. */
@@ -64,6 +66,7 @@ const initialState: LoggingState = {
     loggingLastChange: null,
     loggingErrorKey: null,
     loggingNoticeErrorKey: null,
+    loggingNoticeErrorChangeId: null,
     loggingTurningOff: [],
     loggingConflict: null,
     loggingAnnouncement: null
@@ -103,8 +106,6 @@ export function withLogging() {
             // Moves on with every successful write. A read that started before the latest write is
             // dropped and made again, so an older answer never replaces what the write put on screen.
             let writeGeneration = 0;
-            // The change a refusal shown in the notice is about; a read without it clears the refusal.
-            let noticeErrorChangeId: string | null = null;
             const readActive = (): Observable<ObservabilityActiveChanges> => {
                 const generation = writeGeneration;
 
@@ -133,21 +134,26 @@ export function withLogging() {
                                             ? Date.parse(generatedAt) - Date.now()
                                             : 0
                                     });
+                                    const refused = store.loggingNoticeErrorChangeId();
                                     if (
-                                        noticeErrorChangeId &&
-                                        !changes.some(
-                                            (change) => change.changeId === noticeErrorChangeId
-                                        )
+                                        refused &&
+                                        !changes.some((change) => change.changeId === refused)
                                     ) {
-                                        noticeErrorChangeId = null;
-                                        patchState(store, { loggingNoticeErrorKey: null });
+                                        patchState(store, {
+                                            loggingNoticeErrorKey: null,
+                                            loggingNoticeErrorChangeId: null
+                                        });
                                     }
                                 },
                                 error: (error: HttpErrorResponse) => {
                                     reportUnauthorized(error);
+                                    // Until a read has succeeded there is nothing to mark out of date.
+                                    const neverLoaded =
+                                        store.loggingActiveStatus() === ComponentStatus.LOADING ||
+                                        store.loggingActiveStatus() === ComponentStatus.ERROR;
                                     patchState(
                                         store,
-                                        store.loggingActiveStatus() === ComponentStatus.LOADING
+                                        neverLoaded
                                             ? { loggingActiveStatus: ComponentStatus.ERROR }
                                             : { loggingActiveStale: true }
                                     );
@@ -296,9 +302,9 @@ export function withLogging() {
                             if (store.loggingTurningOff().includes(changeId)) {
                                 return EMPTY;
                             }
-                            noticeErrorChangeId = null;
                             patchState(store, {
                                 loggingNoticeErrorKey: null,
+                                loggingNoticeErrorChangeId: null,
                                 loggingTurningOff: [...store.loggingTurningOff(), changeId]
                             });
 
@@ -313,8 +319,10 @@ export function withLogging() {
                                         }
                                     }),
                                 (code, _error, errorKey) => {
-                                    noticeErrorChangeId = changeId;
-                                    patchState(store, { loggingNoticeErrorKey: errorKey });
+                                    patchState(store, {
+                                        loggingNoticeErrorKey: errorKey,
+                                        loggingNoticeErrorChangeId: changeId
+                                    });
                                     if (
                                         code === 'CHANGE_NOT_ACTIVE' ||
                                         code === 'CHANGE_NOT_FOUND'

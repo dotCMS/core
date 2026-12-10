@@ -161,7 +161,7 @@
             </div>
         } @else if (store.loggingErrorKey(); as errorKey) {
             <p class="p-error m-0" role="alert" data-testid="profile-dialog-error">
-                {{ errorKey | dm }}
+                {{ errorKey | dm: errorArgs() }}
             </p>
         }
 
