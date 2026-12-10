@@ -113,25 +113,25 @@ public class CacheTransportTopic implements DotPubSubTopic {
     @Override
     public void notify(final DotPubSubEvent event) {
 
-        Logger.debug(getClass(), () -> "got pub/sub event:" + event);
+        Logger.debug(getClass(), () -> "got pub/sub event:" + event.summary());
 
         functionMap.getOrDefault(event.getType(), doNothing).apply(event, this);
 
     }
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> doNothing = (event, topic) -> {
-        Logger.debug(getClass(), () -> "got an non-event:" + event);
+        Logger.debug(getClass(), () -> "got an non-event:" + event.summary());
 
         return true;
     };
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> inval = (event, topic) -> {
         if (topic.serverId.equals(event.getOrigin())) {
-            Logger.debug(getClass(), () -> "pub/sub event sent from me, ignoring:" + event);
+            Logger.debug(getClass(), () -> "pub/sub event sent from me, ignoring:" + event.summary());
             return true;
         }
 
-        Logger.debug(getClass(), () -> "got cache invalidation event:" + event);
+        Logger.debug(getClass(), () -> "got cache invalidation event:" + event.summary());
         CacheLocator.getCacheAdministrator().invalidateCacheMesageFromCluster(event.getMessage());
         return true;
     };
@@ -144,7 +144,7 @@ public class CacheTransportTopic implements DotPubSubTopic {
     };
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> pong = (event, topic) -> {
-        Logger.debug(this.getClass(), () -> "Got PONG from server:" + event + ".");
+        Logger.debug(this.getClass(), () -> "Got PONG from server:" + event.getOrigin() + ".");
         return true;
     };
 
@@ -184,7 +184,7 @@ public class CacheTransportTopic implements DotPubSubTopic {
         final Serializable requestId = event.getPayload().get(CLUSTER_REQUEST_ID);
         final String origin = (String) event.getPayload().get("serverId");
         if (requestId == null || origin == null) {
-            Logger.debug(this.getClass(), () -> "Ignoring a cluster response without a request id: " + event);
+            Logger.debug(this.getClass(), () -> "Ignoring a cluster response without a request id: " + event.summary());
             return true;
         }
         // computeIfPresent: replies to requests this server didn't send, or already closed, are dropped
