@@ -47,6 +47,7 @@ export function createObservabilityStoreMock() {
         loggersPage: signal(1),
         loggersTotal: signal(0),
         levelNotice: signal<ObservabilityLoggingChange | null>(null),
+        levelNoticeErrorKey: signal<string | null>(null),
         history: signal<ObservabilityChangeRecordEntry[]>([]),
         historyStatus: signal<string>(ComponentStatus.INIT),
         historyPage: signal(1),

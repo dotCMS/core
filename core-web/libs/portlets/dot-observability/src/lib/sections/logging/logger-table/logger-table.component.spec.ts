@@ -483,12 +483,20 @@ describe('DotObservabilityLoggerTableComponent', () => {
 
         it('should show a refused undo as translated text', () => {
             store.levelNotice.set(timed);
-            store.loggingErrorKey.set('observability.error.CHANGE_NOT_ACTIVE');
+            store.levelNoticeErrorKey.set('observability.error.CHANGE_NOT_ACTIVE');
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('level-notice-error'))).toHaveText(
                 'This logging change has already ended.'
             );
+        });
+
+        it('should not show a refusal from the level dialog or a profile action in the notice', () => {
+            store.levelNotice.set(timed);
+            store.loggingErrorKey.set('observability.error.PROTECTED_LOGGER');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('level-notice-error'))).not.toExist();
         });
     });
 });

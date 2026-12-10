@@ -948,19 +948,77 @@ describe('withLogging', () => {
             expect(service.getLoggers).toHaveBeenCalledWith('content', 1);
         });
 
-        it('should keep the notice and show the refusal when the undo is refused', () => {
+        it('should keep the notice and show the refusal in it when the undo is refused', () => {
             setUp({
                 setLevel: vi.fn().mockReturnValue(of(timed)),
                 turnOffChange: vi
                     .fn()
-                    .mockReturnValue(throwError(() => refusal(409, 'CHANGE_NOT_ACTIVE')))
+                    .mockReturnValue(
+                        throwError(() => new HttpErrorResponse({ status: 500 }))
+                    )
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
 
             store.undoLevel('c-lvl1');
 
-            expect(store.loggingErrorKey()).toBe('observability.error.CHANGE_NOT_ACTIVE');
+            expect(store.levelNoticeErrorKey()).toBe('observability.logging.error.generic');
             expect(store.levelNotice()).toEqual(timed);
+        });
+
+        for (const code of ['CHANGE_NOT_ACTIVE', 'CHANGE_NOT_FOUND']) {
+            it(`should show the notice as ended, without Undo, when the undo is refused with ${code}`, () => {
+                setUp({
+                    setLevel: vi.fn().mockReturnValue(of(timed)),
+                    turnOffChange: vi.fn().mockReturnValue(throwError(() => refusal(409, code)))
+                });
+                store.setLevel({
+                    name: 'com.dotcms.content',
+                    level: 'DEBUG',
+                    durationMinutes: 15
+                });
+
+                store.undoLevel('c-lvl1');
+
+                expect(store.levelNotice()?.changeId).toBe('c-lvl1');
+                expect(store.levelNotice()?.state).not.toBe('ACTIVE');
+                expect(store.levelNoticeErrorKey()).toBe(`observability.error.${code}`);
+                expect(store.loggingActive()).toEqual([]);
+            });
+        }
+
+        it('should keep a refusal from the level dialog out of the notice', () => {
+            setUp({
+                setLevel: vi
+                    .fn()
+                    .mockReturnValueOnce(of(timed))
+                    .mockReturnValue(throwError(() => refusal(400, 'PROTECTED_LOGGER')))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.setLevel({ name: 'com.dotcms.security', level: 'DEBUG', durationMinutes: 15 });
+
+            expect(store.loggingErrorKey()).toBe('observability.error.PROTECTED_LOGGER');
+            expect(store.levelNoticeErrorKey()).toBeNull();
+        });
+
+        it('should clear the notice’s refusal with the next level change or a dismissal', () => {
+            setUp({
+                setLevel: vi.fn().mockReturnValue(of(timed)),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(
+                        throwError(() => new HttpErrorResponse({ status: 500 }))
+                    )
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.undoLevel('c-lvl1');
+
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            expect(store.levelNoticeErrorKey()).toBeNull();
+
+            store.undoLevel('c-lvl1');
+            store.dismissLevelNotice();
+            expect(store.levelNoticeErrorKey()).toBeNull();
         });
     });
 
@@ -1038,6 +1096,68 @@ describe('withLogging', () => {
             store.turnOffChange('c-lvl1');
 
             expect(store.levelNotice()).toBeNull();
+        });
+    });
+
+    describe('changes made elsewhere', () => {
+        const answer = (changes: ReturnType<typeof createLoggingChange>[]) =>
+            of({ changes, generatedAt: NOW.toISOString() });
+
+        it('should search the loggers again when the active changes differ from those shown', () => {
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(answer([]))
+                    .mockReturnValue(answer([createLoggingChange()]))
+            });
+            store.searchLoggers({ filter: 'content', page: 2 });
+            (service.getLoggers as Mock).mockClear();
+
+            store.loadActiveChanges();
+
+            expect(service.getLoggers).toHaveBeenCalledWith('content', 2);
+        });
+
+        it('should not search the loggers when the active changes are the same', () => {
+            setUp({ getActiveChanges: vi.fn().mockReturnValue(answer([createLoggingChange()])) });
+            store.searchLoggers({ filter: 'content', page: 2 });
+            (service.getLoggers as Mock).mockClear();
+
+            store.loadActiveChanges();
+
+            expect(service.getLoggers).not.toHaveBeenCalled();
+        });
+
+        it('should not search the loggers when they have not been shown', () => {
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(answer([]))
+                    .mockReturnValue(answer([createLoggingChange()]))
+            });
+
+            store.loadActiveChanges();
+
+            expect(service.getLoggers).not.toHaveBeenCalled();
+        });
+
+        it('should show the notice as ended, without Undo, when its change is no longer active', () => {
+            const level = createLevelChange();
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(answer([]))
+                    .mockReturnValueOnce(answer([level]))
+                    .mockReturnValue(answer([])),
+                setLevel: vi.fn().mockReturnValue(of(level))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            expect(store.levelNotice()?.state).toBe('ACTIVE');
+
+            store.loadActiveChanges();
+
+            expect(store.levelNotice()?.changeId).toBe('c-lvl1');
+            expect(store.levelNotice()?.state).not.toBe('ACTIVE');
         });
     });
 
