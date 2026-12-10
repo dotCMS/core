@@ -258,7 +258,7 @@ Keys and sources (FR-011; headline keys marked H):
 | `memory.heap.usedBytes` (H), `memory.heap.availableBytes` | Heap used; available is the JVM-wide heap maximum minus used, not reported when the JVM defines no maximum | CURRENT |
 | `gc.timePercent` | Change in total GC pause over the interval, times 100 | LAST_INTERVAL |
 | `search.reachable`, `search.clusterState` (H) | The search health check's last result | AS_OF_CHECK |
-| `cache.hitRatePercent` | Change in hits over change in hits plus loads | LAST_INTERVAL |
+| `cache.hitRatePercent` | Change in in-memory cache hits over change in lookups (hits plus misses), both counted in `CaffineCache.get` since start, so a miss that a later cache tier answers still counts as a miss | LAST_INTERVAL |
 | `cache.invalidations.dropped`, `cache.invalidations.failed` | The cache transport check's data; NOT_APPLICABLE with no transport | SINCE_START |
 
 A counter that went down between samples gives NOT_REPORTED for that interval. When metrics collection is off, the
