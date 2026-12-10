@@ -33,9 +33,7 @@ import { ObservabilityStore } from '../../store/observability.store';
 export class DotObservabilityAuditComponent {
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
-    readonly #numbers = new Intl.NumberFormat(
-        inject(DotFormatDateService).localeOptions?.locale?.code
-    );
+    readonly #formatDate = inject(DotFormatDateService);
 
     protected readonly isError = computed(
         () => !this.store.audit() && this.store.auditStatus() === ComponentStatus.ERROR
@@ -58,10 +56,13 @@ export class DotObservabilityAuditComponent {
         );
     });
 
-    /** A count formatted for the admin UI locale ("18,342" in en-US), never 0 for a missing one. */
+    /**
+     * A count formatted for the admin UI locale ("18,342" in en-US), never 0 for a missing one.
+     * The locale is read each time because it is set asynchronously after sign-in.
+     */
     protected count(value: number | null): string {
         return value === null
             ? this.#messages.get('observability.audit.count-not-reported')
-            : this.#numbers.format(value);
+            : new Intl.NumberFormat(this.#formatDate.localeOptions?.locale?.code).format(value);
     }
 }

@@ -39,9 +39,7 @@ export class DotObservabilityOverviewComponent {
         () => !this.store.health() && this.store.healthStatus() === ComponentStatus.ERROR
     );
 
-    readonly #numbers = new Intl.NumberFormat(
-        inject(DotFormatDateService).localeOptions?.locale?.code
-    );
+    readonly #formatDate = inject(DotFormatDateService);
 
     protected readonly isAuditError = computed(
         () => !this.store.audit() && this.store.auditStatus() === ComponentStatus.ERROR
@@ -71,11 +69,16 @@ export class DotObservabilityOverviewComponent {
                 return this.#messages.get('observability.audit.switched-off');
             case 'AVAILABLE':
                 if (written !== null && dropped !== null && failed !== null) {
+                    // Read each time: the admin UI locale is set asynchronously after sign-in.
+                    const numbers = new Intl.NumberFormat(
+                        this.#formatDate.localeOptions?.locale?.code
+                    );
+
                     return this.#messages.get(
                         'observability.overview.audit.counts',
-                        this.#numbers.format(written),
-                        this.#numbers.format(dropped),
-                        this.#numbers.format(failed)
+                        numbers.format(written),
+                        numbers.format(dropped),
+                        numbers.format(failed)
                     );
                 }
 
