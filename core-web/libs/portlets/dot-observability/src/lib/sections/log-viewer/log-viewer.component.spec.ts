@@ -272,7 +272,12 @@ describe('DotObservabilityLogViewerComponent', () => {
             expect(detail).not.toBeNull();
             expect(detail.textContent).toContain('entry 2');
 
-            spectator.dispatchKeyboardEvent(detail, 'keydown', 'Escape');
+            // Escape goes wherever focus is, as it does for a keyboard user.
+            spectator.dispatchKeyboardEvent(
+                document.activeElement as HTMLElement,
+                'keydown',
+                'Escape'
+            );
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('log-entry-detail'))).toBeNull();

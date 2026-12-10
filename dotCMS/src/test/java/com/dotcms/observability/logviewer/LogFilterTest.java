@@ -305,4 +305,19 @@ public class LogFilterTest {
         assertFalse(filter.matches(entry("ERROR", "com.dotcms.auth.Login", "Allowed", null, T0 + 5)));
         assertFalse(filter.matches(entry("ERROR", "com.dotcms.auth.Login", "Access denied", null, T0 + 120_000)));
     }
+
+    /**
+     * Given an entry at a custom Log4j level between WARN and INFO,
+     * When it is filtered by minimum level,
+     * Then it is compared by its Log4j weight: shown at TRACE and INFO, hidden at WARN.
+     */
+    @Test
+    public void level_customLevel_comparedByItsWeight() {
+        org.apache.logging.log4j.Level.forName("OBSERVABILITY_TEST_NOTICE", 350);
+        final LogEntry notice = entry("OBSERVABILITY_TEST_NOTICE", "com.example.Service");
+
+        assertTrue(parse("TRACE", null, null, null, null, null).matches(notice));
+        assertTrue(parse("INFO", null, null, null, null, null).matches(notice));
+        assertFalse(parse("WARN", null, null, null, null, null).matches(notice));
+    }
 }
