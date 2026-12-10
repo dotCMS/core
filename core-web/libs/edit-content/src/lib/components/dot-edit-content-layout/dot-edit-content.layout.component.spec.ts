@@ -238,6 +238,23 @@ describe('EditContentLayoutComponent', () => {
         expect(spectator.query(ConfirmDialog)).toBeTruthy();
     });
 
+    it("should label untitled content's related-content crumb with its content type's name", () => {
+        // dotCMS titles content whose type has no title field with its identifier (#38965).
+        const relatedNav = spectator.inject(DotRelatedContentNavigationStore, true);
+        const untitled = {
+            ...MOCK_CONTENTLET_1_TAB,
+            title: MOCK_CONTENTLET_1_TAB.identifier
+        };
+
+        patchState(unprotected(store), { contentlet: untitled, contentType: CONTENT_TYPE_MOCK });
+        spectator.detectChanges();
+
+        expect(relatedNav.registerTitle).toHaveBeenLastCalledWith(
+            untitled.inode,
+            CONTENT_TYPE_MOCK.name
+        );
+    });
+
     describe('Initialization', () => {
         it('should initialize the editor from the host identity on creation', () => {
             // initialize() runs in the constructor and asks the host who to open.

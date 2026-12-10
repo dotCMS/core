@@ -707,6 +707,26 @@ describe('DotEditContentOpenerService', () => {
             expect(heading(config)).toBe('My post');
         });
 
+        // dotCMS titles content whose type has no title field with its identifier, which is no
+        // name for an author: the content type's name heads it instead (#38965).
+        it("uses the content type's name when the title is the content's identifier", async () => {
+            resolveEditor.mockReturnValue(
+                of({
+                    editor: 'new',
+                    contentType: createFakeContentType({ variable: 'Blog', name: 'Blog Post' })
+                })
+            );
+
+            spectator.service.open(
+                { ...EDIT_REQUEST, title: EDIT_REQUEST.identifier },
+                { injector }
+            );
+
+            const { config } = await lastOpen();
+
+            expect(heading(config)).toBe('Blog Post');
+        });
+
         it("falls back to the content type's name for a create", async () => {
             spectator.service.open({ ...CREATE_REQUEST, title: undefined }, { injector });
 

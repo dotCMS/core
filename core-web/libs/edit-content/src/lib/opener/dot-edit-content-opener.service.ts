@@ -38,6 +38,7 @@ import { loadDotLegacyEditorSidePanel } from '../components/dot-legacy-editor-si
 import { DotEditContentPanelHandlers } from '../models/dot-edit-content-panel-events.model';
 import { DotEditContentRequest } from '../models/dot-edit-content-request.model';
 import { DotOpenContentEvent } from '../models/dot-open-content-event.model';
+import { contentHeading } from '../utils/content-heading.util';
 
 /** How to open a panel: the opener's injector, and handlers for any of the panel events. */
 export interface DotEditContentOpenOptions extends DotEditContentPanelHandlers {
@@ -212,8 +213,8 @@ export class DotEditContentOpenerService {
             : null;
 
         const ref = this.#sidePanels.open(component, {
-            heading: computed(
-                () => $request().title || $typeName() || $request().contentType || ''
+            heading: computed(() =>
+                contentHeading($request(), $typeName() || $request().contentType || '')
             ),
             // While the editor is resolved and its chunk loads: the skeleton the new editor keeps
             // showing until its content loads, so opening the panel reads as one loading (#38965).

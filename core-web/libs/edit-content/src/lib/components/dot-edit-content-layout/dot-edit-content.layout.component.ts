@@ -36,6 +36,7 @@ import {
 } from '../../services/host/edit-content-host.model';
 import { DotRelatedContentNavigationStore } from '../../store/dot-related-content-navigation.store';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { contentHeading } from '../../utils/content-heading.util';
 import { unsavedChangesConfirmation } from '../../utils/unsaved-changes-confirmation';
 import { DotEditContentCompareComponent } from '../dot-edit-content-compare/dot-edit-content-compare.component';
 import { DotEditContentFormComponent } from '../dot-edit-content-form/dot-edit-content-form.component';
@@ -237,7 +238,12 @@ export class DotEditContentLayoutComponent {
                 return;
             }
 
-            untracked(() => this.#relatedNav.registerTitle(contentlet.inode, contentlet.title));
+            untracked(() =>
+                this.#relatedNav.registerTitle(
+                    contentlet.inode,
+                    contentHeading(contentlet, this.$store.contentType()?.name ?? '')
+                )
+            );
         });
 
         // Initialize from the identity resolved by the host (route params in

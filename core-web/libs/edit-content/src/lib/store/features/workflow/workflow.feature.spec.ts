@@ -250,7 +250,11 @@ describe('WorkflowFeature', () => {
             });
 
             it('should fire workflow action successfully', fakeAsync(() => {
-                const updatedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
+                const updatedContentlet = {
+                    ...MOCK_CONTENTLET_1_TAB,
+                    inode: '456',
+                    title: 'Updated title'
+                };
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
                 dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
@@ -276,6 +280,30 @@ describe('WorkflowFeature', () => {
                     title: updatedContentlet.title
                 });
                 expect(messageService.add).toHaveBeenCalled();
+            }));
+
+            it("should title saved untitled content with its content type's name, not its identifier", fakeAsync(() => {
+                // dotCMS titles content whose type has no title field with its identifier (#38965).
+                const untitled = {
+                    ...MOCK_CONTENTLET_1_TAB,
+                    inode: '456',
+                    title: MOCK_CONTENTLET_1_TAB.identifier
+                };
+                store.setContentType(CONTENT_TYPE_MOCK);
+                dotEditContentService.getContentById.mockReturnValue(of(untitled));
+                workflowActionsFireService.fireTo.mockReturnValue(of(untitled));
+                dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+                store.initializeExistingContent({
+                    inode: MOCK_CONTENTLET_1_TAB.inode,
+                    depth: DotContentletDepths.TWO
+                });
+
+                store.fireWorkflowAction(mockOptions);
+                tick();
+                flush();
+
+                const [savedArg] = mockHost.goToSavedContent.mock.calls[0];
+                expect(savedArg.title).toBe(CONTENT_TYPE_MOCK.name);
             }));
 
             // #38858 review: in the full-screen editor the first save of new content navigates
