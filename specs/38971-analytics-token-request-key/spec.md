@@ -21,7 +21,7 @@ If the request key is unset, existing installations can still mint tokens throug
 
 ## Requirements
 
-- **FR-001**: With a configured request key, dotCMS MUST exchange it on a user-initiated app save with no existing bearer token, or when an administrator explicitly requests a refresh. Refresh is a one-time action, not an app setting. Neither path requires an admin username or password. Ordinary saves with an existing token and system-originated saves, including the listener's own write-back, MUST NOT exchange the key.
+- **FR-001**: With a configured request key, dotCMS MUST exchange it on a user-initiated app save with no existing bearer token, or on an administrator save with **Refresh analytics token** (`refreshBearerToken=true`). The control defaults to off. Consume and reset it before attempting the exchange, so even a failed refresh requires a new explicit request. If the reset fails, leave the token intact and report the failure without sending the key. Neither trigger requires an admin username or password. Ordinary saves with an existing token and system-originated saves, including the reset and token write-back, MUST NOT exchange the key.
 - **FR-002**: The exchange MUST send a server-side `POST {DOT_ANALYTICS_BASE_URL}/v1/token?clientId=<URL-encoded DOT_ANALYTICS_TENANT>` with `X-API-Key: <request key>` and no body. Use HTTPS in deployed environments. Missing tenant or CAEM URL MUST fail without sending credentials. On HTTP 200, verify the expected `tenant` and a nonblank `token` before saving it as the existing hidden, encrypted bearer token.
 - **FR-003**: If a configured key cannot be exchanged, dotCMS MUST preserve any existing bearer token, report an actionable error without credentials, and MUST NOT fall back to Basic auth. Legacy Basic auth is available only when the request key is unset.
 - **FR-004**: The request key MUST NOT appear in browser responses, app secrets, URLs, logs, or error messages. The exchange MUST disable redirects regardless of the global HTTP redirect setting and treat any redirect as a failed exchange.
@@ -29,7 +29,7 @@ If the request key is unset, existing installations can still mint tokens throug
 
 ## Success Criteria
 
-- **SC-001**: Initial setup and explicit refresh each make one exchange without admin credentials. The issued token authenticates analytics requests. Token write-back and unrelated saves with an existing token make no exchange.
+- **SC-001**: Initial setup and a save with **Refresh analytics token** checked each make one exchange without admin credentials. The issued token authenticates analytics requests. The control returns to off even when the exchange fails, and its reset, token write-back, and unrelated saves with an existing token make no exchange.
 - **SC-002**: Rejected keys, redirects, mismatched tenant responses, and unavailable CAEM leave the saved bearer token unchanged and send no Basic request. Redirect destinations receive no request.
 - **SC-003**: With no request key and legacy minting enabled on CAEM, the existing exchange still works. Disabling legacy minting after migration does not invalidate existing bearer tokens.
 
