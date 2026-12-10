@@ -255,7 +255,7 @@ Keys and sources (FR-011; headline keys marked H):
 | `http.requests.inProgress` | Active requests gauge | CURRENT |
 | `http.responseTime.averageMs` (H) | Change in total tracked duration over change in completed responses | LAST_INTERVAL |
 | `sessions.active` | Sum over hosts and contexts of active Tomcat sessions | CURRENT |
-| `memory.heap.usedBytes` (H), `memory.heap.availableBytes` | Heap used; available is the sum of non-negative heap maximums minus used | CURRENT |
+| `memory.heap.usedBytes` (H), `memory.heap.availableBytes` | Heap used; available is the JVM-wide heap maximum minus used, not reported when the JVM defines no maximum | CURRENT |
 | `gc.timePercent` | Change in total GC pause over the interval, times 100 | LAST_INTERVAL |
 | `search.reachable`, `search.clusterState` (H) | The search health check's last result | AS_OF_CHECK |
 | `cache.hitRatePercent` | Change in hits over change in hits plus loads | LAST_INTERVAL |
