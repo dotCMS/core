@@ -242,6 +242,7 @@ export const OBSERVABILITY_SECTIONS: readonly ObservabilitySection[] = [
     { id: 'health', labelKey: 'observability.section.health' },
     { id: 'metrics', labelKey: 'observability.section.metrics' },
     { id: 'logging', labelKey: 'observability.section.logging' },
+    { id: 'logs', labelKey: 'observability.section.logs' },
     { id: 'audit', labelKey: 'observability.section.audit' }
 ];
 

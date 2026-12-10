@@ -1,0 +1,97 @@
+@if (hasOlder()) {
+    <div class="flex justify-center p-1">
+        <p-button
+            [label]="'observability.logs.load-older' | dm"
+            [text]="true"
+            size="small"
+            data-testid="log-entry-load-older"
+            (onClick)="loadOlder.emit()" />
+    </div>
+}
+<div
+    class="flex min-h-0 flex-1 flex-col text-sm"
+    role="grid"
+    [attr.aria-rowcount]="entries().length + 1"
+    data-testid="log-entry-grid">
+    <div class="flex border-b border-gray-300 font-semibold" role="row" aria-rowindex="1">
+        <span class="w-52 shrink-0 px-2 py-1" role="columnheader">
+            {{ 'observability.logs.column.time' | dm }}
+        </span>
+        <span class="w-24 shrink-0 px-2 py-1" role="columnheader">
+            {{ 'observability.logs.column.level' | dm }}
+        </span>
+        <span class="w-72 shrink-0 px-2 py-1" role="columnheader">
+            {{ 'observability.logs.column.logger' | dm }}
+        </span>
+        <span class="w-40 shrink-0 px-2 py-1" role="columnheader">
+            {{ 'observability.logs.column.thread' | dm }}
+        </span>
+        <span class="min-w-0 flex-1 px-2 py-1" role="columnheader">
+            {{ 'observability.logs.column.message' | dm }}
+        </span>
+    </div>
+    <div
+        #viewport
+        class="relative min-h-0 flex-1 overflow-auto"
+        role="rowgroup"
+        data-testid="log-entry-viewport"
+        (scroll)="onScroll(viewport)">
+        <div class="relative" [style.height.px]="entries().length * rowHeight">
+            @for (row of visible(); track row.entry.seq) {
+                <div
+                    class="absolute inset-x-0 flex cursor-pointer items-center whitespace-nowrap hover:bg-gray-100 focus:bg-gray-100"
+                    role="row"
+                    [attr.aria-rowindex]="row.index + 2"
+                    [attr.data-row-index]="row.index"
+                    [attr.tabindex]="row.index === activeIndex() ? 0 : -1"
+                    [style.top.px]="row.index * rowHeight"
+                    [style.height.px]="rowHeight"
+                    data-testid="log-entry-row"
+                    (click)="open(row.index)"
+                    (keydown)="onKeydown($event, row.index)">
+                    <span class="w-52 shrink-0 px-2" role="gridcell" data-testid="log-entry-time">
+                        <time [attr.datetime]="iso(row.entry.timestamp)">
+                            {{ format(row.entry.timestamp) }}
+                        </time>
+                    </span>
+                    <span
+                        class="flex w-24 shrink-0 items-center gap-1 px-2"
+                        role="gridcell"
+                        data-testid="log-entry-level">
+                        <i
+                            [class]="levelIcon(row.entry.level)"
+                            aria-hidden="true"
+                            data-testid="log-entry-level-icon"></i>
+                        {{ row.entry.level }}
+                    </span>
+                    <span
+                        class="w-72 shrink-0 overflow-hidden px-2 text-ellipsis"
+                        role="gridcell"
+                        [title]="row.entry.logger"
+                        data-testid="log-entry-logger">
+                        {{ row.entry.logger }}
+                    </span>
+                    <span
+                        class="w-40 shrink-0 overflow-hidden px-2 text-ellipsis"
+                        role="gridcell"
+                        data-testid="log-entry-thread">
+                        {{ row.entry.thread }}
+                    </span>
+                    <span class="flex min-w-0 flex-1 items-center gap-2 px-2" role="gridcell">
+                        <span
+                            class="overflow-hidden text-ellipsis"
+                            [textContent]="firstLine(row.entry.message)"
+                            data-testid="log-entry-message"></span>
+                        @if (continues(row.entry)) {
+                            <span
+                                class="shrink-0 rounded-sm bg-gray-100 px-1 text-xs"
+                                data-testid="log-entry-continues">
+                                {{ 'observability.logs.continues' | dm }}
+                            </span>
+                        }
+                    </span>
+                </div>
+            }
+        </div>
+    </div>
+</div>
