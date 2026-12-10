@@ -3,6 +3,7 @@ package com.dotcms.metrics.binders;
 import com.dotcms.enterprise.cluster.ClusterFactory;
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DotCacheAdministrator;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.provider.CacheStats;
 import com.dotmarketing.business.cache.transport.CacheTransport;
@@ -16,6 +17,7 @@ import io.micrometer.core.instrument.binder.MeterBinder;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.ToLongFunction;
 
 /**
  * Comprehensive metric binder for dotCMS cache-related metrics.
@@ -137,9 +139,13 @@ public class CacheMetrics implements MeterBinder {
             .description("Total cache hits across all providers and regions")
             .register(registry);
 
-        // Total cache loads across all providers, so a hit rate can be computed over an interval
-        Gauge.builder(METRIC_PREFIX + ".loads.total", this, metrics -> getTotalCacheLoads())
-            .description("Total cache loads (misses that loaded a value) across all providers and regions")
+        // Lookups counted in memory, so a hit rate can be computed over an interval. Unlike the
+        // totals above, these never read region sizes, so they are cheap to read every few seconds.
+        Gauge.builder(METRIC_PREFIX + ".lookups.hits", this, metrics -> lookupTotal(CacheLookupTotals::hits))
+            .description("Cache lookups that found a value since start, from in-memory counters")
+            .register(registry);
+        Gauge.builder(METRIC_PREFIX + ".lookups.misses", this, metrics -> lookupTotal(CacheLookupTotals::misses))
+            .description("Cache lookups that found nothing since start, from in-memory counters")
             .register(registry);
         
         // Total cache size across all providers
@@ -290,11 +296,18 @@ public class CacheMetrics implements MeterBinder {
     }
 
     /**
-     * Returns the cache loads (misses that loaded a value) across all regions, or NaN when no
-     * region reports them. Together with the hits it gives a hit rate over any interval.
+     * Reads one lookup total from the providers' in-memory counters, never their region
+     * statistics. NaN when no provider counts lookups or the totals cannot be read.
      */
-    private double getTotalCacheLoads() {
-        return sumOverRegions(CacheStats.REGION_LOAD);
+    private double lookupTotal(final ToLongFunction<CacheLookupTotals> part) {
+        try {
+            final DotCacheAdministrator cacheAdmin = CacheLocator.getCacheAdministrator();
+            return cacheAdmin == null ? Double.NaN
+                    : cacheAdmin.getLookupTotals().map(totals -> (double) part.applyAsLong(totals)).orElse(Double.NaN);
+        } catch (Exception e) {
+            Logger.debug(this, () -> "Failed to read cache lookup totals: " + e.getMessage());
+            return Double.NaN;
+        }
     }
 
     /** Returns the number of cached objects across all regions, or NaN when no region reports it. */

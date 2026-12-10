@@ -16,6 +16,8 @@ import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.metrics.MetricsConfig;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.Logger;
+import io.vavr.Lazy;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Tags;
 import java.util.ArrayList;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.function.Supplier;
 
 /**
  * Builds the Metrics section's figures for this node (FR-011 to FR-014).
@@ -43,15 +46,31 @@ public class ObservabilityMetricsService {
     private static final String TRANSPORT_CHECK = "cache-transport";
     private static final Tags HEAP = Tags.of("area", "heap");
 
+    /** Answers when the sampler bean cannot be found: never started, so its figures are not ready. */
+    private static final MetricsSampler UNSTARTED_SAMPLER = new MetricsSampler();
+
     private final MeterReader reader;
-    private final MetricsSampler sampler;
+    private final Supplier<MetricsSampler> sampler;
     private final HealthStateManager health;
     private final boolean collectionEnabled;
 
     /** Creates the service over the node's registry, sampler, health state and configuration. */
     public ObservabilityMetricsService() {
-        this(new MeterReader(Metrics.globalRegistry), CDIUtils.getBeanThrows(MetricsSampler.class),
-                HealthStateManager.getInstance(), MetricsConfig.ENABLED);
+        this(new MeterReader(Metrics.globalRegistry), HealthStateManager.getInstance(), MetricsConfig.ENABLED);
+    }
+
+    /**
+     * Creates the service with the sampler looked up from CDI on first use, not here, so a failed
+     * lookup cannot stop the resource that holds this service from being created. Without the
+     * bean the service uses a sampler that never started, so only the last-minute figures suffer.
+     *
+     * @param reader reads the registry
+     * @param health holds the stored health check results
+     * @param collectionEnabled whether metrics collection is switched on
+     */
+    public ObservabilityMetricsService(final MeterReader reader, final HealthStateManager health,
+            final boolean collectionEnabled) {
+        this(reader, Lazy.of(ObservabilityMetricsService::samplerBean), health, collectionEnabled);
     }
 
     /**
@@ -63,6 +82,11 @@ public class ObservabilityMetricsService {
      * @param collectionEnabled whether metrics collection is switched on
      */
     public ObservabilityMetricsService(final MeterReader reader, final MetricsSampler sampler,
+            final HealthStateManager health, final boolean collectionEnabled) {
+        this(reader, () -> sampler, health, collectionEnabled);
+    }
+
+    private ObservabilityMetricsService(final MeterReader reader, final Supplier<MetricsSampler> sampler,
             final HealthStateManager health, final boolean collectionEnabled) {
         this.reader = reader;
         this.sampler = sampler;
@@ -81,7 +105,7 @@ public class ObservabilityMetricsService {
         final Optional<HealthCheckResult> search = health.getHealthCheckResult(SEARCH_CHECK);
         final Optional<HealthCheckResult> transport = health.getHealthCheckResult(TRANSPORT_CHECK);
         // one window for every interval figure, so they all cover the same interval
-        final MetricsSampler.Window window = collectionEnabled ? sampler.window() : null;
+        final MetricsSampler.Window window = collectionEnabled ? sampler.get().window() : null;
         if (collectionEnabled) {
             metrics.add(current("db.connections.active", true, COUNT,
                     reader.read("dotcms.database.hikari.connections.active")));
@@ -110,6 +134,22 @@ public class ObservabilityMetricsService {
         metrics.add(invalidations("cache.invalidations.failed", "failedInvalidations", transport));
         return new NodeMetrics(collectionEnabled ? MetricsCollection.ENABLED : MetricsCollection.SWITCHED_OFF,
                 Config.getBooleanProperty(CONFIGURATION_MANAGED, false), List.copyOf(metrics));
+    }
+
+    /** The application's sampler, or one that never started when the bean cannot be found. */
+    private static MetricsSampler samplerBean() {
+        try {
+            final Optional<MetricsSampler> bean = CDIUtils.getBean(MetricsSampler.class);
+            if (bean.isPresent()) {
+                return bean.get();
+            }
+        } catch (RuntimeException e) {
+            Logger.debug(ObservabilityMetricsService.class, () -> "Metrics sampler lookup failed: " + e.getMessage());
+        }
+        // at most once every five minutes: the resource, and so this lookup, is created per request
+        Logger.warnEvery(ObservabilityMetricsService.class, "observability-metrics-sampler-missing",
+                "Metrics sampler bean not found; the last-minute figures will show not enough data", 300_000);
+        return UNSTARTED_SAMPLER;
     }
 
     /** A current value read from the registry. */
@@ -175,12 +215,12 @@ public class ObservabilityMetricsService {
     private static Metric cacheHitRate(final MetricsSampler.Window window) {
         final String key = "cache.hitRatePercent";
         final MetricsSampler.Delta hits = window.delta(SampledCounter.CACHE_HITS);
-        final MetricsSampler.Delta loads = window.delta(SampledCounter.CACHE_LOADS);
-        final MetricState problem = firstProblem(hits.state(), loads.state());
+        final MetricsSampler.Delta misses = window.delta(SampledCounter.CACHE_MISSES);
+        final MetricState problem = firstProblem(hits.state(), misses.state());
         if (problem != null) {
             return Metric.without(key, false, problem, PERCENT, LAST_INTERVAL);
         }
-        final double lookups = hits.change() + loads.change();
+        final double lookups = hits.change() + misses.change();
         if (lookups == 0) {
             return noTraffic(key, false, PERCENT, hits);
         }

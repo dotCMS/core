@@ -12,6 +12,7 @@ package com.dotcms.enterprise.cache.provider;
 
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.cache.CacheOSGIService;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProvider;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.provider.caffine.CaffineCache;
@@ -332,6 +333,30 @@ public class CacheProviderAPIImpl implements CacheProviderAPI, CacheOSGIService 
         }
 
         return groups;
+    }
+
+    /**
+     * Sums the lookup totals of every provider that counts them. A provider that fails is left
+     * out, as {@link #getStats()} does.
+     *
+     * @return the summed totals, or empty when no provider counts lookups
+     */
+    @Override
+    public Optional<CacheLookupTotals> getLookupTotals () {
+
+        Optional<CacheLookupTotals> sum = Optional.empty();
+        for ( CacheProvider provider : getAllProviders() ) {
+            try {
+                final Optional<CacheLookupTotals> totals = provider.getLookupTotals();
+                if ( totals.isPresent() ) {
+                    sum = Optional.of(sum.map(totals.get()::plus).orElse(totals.get()));
+                }
+            } catch ( Exception e ) {
+                Logger.debug(this.getClass(), () -> "Error reading lookup totals from CacheProvider ["
+                        + provider.getName() + "]: " + e.getMessage());
+            }
+        }
+        return sum;
     }
 
     @Override

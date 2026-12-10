@@ -4,6 +4,7 @@ package com.dotmarketing.business.cache.provider.caffine;
 import com.dotcms.cache.DynamicTTLCache;
 import com.dotcms.enterprise.cache.provider.CacheProviderAPI;
 import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProvider;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.provider.CacheStats;
@@ -14,6 +15,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -214,6 +216,24 @@ public class CaffineCache extends CacheProvider {
         isInitialized.set(false);
     }
 
+
+    /**
+     * Sums the hits and misses Caffeine has recorded for each region, without reading any
+     * region's size.
+     *
+     * @return the totals over the regions that exist now
+     */
+    @Override
+    public Optional<CacheLookupTotals> getLookupTotals() {
+        long hits = 0;
+        long misses = 0;
+        for (final DynamicTTLCache<String, Object> region : groups.asMap().values()) {
+            final com.github.benmanes.caffeine.cache.stats.CacheStats regionStats = region.stats();
+            hits += regionStats.hitCount();
+            misses += regionStats.missCount();
+        }
+        return Optional.of(new CacheLookupTotals(hits, misses));
+    }
 
     private DynamicTTLCache<String, Object> getCache(String cacheName) {
         if (cacheName == null) {

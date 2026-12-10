@@ -2,6 +2,7 @@ package com.dotmarketing.business.cache.provider;
 
 import com.dotmarketing.util.Logger;
 import java.io.Serializable;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -135,6 +136,17 @@ public abstract class CacheProvider implements Serializable {
      * @return
      */
     public abstract CacheProviderStats getStats ();
+
+    /**
+     * Returns the lookups this provider has counted since start, read from in-memory counters
+     * only. Unlike {@link #getStats()} it must never compute a region's size or touch storage,
+     * because it is read every few seconds.
+     *
+     * @return the totals, or empty when this provider does not count lookups
+     */
+    public Optional<CacheLookupTotals> getLookupTotals() {
+        return Optional.empty();
+    }
 
     /**
      * Shutdowns the Provider

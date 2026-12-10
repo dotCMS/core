@@ -21,10 +21,10 @@ public enum SampledCounter {
     REQUEST_DURATION_MS("dotcms.http.requests.duration.total_ms_tracked"),
     /** Total garbage collection pause, in milliseconds. */
     GC_PAUSE_MS("jvm.gc.pause"),
-    /** Cache hits across all regions. */
-    CACHE_HITS("dotcms.cache.hits.total"),
-    /** Cache loads (misses that loaded a value) across all regions. */
-    CACHE_LOADS("dotcms.cache.loads.total");
+    /** Cache lookups that found a value, from in-memory counters (never region statistics). */
+    CACHE_HITS("dotcms.cache.lookups.hits"),
+    /** Cache lookups that found nothing, from in-memory counters (never region statistics). */
+    CACHE_MISSES("dotcms.cache.lookups.misses");
 
     private final String meterName;
 
