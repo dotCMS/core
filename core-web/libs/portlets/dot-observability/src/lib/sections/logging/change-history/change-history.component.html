@@ -140,34 +140,34 @@
                 }
             </tbody>
         </table>
+    }
 
-        @if (pageCount() > 1) {
-            <div class="flex items-center gap-3">
-                <button
-                    pButton
-                    type="button"
-                    [text]="true"
-                    [disabled]="store.historyPage() <= 1"
-                    (click)="store.loadHistory(store.historyPage() - 1)"
-                    data-testid="change-history-previous">
-                    {{ 'observability.logging.paging.previous' | dm }}
-                </button>
-                <span data-testid="change-history-page">
-                    {{
-                        'observability.logging.paging.page'
-                            | dm: [store.historyPage() + '', pageCount() + '']
-                    }}
-                </span>
-                <button
-                    pButton
-                    type="button"
-                    [text]="true"
-                    [disabled]="store.historyPage() >= pageCount()"
-                    (click)="store.loadHistory(store.historyPage() + 1)"
-                    data-testid="change-history-next">
-                    {{ 'observability.logging.paging.next' | dm }}
-                </button>
-            </div>
-        }
+    @if (lastPage() > 1) {
+        <div class="flex items-center gap-3">
+            <button
+                pButton
+                type="button"
+                [text]="true"
+                [disabled]="store.historyPage() <= 1"
+                (click)="store.loadHistory(previousPage())"
+                data-testid="change-history-previous">
+                {{ 'observability.logging.paging.previous' | dm }}
+            </button>
+            <span data-testid="change-history-page">
+                {{
+                    'observability.logging.paging.page'
+                        | dm: [store.historyPage() + '', lastPage() + '']
+                }}
+            </span>
+            <button
+                pButton
+                type="button"
+                [text]="true"
+                [disabled]="store.historyPage() >= lastPage()"
+                (click)="store.loadHistory(store.historyPage() + 1)"
+                data-testid="change-history-next">
+                {{ 'observability.logging.paging.next' | dm }}
+            </button>
+        </div>
     }
 </section>

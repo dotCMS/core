@@ -118,6 +118,19 @@ export class DotObservabilityChangeHistoryComponent {
         Math.max(1, Math.ceil(this.store.historyTotal() / OBSERVABILITY_PAGE_SIZE))
     );
 
+    /**
+     * The last page the pager offers. A page after the last one with entries can come back empty
+     * when entries leave the 30 days between reads; the pager stays so the person can go back.
+     */
+    protected readonly lastPage = computed(() =>
+        Math.max(this.pageCount(), this.store.historyPage())
+    );
+
+    /** The page Previous reads: the one before, or the last page with entries from past it. */
+    protected readonly previousPage = computed(() =>
+        Math.min(this.store.historyPage() - 1, this.pageCount())
+    );
+
     protected readonly rows = computed(() => {
         const entries = this.store.history();
         const timeOf = (changeId: string, actions: readonly ObservabilityChangeRecordAction[]) =>
