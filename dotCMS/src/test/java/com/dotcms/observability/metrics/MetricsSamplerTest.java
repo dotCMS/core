@@ -44,6 +44,31 @@ public class MetricsSamplerTest {
     }
 
     /**
+     * The tick due at 5 seconds runs 4 seconds late and the next one catches up, as a fixed-rate
+     * schedule does after a pause, so the 13 newest samples span less than a minute. The sampler
+     * still keeps a sample at least 60 seconds old, and the window read a second after the last
+     * sample covers at least 60 seconds.
+     */
+    @Test
+    public void testLateTickStillLeavesASampleSixtySecondsOld() {
+        sampler.sample();
+        advanceSeconds(9);
+        sampler.sample();
+        advanceSeconds(1);
+        sampler.sample();
+        for (int i = 0; i < 11; i++) {
+            advanceSeconds(5);
+            sampler.sample();
+        }
+        advanceSeconds(1);
+
+        final MetricsSampler.Delta delta = sampler.window().delta(SampledCounter.REQUESTS_STARTED);
+
+        assertEquals(MetricState.OK, delta.state());
+        assertTrue("interval " + delta.intervalSeconds(), delta.intervalSeconds() >= 60);
+    }
+
+    /**
      * SC-005: 600 requests arrive over one minute and the figure is read two seconds later. The
      * requests per minute are between 540 and 660, and the interval reported is the real one,
      * between 60 and 65 seconds.
