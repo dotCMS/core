@@ -72,10 +72,13 @@ Invalid input answers 400 with one of these error codes, naming the parameter in
   read; their match status is unknown.
 - `cursor` is the newest sequence published to readers, which the client sends back as `after`; it advances even
   when nothing matched. An entry whose writer has taken a sequence number but not yet stored the entry holds the
-  cursor back until it lands, so following never passes an entry that lands late.
+  cursor back until it lands, so following never passes an entry that lands late; a number left unfilled for a
+  second, as when an Error strikes the writer, is passed so following cannot stop.
 - `reset` is true when `after` is above `cursor`, as when the node restarted and numbered its entries from 1 again.
   The answer is then read as if `after` were -1: `entries` is the newest page, which replaces what the client holds,
-  and `missed` is 0, since the entries lost with the restart cannot be counted.
+  and `missed` is 0, since the entries lost with the restart cannot be counted. A node that restarted and has
+  already numbered past the client's cursor cannot be told apart by `after`, so the client also compares
+  `capturingSince` with the previous answer and, when it changed, loads the newest page again with `after=-1`.
 - `earliestTimestamp` is the time of the earliest entry held, and `heldEntries` how many are held. Both are in every
   answer and the section always shows them (FR-046). The buffer holds at least the last 20,000 entries of typical size
   (message and stack trace together averaging up to 1,000 characters) with the default 48 MiB limit; larger entries
