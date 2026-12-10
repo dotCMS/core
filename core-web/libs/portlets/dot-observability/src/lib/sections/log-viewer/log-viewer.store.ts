@@ -143,6 +143,16 @@ export const LogViewerStore = signalStore(
                 next: (answer) => {
                     cursor = answer.cursor;
                     maxEntries = answer.maxEntries;
+                    if (answer.reset) {
+                        // The node numbered its entries from 1 again (a restart): start over.
+                        patchState(store, {
+                            ...bufferState(answer),
+                            entries: answer.entries,
+                            hasOlder: answer.skipped > 0
+                        });
+
+                        return;
+                    }
                     const entries = [...store.entries(), ...answer.entries];
                     const dropped = Math.max(0, entries.length - maxEntries);
                     patchState(store, {
