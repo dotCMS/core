@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { ObservabilityMetric } from '../../models/observability.models';
+import { userLocale } from '../../utils/user-locale';
 import { DotObservabilityTimeComponent } from '../time/time.component';
 
 const MEBIBYTE = 1024 ** 2;
@@ -19,8 +21,8 @@ const STATE_ICONS: Record<string, string> = {
 };
 
 /**
- * One figure: its readable name, its value with the unit in the admin UI locale, and the period
- * it covers. A figure without a value says why in words instead of showing 0.
+ * One figure: its readable name, its value with the unit in the signed-in user's language, and
+ * the period it covers. A figure without a value says why in words instead of showing 0.
  */
 @Component({
     selector: 'dot-observability-metric-value',
@@ -79,7 +81,7 @@ export class DotObservabilityMetricValueComponent {
     readonly metric = input.required<ObservabilityMetric>();
 
     readonly #messages = inject(DotMessageService);
-    readonly #formatDate = inject(DotFormatDateService);
+    readonly #login = inject(LoginService);
 
     protected readonly label = computed(() =>
         this.#translateOr(`observability.metric.${this.metric().key}`, this.metric().key)
@@ -128,8 +130,9 @@ export class DotObservabilityMetricValueComponent {
             : this.#messages.get('observability.metric.bytes.MB', this.#number(bytes / MEBIBYTE));
     }
 
+    /** A number in the signed-in user's language, read when formatting because it is set once auth loads. */
     #number(value: number): string {
-        return new Intl.NumberFormat(this.#formatDate.localeOptions?.locale?.code, {
+        return new Intl.NumberFormat(userLocale(this.#login.currentUserLanguageId), {
             maximumFractionDigits: 1
         }).format(value);
     }

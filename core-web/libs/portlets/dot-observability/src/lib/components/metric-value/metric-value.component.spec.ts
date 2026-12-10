@@ -6,7 +6,7 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -34,11 +34,10 @@ describe('DotObservabilityMetricValueComponent', () => {
         providers: [{ provide: DotMessageService, useFactory: createObservabilityMessageService }]
     });
 
-    // As after a page reload: the date service has no locale, only the signed-in user's language
+    // As after a page reload: only the signed-in user's language is known
     function render(metric: ObservabilityMetric, languageId = 'en_US'): void {
         spectator = createComponent({
             providers: [
-                mockProvider(DotFormatDateService, { localeOptions: undefined }),
                 mockProvider(LoginService, { currentUserLanguageId: languageId })
             ]
         });
@@ -187,7 +186,6 @@ describe('DotObservabilityMetricValueComponent', () => {
         it('should take the memory unit symbols from the messages, so they can be translated', () => {
             spectator = createComponent({
                 providers: [
-                    mockProvider(DotFormatDateService, { localeOptions: undefined }),
                     mockProvider(LoginService, { currentUserLanguageId: 'fr_FR' }),
                     {
                         provide: DotMessageService,
