@@ -927,7 +927,7 @@ public class HealthStateManager {
      * The blocking refresh paths are not used, because they can stall when there are more checks than threads.
      *
      * @return a future that completes when the run is over, or completes exceptionally when the run could not
-     *         start, for example once the executor has shut down
+     *         start, for example once the executor has shut down, or a check's result could not be recorded
      */
     public CompletableFuture<Void> rerunAll() {
         final CompletableFuture<Void> started = new CompletableFuture<>();
@@ -939,7 +939,7 @@ public class HealthStateManager {
             CompletableFuture.allOf(checksInOrder().stream()
                             .map(this::runSingleHealthCheckAsync)
                             .toArray(CompletableFuture[]::new))
-                    .whenComplete((ignored, throwable) -> finishRerun(started, null));
+                    .whenComplete((ignored, throwable) -> finishRerun(started, throwable));
         } catch (final RuntimeException e) {
             // For example a RejectedExecutionException once the executor has shut down. Without this, the
             // in-flight marker would stay set and every later re-run would wait on a run that never ends.
@@ -953,7 +953,8 @@ public class HealthStateManager {
      * and completes the future every caller of this run is waiting on.
      *
      * @param started the future of the run that ended
-     * @param failure why the run could not start, or {@code null} when it ran
+     * @param failure why the run could not start or a result could not be recorded, or {@code null} when every
+     *                result was recorded
      */
     private void finishRerun(final CompletableFuture<Void> started, final Throwable failure) {
         healthCache.invalidateAll();
@@ -1145,7 +1146,8 @@ public class HealthStateManager {
      * or answered from an event-driven result.
      *
      * @param healthCheck the check to run
-     * @return a future that completes when the check's result is recorded; it never completes exceptionally
+     * @return a future that completes when the check's result is recorded, and completes exceptionally only when
+     *         the result could not be recorded
      */
     private CompletableFuture<Void> runSingleHealthCheckAsync(HealthCheck healthCheck) {
         String checkName = healthCheck.getName();
@@ -1193,8 +1195,10 @@ public class HealthStateManager {
         // Framework-level timeout configuration
         long timeoutMs = getHealthCheckTimeoutMs(healthCheck);
         
+        // handle, not whenComplete: a timeout is a recorded result, so the returned future fails only when
+        // recording the result throws.
         return future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-            .whenComplete((result, throwable) -> {
+            .handle((result, throwable) -> {
                 if (throwable != null) {
                     // Only log timeout warning on first occurrence or state change
                     boolean hasLoggedBefore = timeoutWarningLogged.getOrDefault(checkName, false);
@@ -1238,8 +1242,8 @@ public class HealthStateManager {
                 
                 healthCache.invalidateAll();
                 checkForOperationalTransition();
-            })
-            .handle((result, throwable) -> null);
+                return null;
+            });
     }
     
     /**
