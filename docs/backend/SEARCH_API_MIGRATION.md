@@ -92,6 +92,16 @@ following methods are deprecated and will be removed:
 Both replacement methods have default no-op implementations in the interface, so you
 only need to override them if you need to intercept those calls.
 
+`ContentletAPIInterceptor.esSearch` used to notify `ContentletAPIPostHook.esSearchRaw` by mistake; it
+now notifies `ContentletAPIPostHook.esSearch`. A plugin that observed `esSearch` through
+`esSearchRaw` must implement `esSearch` (or `search`) instead.
+
+**Velocity's `$estool.esSearch` / `esRaw` from Phase 2 on.** When these calls take the neutral path
+(Phase 2 by default, Phase 3 always, or with `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT=true`)
+they go through `ContentletAPI.search` / `searchRaw`, so the `search` / `searchRaw` hooks run and the
+deprecated `esSearch` / `esSearchRaw` hooks do not. A plugin that audits or vetoes template searches
+must implement `search` and `searchRaw`.
+
 ### Migration example
 
 ```java
@@ -149,6 +159,12 @@ the elements are still `ContentMap` objects with the same properties.
 Templates that access the result as `ESSearchResults` through a Java helper or cast
 will fail at runtime. Replace with `ContentSearchResults`.
 
+**`$item.map.<field>` on content maps.** A template moved from `$estool.esSearch` to
+`$estool.search` often keeps `$item.map.title`, written for the contentlets the old call returns.
+On a `ContentMap` (what `$estool.search` and `$dotcontent` return) `$item.map` now returns the
+contentlet's map, so that line keeps working. A content type with a field named `map` still gets
+that field's value.
+
 <a id="estool-essearch-esraw"></a>
 
 ### `$estool.esSearch(query)` / `$estool.esRaw(query)` — keep working in every phase
@@ -189,11 +205,22 @@ Where the engines differ, the neutral types print what Elasticsearch printed: a 
 no metadata (`$!agg.metadata` prints nothing), and a numeric histogram key keeps its decimal form
 (`1.0`).
 
+Two consequences reach every caller of the neutral types, not only these templates. On OpenSearch,
+metric aggregations (avg, sum, min, max, cardinality, value_count) now appear in the aggregation
+tree, as they always did on Elasticsearch; before, the OpenSearch conversion dropped them, so a
+site-search or `$estool.search` template that loops over every aggregation sees them again from
+Phase 2 on (`/api/es/raw` still leaves them out, so its JSON does not change). And
+`Aggregation.getMetadata()` is `null`, not an empty map, when the query declared no `meta`: Java code
+that calls a method on it must check for `null` first.
+
 **Finding the gaps.** Reading a member that does not exist does not break the page: the expression
 renders as Velocity renders any unknown reference, and a rate-limited warning names the member,
-the result type, the template and line, and the page path (never the query or its values). Search
-the log for `which the search result does not have`. The read-only audit (#37520) reports the same uses
-across a whole instance.
+the result type, the template and line, and the page path (never the query or its values). Every
+warning starts with `[VTL-COMPAT]`, so `grep '\[VTL-COMPAT\]' dotcms.log` lists the affected templates
+and pages. The log is not a complete list: Velocity calls
+the warning only for a plain reference (`$r.member`), not for a quiet one (`$!r.member`) nor for one
+tested in `#if($r.member)`, because `event_handler.invalid_references.quiet` and `.tested` are off by
+default. The read-only audit (#37520) reports every use across a whole instance.
 
 **From Java.** `ESContentTool.esSearch` / `esRaw` now return `Object`: Java code that called them
 directly must cast, or better, call `search` / `raw`. The `ContentletAPI` methods
@@ -210,7 +237,8 @@ phase.
 response (`took`, `timed_out`, `_shards`, `hits.hits[]._id/._index/._score/._source`,
 `aggregations`, `suggest`), so templates that print or forward the whole response keep
 receiving JSON. It is not Elasticsearch's byte-for-byte output: values each engine computes on
-its own (scores, shard layout, index names) differ. Prefer the structured accessors, or
+its own (scores, shard layout, index names) differ. It serializes every hit, so avoid it in log
+lines. Prefer the structured accessors, or
 `$json.generate(...)` (see [JSON output](#json-output-replacing-tostring) below).
 
 ```velocity

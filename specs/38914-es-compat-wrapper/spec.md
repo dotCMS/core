@@ -400,6 +400,9 @@ row does not produce one warning per render.
   `raw`); removal is no longer tied to Phase 3 and comes in a later, announced release.
   `$item.map` on a content map (`$estool.search`, `$dotcontent`) used to print nothing when the type
   has no field named `map`; it now returns the contentlet's map (FR-020).
+  On the neutral path the old calls run the `search` / `searchRaw` plugin hooks, not the deprecated
+  `esSearch` / `esSearchRaw` ones (amended 2026-12-10); a plugin that watches template searches must
+  implement the new hooks, as the search API migration guide already asks.
 - **Known related decisions**: #36026 chose full backward compatibility for `$results.aggregations`
   over a documented breaking change; this feature extends the same decision to the rest of the
   result. #37520 is narrowed to a read-only audit that reports the uses this wrapper does not cover.

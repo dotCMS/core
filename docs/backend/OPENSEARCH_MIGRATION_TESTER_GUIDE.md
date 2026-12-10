@@ -489,8 +489,9 @@ return neutral types that answer to the Elasticsearch member names, so the templ
 same text as in Phase 0. **What to check:** render the page in Phase 0 and in Phase 2, compare, and
 ignore only what each engine computes on its own (scores, index names, the iteration order of
 aggregations). Any other difference is a finding. Also check the log for
-`which the search result does not have`: it names a member the template reads that the neutral result
-lacks (range, filters, geo or pipeline aggregations, `sortFields`, …). In Phase 2,
+`[VTL-COMPAT]` (`grep '\[VTL-COMPAT\]' dotcms.log`): each warning names a member the template reads that the neutral result
+lacks (range, filters, geo or pipeline aggregations, `sortFields`, …). It is logged only for a plain
+`$r.member`, not for `$!r.member` or `#if($r.member)`, so a clean log is not proof. In Phase 2,
 `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT=false` returns the two calls to Elasticsearch, which
 is how to confirm a difference comes from this path.
 

@@ -1171,7 +1171,7 @@ mapping mismatches that a one-day run never reaches.
       nothing in Stage 4 will reveal them — fix them while you still have a working Elasticsearch to
       compare against.
 - [ ] **Every `esSearch`/`esRaw` template marked in Stage 0 is fixed**, and the log shows no
-      `which the search result does not have` warning from the soak.
+      `[VTL-COMPAT]` warning from the soak.
 
 ---
 
@@ -1844,8 +1844,8 @@ member names. What does not carry over: range, filters, geo and pipeline aggrega
 and collapse values; anything that depends on the Elasticsearch class (`$r.class`, a Java helper that
 takes the Elasticsearch type). Values each engine computes on its own (scores, index names, the
 iteration order of aggregations) differ, as everywhere else. A member the neutral result lacks renders
-as an unresolved reference and logs `which the search result does not have`, with the template, line
-and page. Full list: [`SEARCH_API_MIGRATION.md`](SEARCH_API_MIGRATION.md#estool-essearch-esraw).
+as an unresolved reference and logs a warning starting with `[VTL-COMPAT]`, with the template, line
+and page (only for a plain `$r.member`, not `$!r.member` or `#if($r.member)`). Full list: [`SEARCH_API_MIGRATION.md`](SEARCH_API_MIGRATION.md#estool-essearch-esraw).
 
 ---
 
@@ -1924,8 +1924,11 @@ intercepts. Full before/after examples: [`SEARCH_API_MIGRATION.md`](SEARCH_API_M
 Two extra notes for the developer:
 
 - `ContentSearchResults<T>` is a **typed** `List<T>` — the old `(Contentlet)` casts go away.
-- `ContentSearchResponse.toString()` is **not JSON**. Code that called `.toString()` on the old raw
-  response to get ES wire-format JSON must switch to the structured accessors: `hits()`,
+- `ContentSearchResponse.toString()` prints JSON **shaped like** Elasticsearch's response (`took`,
+  `timed_out`, `_shards`, `hits.hits[]`, `aggregations`, `suggest`), but values each engine computes
+  on its own (scores, shard layout, index names) differ, and it serializes every hit, so do not
+  concatenate a response into a log line. Code that parsed it as Elasticsearch's exact wire format
+  should switch to the structured accessors: `hits()`,
   `hits().getHits()`, `hits().getTotalHits().value()`, `getAggregations()`, `scrollId()`,
   `tookMillis()`.
   Two traps in those names. `SearchHits` declares its record components as `getHits` / `getTotalHits`
