@@ -1096,19 +1096,24 @@ describe('withLogging', () => {
             expect(store.levelNotice()).toEqual(level);
         });
 
-        it('should take the notice away when its change had already ended', () => {
+        it('should show the notice as ended and search the loggers again when its change had already ended', () => {
             const level = createLevelChange();
             setUp({
+                getActiveChanges: firstReadOnly(),
                 setLevel: vi.fn().mockReturnValue(of(level)),
                 turnOffChange: vi
                     .fn()
                     .mockReturnValue(throwError(() => refusal(409, 'CHANGE_NOT_ACTIVE')))
             });
+            store.searchLoggers({ filter: 'content', page: 2 });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            (service.getLoggers as Mock).mockClear();
 
             store.turnOffChange('c-lvl1');
 
-            expect(store.levelNotice()).toBeNull();
+            expect(store.levelNotice()?.changeId).toBe('c-lvl1');
+            expect(store.levelNotice()?.state).not.toBe('ACTIVE');
+            expect(service.getLoggers).toHaveBeenCalledWith('content', 2);
         });
     });
 
