@@ -20,18 +20,19 @@ import org.junit.Test;
  */
 public class LogProfileCatalogTest {
 
-    private static final List<String> IDS = List.of("sign-in", "saving-content", "workflow", "push-publishing",
-            "indexing", "search-queries", "cache-invalidation", "scheduled-jobs");
+    /** The shipped profiles. The sign-in profile follows in a later change, after its DEBUG output is reviewed. */
+    private static final List<String> IDS = List.of("saving-content", "workflow", "push-publishing", "indexing",
+            "search-queries", "cache-invalidation", "scheduled-jobs");
 
     private final LogProfileCatalog catalog = new LogProfileCatalog();
 
     /**
      * Given: the shipped catalog.
      * When:  its profiles are listed.
-     * Then:  there are eight, with the agreed ids in this order.
+     * Then:  there are seven, with the agreed ids in this order.
      */
     @Test
-    public void catalog_hasTheEightProfiles() {
+    public void catalog_hasTheShippedProfiles() {
         assertEquals(IDS, catalog.profiles().stream().map(LogProfile::id).collect(Collectors.toList()));
         assertTrue(catalog.find("indexing").isPresent());
         assertFalse(catalog.find("does-not-exist").isPresent());

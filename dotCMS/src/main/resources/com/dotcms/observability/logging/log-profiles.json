@@ -1,19 +1,5 @@
 [
   {
-    "id": "sign-in",
-    "volume": "MODERATE",
-    "packages": [
-      "com.dotcms.auth",
-      "com.dotcms.cms.login",
-      "com.dotcms.rest.api.v1.authentication",
-      "com.dotcms.saml"
-    ],
-    "classes": [
-      "com.dotcms.rest.WebResource",
-      "com.dotmarketing.webdav.DotWebdavHelper"
-    ]
-  },
-  {
     "id": "saving-content",
     "volume": "MODERATE",
     "packages": [

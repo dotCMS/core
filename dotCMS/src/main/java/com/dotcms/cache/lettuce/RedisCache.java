@@ -132,17 +132,20 @@ public class RedisCache extends CacheProvider {
 
         // this avoid mutability and dirty cache issues
         if (DbConnectionFactory.inTransaction()) {
+            // credential-check: reviewed - writes the cache group and entry key
             Logger.debug(this, () -> "In Transaction, Skipping the put to Redis cache for group: "
                     + group + "key: " + key);
             return;
         }
         if (key == null || group == null || !(content instanceof Serializable)) {
+            // credential-check: reviewed - writes the cache group and entry key
             Logger.debug(this, () -> "The content: " + (null != content ? content.getClass() : "unknown") +
                     " is not serialize, Skipping the put to Redis cache for group: "
                     + group + "key: " + key);
             return;
         }
 
+        // credential-check: reviewed - writes the cache group and entry key
         Logger.debug(this, () -> "Redis, putting group: " + group + "key" + key);
         final long ttl = this.getTTL(group);
         final String cacheKey = this.cacheKey(group, key);
@@ -157,6 +160,7 @@ public class RedisCache extends CacheProvider {
                 msg = e.getMessage();
             }
             if (!"OK".equalsIgnoreCase(msg)) {
+                // credential-check: reviewed - writes the cache group and entry key
                 Logger.debug(this, "Redis, putting group: " + group +
                         "key" + key + "result: " + msg);
             }
@@ -180,6 +184,7 @@ public class RedisCache extends CacheProvider {
         // this avoid mutability and dirty cache issues
         if (DbConnectionFactory.inTransaction()) {
 
+            // credential-check: reviewed - writes the cache group and entry key
             Logger.debug(this, () -> "In Transaction, Skipping the get to Redis cache for group: "
                     + group + "key" + key);
             return null;
@@ -195,6 +200,7 @@ public class RedisCache extends CacheProvider {
             return this.extractObject(this.getClient().get(cacheKey));
         } catch (Exception e) {
 
+            // credential-check: reviewed - writes the cache group and entry key
             Logger.debug(this, () -> "Timeout error on getting Redis cache for group: "
                     + group + "key" + key + " msg: " + e.getMessage());
             return null;

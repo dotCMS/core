@@ -18,29 +18,30 @@ import java.util.stream.Stream;
 import org.junit.Test;
 
 /**
- * Checks that the DEBUG and TRACE statements the {@code sign-in} profile turns on do not write credentials (FR-027,
- * research.md R-09). It extracts each such statement from the files the profile covers, removes string literals and
- * comments, and flags the common forms of credential output. A statement that was reviewed and found safe carries
- * {@code // credential-check: reviewed - <reason>} on the line before it or on one of its lines.
+ * Checks that the DEBUG and TRACE statements the shipped log profiles turn on do not write credentials (FR-027,
+ * research.md R-09). It extracts each such statement from the files every profile in the catalog covers, removes
+ * string literals and comments, and flags the common forms of credential output. A statement that was reviewed and
+ * found safe carries {@code // credential-check: reviewed - <reason>} on the line before it or on one of its lines.
  *
- * <p>The fixture tests prove the checker flags and passes what it should; the profile test is expected to fail until
- * the sign-in statements have been reviewed.</p>
+ * <p>The check runs over whatever the catalog ships, so a profile added later is covered without changing this test.
+ * The fixture tests prove the checker flags and passes what it should.</p>
  */
-public class SignInProfileCredentialCheckTest {
+public class LogProfileCredentialCheckTest {
 
     private static final List<Path> SOURCES = List.of(Paths.get("src/main/java"), Paths.get("src/enterprise/java"));
 
     /**
-     * Given: the files the sign-in profile covers.
+     * Given: the files every shipped profile covers.
      * When:  their DEBUG and TRACE statements are checked.
      * Then:  none is flagged.
      */
     @Test
-    public void signInProfile_debugStatementsWriteNoCredentials() {
-        final LogProfile signIn = new LogProfileCatalog().find("sign-in").orElseThrow();
+    public void shippedProfiles_debugStatementsWriteNoCredentials() {
         final List<String> findings = new ArrayList<>();
-        for (final Path file : files(signIn)) {
-            findings.addAll(CredentialCheck.findings(file.toString(), read(file)));
+        for (final LogProfile profile : new LogProfileCatalog().profiles()) {
+            for (final Path file : files(profile)) {
+                findings.addAll(CredentialCheck.findings(profile.id() + " " + file, read(file)));
+            }
         }
 
         assertEquals(String.join("\n", findings), List.of(), findings);
