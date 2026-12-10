@@ -88,6 +88,13 @@ describe('DotObservabilityTimeComponent', () => {
         );
     });
 
+    it('should show a time well ahead of the browser clock as the future time it is', () => {
+        // such as the end of a change set to run for 30 minutes
+        render('2026-12-09T14:30:00Z');
+
+        expect(spectator.query(byTestId('time-relative'))).toHaveText('in 30 minutes');
+    });
+
     it('should format in German for a German user after a reload', () => {
         render(FIVE_MINUTES_AGO, 'de_DE');
 
