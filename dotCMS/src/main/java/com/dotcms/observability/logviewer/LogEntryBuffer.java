@@ -155,7 +155,7 @@ public class LogEntryBuffer {
     /**
      * Stores an entry under a sequence number taken with {@link #reserve()}, and evicts the oldest entries if the
      * byte cap is exceeded and no other thread is evicting; the thread that evicts checks the cap again after it lets
-     * go of the lock. Never waits.
+     * go of the lock, for as long as each pass removes an entry. Never waits.
      *
      * @param seq the sequence number taken
      * @param entry the entry, as made by {@link LogEntry#of}
@@ -184,10 +184,13 @@ public class LogEntryBuffer {
             remove(index, numbered);
         }
         // A loop, not a single pass: a writer that adds while this thread holds the lock skips eviction, so this
-        // thread checks the cap again after letting go, and a writer adding after that finds the lock free.
-        while (estimatedBytes.get() > maxBytes && evictionLock.tryLock()) {
+        // thread checks the cap again after letting go. It stops once a pass removes nothing, as when the estimate
+        // is over only because another writer has yet to drop an entry eviction already passed; the next add
+        // checks the cap again.
+        boolean removed = true;
+        while (removed && estimatedBytes.get() > maxBytes && evictionLock.tryLock()) {
             try {
-                evictForBytes();
+                removed = evictForBytes();
             } finally {
                 evictionLock.unlock();
             }
@@ -353,18 +356,23 @@ public class LogEntryBuffer {
 
     /**
      * Evicts the oldest entries until the estimate is within the byte cap. Runs under the eviction lock.
+     *
+     * @return {@code true} if it removed at least one entry; {@code false} when nothing it could remove was held, as
+     *         when the estimate still counts an entry another writer is about to drop
      */
-    private void evictForBytes() {
+    private boolean evictForBytes() {
+        boolean removed = false;
         long seq = firstCandidate(lastSeq.get());
         while (estimatedBytes.get() > maxBytes && seq <= lastSeq.get()) {
             evictedBelow.set(seq + 1);
             final int index = indexOf(seq);
             final LogEntry entry = slots.get(index);
             if (entry != null && entry.seq() == seq) {
-                remove(index, entry);
+                removed |= remove(index, entry);
             }
             seq++;
         }
+        return removed;
     }
 
     /**
@@ -372,11 +380,14 @@ public class LogEntryBuffer {
      *
      * @param index the slot
      * @param entry the entry expected in it
+     * @return {@code true} if this call cleared the slot
      */
-    private void remove(final int index, final LogEntry entry) {
+    private boolean remove(final int index, final LogEntry entry) {
         if (slots.compareAndSet(index, entry, null)) {
             released(entry);
+            return true;
         }
+        return false;
     }
 
     /**
