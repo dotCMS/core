@@ -1086,16 +1086,16 @@ describe('DotContentDriveStore', () => {
                 );
             });
 
-            it('should drop the search scope when the term is cleared', () => {
+            it('should keep the search scope when the term is cleared', () => {
                 store.setGlobalSearch('pricing');
                 store.setSearchScope('ALL_FIELDS');
-                expect(store.filters()['searchScope']).toBe('ALL_FIELDS');
 
                 store.setGlobalSearch('');
 
-                // The scope qualifies the term; with the term gone it is nonsense in the state —
-                // and a leftover scope would keep "Clear all" lit with nothing filtered (FR-020).
-                expect(Object.hasOwn(store.filters(), 'searchScope')).toBe(false);
+                // Clearing the box is not choosing another scope: the next term is searched the
+                // way the author last picked.
+                expect(store.filters()['searchScope']).toBe('ALL_FIELDS');
+                expect(Object.hasOwn(store.filters(), 'title')).toBe(false);
             });
 
             it('should keep the scope when the term is replaced, not cleared', () => {

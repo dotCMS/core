@@ -277,16 +277,20 @@ export const DotContentDriveStore = signalStore(
             setStatus(status: DotContentDriveStatus) {
                 patchState(store, { status });
             },
+            /**
+             * Sets the search term, or clears it when empty, and returns to the first page of the
+             * whole drive. The search scope is kept either way.
+             */
             setGlobalSearch(searchValue: string) {
                 const filters = { ...store.filters() };
                 if (searchValue) {
                     filters.title = searchValue;
                 } else {
+                    // The scope stays: clearing the box is not choosing another scope, so the
+                    // next term is searched the way the author last picked. With no term it is
+                    // never sent (see the request above) and does not count as a filter
+                    // (`hasNonDefaultFilters`), so it lights no "Clear all" on its own.
                     delete filters.title;
-                    // The scope qualifies the term — with no term it is nonsense (FR-025), and a
-                    // leftover scope would keep "Clear all" lit on a drive with nothing filtered
-                    // (FR-020), the exact affordance setSearchScope deletes the key to avoid.
-                    delete filters[SEARCH_SCOPE_FILTER_KEY];
                 }
 
                 patchState(store, {
