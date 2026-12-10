@@ -32,4 +32,38 @@ public class CaffineCacheLookupTotalsTest {
         assertEquals(2, after.hits() - before.hits());
         assertEquals(1, after.misses() - before.misses());
     }
+
+    /**
+     * Method to test: {@link CaffineCache#getLookupTotals()} across a flush of a region.
+     * Given scenario: a region counts 3 hits and 1 miss, is flushed, and then counts 2 hits and 1
+     * miss again.
+     * Expected result: the totals never go down, and they grow by exactly 5 hits and 2 misses, so a
+     * hit rate over an interval that spans the flush is neither lost nor skewed.
+     */
+    @Test
+    public void testFlushedRegionKeepsItsCounts() {
+        final CaffineCache cache = new CaffineCache();
+        final String group = "observability-flush-" + UUID.randomUUID();
+        final CacheLookupTotals before = cache.getLookupTotals().orElse(new CacheLookupTotals(0, 0));
+
+        cache.put(group, "present", "value");
+        for (int i = 0; i < 3; i++) {
+            cache.get(group, "present");
+        }
+        cache.get(group, "absent");
+        final CacheLookupTotals beforeFlush = cache.getLookupTotals().orElseThrow();
+
+        cache.remove(group);
+        final CacheLookupTotals afterFlush = cache.getLookupTotals().orElseThrow();
+        assertEquals(beforeFlush, afterFlush);
+
+        cache.put(group, "present", "value");
+        cache.get(group, "present");
+        cache.get(group, "present");
+        cache.get(group, "absent");
+
+        final CacheLookupTotals after = cache.getLookupTotals().orElseThrow();
+        assertEquals(5, after.hits() - before.hits());
+        assertEquals(2, after.misses() - before.misses());
+    }
 }

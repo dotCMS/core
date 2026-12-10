@@ -31,6 +31,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import javax.enterprise.inject.Instance;
+import javax.enterprise.inject.spi.CDI;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -126,25 +128,47 @@ public class ObservabilityMetricsServiceTest {
 
     /**
      * Method to test: {@link ObservabilityMetricsService#read()} with the sampler looked up from CDI.
-     * Given scenario: the sampler bean cannot be found.
-     * Expected result: the service is still created and answers, with the last-minute figures not
-     * ready yet, so a failed lookup cannot take down the health endpoints that share the resource.
+     * Given scenario: the sampler bean cannot be resolved.
+     * Expected result: the service answers, with the last-minute figures not ready yet, and never
+     * goes through {@link CDIUtils}, whose failed lookup logs an ERROR on every request.
      */
     @Test
-    public void testMissingSamplerBeanOnlyCostsTheLastMinuteFigures() {
+    public void testUnresolvableSamplerBeanOnlyCostsTheLastMinuteFigures() {
         registerAllMeters();
-        try (MockedStatic<CDIUtils> cdi = mockStatic(CDIUtils.class)) {
-            cdi.when(() -> CDIUtils.getBean(MetricsSampler.class)).thenReturn(Optional.empty());
-            cdi.when(() -> CDIUtils.getBeanThrows(MetricsSampler.class))
-                    .thenThrow(new IllegalStateException("no CDI container"));
+        final CDI<Object> container = mock(CDI.class);
+        final Instance<MetricsSampler> none = mock(Instance.class);
+        when(none.isResolvable()).thenReturn(false);
+        when(container.select(MetricsSampler.class)).thenReturn(none);
+        try (MockedStatic<CDI> current = mockStatic(CDI.class);
+                MockedStatic<CDIUtils> cdiUtils = mockStatic(CDIUtils.class)) {
+            current.when(CDI::current).thenReturn(container);
 
-            final ObservabilityMetricsService service =
-                    new ObservabilityMetricsService(new MeterReader(registry), health, true);
-
-            final Map<String, Metric> metrics = byKey(service.read());
-            assertEquals(MetricState.NOT_ENOUGH_DATA, metrics.get("http.requests.perMinute").state());
-            assertEquals(MetricState.OK, metrics.get("db.connections.active").state());
+            assertLastMinuteFiguresNotReady(new ObservabilityMetricsService(new MeterReader(registry), health, true));
+            cdiUtils.verifyNoInteractions();
         }
+    }
+
+    /**
+     * Method to test: {@link ObservabilityMetricsService#read()} with the sampler looked up from CDI.
+     * Given scenario: there is no CDI container at all.
+     * Expected result: the service still answers, without going through {@link CDIUtils}.
+     */
+    @Test
+    public void testMissingCdiContainerOnlyCostsTheLastMinuteFigures() {
+        registerAllMeters();
+        try (MockedStatic<CDI> current = mockStatic(CDI.class);
+                MockedStatic<CDIUtils> cdiUtils = mockStatic(CDIUtils.class)) {
+            current.when(CDI::current).thenThrow(new IllegalStateException("no CDI container"));
+
+            assertLastMinuteFiguresNotReady(new ObservabilityMetricsService(new MeterReader(registry), health, true));
+            cdiUtils.verifyNoInteractions();
+        }
+    }
+
+    private static void assertLastMinuteFiguresNotReady(final ObservabilityMetricsService service) {
+        final Map<String, Metric> metrics = byKey(service.read());
+        assertEquals(MetricState.NOT_ENOUGH_DATA, metrics.get("http.requests.perMinute").state());
+        assertEquals(MetricState.OK, metrics.get("db.connections.active").state());
     }
 
     /** Every key of data-model.md 2.6 is listed once, with its unit, period and headline flag. */
