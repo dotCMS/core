@@ -10,6 +10,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { ObservabilityLoggingChange } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
 import { changeLabel, injectTickingNow, remainingText } from '../../utils/logging-text';
+import { DotObservabilityTimeComponent } from '../time/time.component';
 
 const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
 
@@ -22,7 +23,7 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
  */
 @Component({
     selector: 'dot-observability-logging-banner',
-    imports: [ButtonModule, DotMessagePipe],
+    imports: [ButtonModule, DotMessagePipe, DotObservabilityTimeComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         @if (loadFailed()) {
@@ -38,7 +39,7 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
                 class="m-0 border-b border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800"
                 role="alert"
                 data-testid="logging-banner-error">
-                {{ errorKey | dm }}
+                {{ errorKey | dm: [store.loggingNoticeErrorChangeId() ?? ''] }}
             </p>
         }
         @if (rows().length) {
@@ -47,6 +48,12 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
                 role="region"
                 [attr.aria-label]="'observability.logging.notice.label' | dm"
                 data-testid="logging-banner">
+                @if (store.loggingActiveStale()) {
+                    <p class="m-0 text-sm text-red-800" data-testid="logging-banner-stale">
+                        {{ 'observability.logging.stale' | dm }}
+                        <dot-observability-time [value]="store.loggingActiveUpdatedAt()" />
+                    </p>
+                }
                 <ul class="m-0 flex list-none flex-col gap-1 p-0">
                     @for (row of rows(); track row.change.changeId) {
                         <li
