@@ -16,10 +16,10 @@ import { ConfirmationService } from 'primeng/api';
 
 import {
     DotCurrentUserService,
-    DotFormatDateService,
     DotHttpErrorManagerService,
     DotMessageService
 } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { GlobalStore } from '@dotcms/store';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -77,7 +77,7 @@ describe('DotObservabilityShellComponent', () => {
             provideHttpClientTesting(),
             provideNoopAnimations(),
             mockProvider(DotHttpErrorManagerService),
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useValue: new MockDotMessageService(messages) }
         ]
     });

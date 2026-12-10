@@ -4,7 +4,8 @@ import { vi } from 'vitest';
 import { Component, signal } from '@angular/core';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 
 import { DotObservabilityProfileDialogComponent } from './profile-dialog.component';
 
@@ -46,7 +47,7 @@ describe('DotObservabilityProfileDialogComponent', () => {
         detectChanges: false,
         providers: [
             provideNoopAnimations(),
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
     });
@@ -480,6 +481,22 @@ describe('DotObservabilityProfileDialogComponent', () => {
 
         it('should show the latest time it may end', () => {
             expect(datetimeOf('profile-dialog-extend-cap')).toBe('2026-12-09T18:00:00.000Z');
+        });
+
+        it('should write the latest time it may end in the language of the signed-in user', () => {
+            // The language is read each time a time is written, so it applies at the next render.
+            spectator.inject(LoginService).currentUserLanguageId = 'de_DE';
+            pick('profile-dialog-duration-60');
+
+            const shown = spectator
+                .query(byTestId('profile-dialog-extend-cap'), { root: true })
+                ?.querySelector('time')?.textContent;
+            expect(shown?.trim()).toBe(
+                new Intl.DateTimeFormat('de-DE', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short'
+                }).format(new Date('2026-12-09T18:00:00Z'))
+            );
         });
 
         it('should refuse an extension past the cap with an explanation', () => {
