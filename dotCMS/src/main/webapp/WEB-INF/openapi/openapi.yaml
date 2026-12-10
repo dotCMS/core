@@ -14352,7 +14352,9 @@ paths:
         \ a run already in flight, and answers with the new results. Waits up to the\
         \ longest check timeout plus 5 seconds; rerun.completed is false when the\
         \ wait ran out, the run could not start or a result could not be recorded.\
-        \ Requires the CMS Administrator role."
+        \ A check that reports from its own events, such as the database check after\
+        \ its status has changed, keeps its latest event result, with that result's\
+        \ own lastChecked, instead of running. Requires the CMS Administrator role."
       operationId: rerunObservabilityHealth
       responses:
         "200":
