@@ -229,6 +229,22 @@ describe('LogViewerStore', () => {
             expect(store.missed()).toBe(0);
         });
 
+        it('should start again from the newest page when the node says its buffer started over', () => {
+            open();
+            answers(
+                createLogEntries({ entries: createLogEntryRange(1, 2), cursor: 2, reset: true }),
+                createLogEntries({ entries: [], cursor: 2 })
+            );
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([1, 2]);
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(2).after).toBe(2);
+        });
+
         it('should not poll when the filter turns following off', () => {
             open(createLogViewerFilter({ follow: false }));
 

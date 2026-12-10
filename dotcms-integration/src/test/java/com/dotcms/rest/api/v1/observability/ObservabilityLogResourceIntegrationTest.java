@@ -231,7 +231,25 @@ public class ObservabilityLogResourceIntegrationTest {
         final long cursor = logs(null, null, names, null, null, null, null).cursor();
         context.getLogger(names).info("second");
 
-        assertEquals(List.of("second"), messages(logs(null, null, names, null, null, null, String.valueOf(cursor))));
+        final LogEntriesView next = logs(null, null, names, null, null, null, String.valueOf(cursor));
+        assertEquals(List.of("second"), messages(next));
+        assertFalse(next.reset());
+    }
+
+    /**
+     * Given a cursor above the newest entry held, as a viewer has after the node restarted,
+     * When the entries are read from it,
+     * Then the answer says the buffer started over and holds the newest entries.
+     */
+    @Test
+    public void cursor_beyondTheNewestEntry_isAReset() throws Exception {
+        final String names = PKG + ".reset";
+        context.getLogger(names).info("after restart");
+
+        final LogEntriesView view = logs(null, null, names, null, null, null, String.valueOf(Long.MAX_VALUE / 2));
+
+        assertTrue(view.reset());
+        assertEquals(List.of("after restart"), messages(view));
     }
 
     /**

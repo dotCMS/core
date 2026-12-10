@@ -41,6 +41,7 @@ export function createLogEntries(overrides: Partial<LogEntries> = {}): LogEntrie
         matched: entries.length,
         skipped: 0,
         missed: 0,
+        reset: false,
         cursor: entries.length ? entries[entries.length - 1].seq : 0,
         earliestTimestamp: LOG_T0 - 3_600_000,
         heldEntries: 25_000,

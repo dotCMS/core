@@ -79,6 +79,18 @@ describe('DotLogEntryDetailComponent', () => {
         );
     });
 
+    it('should take focus when it opens, so Escape closes it straight away', () => {
+        const detail = spectator.query(byTestId('log-entry-detail')) as HTMLElement;
+        let closed = false;
+        spectator.output('closed').subscribe(() => (closed = true));
+
+        expect(detail.contains(document.activeElement)).toBe(true);
+
+        spectator.dispatchKeyboardEvent(document.activeElement as HTMLElement, 'keydown', 'Escape');
+
+        expect(closed).toBe(true);
+    });
+
     it('should close with Escape', () => {
         let closed = 0;
         spectator.output('closed').subscribe(() => closed++);
