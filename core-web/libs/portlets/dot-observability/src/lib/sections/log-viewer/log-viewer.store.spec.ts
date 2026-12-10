@@ -13,7 +13,8 @@ import { DotObservabilityLogsService } from '../../services/dot-observability-lo
 import {
     createLogEntries,
     createLogEntryRange,
-    createLogViewerFilter
+    createLogViewerFilter,
+    LOG_T0
 } from '../../testing/log-viewer.mocks';
 
 import type { LogEntries, LogEntry } from '../../models/log-viewer.models';
@@ -232,17 +233,51 @@ describe('LogViewerStore', () => {
         it('should start again from the newest page when the node says its buffer started over', () => {
             open();
             answers(
-                createLogEntries({ entries: createLogEntryRange(1, 2), cursor: 2, reset: true }),
+                createLogEntries({ entries: [], cursor: 20_100, skipped: 5, missed: 2 }),
+                createLogEntries({
+                    entries: createLogEntryRange(1, 2),
+                    cursor: 2,
+                    reset: true,
+                    skipped: 1
+                }),
                 createLogEntries({ entries: [], cursor: 2 })
+            );
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 2);
+
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([1, 2]);
+            expect(store.skipped()).toBe(1);
+            expect(store.missed()).toBe(0);
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(3).after).toBe(2);
+        });
+
+        it('should load the newest page again when the node started capturing at a new time', () => {
+            open();
+            answers(
+                createLogEntries({
+                    entries: createLogEntryRange(20_001, 2),
+                    cursor: 20_002,
+                    capturingSince: LOG_T0
+                }),
+                createLogEntries({
+                    entries: createLogEntryRange(29_001, 3),
+                    cursor: 30_000,
+                    skipped: 7,
+                    capturingSince: LOG_T0
+                })
             );
 
             vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
 
-            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([1, 2]);
-
-            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
-
-            expect(paging(2).after).toBe(2);
+            expect(paging(2)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                29_001, 29_002, 29_003
+            ]);
+            expect(store.hasOlder()).toBe(true);
+            expect(store.skipped()).toBe(0);
         });
 
         it('should not poll when the filter turns following off', () => {
