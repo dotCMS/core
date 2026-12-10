@@ -170,6 +170,11 @@ curl -H "Authorization: Basic $(echo -n 'admin@dotcms.com:admin' | base64)" \
   on a cluster the request may wait up to 10 seconds (`OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS`) for it.
 - For a set of related loggers, prefer a log profile in the portlet (`/api/v1/observability/logging`): it turns on
   DEBUG for one area for a limited time and turns itself off.
+- To read what a change writes, open the portlet's Log viewer, which every active profile and level change links to,
+  filtered to its names. It shows the entries this node holds in memory (at least the last 20,000 of typical size).
+  The same entries are available to administrators through `GET /api/v1/observability/logs` (filters, paging and a
+  `cursor` for following) and `GET /api/v1/observability/logs/download` (every matching entry as text). Holding the
+  entries never changes what is written to the log.
 
 ## Health Check Types
 
