@@ -1,18 +1,19 @@
 import { tapResponse } from '@ngrx/operators';
 import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { Observable, pipe } from 'rxjs';
+import { Observable, of, pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 
-import { exhaustMap, switchMap } from 'rxjs/operators';
+import { exhaustMap, mergeMap, switchMap } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import {
     OBSERVABILITY_LOGGING_ERROR_CODES,
+    ObservabilityActiveChanges,
     ObservabilityLoggingChange,
     ObservabilityLogProfile
 } from '../../models/observability.models';
@@ -42,6 +43,8 @@ export interface LoggingState {
     loggingLastChange: ObservabilityLoggingChange | null;
     /** Message key of the last refusal, mapped from its error code; never the server's text. */
     loggingErrorKey: string | null;
+    /** Message key of the last refused turn-off from the notice above the sections. */
+    loggingNoticeErrorKey: string | null;
     /** The change that already holds the profile, when turning on was refused for that reason. */
     loggingConflict: ObservabilityLoggingChange | null;
     loggingAnnouncement: LoggingAnnouncement | null;
@@ -58,6 +61,7 @@ const initialState: LoggingState = {
     loggingSaving: false,
     loggingLastChange: null,
     loggingErrorKey: null,
+    loggingNoticeErrorKey: null,
     loggingConflict: null,
     loggingAnnouncement: null
 };
@@ -93,6 +97,52 @@ export function withLogging() {
             const withoutChange = (changeId: string) =>
                 store.loggingActive().filter((change) => change.changeId !== changeId);
 
+            // Moves on with every successful write. A read that started before the latest write is
+            // dropped and made again, so an older answer never replaces what the write put on screen.
+            let writeGeneration = 0;
+            const readActive = (): Observable<ObservabilityActiveChanges> => {
+                const generation = writeGeneration;
+
+                return service
+                    .getActiveChanges()
+                    .pipe(
+                        switchMap((answer) =>
+                            generation === writeGeneration ? of(answer) : readActive()
+                        )
+                    );
+            };
+
+            /** Reads the active changes. A call while a read is in flight is ignored. */
+            const loadActiveChanges = rxMethod<void>(
+                pipe(
+                    exhaustMap(() =>
+                        readActive().pipe(
+                            tapResponse({
+                                next: ({ changes, generatedAt }) =>
+                                    patchState(store, {
+                                        loggingActive: changes,
+                                        loggingActiveStatus: ComponentStatus.LOADED,
+                                        loggingActiveStale: false,
+                                        loggingActiveUpdatedAt: generatedAt ?? null,
+                                        loggingClockOffsetMs: generatedAt
+                                            ? Date.parse(generatedAt) - Date.now()
+                                            : 0
+                                    }),
+                                error: (error: HttpErrorResponse) => {
+                                    reportUnauthorized(error);
+                                    patchState(
+                                        store,
+                                        store.loggingActiveStatus() === ComponentStatus.LOADING
+                                            ? { loggingActiveStatus: ComponentStatus.ERROR }
+                                            : { loggingActiveStale: true }
+                                    );
+                                }
+                            })
+                        )
+                    )
+                )
+            );
+
             /** Runs a write: progress while it waits, its result or its refusal after. */
             const write = (
                 request: Observable<ObservabilityLoggingChange>,
@@ -111,6 +161,8 @@ export function withLogging() {
                         next: (change) => {
                             patchState(store, { loggingLastChange: change });
                             onDone(change);
+                            writeGeneration++;
+                            loadActiveChanges();
                         },
                         error: (error: HttpErrorResponse) => {
                             reportUnauthorized(error);
@@ -128,36 +180,7 @@ export function withLogging() {
             };
 
             return {
-                /** Reads the active changes. A call while a read is in flight is ignored. */
-                loadActiveChanges: rxMethod<void>(
-                    pipe(
-                        exhaustMap(() =>
-                            service.getActiveChanges().pipe(
-                                tapResponse({
-                                    next: ({ changes, generatedAt }) =>
-                                        patchState(store, {
-                                            loggingActive: changes,
-                                            loggingActiveStatus: ComponentStatus.LOADED,
-                                            loggingActiveStale: false,
-                                            loggingActiveUpdatedAt: generatedAt ?? null,
-                                            loggingClockOffsetMs: generatedAt
-                                                ? Date.parse(generatedAt) - Date.now()
-                                                : 0
-                                        }),
-                                    error: (error: HttpErrorResponse) => {
-                                        reportUnauthorized(error);
-                                        patchState(
-                                            store,
-                                            store.loggingActiveStatus() === ComponentStatus.LOADING
-                                                ? { loggingActiveStatus: ComponentStatus.ERROR }
-                                                : { loggingActiveStale: true }
-                                        );
-                                    }
-                                })
-                            )
-                        )
-                    )
-                ),
+                loadActiveChanges,
                 /** Reads the profiles. Profiles already on screen stay there while they reload and if that fails. */
                 loadProfiles: rxMethod<void>(
                     pipe(
@@ -228,11 +251,16 @@ export function withLogging() {
                         )
                     )
                 ),
-                /** Turns a change off; one that has already ended leaves the screen as well. */
+                /**
+                 * Turns a change off; one that has already ended leaves the screen as well. Each row's
+                 * turn-off is sent even while another one waits, and a refusal is held for the notice.
+                 */
                 turnOffChange: rxMethod<string>(
                     pipe(
-                        exhaustMap((changeId) =>
-                            write(
+                        mergeMap((changeId) => {
+                            patchState(store, { loggingNoticeErrorKey: null });
+
+                            return write(
                                 service.turnOffChange(changeId),
                                 (change) =>
                                     patchState(store, {
@@ -243,6 +271,9 @@ export function withLogging() {
                                         }
                                     }),
                                 (code) => {
+                                    patchState(store, {
+                                        loggingNoticeErrorKey: store.loggingErrorKey()
+                                    });
                                     if (
                                         code === 'CHANGE_NOT_ACTIVE' ||
                                         code === 'CHANGE_NOT_FOUND'
@@ -252,8 +283,8 @@ export function withLogging() {
                                         });
                                     }
                                 }
-                            )
-                        )
+                            );
+                        })
                     )
                 ),
                 /** Reads a change again to see whether more nodes have confirmed it. */
@@ -264,7 +295,15 @@ export function withLogging() {
                                 tapResponse({
                                     next: (change) =>
                                         patchState(store, { loggingLastChange: change }),
-                                    error: (error: HttpErrorResponse) => reportUnauthorized(error)
+                                    error: (error: HttpErrorResponse) => {
+                                        reportUnauthorized(error);
+                                        const code = errorCode(error);
+                                        patchState(store, {
+                                            loggingErrorKey: code
+                                                ? `observability.error.${code}`
+                                                : GENERIC_ERROR_KEY
+                                        });
+                                    }
                                 })
                             )
                         )
