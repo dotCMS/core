@@ -292,13 +292,9 @@ describe('DotObservabilityHealthComponent', () => {
         });
 
         it('should say on screen when the last re-run did not complete', () => {
-            setLoadedHealth(
-                store,
-                createHealth({
-                    checks: CHECKS,
-                    rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: false }
-                })
-            );
+            // A later read carries no re-run outcome; the note comes from the store
+            setLoadedHealth(store, createHealth({ checks: CHECKS }));
+            store.healthRerunIncomplete.set(true);
             spectator.detectChanges();
 
             expect(rows()).toHaveLength(4);
@@ -308,13 +304,8 @@ describe('DotObservabilityHealthComponent', () => {
         });
 
         it('should show no re-run note when the last re-run completed', () => {
-            setLoadedHealth(
-                store,
-                createHealth({
-                    checks: CHECKS,
-                    rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: true }
-                })
-            );
+            setLoadedHealth(store, createHealth({ checks: CHECKS }));
+            store.healthRerunIncomplete.set(false);
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('health-rerun-incomplete'))).toBeNull();
