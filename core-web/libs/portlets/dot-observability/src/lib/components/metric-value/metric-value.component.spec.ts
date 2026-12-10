@@ -7,6 +7,7 @@ import {
 import { vi } from 'vitest';
 
 import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotObservabilityMetricValueComponent } from './metric-value.component';
@@ -33,10 +34,12 @@ describe('DotObservabilityMetricValueComponent', () => {
         providers: [{ provide: DotMessageService, useFactory: createObservabilityMessageService }]
     });
 
-    function render(metric: ObservabilityMetric, locale = 'en-US'): void {
+    // As after a page reload: the date service has no locale, only the signed-in user's language
+    function render(metric: ObservabilityMetric, languageId = 'en_US'): void {
         spectator = createComponent({
             providers: [
-                mockProvider(DotFormatDateService, { localeOptions: { locale: { code: locale } } })
+                mockProvider(DotFormatDateService, { localeOptions: undefined }),
+                mockProvider(LoginService, { currentUserLanguageId: languageId })
             ]
         });
         spectator.setInput('metric', metric);
@@ -184,9 +187,8 @@ describe('DotObservabilityMetricValueComponent', () => {
         it('should take the memory unit symbols from the messages, so they can be translated', () => {
             spectator = createComponent({
                 providers: [
-                    mockProvider(DotFormatDateService, {
-                        localeOptions: { locale: { code: 'fr-FR' } }
-                    }),
+                    mockProvider(DotFormatDateService, { localeOptions: undefined }),
+                    mockProvider(LoginService, { currentUserLanguageId: 'fr_FR' }),
                     {
                         provide: DotMessageService,
                         useValue: new MockDotMessageService({
@@ -236,7 +238,7 @@ describe('DotObservabilityMetricValueComponent', () => {
             expect(shownValue()).toBe('PURPLE');
         });
 
-        it('should format numbers for the admin UI locale', () => {
+        it('should format numbers in German for a German user after a reload', () => {
             render(
                 createMetric({
                     key: 'http.requests.perMinute',
@@ -245,10 +247,25 @@ describe('DotObservabilityMetricValueComponent', () => {
                     period: 'LAST_INTERVAL',
                     intervalSeconds: 62
                 }),
-                'de-DE'
+                'de_DE'
             );
 
             expect(shownValue()).toBe('1.234,5 per minute');
+        });
+
+        it('should format numbers for the browser locale when the language is not one Intl accepts', () => {
+            const metric = createMetric({
+                key: 'http.requests.perMinute',
+                value: 1234.5,
+                unit: 'PER_MINUTE',
+                period: 'LAST_INTERVAL',
+                intervalSeconds: 62
+            });
+
+            expect(() => render(metric, 'not a locale_!!')).not.toThrow();
+            expect(shownValue()).toBe(
+                `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(1234.5)} per minute`
+            );
         });
     });
 
