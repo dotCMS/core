@@ -762,6 +762,23 @@ describe('withLogging', () => {
             expect(store.loggersStatus()).toBe(ComponentStatus.LOADED);
         });
 
+        it('should count each answered search, whether it loaded or failed', () => {
+            setUp({
+                getLoggers: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ items: [createLoggerState()], totalEntries: 1 }))
+                    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+                    .mockReturnValue(new Subject())
+            });
+            const before = store.loggersAnswers();
+
+            store.searchLoggers({ filter: '', page: 1 });
+            store.searchLoggers({ filter: '', page: 1 });
+            store.searchLoggers({ filter: '', page: 1 });
+
+            expect(store.loggersAnswers()).toBe(before + 2);
+        });
+
         it('should show loading while the first search waits', () => {
             setUp({ getLoggers: vi.fn().mockReturnValue(new Subject()) });
 
@@ -1278,6 +1295,25 @@ describe('withLogging', () => {
             store.loadHistory(1);
 
             expect(store.historyStatus()).toBe(ComponentStatus.LOADING);
+        });
+
+        it('should count each answered read, whether it loaded or failed', () => {
+            setUp({
+                getHistory: vi
+                    .fn()
+                    .mockReturnValueOnce(
+                        of({ items: [createChangeRecordEntry()], totalEntries: 1 })
+                    )
+                    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+                    .mockReturnValue(new Subject())
+            });
+            const before = store.historyAnswers();
+
+            store.loadHistory(1);
+            store.loadHistory(1);
+            store.loadHistory(1);
+
+            expect(store.historyAnswers()).toBe(before + 2);
         });
 
         it('should report an error when the record cannot be read', () => {

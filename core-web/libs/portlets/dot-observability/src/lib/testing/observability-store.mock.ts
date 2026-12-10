@@ -46,12 +46,14 @@ export function createObservabilityStoreMock() {
         loggersFilter: signal(''),
         loggersPage: signal(1),
         loggersTotal: signal(0),
+        loggersAnswers: signal(0),
         levelNotice: signal<ObservabilityLoggingChange | null>(null),
         levelNoticeErrorKey: signal<string | null>(null),
         history: signal<ObservabilityChangeRecordEntry[]>([]),
         historyStatus: signal<string>(ComponentStatus.INIT),
         historyPage: signal(1),
         historyTotal: signal(0),
+        historyAnswers: signal(0),
         refresh: vi.fn(),
         loadHealth: vi.fn(),
         rerunHealth: vi.fn(),
@@ -108,6 +110,7 @@ export function setLoadedLoggers(
     store.loggersPage.set(page);
     store.loggersFilter.set(filter);
     store.loggersStatus.set(ComponentStatus.LOADED);
+    store.loggersAnswers.update((answers) => answers + 1);
 }
 
 /** Puts the mock's record of changes in the loaded state, on the given page of the given total. */
@@ -120,4 +123,5 @@ export function setLoadedHistory(
     store.historyTotal.set(total);
     store.historyPage.set(page);
     store.historyStatus.set(ComponentStatus.LOADED);
+    store.historyAnswers.update((answers) => answers + 1);
 }

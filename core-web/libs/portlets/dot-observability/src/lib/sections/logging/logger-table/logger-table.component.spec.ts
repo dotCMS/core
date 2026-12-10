@@ -453,6 +453,28 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(document.activeElement).toBe(spectator.query(byTestId('logger-table-title')));
         });
 
+        it('should not move focus on a later reload when the retry itself failed', () => {
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.rendering' })]);
+            store.loggersStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            spectator.focus(byTestId('logger-table-retry'));
+            spectator.click(byTestId('logger-table-retry'));
+            // The retried read fails: the status stays ERROR.
+            store.loggersAnswers.update((answers) => answers + 1);
+            spectator.detectChanges();
+            const searchBox = spectator.query(byTestId('logger-table-search')) as HTMLElement;
+            searchBox.focus();
+            searchBox.blur();
+
+            // A later ordinary reload succeeds.
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.content' })]);
+            spectator.detectChanges();
+
+            expect(document.activeElement).not.toBe(
+                spectator.query(byTestId('logger-table-title'))
+            );
+        });
+
         it('should leave focus where it was moved while a retry from the out-of-date note waits', () => {
             setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.rendering' })]);
             store.loggersStatus.set(ComponentStatus.ERROR);
