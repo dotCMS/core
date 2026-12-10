@@ -51,7 +51,10 @@ export class DotObservabilityAuditComponent {
         const audit = this.store.audit();
 
         return (
-            audit?.availability === 'AVAILABLE' && !audit.written && !audit.dropped && !audit.failed
+            audit?.availability === 'AVAILABLE' &&
+            audit.written === 0 &&
+            audit.dropped === 0 &&
+            audit.failed === 0
         );
     });
 
