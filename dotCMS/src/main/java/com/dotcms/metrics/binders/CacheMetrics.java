@@ -544,7 +544,7 @@ public class CacheMetrics implements MeterBinder {
             }
             
             double result = Double.parseDouble(value);
-            // Return 0 for NaN or infinite values (additional safety)
+            // NaN or infinite values are reported as NaN, never 0
             return Double.isFinite(result) ? result : Double.NaN;
             
         } catch (NumberFormatException e) {
