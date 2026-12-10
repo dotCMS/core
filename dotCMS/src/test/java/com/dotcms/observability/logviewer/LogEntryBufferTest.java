@@ -416,6 +416,30 @@ public class LogEntryBufferTest {
         assertEquals(List.of(5L, 6L, 7L), seqs(buffer.snapshot()));
     }
 
+    /**
+     * Given a full buffer of four entries, and writers that add two more while the buffer is being copied, after
+     * entry 1 is read, so that entries 1 and 2 are overwritten during the copy,
+     * When the copy finishes,
+     * Then it starts at entry 3, the oldest still held: it neither has a gap where entry 2 was nor returns entry 1,
+     * so a reader continuing from it counts entries 1 and 2 as missed instead of passing entry 2 silently.
+     */
+    @Test
+    public void snapshot_startsAtTheOldestEntryStillHeld_whenWritersOverwriteDuringTheCopy() {
+        final LogEntryBuffer buffer = new LogEntryBuffer(4, Long.MAX_VALUE);
+        for (int i = 0; i < 4; i++) {
+            buffer.add(LogEntry.of(1_000L + i, "INFO", "a", "t", "m" + i, null));
+        }
+
+        final List<LogEntry> copied = buffer.snapshot(4L, seq -> {
+            if (seq == 1L) {
+                buffer.add(LogEntry.of(1_004L, "INFO", "a", "t", "m4", null));
+                buffer.add(LogEntry.of(1_005L, "INFO", "a", "t", "m5", null));
+            }
+        });
+
+        assertEquals(List.of(3L, 4L), seqs(copied));
+    }
+
     private static List<Long> seqs(final List<LogEntry> entries) {
         return entries.stream().map(LogEntry::seq).collect(java.util.stream.Collectors.toList());
     }

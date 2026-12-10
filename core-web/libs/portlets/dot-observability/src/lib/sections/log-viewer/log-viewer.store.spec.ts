@@ -405,6 +405,42 @@ describe('LogViewerStore', () => {
             ]);
         });
 
+        it('should keep the oldest entries while an older page loads, so the older page joins without a gap', () => {
+            answers(
+                createLogEntries({
+                    entries: createLogEntryRange(18_001, 3),
+                    skipped: 2,
+                    cursor: 20_000,
+                    maxEntries: 3
+                })
+            );
+            store.setFilter(createLogViewerFilter());
+            const olderPage = new Subject<LogEntries>();
+            answers(
+                olderPage,
+                createLogEntries({
+                    entries: createLogEntryRange(20_001, 1),
+                    cursor: 20_001,
+                    maxEntries: 3
+                })
+            );
+            store.loadOlder();
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            olderPage.next(
+                createLogEntries({
+                    entries: createLogEntryRange(17_999, 2),
+                    cursor: 20_001,
+                    maxEntries: 3
+                })
+            );
+            olderPage.complete();
+
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                17_999, 18_000, 18_001, 18_002, 18_003, 20_001
+            ]);
+        });
+
         it('should not poll when the filter turns following off', () => {
             open(createLogViewerFilter({ follow: false }));
 

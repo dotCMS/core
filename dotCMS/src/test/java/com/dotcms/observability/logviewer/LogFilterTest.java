@@ -269,7 +269,8 @@ public class LogFilterTest {
     }
 
     /**
-     * Given a start later than the end, and a time that is not ISO-8601,
+     * Given a start later than the end, a time that is not ISO-8601, and ISO-8601 instants too far from 1970 to
+     * count in milliseconds,
      * When the filter is parsed,
      * Then each is refused with INVALID_RANGE on the field at fault.
      */
@@ -287,6 +288,14 @@ public class LogFilterTest {
         final InvalidLogFilterException badTo = refused(null, null, null, null, null, "2026-13-40");
         assertEquals("INVALID_RANGE", badTo.errorCode());
         assertEquals("to", badTo.fieldName());
+
+        final InvalidLogFilterException farFrom = refused(null, null, null, null, "-999999999-01-01T00:00:00Z", null);
+        assertEquals("INVALID_RANGE", farFrom.errorCode());
+        assertEquals("from", farFrom.fieldName());
+
+        final InvalidLogFilterException farTo = refused(null, null, null, null, null, "+999999999-12-31T23:59:59Z");
+        assertEquals("INVALID_RANGE", farTo.errorCode());
+        assertEquals("to", farTo.fieldName());
     }
 
     /**

@@ -306,6 +306,8 @@ public class ObservabilityLogResourceIntegrationTest {
                 "x".repeat(501), null, null, null, null, null));
         assertRefused("INVALID_RANGE", () -> resource.getLogs(admin(), response(), null, null, null, null,
                 "2026-12-09T14:00:01Z", "2026-12-09T14:00:00Z", null, null, null));
+        assertRefused("INVALID_RANGE", () -> resource.getLogs(admin(), response(), null, null, null, null,
+                null, "+999999999-12-31T23:59:59Z", null, null, null));
         assertRefused("INVALID_LOG_PAGING", () -> resource.getLogs(admin(), response(), null, null, null, null,
                 null, null, "abc", null, null));
         assertRefused("INVALID_LOG_PAGING", () -> resource.getLogs(admin(), response(), null, null, null, null,
