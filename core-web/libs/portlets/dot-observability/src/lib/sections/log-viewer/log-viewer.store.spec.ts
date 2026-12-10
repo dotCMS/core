@@ -441,6 +441,46 @@ describe('LogViewerStore', () => {
             ]);
         });
 
+        it('should give up an older page that does not answer once polls bring more than a page beyond the cap, and bound the list again', () => {
+            answers(
+                createLogEntries({
+                    entries: createLogEntryRange(18_001, 3),
+                    skipped: 2,
+                    cursor: 20_000,
+                    maxEntries: 3
+                })
+            );
+            store.setFilter(createLogViewerFilter());
+            const olderPage = new Subject<LogEntries>();
+            answers(
+                olderPage,
+                createLogEntries({
+                    entries: createLogEntryRange(20_001, LOG_VIEWER_PAGE_SIZE + 1),
+                    cursor: 20_000 + LOG_VIEWER_PAGE_SIZE + 1,
+                    maxEntries: 3
+                })
+            );
+            store.loadOlder();
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            const newest = 20_000 + LOG_VIEWER_PAGE_SIZE + 1;
+            expect(olderPage.observed).toBe(false);
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                newest - 2,
+                newest - 1,
+                newest
+            ]);
+            expect(store.hasOlder()).toBe(true);
+
+            store.loadOlder();
+
+            expect(paging(getLogs.mock.calls.length - 1)).toEqual({
+                before: newest - 2,
+                limit: LOG_VIEWER_PAGE_SIZE
+            });
+        });
+
         it('should not poll when the filter turns following off', () => {
             open(createLogViewerFilter({ follow: false }));
 
