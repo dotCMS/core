@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import javax.enterprise.inject.Instance;
 import javax.enterprise.inject.spi.CDI;
@@ -48,6 +49,8 @@ import org.mockito.MockedStatic;
 public class ObservabilityMetricsServiceTest {
 
     private static final String CONFIGURATION_MANAGED = "OBSERVABILITY_CONFIGURATION_MANAGED";
+    /** The JVM-wide heap maximum the tests give the service, in bytes. */
+    private static final long HEAP_MAX = 1000L;
     private static final Instant SEARCH_CHECKED = Instant.parse("2026-12-09T13:59:41Z");
 
     /** Unit, period and headline flag of every key, from data-model.md section 2.6. */
@@ -297,6 +300,36 @@ public class ObservabilityMetricsServiceTest {
         assertEquals(MetricsCollection.ENABLED, service(true).read().collection());
     }
 
+    /**
+     * Available heap is the JVM-wide heap maximum minus the heap used. The pools' own maximums are
+     * not summed: under generational ZGC both generations report the whole heap as their maximum,
+     * so their sum would be twice the real one.
+     */
+    @Test
+    public void testAvailableHeapUsesTheJvmWideMaximum() {
+        gauge("jvm.memory.used", Tags.of("area", "heap", "id", "young"), 100.0);
+        gauge("jvm.memory.used", Tags.of("area", "heap", "id", "old"), 300.0);
+        gauge("jvm.memory.max", Tags.of("area", "heap", "id", "young"), 1000.0);
+        gauge("jvm.memory.max", Tags.of("area", "heap", "id", "old"), 1000.0);
+
+        final Map<String, Metric> metrics = byKey(service(true, () -> 1000L).read());
+
+        assertOk(metrics, "memory.heap.usedBytes", 400.0);
+        assertOk(metrics, "memory.heap.availableBytes", 600.0);
+    }
+
+    /** With no heap maximum defined (the JVM reports -1), available heap is not reported, not 0. */
+    @Test
+    public void testAvailableHeapIsNotReportedWithoutAMaximum() {
+        gauge("jvm.memory.used", Tags.of("area", "heap", "id", "old"), 300.0);
+
+        final Map<String, Metric> metrics = byKey(service(true, () -> -1L).read());
+
+        assertOk(metrics, "memory.heap.usedBytes", 300.0);
+        assertEquals(MetricState.NOT_REPORTED, metrics.get("memory.heap.availableBytes").state());
+        assertNull(metrics.get("memory.heap.availableBytes").value());
+    }
+
     /** {@code configurationManaged} follows OBSERVABILITY_CONFIGURATION_MANAGED, default false. */
     @Test
     public void testConfigurationManagedFollowsProperty() {
@@ -417,7 +450,12 @@ public class ObservabilityMetricsServiceTest {
     // ------------------------------------------------------------------------------------------
 
     private ObservabilityMetricsService service(final boolean collectionEnabled) {
-        return new ObservabilityMetricsService(new MeterReader(registry), sampler, health, collectionEnabled);
+        return service(collectionEnabled, () -> HEAP_MAX);
+    }
+
+    private ObservabilityMetricsService service(final boolean collectionEnabled, final LongSupplier heapMax) {
+        return new ObservabilityMetricsService(new MeterReader(registry), sampler, health, collectionEnabled,
+                heapMax);
     }
 
     /** Registers every meter the service reads, at the start values of the steady-load test. */
@@ -435,9 +473,6 @@ public class ObservabilityMetricsServiceTest {
         gauge("jvm.memory.used", Tags.of("area", "heap", "id", "eden"), 100.0);
         gauge("jvm.memory.used", Tags.of("area", "heap", "id", "old"), 300.0);
         gauge("jvm.memory.used", Tags.of("area", "nonheap", "id", "metaspace"), 50.0);
-        gauge("jvm.memory.max", Tags.of("area", "heap", "id", "eden"), -1.0);
-        gauge("jvm.memory.max", Tags.of("area", "heap", "id", "old"), 1000.0);
-        gauge("jvm.memory.max", Tags.of("area", "nonheap", "id", "metaspace"), 500.0);
     }
 
     /** Samples at 0 seconds, then every 5 seconds for one minute under the steady load. */
