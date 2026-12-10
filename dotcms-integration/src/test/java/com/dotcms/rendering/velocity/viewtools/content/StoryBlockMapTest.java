@@ -77,6 +77,67 @@ public class StoryBlockMapTest extends IntegrationTestBase {
                     + "{\"type\":\"text\",\"marks\":[{\"type\":\"bold\"},{\"type\":\"superscript\"}],\"text\":\"bold-sup\"}"
                     + "]}]}";
 
+    /**
+     * A doc as the Block Editor saves it when nothing optional is filled in: every attribute the
+     * issue #38898 lists (table caption/aria, cell colwidth/scope, textAlign) is a JSON null. The
+     * first header cell keeps an editor-set scope, which must still render.
+     */
+    private static final String JSON_NULL_ATTRIBUTES =
+            "{\"type\":\"doc\",\"content\":["
+                    + "{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":null,\"indent\":0},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"plain paragraph\"}]},"
+                    + "{\"type\":\"heading\",\"attrs\":{\"textAlign\":null,\"level\":2},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"plain heading\"}]},"
+                    + "{\"type\":\"blockquote\",\"attrs\":{\"textAlign\":null},"
+                    + "\"content\":[{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":null},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"plain quote\"}]}]},"
+                    + "{\"type\":\"orderedList\",\"attrs\":{\"start\":1,\"textAlign\":null},"
+                    + "\"content\":[{\"type\":\"listItem\",\"attrs\":{\"textAlign\":null},"
+                    + "\"content\":[{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":null},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"plain item\"}]}]}]},"
+                    + "{\"type\":\"table\",\"attrs\":{\"caption\":null,\"ariaLabel\":null,\"ariaLabelledby\":null},"
+                    + "\"content\":[{\"type\":\"tableRow\",\"content\":["
+                    + "{\"type\":\"tableHeader\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null,\"scope\":\"col\"},"
+                    + "\"content\":[{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":null},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"Go\"}]}]},"
+                    + "{\"type\":\"tableHeader\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null,\"scope\":null},"
+                    + "\"content\":[{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":null},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"Rust\"}]}]},"
+                    + "{\"type\":\"tableCell\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":null},"
+                    + "\"content\":[{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":null},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"text1\"}]}]}"
+                    + "]}]}"
+                    + "]}";
+
+    /**
+     * The same blocks with every optional attribute filled in, including characters that must be
+     * HTML-escaped, to prove the null handling does not drop real values.
+     */
+    private static final String JSON_FILLED_ATTRIBUTES =
+            "{\"type\":\"doc\",\"content\":["
+                    + "{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":\"center\"},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"centered\"}]},"
+                    + "{\"type\":\"table\",\"attrs\":{\"caption\":\"Langs & tools\",\"ariaLabel\":\"Say \\\"hi\\\"\",\"ariaLabelledby\":\"table-title\"},"
+                    + "\"content\":[{\"type\":\"tableRow\",\"content\":["
+                    + "{\"type\":\"tableHeader\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":[200],\"scope\":\"row\"},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"Go\"}]},"
+                    + "{\"type\":\"tableCell\",\"attrs\":{\"colspan\":1,\"rowspan\":1,\"colwidth\":[150]},"
+                    + "\"content\":[{\"type\":\"text\",\"text\":\"text1\"}]}"
+                    + "]}]}"
+                    + "]}";
+
+    /**
+     * A paragraph with two links: one with every optional attribute saved as JSON null (the editor
+     * default), one with target, rel, title and aria-label filled in.
+     */
+    private static final String JSON_LINK_MARKS =
+            "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":null},\"content\":["
+                    + "{\"type\":\"text\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"/index\",\"target\":null,"
+                    + "\"rel\":null,\"title\":null,\"aria-label\":null,\"class\":null}}],\"text\":\"plain link\"},"
+                    + "{\"type\":\"text\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://example.com\",\"target\":\"_blank\","
+                    + "\"rel\":\"noopener\",\"title\":\"Terms & conditions\",\"aria-label\":\"Read the terms\",\"class\":null}}],\"text\":\"filled link\"}"
+                    + "]}]}";
+
     private static final String MACRO = "#macro(renderMarks $content)\n" +
             "\n" +
             "    #if($content.marks)\n" +
@@ -204,7 +265,7 @@ public class StoryBlockMapTest extends IntegrationTestBase {
 
         final StoryBlockMap storyBlockMap = new StoryBlockMap(JSON_OLIST);
         final String html = storyBlockMap.toHtml();
-        Assert.assertTrue(html.contains("<ol style=\"text-align: \">"));
+        Assert.assertTrue(html, html.contains("<ol>"));
         Assert.assertTrue(html + ": <li style=\"text-align: left", html.contains("<li style=\"text-align: left"));
         Assert.assertTrue(html.contains("one"));
         Assert.assertTrue(html.contains("two"));
@@ -637,5 +698,114 @@ public class StoryBlockMapTest extends IntegrationTestBase {
                 htmlAfter.contains("heading 1"));
     }
 
+    /**
+     * Method to test: {@link StoryBlockMap#toHtml()}
+     * Given Scenario: Paragraph, heading, blockquote, ordered list and table blocks whose optional
+     *   attributes (textAlign, caption, ariaLabel, ariaLabelledby, colwidth, scope) were saved as
+     *   JSON null, which is what the Block Editor does by default (issue #38898).
+     * ExpectedResult: The default templates leave those attributes and the caption out instead of
+     *   printing the word "null", while the editor-set scope="col" on the first header still renders.
+     */
+    @Test
+    public void test_null_attributes_are_left_out_of_default_render() throws JSONException {
+
+        final String html = new StoryBlockMap(JSON_NULL_ATTRIBUTES).toHtml();
+
+        assertNoNullAttributes(html);
+        Assert.assertTrue(html, html.contains("scope=\"col\""));
+        Assert.assertTrue(html, html.contains("plain paragraph"));
+        Assert.assertTrue(html, html.contains("text1"));
+    }
+
+    /**
+     * Method to test: {@link StoryBlockMap#toHtml(String)}
+     * Given Scenario: The same null-attribute doc is rendered with a custom template path that holds
+     *   no templates, so every block falls back to the default ones.
+     * ExpectedResult: The fallback output also leaves the null attributes out.
+     */
+    @Test
+    public void test_null_attributes_are_left_out_of_fallback_render() throws JSONException {
+
+        final String html = new StoryBlockMap(JSON_NULL_ATTRIBUTES)
+                .toHtml("/application/storyblock-no-custom-templates-" + System.currentTimeMillis() + "/");
+
+        assertNoNullAttributes(html);
+        Assert.assertTrue(html, html.contains("scope=\"col\""));
+    }
+
+    /**
+     * Method to test: {@link StoryBlockMap#toHtml()}
+     * Given Scenario: Table, header, cell and paragraph attributes are filled in, some with
+     *   characters that need escaping.
+     * ExpectedResult: The values still render, and the text ones are HTML-escaped.
+     */
+    @Test
+    public void test_filled_attributes_still_render_escaped() throws JSONException {
+
+        final String html = new StoryBlockMap(JSON_FILLED_ATTRIBUTES).toHtml();
+
+        Assert.assertTrue(html, html.contains("<p style=\"text-align: center;\">"));
+        Assert.assertTrue(html, html.contains("<caption>Langs &amp; tools</caption>"));
+        Assert.assertTrue(html, html.contains("aria-label=\"Say &quot;hi&quot;\""));
+        Assert.assertTrue(html, html.contains("aria-labelledby=\"table-title\""));
+        Assert.assertTrue(html, html.contains("scope=\"row\""));
+        Assert.assertTrue(html, html.contains("colwidth=\"[200]\""));
+        Assert.assertTrue(html, html.contains("colwidth=\"[150]\""));
+    }
+
+    /**
+     * Method to test: {@link StoryBlockMap#toHtml()} with the real renderMarks macro from
+     *   VM_global_library.vm (the @Before of this class registers a simplified copy instead).
+     * Given Scenario: One link whose target, rel, title and aria-label were saved as JSON null, and
+     *   one link with all of them filled in.
+     * ExpectedResult: The first link renders as a bare anchor, so it opens in the same tab and has
+     *   no "null" label; the second keeps every attribute, HTML-escaped.
+     */
+    @Test
+    public void test_link_mark_null_attributes_are_left_out() throws JSONException, IOException {
+
+        registerGlobalRenderMarksMacro();
+
+        final String html = new StoryBlockMap(JSON_LINK_MARKS).toHtml();
+
+        Assert.assertTrue(html, html.contains("<a href=\"/index\">"));
+        Assert.assertFalse(html, html.contains("null"));
+        Assert.assertTrue(html, html.contains("<a href=\"https://example.com\" target=\"_blank\""
+                + " title=\"Terms &amp; conditions\" aria-label=\"Read the terms\" rel=\"noopener\">"));
+    }
+
+    /**
+     * Asserts that none of the attributes issue #38898 reported as printed with a "null" value, nor
+     * an empty caption or style, reach the rendered HTML.
+     *
+     * @param html the rendered Story Block
+     */
+    private static void assertNoNullAttributes(final String html) {
+        Assert.assertFalse(html, html.contains("null"));
+        Assert.assertFalse(html, html.contains("<caption"));
+        Assert.assertFalse(html, html.contains("aria-label"));
+        Assert.assertFalse(html, html.contains("colwidth"));
+        Assert.assertFalse(html, html.contains("style="));
+        Assert.assertTrue(html, html.contains("<table>"));
+        Assert.assertTrue(html, html.contains("<ol>"));
+    }
+
+    /**
+     * Registers the renderMarks macro exactly as shipped in VM_global_library.vm, replacing the
+     * simplified copy the @Before of this class registers (which is put back before the next test).
+     */
+    private static void registerGlobalRenderMarksMacro() throws IOException {
+        final String library = FileUtils.readFileToString(
+                new File(VelocityUtil.getVelocityRootPath(), "VM_global_library.vm"), "UTF-8");
+        final int start = library.indexOf("#macro(renderMarks");
+        final int end = library.indexOf("#macro(editContentlet");
+        Assert.assertTrue("renderMarks must precede editContentlet in VM_global_library.vm",
+                start >= 0 && end > start);
+
+        final HttpServletRequest request = HttpServletRequestThreadLocal.INSTANCE.getRequest();
+        final Context context = VelocityUtil.getInstance().getContext(request, new BaseResponse().response());
+        com.dotcms.rendering.velocity.util.VelocityUtil.getEngine().evaluate(context, new StringWriter(),
+                StringPool.BLANK, new StringReader(library.substring(start, end)));
+    }
 
 }
