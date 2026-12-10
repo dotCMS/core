@@ -188,6 +188,20 @@ describe('withLogging', () => {
             expect(store.loggingActiveStale()).toBe(false);
         });
 
+        it('should stay in the error state while reads keep failing before any has succeeded', () => {
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+            expect(store.loggingActiveStatus()).toBe(ComponentStatus.ERROR);
+
+            store.loadActiveChanges();
+
+            expect(store.loggingActiveStatus()).toBe(ComponentStatus.ERROR);
+            expect(store.loggingActiveStale()).toBe(false);
+        });
+
         it('should drop a read that started before a write, and read again', () => {
             const before = new Subject<{
                 changes: ObservabilityLoggingChange[];

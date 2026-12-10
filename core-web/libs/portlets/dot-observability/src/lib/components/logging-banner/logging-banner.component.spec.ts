@@ -310,6 +310,25 @@ describe('DotObservabilityLoggingBannerComponent', () => {
             expect(buttons[1]).not.toBeDisabled();
         });
 
+        it('should name the change in a refusal about a change that does not exist', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            store.loggingNoticeErrorKey.set('observability.error.CHANGE_NOT_FOUND');
+            store.loggingNoticeErrorChangeId.set('c-7f3e');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('logging-banner-error'))).toHaveText(
+                'There is no logging change with the id c-7f3e.'
+            );
+        });
+
+        it('should say the changes shown may be out of date after a failed refresh', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            store.loggingActiveStale.set(true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('logging-banner-stale'))).toExist();
+        });
+
         it('should show no failure while there is none', () => {
             setActiveChanges(store, [createLoggingChange()]);
             spectator.detectChanges();

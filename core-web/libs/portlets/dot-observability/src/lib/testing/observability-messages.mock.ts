@@ -59,6 +59,10 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.error.PROFILE_ALREADY_ACTIVE': 'This profile is already on.',
     'observability.error.CHANGE_NOT_ACTIVE': 'This logging change has already ended.',
     'observability.logging.error.generic': 'The change could not be made. Try again.',
+    'observability.error.UNKNOWN_PROFILE': 'There is no log profile with the id {0}.',
+    'observability.error.CHANGE_NOT_FOUND': 'There is no logging change with the id {0}.',
+    'observability.error.END_TIME_BEYOND_MAXIMUM':
+        'The new end time would be later than {0}, four hours after the change was first turned on.',
     'observability.logging.notice.load-error': 'Active logging changes could not be loaded.',
     'observability.logging.notice.label': 'Logging changes in effect',
     'observability.logging.notice.level': '{0} at {1}',
