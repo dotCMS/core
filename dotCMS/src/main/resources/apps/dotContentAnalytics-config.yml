@@ -50,21 +50,18 @@ params:
   info_admin:
     type: "INFO"
     hint: |
-      **One-time token exchange — neither the admin username nor password is stored.**
+      If your operator configured a token request key, leave the legacy admin fields blank.
+      Save to provision the token, or check **Refresh analytics token** and save to replace it.
 
-      The tenant ID is read from the environment variable `DOT_ANALYTICS_TENANT` and is
-      managed by your infrastructure, not in this form.
-
-      1. Enter the **Admin Username** and **Admin Password** for your event manager
-         (the values set on the event manager as `ANALYTICS_ADMIN_USER` and
-         `ANALYTICS_ADMIN_PASSWORD`).
-      2. Click **Save**. dotCMS will use those credentials to call the event manager's
-         token endpoint and mint a bearer token scoped to your tenant.
-      3. On success, **both fields are cleared automatically** and only the bearer
-         token is retained (encrypted). To rotate or replace the token, re-enter both
-         credentials and save again.
-
-      Neither credential is persisted to the app configuration after the exchange.
+      If no key is configured, enter the event manager's legacy admin credentials and save.
+      dotCMS clears the credentials after the exchange and stores the bearer token encrypted.
+  refreshBearerToken:
+    value: false
+    hidden: false
+    type: "BOOL"
+    label: "Refresh analytics token"
+    hint: "Request a new bearer token on this save when an environment token request key is configured. Resets after use."
+    required: false
   adminUser:
     value: ""
     hidden: false

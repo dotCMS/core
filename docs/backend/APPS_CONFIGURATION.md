@@ -23,6 +23,21 @@ Code that reads an app's configuration at runtime on behalf of the platform (AI,
 translation, Velocity secrets) passes `APILocator.systemUser()` and is not affected. Pass the
 requesting user only from endpoints that are themselves limited to administrators.
 
+## Content Analytics token provisioning
+
+Set `DOT_ANALYTICS_BASE_URL` to the CAEM HTTPS URL, `DOT_ANALYTICS_TENANT` to the tenant ID,
+and `DOT_ANALYTICS_TOKEN_REQUEST_KEY` to the matching tenant provisioning key. Inject the key
+server-side from your secret store. CAEM must support `/v1/token` and have that key configured
+for the tenant. Plain HTTP is accepted only on loopback for local development.
+
+Save the Content Analytics app to obtain its initial bearer token. To replace a saved token,
+check **Refresh analytics token** and save. The request key is not stored in the app. Site Auth
+for browser event submission is separate and unchanged.
+
+Existing Basic-auth setups continue to work when the request key is unset. Once all callers
+use keys, disable Basic token minting on CAEM with `ANALYTICS_LEGACY_TOKEN_BASIC_AUTH_ENABLED=false`.
+This does not invalidate existing bearer tokens.
+
 ## Legacy delegation switch
 
 The feature flag `FEATURE_FLAG_APPS_ALLOW_PORTLET_CONFIGURATION` (declared in `FeatureFlagName`,
