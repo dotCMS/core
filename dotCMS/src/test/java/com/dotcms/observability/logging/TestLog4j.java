@@ -26,6 +26,8 @@ final class TestLog4j {
     static final class CountingLoggerContext extends LoggerContext {
 
         int updates;
+        /** When set, the next {@link #updateLoggers()} throws instead of updating, and the switch clears. */
+        boolean failNextUpdate;
 
         CountingLoggerContext(final String name) {
             super(name);
@@ -33,6 +35,10 @@ final class TestLog4j {
 
         @Override
         public void updateLoggers() {
+            if (failNextUpdate) {
+                failNextUpdate = false;
+                throw new IllegalStateException("update failed");
+            }
             updates++;
             super.updateLoggers();
         }

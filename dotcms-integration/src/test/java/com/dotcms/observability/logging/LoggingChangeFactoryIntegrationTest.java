@@ -1,6 +1,7 @@
 package com.dotcms.observability.logging;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import com.dotcms.cdi.CDIUtils;
 import com.dotmarketing.business.APILocator;
@@ -135,6 +136,32 @@ public class LoggingChangeFactoryIntegrationTest {
                         + " occurred_at) VALUES (?, 'LEVEL_SET', 'LEVEL', '[\"pkg\"]', 'API', ?)")
                 .addParam(changeId).addParam(Timestamp.from(occurredAt)).loadResult();
         return changeId;
+    }
+
+    /**
+     * Given: an ACTIVE timed change at version 1 whose end time has passed.
+     * When:  it is ended by time.
+     * Then:  it is ENDED_BY_TIME with a higher version, so a node's confirmation of version 1 no longer counts as
+     *        having seen the end.
+     */
+    @Test
+    public void endByTime_advancesTheVersion() throws Exception {
+        final String id = UUIDGenerator.generateUuid();
+        changeIds.add(id);
+        new DotConnect().setSQL("INSERT INTO logging_change (id, kind, logger_names, level, status, origin, created_by,"
+                        + " created_at, ends_at, sequence, version, modified_at)"
+                        + " VALUES (?, 'LEVEL', '[\"pkg\"]', 'DEBUG', 'ACTIVE', 'API', 'dotcms.org.1', ?, ?, 1, 1, ?)")
+                .addParam(id).addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(31))))
+                .addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(1))))
+                .addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(31)))).loadResult();
+        DbConnectionFactory.commit();
+        final LoggingChangeFactory factory = CDIUtils.getBeanThrows(LoggingChangeFactory.class);
+
+        assertTrue(factory.endByTime(id, myServer));
+
+        final LoggingChange ended = factory.find(id).orElseThrow();
+        assertEquals(ChangeStatus.ENDED_BY_TIME, ended.status());
+        assertTrue("version " + ended.version(), ended.version() > 1);
     }
 
     private String change(final String status, final Instant at) throws Exception {

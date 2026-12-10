@@ -404,4 +404,24 @@ public class LoggingChangeServiceImplIntegrationTest {
         assertFalse(confirmation.complete());
         assertEquals(0, confirmation.confirmed());
     }
+
+    /**
+     * Given: a profile whose change is still ACTIVE in the store although its end time has passed, because no reconcile
+     *        has ended it yet.
+     * When:  the profile is turned on again.
+     * Then:  the old change is ended by time in the same write and the new change is ACTIVE.
+     */
+    @Test
+    public void turnOnProfile_whoseChangeExpiredButIsStillActive_endsItAndTurnsOn() throws Exception {
+        final String first = created(service().turnOnProfile("scheduled-jobs", Optional.of(5), admin).change().id());
+        new DotConnect().executeUpdate(
+                "UPDATE logging_change SET ends_at = now() - interval '1 minute' WHERE id = ?", first);
+
+        final LoggingChange second = service().turnOnProfile("scheduled-jobs", Optional.of(5), admin).change();
+        created(second.id());
+
+        assertEquals(ChangeStatus.ENDED_BY_TIME, service().find(first).orElseThrow().status());
+        assertEquals(1, records(first, RecordAction.ENDED_BY_TIME));
+        assertEquals(ChangeStatus.ACTIVE, service().find(second.id()).orElseThrow().status());
+    }
 }
