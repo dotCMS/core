@@ -1263,7 +1263,14 @@ public class BundleResource {
                     .getEntity()
                     : Try.of(() -> part.getEntityAs(InputStream.class)).getOrNull()) {
 
-                final String fileName = this.validateInputsAndGetFileName(part, inputStream);
+                final String fileName;
+                try {
+                    fileName = this.validateInputsAndGetFileName(part, inputStream);
+                } catch (final BadRequestException e) {
+                    asyncResponse.resume(ExceptionMapperUtil.createResponse("", e.getMessage(),
+                            Response.Status.BAD_REQUEST));
+                    return;
+                }
                 if (fileName == null) {
                     continue;
                 }
@@ -1393,6 +1400,17 @@ public class BundleResource {
                 .header( "Content-Disposition", contentDisposition ).build();
     }
 
+    /**
+     * Reads the file name of an uploaded part. A part that is not a file (no content, no content
+     * disposition or no file name) is skipped by answering {@code null}; a file whose name is
+     * refused (it starts with a dot or names a hidden path segment) is not skipped but answered
+     * with 400, so the request cannot report success without having imported anything.
+     *
+     * @param part        the multipart body part
+     * @param inputStream the part's content, or {@code null} when it has none
+     * @return the file name, or {@code null} when the part is not a file
+     * @throws BadRequestException if the part is a file whose name is refused
+     */
     private String validateInputsAndGetFileName(final BodyPart part, final InputStream inputStream) {
 
         if (inputStream == null) {
@@ -1409,11 +1427,16 @@ public class BundleResource {
         }
 
         final String fileName = meta.getFileName();
-        if (UtilMethods.isNotSet(fileName) || fileName.startsWith(".") || fileName
-                .contains("/.")) {
+        if (UtilMethods.isNotSet(fileName)) {
 
-            Logger.warn(this, () -> "Skipping part since file Name is invalid on body part: " + part);
+            Logger.warn(this, () -> "Skipping part since it has no file name on body part: " + part);
             return null;
+        }
+
+        if (fileName.startsWith(".") || fileName.contains("/.")) {
+
+            Logger.warn(this, () -> "Refusing upload since the file name is not acceptable on body part: " + part);
+            throw new BadRequestException("Invalid bundle file name");
         }
 
         return fileName;

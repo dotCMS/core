@@ -1200,6 +1200,36 @@ public class BundleResourceTest {
     }
 
     /**
+     * Given: a back-end user with the legacy Publishing Queue portlet
+     * When:  they upload a file whose name starts with a dot through the synchronous upload
+     * Then:  400, nothing is imported or stored (the part is a file, not something to skip)
+     */
+    @Test
+    public void test_uploadBundleSync_dotPrefixedFileName_isBadRequest() throws Exception {
+        final User user = newPublishingQueueUser();
+        final String name = ".hidden-" + System.nanoTime() + ".tar.gz";
+
+        final int status = statusOf(Try.of(() -> bundleResource.uploadBundleSync(
+                mockRequestFor(user), response, uploadOf(name, foreignArchive(user)))));
+
+        assertEquals(Status.BAD_REQUEST.getStatusCode(), status);
+    }
+
+    /**
+     * Given: a back-end user with the legacy Publishing Queue portlet
+     * When:  they upload a file whose name starts with a dot through the asynchronous upload
+     * Then:  the response is resumed with 400
+     */
+    @Test
+    public void test_uploadBundleAsync_dotPrefixedFileName_isBadRequest() throws Exception {
+        final User user = newPublishingQueueUser();
+        final String name = ".hidden-" + System.nanoTime() + ".tar.gz";
+
+        assertEquals(Status.BAD_REQUEST.getStatusCode(),
+                uploadAsync(user, uploadOf(name, foreignArchive(user))));
+    }
+
+    /**
      * Stores an archive named "&lt;id&gt;.tar.gz" in the bundles directory and returns its bytes.
      */
     private static byte[] storedArchiveNamed(final String id) throws java.io.IOException {
