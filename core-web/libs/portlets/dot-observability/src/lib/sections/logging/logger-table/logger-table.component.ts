@@ -66,6 +66,10 @@ export class DotObservabilityLoggerTableComponent {
     private readonly noticeEl = viewChild<ElementRef<HTMLElement>>('noticeEl');
     private readonly previousButton = viewChild('previousButton', { read: ElementRef });
     private readonly nextButton = viewChild('nextButton', { read: ElementRef });
+    private readonly titleEl = viewChild<ElementRef<HTMLElement>>('titleEl');
+    private readonly staleRetry = viewChild('staleRetry', { read: ElementRef });
+    /** True from a Try again until the rows arrive. */
+    #retrying = false;
     /** The change whose Undo was pressed here, so focus can move to the notice once it is done. */
     #undoing: string | null = null;
 
@@ -86,6 +90,22 @@ export class DotObservabilityLoggerTableComponent {
                 if (element && (active === this.#document.body || element.contains(active))) {
                     element.focus();
                 }
+            }
+        });
+
+        // Try again goes away with its error or note once the rows arrive; focus moves to the
+        // section title, unless the person has moved on meanwhile.
+        effect(() => {
+            const status = this.store.loggersStatus();
+            if (!this.#retrying || status !== ComponentStatus.LOADED) {
+                return;
+            }
+
+            this.#retrying = false;
+            const active = this.#document.activeElement;
+            const button = this.staleRetry()?.nativeElement;
+            if (active === this.#document.body || (button && active === button)) {
+                this.titleEl()?.nativeElement.focus();
             }
         });
 
@@ -202,6 +222,11 @@ export class DotObservabilityLoggerTableComponent {
     protected onSearch(text: string): void {
         this.typed.set(text);
         this.#search.next(text.trim());
+    }
+
+    protected retry(): void {
+        this.#retrying = true;
+        this.goToPage(this.store.loggersPage());
     }
 
     protected goToPage(page: number): void {

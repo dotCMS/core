@@ -1,5 +1,10 @@
 <section class="flex flex-col gap-3" aria-labelledby="logger-table-title">
-    <h2 id="logger-table-title" class="m-0 text-lg font-semibold">
+    <h2
+        #titleEl
+        id="logger-table-title"
+        class="m-0 text-lg font-semibold"
+        tabindex="-1"
+        data-testid="logger-table-title">
         {{ 'observability.logging.loggers.title' | dm }}
     </h2>
 
@@ -90,7 +95,7 @@
                 pButton
                 type="button"
                 [outlined]="true"
-                (click)="goToPage(store.loggersPage())"
+                (click)="retry()"
                 data-testid="logger-table-retry">
                 {{ 'observability.logging.retry' | dm }}
             </button>
@@ -119,7 +124,8 @@
                     type="button"
                     [outlined]="true"
                     size="small"
-                    (click)="goToPage(store.loggersPage())"
+                    #staleRetry
+                    (click)="retry()"
                     data-testid="logger-table-retry">
                     {{ 'observability.logging.retry' | dm }}
                 </button>

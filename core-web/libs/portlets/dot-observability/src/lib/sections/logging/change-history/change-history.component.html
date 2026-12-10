@@ -3,8 +3,10 @@
     aria-labelledby="change-history-title"
     data-testid="change-history">
     <h2
+        #titleEl
         id="change-history-title"
         class="m-0 text-lg font-semibold"
+        tabindex="-1"
         data-testid="change-history-title">
         {{ 'observability.logging.history.title' | dm }}
     </h2>
@@ -18,7 +20,7 @@
                 pButton
                 type="button"
                 [outlined]="true"
-                (click)="store.loadHistory(store.historyPage())"
+                (click)="retry()"
                 data-testid="change-history-retry">
                 {{ 'observability.logging.retry' | dm }}
             </button>
@@ -47,7 +49,8 @@
                     type="button"
                     [outlined]="true"
                     size="small"
-                    (click)="store.loadHistory(store.historyPage())"
+                    #staleRetry
+                    (click)="retry()"
                     data-testid="change-history-retry">
                     {{ 'observability.logging.retry' | dm }}
                 </button>
