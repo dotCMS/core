@@ -226,10 +226,13 @@ APIs — switches engine here. If the two indices differ at all, this is where i
 different order where no explicit sort was given, or content missing because the copy was never
 completed. A clean Phase 1 tells you nothing about whether Phase 2 will be clean.
 
-**What does *not* happen here:** the legacy `$estool.esSearch` / `esRaw` templates and the plugins
-bound to Elasticsearch do not break. They keep reading Elasticsearch, so while the two indices agree
-they look untouched — and once the indices drift, they answer from a different engine than the page
-around them, with nothing in the log to say so. Their failure is deferred to Phase 3.
+**Legacy templates move with the site:** `$estool.esSearch` / `esRaw` are served through the neutral
+search by default in this phase, so they read OpenSearch like the page around them and keep
+rendering the same text. If one renders wrong, set `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT=false`
+to send them back to Elasticsearch while it is fixed ([R5](#r5-vtl-templates-and-viewtools)).
+**Plugins bound to Elasticsearch do not move:** they keep reading Elasticsearch, so once the indices
+drift they answer from a different engine than the page around them, with nothing in the log to say
+so. Their failure is deferred to Phase 3.
 
 **Your escape hatch:** set the phase back to `1`. It takes effect immediately, needs no restart, and
 Elasticsearch is completely current. Use it freely.
@@ -450,11 +453,11 @@ curl -sk -u <es-user>:<pass> "https://<es-host>:9200/_cat/indices?v"
 
 ### Step 0.2 — Audit the VTL templates
 
-**Why:** templates that call the legacy `$estool` methods receive Elasticsearch objects, and they keep
-reading Elasticsearch in *every* phase — they never reach the phase router. So they do not break in
-Phase 2; they quietly go on answering from the engine the rest of the site has left behind, and they
-**fail outright in Phase 3** when it is gone. Find them now: the audit is cheap here and there is no
-symptom to find them by later. Background: [R5](#r5-vtl-templates-and-viewtools).
+**Why:** templates that call the legacy `$estool` methods keep working in every phase, Phase 3
+included: from Phase 2 on they are served through the neutral search with the same member names.
+What does not carry over is a small set of uses — range, filters, geo or pipeline aggregations,
+`sortFields`, anything that depends on the Elasticsearch class itself. Find the templates now, while
+Elasticsearch is live and you can compare. Background: [R5](#r5-vtl-templates-and-viewtools).
 
 **Do this** over the customer's templates, widgets, and `.vtl` files:
 
@@ -462,9 +465,11 @@ symptom to find them by later. Background: [R5](#r5-vtl-templates-and-viewtools)
 grep -rn "esSearch\|esRaw" <path-to-customer-vtl>
 ```
 
-**Every hit is a template that must be reworked before Stage 5.** Do it during Stage 3 or 4, while
-Elasticsearch is still live and you can compare old and new output side by side. The safe replacements
-are `$estool.search(...)` and `$estool.raw(...)`.
+**Every hit is a template to check, not one to rewrite.** Look in each for the uses listed in
+[R5](#r5-vtl-templates-and-viewtools) under "what does not carry over"; only those need rework before
+Stage 5. Phase 2 serves the rest through the neutral search, and a `which the search result does not
+have` warning in the log names any member a template reads that the neutral result lacks. New code
+should use `$estool.search(...)` and `$estool.raw(...)`.
 
 **Also look for** templates that walk aggregations — `.aggregations`, `.buckets`,
 `getKeyAsString()`, `getDocCount()`. These are supposed to keep working verbatim, but they are the
@@ -538,7 +543,8 @@ can switch then.
 ### ▸ Gate 0 — do not continue until
 
 - [ ] You have the working and live contentlet counts.
-- [ ] You have grepped the VTL for `esSearch` / `esRaw` and listed the hits.
+- [ ] You have grepped the VTL for `esSearch` / `esRaw`, listed the hits, and marked those that use
+      something that does not carry over ([R5](#r5-vtl-templates-and-viewtools)).
 - [ ] You have graded every OSGi plugin, and **every Level-2/3 plugin has a named owner**.
 - [ ] You know the Site Search index count and whether crawls can be run on demand.
 - [ ] You have chosen a path, or explicitly deferred the choice to Stage 2.
@@ -1161,9 +1167,11 @@ mapping mismatches that a one-day run never reaches.
 - [ ] The readiness report shows `IN_SYNC` everywhere and `outOfSyncCount: 0`.
 - [ ] Every node reports the same phase.
 - [ ] The soak has run for the agreed period with no unexplained `WARN`s.
-- [ ] **Every Level-2/3 plugin and every `esSearch`/`esRaw` template from Stage 0 is fixed and
-      deployed.** They break in Stage 5, and nothing in Stage 4 will reveal them — fix them while you
-      still have a working Elasticsearch to compare against.
+- [ ] **Every Level-2/3 plugin from Stage 0 is fixed and deployed.** They break in Stage 5, and
+      nothing in Stage 4 will reveal them — fix them while you still have a working Elasticsearch to
+      compare against.
+- [ ] **Every `esSearch`/`esRaw` template marked in Stage 0 is fixed**, and the log shows no
+      `which the search result does not have` warning from the soak.
 
 ---
 
@@ -1177,11 +1185,15 @@ Everything on the supported path switches to OpenSearch, so any difference betwe
 the customer here — most often a listing coming back in a different order because the query never
 specified a sort, or short because the copy is incomplete.
 
-> **The legacy customisations do not fail here — and that is the trap.** Anything still calling
-> `$estool.esSearch` / `esRaw`, and any plugin bound to Elasticsearch, keeps reading Elasticsearch in
-> this phase. While the indices agree it renders exactly as before, so walking the site proves nothing
-> about them. They fail in Stage 5, when Elasticsearch is gone. Stage 0's audit is what covers them;
-> this stage cannot.
+> **Plugins do not fail here — and that is the trap.** Any plugin bound to Elasticsearch keeps reading
+> Elasticsearch in this phase. While the indices agree it renders exactly as before, so walking the
+> site proves nothing about it. It fails in Stage 5, when Elasticsearch is gone. Stage 0's audit is what
+> covers plugins; this stage cannot.
+>
+> **Legacy templates are different:** `$estool.esSearch` / `esRaw` read OpenSearch here by default,
+> through the neutral search, so walking the site does exercise them. If one renders wrong, set
+> `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT=false` to send them back to Elasticsearch while
+> it is fixed.
 
 > **Your safety net:** if anything is wrong, set the phase back to `1`. It takes effect immediately,
 > needs no restart, and Elasticsearch is completely current. Do not debug in Phase 2 with the customer
@@ -1258,7 +1270,7 @@ facets, a field showing a 32-character hash, an error page, a blank block.
 > | You see | It is |
 > |---|---|
 > | A field renders as a 32-char hash | Field shadowing on a legacy `$estool.esSearch` template ([R5](#r5-vtl-templates-and-viewtools)) |
-> | Facets empty or wrongly named | A legacy `esSearch`/`esRaw` template, or a Site Search index built with a dynamic mapping ([R12](#r12-site-search-rules)) |
+> | Facets empty or wrongly named | A range, filters, geo or pipeline aggregation (not carried over by the neutral search), or a Site Search index built with a dynamic mapping ([R12](#r12-site-search-rules)) |
 > | A block driven by a plugin is blank or errors | A Level-2/3 plugin that was not recompiled ([R7](#r7-osgi-plugins-in-detail)) |
 > | Site Search returns far fewer results than expected | The index was crawled against an incomplete content index ([R12](#r12-site-search-rules)) |
 > | Results differ but nothing errors | An engine behaviour difference — capture both result sets and raise it |
@@ -1619,7 +1631,7 @@ anything is restarted — a restart can clear the evidence you need.
 | Search results change between page loads | Cluster nodes in different phases | [R11](#r11-clustered-instances) |
 | Search empty right after entering Phase 3 | The automatic reindex has not finished | [Fast path](#fast-path--small-customers-one-window) |
 | A field renders as a 32-char hash | Field shadowing on a legacy `$estool.esSearch` template | [R5](#r5-vtl-templates-and-viewtools) |
-| Facets empty or wrongly named | Legacy `esSearch`/`esRaw`, or a Site Search index with a dynamic mapping | [R5](#r5-vtl-templates-and-viewtools), [R12](#r12-site-search-rules) |
+| Facets empty or wrongly named | A range, filters, geo or pipeline aggregation, or a Site Search index with a dynamic mapping | [R5](#r5-vtl-templates-and-viewtools), [R12](#r12-site-search-rules) |
 | A plugin throws `ClassNotFoundException` / `ClassCastException` after Phase 2 | Level-2 or Level-3 Elasticsearch coupling | [R7](#r7-osgi-plugins-in-detail) |
 | Site Search returns far fewer results than expected | Crawled against an incomplete content index | [R12](#r12-site-search-rules) |
 | Site Search alias column blank in the portlet | The index exists only on the engine the current phase does not read from | [R12](#r12-site-search-rules) |
@@ -1797,8 +1809,13 @@ usually silently.
 |---|---|---|
 | `$estool.search(query)` | `ContentSearchResults` of `ContentMap`; `.aggregations` is a neutral map | ✅ **Safe** |
 | `$estool.raw(query)` | `ContentSearchResponse` (neutral) | ✅ **Safe** |
-| `$estool.esSearch(query)` | `ESSearchResults`, wrapping raw `Contentlet`s and ES-typed aggregations | ⚠️ **Legacy**, deprecated for removal |
-| `$estool.esRaw(query)` | Elasticsearch's own `SearchResponse` | ⚠️ **Legacy**, keeps reading Elasticsearch — diverges in Phase 2, breaks in Phase 3 |
+| `$estool.esSearch(query)` | Phases 0–1: `ESSearchResults`. Phase 2 (by default) and 3: `ContentSearchResults` of raw `Contentlet`s, answering to the Elasticsearch member names | ⚠️ **Legacy**, deprecated but kept working in every phase |
+| `$estool.esRaw(query)` | Phases 0–1: Elasticsearch's own `SearchResponse`. Phase 2 (by default) and 3: `ContentSearchResponse`, answering to the Elasticsearch member names | ⚠️ **Legacy**, deprecated but kept working in every phase |
+
+In Phase 2, `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT=false` sends the two legacy calls back to
+Elasticsearch while a template is fixed; in Phases 0–1, `true` serves them through the neutral search
+early. In Phase 3 the flag is ignored. `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL` no
+longer does anything.
 
 All four take a **raw engine JSON query body**, not a Lucene string. `search` and `raw` lowercase the
 whole query, so `contentType` becomes the physical field `contenttype` — convenient, but case-sensitive
@@ -1821,9 +1838,14 @@ a built-in getter, the getter wins. The known case: a custom field named `conten
 *Workaround:* `$record.map.contentTypeId`. *Real fix:* move to `$estool.search(...)`, whose records are
 `ContentMap` and read fields cleanly.
 
-**3. Templates bound to Elasticsearch SDK types.** Anything calling
-`$estool.esSearch(...).getAggregations()` or `$estool.esRaw(...)` receives Elasticsearch classes, which
-do not exist on OpenSearch. No workaround — rewrite against `$estool.search(...)` / `$estool.raw(...)`.
+**3. Legacy templates that read what does not carry over.** `$estool.esSearch(...)` and
+`$estool.esRaw(...)` keep rendering from Phase 2 on, through neutral types with the Elasticsearch
+member names. What does not carry over: range, filters, geo and pipeline aggregations; `sortFields`
+and collapse values; anything that depends on the Elasticsearch class (`$r.class`, a Java helper that
+takes the Elasticsearch type). Values each engine computes on its own (scores, index names, the
+iteration order of aggregations) differ, as everywhere else. A member the neutral result lacks renders
+as an unresolved reference and logs `which the search result does not have`, with the template, line
+and page. Full list: [`SEARCH_API_MIGRATION.md`](SEARCH_API_MIGRATION.md#estool-essearch-esraw).
 
 ---
 

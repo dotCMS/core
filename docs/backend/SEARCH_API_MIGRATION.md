@@ -8,9 +8,11 @@ This guide is for two audiences:
   and written entirely in Velocity rather than Java.
 
 The changes described here are part of the ongoing ES → OpenSearch migration. The
-deprecated methods listed below **will be removed** when dotCMS completes the cutover
-to OpenSearch. Migrate before that happens: Java code will fail to compile, and templates
-will fail silently.
+deprecated Java methods listed below **will be removed** when dotCMS completes the cutover
+to OpenSearch. Migrate before that happens: Java code will fail to compile. Templates that
+call the deprecated `$estool.esSearch` / `$estool.esRaw` keep working in every phase,
+including Phase 3 (see [section 3](#estool-essearch-esraw)); new templates should still use
+`$estool.search` / `$estool.raw`.
 
 ---
 
@@ -147,23 +149,75 @@ the elements are still `ContentMap` objects with the same properties.
 Templates that access the result as `ESSearchResults` through a Java helper or cast
 will fail at runtime. Replace with `ContentSearchResults`.
 
+<a id="estool-essearch-esraw"></a>
+
+### `$estool.esSearch(query)` / `$estool.esRaw(query)` — keep working in every phase
+
+Both calls are deprecated, but they are **not** going away and existing templates do not have to
+be rewritten. In Phase 3, and by default in Phase 2, they return the same neutral types as
+`$estool.search` / `$estool.raw` (`ContentSearchResults` of `Contentlet` for `esSearch`,
+`ContentSearchResponse` for `esRaw`), and those types answer to the Elasticsearch member names:
+`$r.hits.totalHits`, `$r.took`, `$hit.sourceAsMap`, `$agg.buckets`, `$bucket.keyAsString`,
+`$r.suggest`, and the rest. A template keeps rendering the same text with no change.
+
+| Phase | What `esSearch` / `esRaw` return | Feature flag `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT` |
+|-------|----------------------------------|------------------------------------------------------------------|
+| 0–1 | Elasticsearch's own types, as before | Unset or `false` by default. `true` serves them through the neutral search instead, to try it early |
+| 2 | The neutral types, reading OpenSearch (with the usual fallback to Elasticsearch on error) | Unset or `true` by default. `false` returns to Elasticsearch's own types while a template is fixed |
+| 3 | The neutral types | Ignored |
+
+The old flag `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL` no longer does anything;
+leaving it configured is harmless.
+
+What does **not** carry over, because it cannot:
+
+- Anything that depends on the real Elasticsearch class: `$r.class`, passing a hit to a Java helper
+  that expects the Elasticsearch type, Elasticsearch internals (`writeTo`, `toXContent`, `shard`…).
+- Aggregation types whose shape the neutral search does not capture: range, filters, geo and
+  pipeline aggregations.
+- `sortFields` and collapse values, which OpenSearch does not return.
+- Values each engine computes on its own: relevance scores (`score`, `maxScore`, a `_score` sort
+  value), shard layout, physical index names, and the order in which aggregations are iterated
+  (access by name is unaffected).
+- Hit `fields` and `explanation` only exist when the query asks for them
+  (`docvalue_fields`, `explain`), as on Elasticsearch.
+- `$hit.sourceAsMap` holds only `identifier` and `inode`, on both engines and as before: the raw
+  search asks the index for those two fields alone. Field values come from the contentlets.
+
+Where the engines differ, the neutral types print what Elasticsearch printed: a metric's
+`valueAsString` is computed when OpenSearch does not send one, an aggregation with no `meta` has
+no metadata (`$!agg.metadata` prints nothing), and a numeric histogram key keeps its decimal form
+(`1.0`).
+
+**Finding the gaps.** Reading a member that does not exist does not break the page: the expression
+renders as Velocity renders any unknown reference, and a rate-limited warning names the member,
+the result type, the template and line, and the page path (never the query or its values). Search
+the log for `which the search result does not have`. The read-only audit (#37520) reports the same uses
+across a whole instance.
+
+**From Java.** `ESContentTool.esSearch` / `esRaw` now return `Object`: Java code that called them
+directly must cast, or better, call `search` / `raw`. The `ContentletAPI` methods
+`esSearch` / `esSearchRaw` (sections 1 and 4) are unchanged and still read Elasticsearch in every
+phase.
+
 ### `$estool.raw(query)`
 
 | | Before | After |
 |--|--------|-------|
 | Return type | `org.elasticsearch.action.search.SearchResponse` | `ContentSearchResponse` |
 
-**Impact:** Templates that call `.toString()` on the raw response to obtain ES
-wire-format JSON (e.g. to parse it manually) will receive a different string. The new
-`ContentSearchResponse.toString()` is a Java object representation, not JSON — and
-nothing errors, so the page renders and whatever consumed that string silently receives
-garbage. See [JSON output](#json-output-replacing-tostring) below for the replacement.
+**Impact:** `ContentSearchResponse.toString()` prints JSON shaped like Elasticsearch's
+response (`took`, `timed_out`, `_shards`, `hits.hits[]._id/._index/._score/._source`,
+`aggregations`, `suggest`), so templates that print or forward the whole response keep
+receiving JSON. It is not Elasticsearch's byte-for-byte output: values each engine computes on
+its own (scores, shard layout, index names) differ. Prefer the structured accessors, or
+`$json.generate(...)` (see [JSON output](#json-output-replacing-tostring) below).
 
 ```velocity
-## HIGH RISK — if your template does this, it will stop receiving valid JSON
+## Works, but depends on the whole response's shape
 #set($json = $estool.raw($query).toString())
 
-## Use the structured accessors instead
+## Prefer the structured accessors
 #set($raw = $estool.raw($query))
 #foreach($hit in $raw.hits.hits)
   $hit.id
@@ -201,9 +255,8 @@ On each `SearchHit`: `$hit.id`, `$hit.index`, `$hit.score`, `$hit.sourceAsMap`,
 
 ### JSON output — what replaces `.toString()`
 
-`.toString()` no longer produces JSON, but you have not lost JSON output. What is gone is
-**Elasticsearch's own wire format**; that distinction decides whether you can swap one call
-or have to restructure.
+`.toString()` prints JSON shaped like Elasticsearch's response (see above). When you control
+the consumer, two other options give you a payload that does not depend on that shape.
 
 **If the consumer just needs JSON** — a `<script>` block, a fetch endpoint, anything you
 control — use `$json.generate(...)`, the `JSONTool` viewtool registered under the key
@@ -233,20 +286,16 @@ For a smaller payload, generate only what the consumer needs:
 <script>var data = $json.generate($out);</script>
 ```
 
-**If the consumer needs the Elasticsearch wire format specifically** — a JavaScript library
-that parses ES responses, a published contract, anything expecting `hits.hits[]._source`
-and the rest of the ES envelope — there is no replacement, and there will not be one. The
-neutral response has different keys by design, since the point of the migration is that the
-engine's shape no longer leaks into the API. Those templates have to be restructured around
-the accessors above.
-
-The same applies server-side: `/api/es/raw` returns the neutral shape, not the ES envelope.
+**If the consumer needs the Elasticsearch envelope** — a JavaScript library that parses ES
+responses, anything expecting `hits.hits[]._source` — `.toString()` gives it that shape, as does
+`/api/es/raw` server-side. Remember that `_source` holds only `identifier` and `inode`, and that
+scores and index names come from the engine that answered.
 
 | What you had | What to use now |
 |--------------|-----------------|
-| `$estool.raw($q).toString()` consumed as JSON | `$json.generate($estool.raw($q))` — neutral shape |
-| `$estool.raw($q).toString()` parsed as an ES response | No equivalent. Restructure around `$raw.hits.hits` / `$raw.aggregations` |
-| A JS library that parses ES JSON | Build the payload the library needs explicitly, as above |
+| `$estool.raw($q).toString()` consumed as JSON | Keeps working; `$json.generate($estool.raw($q))` gives the neutral shape |
+| `$estool.raw($q).toString()` parsed as an ES response | Keeps working for the envelope; scores and index names are the engine's own |
+| A JS library that parses ES JSON | Keeps working for the envelope, or build the payload the library needs explicitly, as above |
 
 ---
 
@@ -296,5 +345,6 @@ These classes replace the Elasticsearch-specific types in the public API:
 |-------|--------|
 | Now (this release) | `esSearch` / `esSearchRaw` marked `@Deprecated(forRemoval = true)`. New `search` / `searchRaw` methods available. |
 | OpenSearch cutover | `esSearch`, `esSearchRaw`, and ES-specific return types removed. Plugins that have not migrated will **fail to compile**. |
+| Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated but keep working, including in Phase 3 (section 3). No removal is scheduled. |
 
 Migrate as soon as possible to get the full migration window.

@@ -429,8 +429,8 @@ migration**:
 |---|---|---|
 | `$estool.search(esQuery)` | `ContentSearchResults` (elements are `ContentMap`); `.aggregations` is a neutral map | ✅ **Recommended** — vendor-neutral |
 | `$estool.raw(esQuery)` | `ContentSearchResponse` (neutral record) | ✅ Neutral |
-| `$estool.esSearch(esQuery)` | `ESSearchResults` (wraps **raw** `Contentlet`s; ES-typed aggregations) | ⚠️ **Legacy** — the source of two known bugs below |
-| `$estool.esRaw(esQuery)` | the raw Elasticsearch SDK `SearchResponse` | ⚠️ **Legacy** — exposes ES SDK types directly; breaks on OpenSearch |
+| `$estool.esSearch(esQuery)` | Phases 0–1: `ESSearchResults` (wraps **raw** `Contentlet`s). Phase 2 (by default) and 3: `ContentSearchResults` of raw `Contentlet`s with the Elasticsearch member names | ⚠️ **Legacy** — deprecated, kept working in every phase |
+| `$estool.esRaw(esQuery)` | Phases 0–1: the raw Elasticsearch SDK `SearchResponse`. Phase 2 (by default) and 3: `ContentSearchResponse` with the Elasticsearch member names | ⚠️ **Legacy** — deprecated, kept working in every phase |
 
 All four methods take a **raw Elasticsearch/OpenSearch JSON query body** (not a Lucene string). Note that
 `search` and `raw` **lowercase the entire query** before running it, so a mixed-case field like
@@ -482,12 +482,17 @@ the content type's internal hash instead of the field value.
   matches a `Contentlet` getter. The fix/workaround is `$record.map.<field>` (or switching to
   `$estool.search(...)`, whose records are `ContentMap` and read fields cleanly).
 
-### Regression class 3 — templates bound to ES SDK types
+### Regression class 3 — legacy `esSearch` / `esRaw` templates
 
-A template that calls `$estool.esSearch(...).getAggregations()` or `$estool.esRaw(...)` receives raw
-Elasticsearch SDK objects. Those types do not exist on OpenSearch, so such templates fail once reads move
-to the target engine. **What to check:** flag any template touching the legacy `esSearch` / `esRaw`
-paths for rework toward the neutral `$estool.search(...)` / `$estool.raw(...)`.
+From Phase 2 on (by default) and always in Phase 3, `$estool.esSearch(...)` and `$estool.esRaw(...)`
+return neutral types that answer to the Elasticsearch member names, so the template should render the
+same text as in Phase 0. **What to check:** render the page in Phase 0 and in Phase 2, compare, and
+ignore only what each engine computes on its own (scores, index names, the iteration order of
+aggregations). Any other difference is a finding. Also check the log for
+`which the search result does not have`: it names a member the template reads that the neutral result
+lacks (range, filters, geo or pipeline aggregations, `sortFields`, …). In Phase 2,
+`FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT=false` returns the two calls to Elasticsearch, which
+is how to confirm a difference comes from this path.
 
 ### Site Search via VTL
 
