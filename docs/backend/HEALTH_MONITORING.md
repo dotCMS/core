@@ -170,6 +170,10 @@ curl -H "Authorization: Basic $(echo -n 'admin@dotcms.com:admin' | base64)" \
   on a cluster the request may wait up to 10 seconds (`OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS`) for it.
 - For a set of related loggers, prefer a log profile in the portlet (`/api/v1/observability/logging`): it turns on
   DEBUG for one area for a limited time and turns itself off.
+- The portlet's Logging section does the same for one logger, package or class: find it by part of its name and set
+  its level. A level more detailed than INFO asks for a duration; the root logger, TRACE and ALL ask for
+  confirmation first. Each change can be undone from the notice that reports it. Below that, the record of changes
+  lists the last 30 days of changes: who made them, what changed, when and until when.
 - To read what a change writes, open the portlet's Log viewer, which every active profile and level change links to,
   filtered to its names. It shows the entries this node holds in memory (at least the last 20,000 of typical size).
   The same entries are available to administrators through `GET /api/v1/observability/logs` (filters, paging and a
