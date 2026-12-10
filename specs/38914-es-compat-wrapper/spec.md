@@ -12,8 +12,8 @@
 
 **Amended**: 2026-12-10, after the implementation: how the wrapper is built (Context), what the
 neutral types may change (FR-013), the warning's scope (FR-014, FR-015), behaviors decided while
-comparing both engines (FR-011, Edge Cases), and members moved out of "Not covered". Needs
-re-approval.
+comparing both engines (FR-011, Edge Cases), members moved out of "Not covered", the deprecation
+note (FR-018), and `$item.map` on the neutral calls' items (FR-020). Needs re-approval.
 
 ## Context
 
@@ -164,6 +164,8 @@ row does not produce one warning per render.
 
 ### Edge Cases
 
+- **A content type with a field named `map`**: on a content map, `$item.map` returns that field's
+  value, as before; only types without such a field get the contentlet's map (FR-020).
 - **A template that prints the whole response** (`$r`, `$r.toString()`): it prints JSON shaped like
   Elasticsearch's (`took`, `timed_out`, `_shards`, `hits`, `aggregations`, `suggest`); values the
   engines compute differently (scores, shard layout, index names) differ, as anywhere else.
@@ -307,15 +309,26 @@ row does not produce one warning per render.
 - **FR-017**: The Phase 3 failure of `$estool.esSearch` / `esRaw`, and the opt-in flag that makes
   them return `null` there, MUST be removed or made unreachable for the Velocity tool. Configuring
   the old flag on an upgraded instance MUST NOT break startup or rendering.
-- **FR-018**: The deprecation notes on `esSearch` / `esRaw` MUST stop announcing removal and stop
-  describing Phase 3 failure. They MUST say that existing templates keep working and that
-  `$estool.search` / `$estool.raw` remain the recommended calls for new code.
+- **FR-018**: The deprecation notes on `esSearch` / `esRaw` MUST stop describing Phase 3
+  failure and MUST NOT tie removal to the end of the migration. They MUST say that existing
+  templates keep working in every phase, Phase 3 included, that the calls will be removed in a
+  later, announced release, and that `$estool.search` / `$estool.raw` are the calls for new code.
+  The calls stay `@Deprecated(forRemoval = true)`.
 
 **Documentation**
 
 - **FR-019**: The search API migration guide and the OpenSearch migration runbook MUST state that
   existing templates keep working in Phase 3, list what the wrapper does not cover, and point at
   the read-only audit (#37520) for finding those uses.
+
+**Moving to the neutral calls**
+
+- **FR-020** *(amended 2026-12-10)*: A template moved from `$estool.esSearch` to `$estool.search`
+  MUST keep reading `$item.map.<field>`. The old call hands out contentlets, where `$item.map` is the
+  contentlet's map; the new call hands out content maps, where `$item.map` looked up a field named
+  `map` and printed nothing. On a content map, `$item.map` MUST return the contentlet's map unless
+  the content type has a field named `map`, which still wins. This also applies to the content maps
+  `$dotcontent` returns.
 
 ### Not covered (by design)
 
@@ -384,7 +397,9 @@ row does not produce one warning per render.
   change, no REST or GraphQL contract change (FR-013 keeps the raw search JSON identical). Plugins
   built against the neutral types or calling `esSearch` / `esRaw` from Java may need to be
   recompiled or migrated (FR-013), as expected for the migration. The deprecation stays (new code should use `search` /
-  `raw`), but removal is no longer scheduled.
+  `raw`); removal is no longer tied to Phase 3 and comes in a later, announced release.
+  `$item.map` on a content map (`$estool.search`, `$dotcontent`) used to print nothing when the type
+  has no field named `map`; it now returns the contentlet's map (FR-020).
 - **Known related decisions**: #36026 chose full backward compatibility for `$results.aggregations`
   over a documented breaking change; this feature extends the same decision to the rest of the
   result. #37520 is narrowed to a read-only audit that reports the uses this wrapper does not cover.

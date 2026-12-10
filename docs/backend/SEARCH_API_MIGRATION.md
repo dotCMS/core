@@ -345,6 +345,6 @@ These classes replace the Elasticsearch-specific types in the public API:
 |-------|--------|
 | Now (this release) | `esSearch` / `esSearchRaw` marked `@Deprecated(forRemoval = true)`. New `search` / `searchRaw` methods available. |
 | OpenSearch cutover | `esSearch`, `esSearchRaw`, and ES-specific return types removed. Plugins that have not migrated will **fail to compile**. |
-| Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated but keep working, including in Phase 3 (section 3). No removal is scheduled. |
+| Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated and bridged: they keep working in every phase, including Phase 3 (section 3). Removal comes in a later, announced release. |
 
 Migrate as soon as possible to get the full migration window.
