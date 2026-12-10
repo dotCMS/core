@@ -81,6 +81,24 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(store.searchLoggers).toHaveBeenCalledWith({ filter: '', page: 1 });
         });
 
+        it('should read the same search again when it opens after an earlier visit', () => {
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.content' })], {
+                total: 60,
+                page: 2,
+                filter: 'content'
+            });
+            spectator.fixture.destroy();
+            store.searchLoggers.mockClear();
+
+            spectator = createComponent();
+
+            expect(store.searchLoggers).toHaveBeenCalledTimes(1);
+            expect(store.searchLoggers).toHaveBeenCalledWith({ filter: 'content', page: 2 });
+
+            spectator.detectChanges();
+            expect(spectator.query(byTestId('logger-table-search'))).toHaveValue('content');
+        });
+
         it('should give the search box a label', () => {
             spectator.detectChanges();
 
@@ -389,6 +407,21 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(store.searchLoggers).toHaveBeenCalledWith({ filter: 'content', page: 2 });
         });
 
+        it('should offer to try again with the same search when a later read fails', () => {
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.rendering' })], {
+                total: 60,
+                page: 2,
+                filter: 'rendering'
+            });
+            store.loggersStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            store.searchLoggers.mockClear();
+
+            spectator.click(byTestId('logger-table-retry'));
+
+            expect(store.searchLoggers).toHaveBeenCalledWith({ filter: 'rendering', page: 2 });
+        });
+
         it('should keep the rows and note that they are not current when a later read fails', () => {
             setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.rendering' })]);
             store.loggersStatus.set(ComponentStatus.ERROR);
@@ -421,6 +454,25 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(notice).toHaveAttribute('role', 'status');
             expect(notice).toContainText('com.dotcms.content set to DEBUG for 15 minutes.');
             expect(notice).toContainText('Confirmed on all 2 nodes.');
+        });
+
+        it('should say no node has confirmed when the change asked no node', () => {
+            store.levelNotice.set(
+                createLevelChange({
+                    confirmation: createConfirmation({
+                        changeId: 'c-lvl1',
+                        requested: 0,
+                        confirmed: 0,
+                        complete: false,
+                        nodes: []
+                    })
+                })
+            );
+            spectator.detectChanges();
+
+            const notice = spectator.query(byTestId('level-notice'));
+            expect(notice).toContainText('No node has confirmed the change yet.');
+            expect(notice).not.toContainText('Confirmed on all');
         });
 
         it('should say an untimed change lasts until restart and belongs in the logging configuration', () => {
