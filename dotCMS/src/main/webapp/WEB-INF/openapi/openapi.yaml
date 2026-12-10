@@ -14713,6 +14713,155 @@ paths:
       summary: List the log profiles
       tags:
       - Observability
+  /v1/observability/logs:
+    get:
+      description: "Returns the newest log entries this node holds in memory that\
+        \ match the filters, newer than after and older than before, at most limit\
+        \ of them, oldest first, with how many match, how many were left out or dropped,\
+        \ the cursor for the next poll, the state of the buffer and the names asked\
+        \ for that write less detail than the level asked for. Text is returned exactly\
+        \ as captured. Requires the CMS Administrator role."
+      operationId: getObservabilityLogs
+      parameters:
+      - description: "Minimum level: TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in\
+          \ any letter case"
+        in: query
+        name: level
+        schema:
+          type: string
+      - description: "Comma-separated parts of logger names, matched without regard\
+          \ to case"
+        in: query
+        name: logger
+        schema:
+          type: string
+      - description: Comma-separated package or class names; names below them match
+          too
+        in: query
+        name: names
+        schema:
+          type: string
+      - description: "Literal text in the message or stack trace, without regard to\
+          \ case"
+        in: query
+        name: text
+        schema:
+          type: string
+      - description: "Inclusive start of the time range, ISO-8601"
+        in: query
+        name: from
+        schema:
+          type: string
+      - description: "Inclusive end of the time range, ISO-8601"
+        in: query
+        name: to
+        schema:
+          type: string
+      - description: Only entries with a larger sequence number; -1 for all
+        in: query
+        name: after
+        schema:
+          type: string
+      - description: Only entries with a smaller sequence number
+        in: query
+        name: before
+        schema:
+          type: string
+      - description: "Most entries to return, 1 to the buffer size; 2,000 by default"
+        in: query
+        name: limit
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLogEntriesView"
+          description: Entries read
+        "400":
+          content:
+            application/json: {}
+          description: "INVALID_LOG_LEVEL, INVALID_LOGGER_FILTER, INVALID_NAMES_FILTER,\
+            \ INVALID_TEXT_FILTER, INVALID_RANGE or INVALID_LOG_PAGING"
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+      summary: Read this node's held log entries
+      tags:
+      - Observability
+  /v1/observability/logs/download:
+    get:
+      description: "Streams every log entry this node holds that matches the filters,\
+        \ not only those loaded in the browser, as a text file. Each entry starts\
+        \ with its time and offset from UTC in the zone tz, then the level, thread,\
+        \ node and logger. Requires the CMS Administrator role."
+      operationId: downloadObservabilityLogs
+      parameters:
+      - description: "Minimum level: TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in\
+          \ any letter case"
+        in: query
+        name: level
+        schema:
+          type: string
+      - description: "Comma-separated parts of logger names, matched without regard\
+          \ to case"
+        in: query
+        name: logger
+        schema:
+          type: string
+      - description: Comma-separated package or class names; names below them match
+          too
+        in: query
+        name: names
+        schema:
+          type: string
+      - description: "Literal text in the message or stack trace, without regard to\
+          \ case"
+        in: query
+        name: text
+        schema:
+          type: string
+      - description: "Inclusive start of the time range, ISO-8601"
+        in: query
+        name: from
+        schema:
+          type: string
+      - description: "Inclusive end of the time range, ISO-8601"
+        in: query
+        name: to
+        schema:
+          type: string
+      - description: "Which nodes: this"
+        in: query
+        name: nodes
+        schema:
+          type: string
+      - description: IANA time zone id for the times; UTC by default
+        in: query
+        name: tz
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            text/plain; charset=utf-8:
+              schema:
+                type: string
+          description: The file
+        "400":
+          content:
+            application/json: {}
+          description: "INVALID_LOG_LEVEL, INVALID_LOGGER_FILTER, INVALID_NAMES_FILTER,\
+            \ INVALID_TEXT_FILTER, INVALID_RANGE, INVALID_TIME_ZONE or INVALID_NODES"
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+      summary: Download this node's held log entries
+      tags:
+      - Observability
   /v1/osgi:
     get:
       operationId: getInstalledBundles_1
@@ -34374,6 +34523,18 @@ components:
           type: array
           items:
             type: string
+    LevelNoteView:
+      type: object
+      description: A name asked for that writes less detail than the level asked for
+      properties:
+        effectiveLevel:
+          type: string
+          description: The level it writes at
+          example: INFO
+        name:
+          type: string
+          description: "Package or class name, or ROOT"
+          example: com.dotcms.auth
     LicenseInfoView:
       type: object
       properties:
@@ -34478,6 +34639,113 @@ components:
             type: string
           variable:
             type: string
+    LogEntriesView:
+      type: object
+      description: One page of the node's held log entries with the state of its buffer
+      properties:
+        capturingSince:
+          type: integer
+          format: int64
+          description: "When the node started capturing, epoch milliseconds"
+          nullable: true
+        cursor:
+          type: integer
+          format: int64
+          description: Highest sequence number scanned; send it back as after
+          example: 81240
+        earliestTimestamp:
+          type: integer
+          format: int64
+          description: "When the oldest held entry was written, epoch milliseconds"
+          nullable: true
+        entries:
+          type: array
+          description: "Matching entries, oldest first, at most limit of the newest"
+          items:
+            $ref: "#/components/schemas/LogEntryView"
+        generatedAt:
+          type: string
+          description: "When the answer was built, ISO-8601"
+          example: 2026-12-09T14:00:02.004Z
+        heldEntries:
+          type: integer
+          format: int32
+          description: How many entries are held
+          example: 25000
+        levelNotes:
+          type: array
+          description: Names asked for whose effective level writes less detail than
+            the level asked for
+          items:
+            $ref: "#/components/schemas/LevelNoteView"
+        matched:
+          type: integer
+          format: int64
+          description: How many held entries match the filters
+          example: 412
+        maxBytes:
+          type: integer
+          format: int64
+          description: "The most memory held, in bytes"
+          example: 50331648
+        maxEntries:
+          type: integer
+          format: int32
+          description: The most entries held
+          example: 25000
+        missed:
+          type: integer
+          format: int64
+          description: Entries dropped from the buffer after after before they could
+            be read
+        node:
+          $ref: "#/components/schemas/NodeView"
+        notHeld:
+          $ref: "#/components/schemas/NotHeldView"
+        skipped:
+          type: integer
+          format: int64
+          description: Matching entries newer than after that were left out because
+            of limit
+    LogEntryView:
+      type: object
+      description: "One held log entry, with its text exactly as captured"
+      properties:
+        level:
+          type: string
+          description: Level
+          example: ERROR
+        logger:
+          type: string
+          description: Logger name; empty for the root logger
+          example: com.example.Auth
+        message:
+          type: string
+          description: "Formatted message, possibly over several lines"
+        messageTruncated:
+          type: boolean
+          description: "Whether the message was cut at 10,000 characters"
+        seq:
+          type: integer
+          format: int64
+          description: "Sequence number on its node, strictly increasing"
+          example: 81234
+        thread:
+          type: string
+          description: Thread that wrote it
+          example: http-nio-8080-exec-7
+        thrown:
+          type: string
+          description: "Stack trace with causes, or null"
+          nullable: true
+        thrownTruncated:
+          type: boolean
+          description: "Whether the stack trace was cut at 10,000 characters"
+        timestamp:
+          type: integer
+          format: int64
+          description: "When it was written, epoch milliseconds"
+          example: 1796824801512
     LogProfileView:
       type: object
       properties:
@@ -34897,6 +35165,25 @@ components:
           type: string
           description: Server id of the node
           example: a1b2c3d4
+    NotHeldView:
+      type: object
+      description: Entries the node failed to hold
+      properties:
+        count:
+          type: integer
+          format: int64
+          description: How many
+          example: 0
+        first:
+          type: integer
+          format: int64
+          description: "When the first was written, epoch milliseconds"
+          nullable: true
+        last:
+          type: integer
+          format: int64
+          description: "When the last was written, epoch milliseconds"
+          nullable: true
     OAuthExchangeForm:
       type: object
       properties:
@@ -38285,6 +38572,29 @@ components:
           type: array
           items:
             type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLogEntriesView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/LogEntriesView"
         errors:
           type: array
           items:
