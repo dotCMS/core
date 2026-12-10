@@ -514,6 +514,16 @@ describe('DotObservabilityLoggerTableComponent', () => {
             );
         });
 
+        it('should name the change in a refused undo that takes it', () => {
+            store.levelNotice.set(timed);
+            store.levelNoticeErrorKey.set('observability.error.CHANGE_NOT_FOUND');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('level-notice-error'))).toHaveText(
+                'There is no logging change with the id c-lvl1.'
+            );
+        });
+
         it('should not show a refusal from the level dialog or a profile action in the notice', () => {
             store.levelNotice.set(timed);
             store.loggingErrorKey.set('observability.error.PROTECTED_LOGGER');

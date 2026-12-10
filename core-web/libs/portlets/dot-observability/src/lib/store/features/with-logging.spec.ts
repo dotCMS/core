@@ -787,6 +787,52 @@ describe('withLogging', () => {
             expect(store.loggers()).toEqual(latest);
         });
 
+        it('should not keep the rows of another search while a new search waits', () => {
+            setUp({
+                getLoggers: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ items: [createLoggerState()], totalEntries: 1 }))
+                    .mockReturnValue(new Subject())
+            });
+            store.searchLoggers({ filter: 'content', page: 1 });
+
+            store.searchLoggers({ filter: 'rendering', page: 1 });
+
+            expect(store.loggers()).toEqual([]);
+            expect(store.loggersStatus()).toBe(ComponentStatus.LOADING);
+        });
+
+        it('should not keep the rows of another page after that page fails to load', () => {
+            setUp({
+                getLoggers: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ items: [createLoggerState()], totalEntries: 120 }))
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+            store.searchLoggers({ filter: 'content', page: 1 });
+
+            store.searchLoggers({ filter: 'content', page: 2 });
+
+            expect(store.loggers()).toEqual([]);
+            expect(store.loggersStatus()).toBe(ComponentStatus.ERROR);
+        });
+
+        it('should keep the rows while the same search is read again', () => {
+            const rows = [createLoggerState()];
+            setUp({
+                getLoggers: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ items: rows, totalEntries: 1 }))
+                    .mockReturnValue(new Subject())
+            });
+            store.searchLoggers({ filter: 'content', page: 1 });
+
+            store.searchLoggers({ filter: 'content', page: 1 });
+
+            expect(store.loggers()).toEqual(rows);
+            expect(store.loggersStatus()).toBe(ComponentStatus.LOADED);
+        });
+
         it('should report an error when the search fails', () => {
             setUp({
                 getLoggers: vi

@@ -178,7 +178,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logs.detail.truncated':
         'The message or the stack trace was shortened to 10,000 characters when it was held.',
     'observability.error.PROTECTED_LOGGER':
-        'This logger writes the security, admin or activity lines and cannot be changed.',
+        'The logger {0} writes the security, admin or activity lines and cannot be changed.',
+    'observability.error.CHANGE_NOT_FOUND': 'There is no logging change with the id {0}.',
     'observability.error.DURATION_NOT_ALLOWED':
         'A level of INFO or less detailed lasts until restart and takes no duration.',
     'observability.logging.paging.page': 'Page {0} of {1}',

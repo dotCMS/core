@@ -383,7 +383,7 @@ describe('DotObservabilityLevelDialogComponent', () => {
             spectator.detectChanges();
 
             expect(query('level-dialog-error')).toHaveText(
-                'This logger writes the security, admin or activity lines and cannot be changed.'
+                'The logger com.dotcms.content writes the security, admin or activity lines and cannot be changed.'
             );
             expect(query('level-dialog-error')).toHaveAttribute('role', 'alert');
             expect(spectator.hostComponent.open()).toBe(true);
