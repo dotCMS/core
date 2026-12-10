@@ -1141,9 +1141,10 @@ public class HealthStateManager {
     }
 
     /**
-     * Runs one health check and records its result. The returned future completes once the result, or the
-     * framework timeout result, has been recorded; it is already complete when the check is skipped during shutdown
-     * or answered from an event-driven result.
+     * Runs one health check and records its result. The check's framework timeout counts from when it starts
+     * running on a pool thread, so time spent waiting for a free thread is not held against it. The returned future
+     * completes once the result, or the framework timeout result, has been recorded; it is already complete when
+     * the check is skipped during shutdown or answered from an event-driven result.
      *
      * @param healthCheck the check to run
      * @return a future that completes when the check's result is recorded, and completes exceptionally only when
@@ -1180,24 +1181,31 @@ public class HealthStateManager {
         // Fallback to traditional polling check
         Logger.debug(this, () -> "Running traditional health check for " + checkName);
         
-        // Framework-level timeout handling with CompletableFuture
-        CompletableFuture<HealthCheckResult> future = CompletableFuture.supplyAsync(() -> {
+        // Framework-level timeout configuration
+        long timeoutMs = getHealthCheckTimeoutMs(healthCheck);
+
+        // Framework-level timeout handling with CompletableFuture. The timeout starts when the check starts
+        // running, not when it is queued: with more checks than threads a check can wait for a thread, and that
+        // wait says nothing about the dependency the check measures.
+        CompletableFuture<HealthCheckResult> future = new CompletableFuture<>();
+        executor.execute(() -> {
+            future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS);
             try {
                 // Health check can block and be slow - this runs in background thread
                 // Slow execution accurately reflects dependency performance
-                return healthCheck.check();
+                future.complete(healthCheck.check());
             } catch (Exception e) {
                 Logger.warn(this, "Health check execution failed: " + checkName + " - " + e.getMessage(), e);
-                return createErrorResult(checkName, e);
+                future.complete(createErrorResult(checkName, e));
+            } catch (Throwable t) {
+                // As supplyAsync did: the error is recorded as a failed run rather than thrown on the pool thread
+                future.completeExceptionally(t);
             }
-        }, executor);
-        
-        // Framework-level timeout configuration
-        long timeoutMs = getHealthCheckTimeoutMs(healthCheck);
-        
+        });
+
         // handle, not whenComplete: a timeout is a recorded result, so the returned future fails only when
         // recording the result throws.
-        return future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        return future
             .handle((result, throwable) -> {
                 if (throwable != null) {
                     // Only log timeout warning on first occurrence or state change
