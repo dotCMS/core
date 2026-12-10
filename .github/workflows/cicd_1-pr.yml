@@ -10,7 +10,7 @@
 # - Modular structure using reusable workflows
 # - Conditional execution based on initialization results
 # - Comprehensive PR checks including build and tests
-# - Final status notification
+# - Final status aggregation (Finalize)
 #
 # Security Note:
 #  As PR checks are run on code that
@@ -274,17 +274,3 @@ jobs:
     uses: ./.github/workflows/cicd_comp_finalize-phase.yml
     with:
       needsData: ${{ toJson(needs) }}
-
-  # PR Notifier job - sends notifications about the PR status
-  # Note this functionality should be in cicd_post-workflow-reporting.yml
-  pr-notifier:
-    name: PR Notifier
-    needs: [ finalize ]
-    if: always()
-    uses: ./.github/workflows/cicd_comp_pr-notifier.yml
-    with:
-      pr_status: ${{ needs.finalize.outputs.aggregate_status }}
-    secrets:
-      CI_MACHINE_USER: ${{ secrets.CI_MACHINE_USER }}
-      CI_MACHINE_TOKEN: ${{ secrets.CI_MACHINE_TOKEN }}
-      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
