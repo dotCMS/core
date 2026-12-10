@@ -139,29 +139,30 @@ public class LoggingChangeFactoryIntegrationTest {
     }
 
     /**
-     * Given: an ACTIVE timed change at version 1 whose end time has passed.
+     * Given: an ACTIVE timed change whose end time has passed, its version drawn from the sequence like every write's.
      * When:  it is ended by time.
-     * Then:  it is ENDED_BY_TIME with a higher version, so a node's confirmation of version 1 no longer counts as
-     *        having seen the end.
+     * Then:  it is ENDED_BY_TIME with a higher version, so a node's confirmation of the earlier version no longer counts
+     *        as having seen the end.
      */
     @Test
     public void endByTime_advancesTheVersion() throws Exception {
+        final LoggingChangeFactory factory = CDIUtils.getBeanThrows(LoggingChangeFactory.class);
+        final long version = factory.nextVersion();
         final String id = UUIDGenerator.generateUuid();
         changeIds.add(id);
         new DotConnect().setSQL("INSERT INTO logging_change (id, kind, logger_names, level, status, origin, created_by,"
                         + " created_at, ends_at, sequence, version, modified_at)"
-                        + " VALUES (?, 'LEVEL', '[\"pkg\"]', 'DEBUG', 'ACTIVE', 'API', 'dotcms.org.1', ?, ?, 1, 1, ?)")
+                        + " VALUES (?, 'LEVEL', '[\"pkg\"]', 'DEBUG', 'ACTIVE', 'API', 'dotcms.org.1', ?, ?, 1, ?, ?)")
                 .addParam(id).addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(31))))
-                .addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(1))))
+                .addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(1)))).addParam(version)
                 .addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(31)))).loadResult();
         DbConnectionFactory.commit();
-        final LoggingChangeFactory factory = CDIUtils.getBeanThrows(LoggingChangeFactory.class);
 
         assertTrue(factory.endByTime(id, myServer));
 
         final LoggingChange ended = factory.find(id).orElseThrow();
         assertEquals(ChangeStatus.ENDED_BY_TIME, ended.status());
-        assertTrue("version " + ended.version(), ended.version() > 1);
+        assertTrue("version " + ended.version() + " after " + version, ended.version() > version);
     }
 
     private String change(final String status, final Instant at) throws Exception {
