@@ -3,6 +3,7 @@ package com.dotcms.rest.api.v1.observability;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -45,8 +46,9 @@ import org.junit.Test;
  * Who may read node health through the observability endpoints, and what they get, with real users, roles and
  * layouts: a CMS Administrator gets the health with switched-off checks listed as such; an anonymous caller, a back-end
  * user, and a back-end user whose layout holds the {@code observability-beta} portlet all get 401 (FR-001, SC-008).
- * The re-run records newer results (FR-009), and the read-only health settings are for administrators whatever
- * {@code health.detailed.authentication.required} says (FR-007).
+ * The audit counts follow the same access rule and say the audit stream is not in this version until it ships
+ * (FR-037). The re-run records newer results (FR-009), and the read-only health settings are for administrators
+ * whatever {@code health.detailed.authentication.required} says (FR-007).
  */
 public class ObservabilityResourceIntegrationTest {
 
@@ -244,6 +246,60 @@ public class ObservabilityResourceIntegrationTest {
         } finally {
             Config.setProperty(DETAILED_AUTH, previous.get(DETAILED_AUTH));
         }
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getAudit}
+     * Given scenario: a CMS Administrator, on a build where nothing implements {@code AuditStreamCountsSource}.
+     * Expected result: the answer names the node and says the audit stream is not in this version, with null counts
+     * and start time rather than zeros (FR-037).
+     */
+    @Test
+    public void getAudit_cmsAdministrator_notInThisVersion() {
+        final var view = new ObservabilityResource().getAudit(requestFor(adminUser), new MockHttpResponse())
+                .getEntity();
+
+        assertNotNull(view.node().serverId());
+        assertNotNull(view.node().name());
+        assertNotNull(view.generatedAt());
+        assertEquals("NOT_IN_THIS_VERSION", String.valueOf(view.availability()));
+        assertNull(view.written());
+        assertNull(view.dropped());
+        assertNull(view.failed());
+        assertNull(view.since());
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getAudit}
+     * Given scenario: no signed-in user.
+     * Expected result: 401.
+     */
+    @Test
+    public void getAudit_anonymous_isRejected() {
+        assertUnauthorized(() -> new ObservabilityResource().getAudit(requestFor(null), new MockHttpResponse()));
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getAudit}
+     * Given scenario: a back-end user who is not a CMS Administrator.
+     * Expected result: 401.
+     */
+    @Test
+    public void getAudit_backendUser_isRejected() {
+        assertUnauthorized(() -> new ObservabilityResource().getAudit(requestFor(backendUser),
+                new MockHttpResponse()));
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getAudit}
+     * Given scenario: a back-end user whose role layout holds {@code observability-beta}, and who is not a CMS
+     * Administrator.
+     * Expected result: 401; holding the portlet does not grant access to the audit counts.
+     */
+    @Test
+    public void getAudit_userWithPortletInLayout_isRejected() {
+        assertUnauthorized(() -> new ObservabilityResource().getAudit(requestFor(portletOnlyUser),
+                new MockHttpResponse()));
     }
 
     private static void assertUnauthorized(final org.junit.function.ThrowingRunnable call) {

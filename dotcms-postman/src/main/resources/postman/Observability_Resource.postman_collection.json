@@ -445,6 +445,46 @@
 							]
 						},
 						{
+							"name": "GET /api/v1/observability/audit",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/audit",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"audit"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
 							"name": "GET /api/v1/health/settings",
 							"request": {
 								"method": "GET",
@@ -552,6 +592,53 @@
 										"observability",
 										"health",
 										"rerun"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{backendJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/observability/audit",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/audit",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"audit"
 									]
 								},
 								"auth": {
@@ -767,6 +854,53 @@
 							]
 						},
 						{
+							"name": "GET /api/v1/observability/audit",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/audit",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"audit"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{portletJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
 							"name": "GET /api/v1/health/settings",
 							"request": {
 								"method": "GET",
@@ -853,7 +987,7 @@
 			]
 		},
 		{
-			"name": "A CMS Administrator reads the health, re-runs the checks and reads the settings",
+			"name": "A CMS Administrator reads the health, re-runs the checks, reads the settings and the audit counts",
 			"item": [
 				{
 					"name": "GET /api/v1/observability/health",
@@ -1057,6 +1191,55 @@
 									"        pm.expect(settings).to.have.all.keys('name', 'switchedOff', 'liveness', 'readiness',",
 									"            'failuresReportedAsDegraded', 'toleranceEnabled', 'toleranceSeconds', 'maxConsecutiveFailures');",
 									"        pm.expect(settings.toleranceSeconds).to.be.a('number');",
+									"    });",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/observability/audit",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/audit",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"audit"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"pm.test(\"The answer names the node and when it was built\", function () {",
+									"    pm.expect(entity.node.serverId).to.be.a('string').and.not.empty;",
+									"    pm.expect(entity.node.name).to.be.a('string').and.not.empty;",
+									"    pm.expect(new Date(entity.generatedAt).getTime()).to.not.be.NaN;",
+									"});",
+									"pm.test(\"The answer has the documented fields only\", function () {",
+									"    pm.expect(entity).to.have.all.keys('node', 'generatedAt', 'availability', 'written', 'dropped', 'failed',",
+									"        'since');",
+									"});",
+									"pm.test(\"Before the audit stream ships, it is not in this version and has no counts\", function () {",
+									"    pm.expect(entity.availability).to.eql('NOT_IN_THIS_VERSION');",
+									"    ['written', 'dropped', 'failed', 'since'].forEach(function (key) {",
+									"        pm.expect(entity[key], key).to.be.null;",
 									"    });",
 									"});"
 								]

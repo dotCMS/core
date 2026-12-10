@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 
 import { Clipboard } from '@angular/cdk/clipboard';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
@@ -19,9 +19,12 @@ import { createObservabilityMessageService } from '../../testing/observability-m
 import {
     createObservabilityStoreMock,
     ObservabilityStoreMock,
+    setLoadedAudit,
     setLoadedHealth
 } from '../../testing/observability-store.mock';
 import {
+    createAudit,
+    createAvailableAudit,
     createDegradedHealth,
     createDegradedSearchCheck,
     createHealth,
@@ -29,6 +32,14 @@ import {
     createOverallHealth,
     createSwitchedOffCheck
 } from '../../testing/observability.mocks';
+
+import type { ObservabilityAuditAvailability } from '../../models/observability.models';
+
+/**
+ * What `DotFormatDateService.localeOptions` holds after a page reload: the login form is the only
+ * caller of `setLang`, so the getter returns undefined even though its type does not say so.
+ */
+const DATE_LOCALE_NEVER_SET = undefined as unknown as DotFormatDateService['localeOptions'];
 
 describe('DotObservabilityOverviewComponent', () => {
     let spectator: Spectator<DotObservabilityOverviewComponent>;
@@ -39,6 +50,7 @@ describe('DotObservabilityOverviewComponent', () => {
         detectChanges: false,
         providers: [
             mockProvider(Clipboard),
+            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
@@ -211,6 +223,165 @@ describe('DotObservabilityOverviewComponent', () => {
 
             expect(spectator.query(byTestId('overview-health-summary'))).toExist();
             expect(spectator.query(byTestId('overview-health'))).toContainText(
+                'This data is out of date'
+            );
+        });
+    });
+
+    describe('audit card', () => {
+        beforeEach(() => {
+            setLoadedHealth(store, createHealth());
+        });
+
+        it('should have its own title', () => {
+            setLoadedAudit(store, createAudit());
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit'))).toContainText('Audit stream');
+        });
+
+        it('should say the audit stream is not available in this version', () => {
+            setLoadedAudit(store, createAudit());
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream is not available in this version.'
+            );
+        });
+
+        it('should summarise the counts in one line', () => {
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                '18,342 written, 0 dropped, 0 failed'
+            );
+            expect(spectator.query(byTestId('overview-audit-attention'))).not.toExist();
+        });
+
+        it('should use the signed-in language that is set after the card was created', () => {
+            spectator.inject(LoginService).currentUserLanguageId = 'de_DE';
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                '18.342 written, 0 dropped, 0 failed'
+            );
+        });
+
+        it('should use the signed-in language after a page reload, when the date locale was never set', () => {
+            spectator.inject(DotFormatDateService).localeOptions = DATE_LOCALE_NEVER_SET;
+            spectator.inject(LoginService).currentUserLanguageId = 'de_DE';
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                '18.342 written, 0 dropped, 0 failed'
+            );
+        });
+
+        it.each(['', 'not a locale'])(
+            'should fall back to the browser default for the signed-in language "%s"',
+            (languageId) => {
+                spectator.inject(DotFormatDateService).localeOptions = DATE_LOCALE_NEVER_SET;
+                spectator.inject(LoginService).currentUserLanguageId = languageId;
+                setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
+
+                expect(() => spectator.detectChanges()).not.toThrow();
+                expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                    `${new Intl.NumberFormat().format(18342)} written, 0 dropped, 0 failed`
+                );
+            }
+        );
+
+        it('should draw attention to a non-zero dropped or failed count', () => {
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 3 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                '18,342 written, 0 dropped, 3 failed'
+            );
+            expect(spectator.query(byTestId('overview-audit-attention'))).toHaveText(
+                'Some audit events were dropped or could not be written, so your monitoring system may be missing them.'
+            );
+        });
+
+        it('should say the stream is switched off', () => {
+            setLoadedAudit(
+                store,
+                createAvailableAudit({
+                    availability: 'SWITCHED_OFF',
+                    written: 0,
+                    dropped: 0,
+                    failed: 0
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream is switched off on this node.'
+            );
+        });
+
+        it('should say the counts were not reported rather than show a missing one as 0', () => {
+            setLoadedAudit(store, createAvailableAudit({ dropped: null }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream did not report its counts.'
+            );
+        });
+
+        it('should treat an availability it does not know as not reported', () => {
+            setLoadedAudit(
+                store,
+                createAvailableAudit({
+                    availability: 'PAUSED' as unknown as ObservabilityAuditAvailability
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream did not report its counts.'
+            );
+        });
+
+        it('should say the stream did not report its counts', () => {
+            setLoadedAudit(store, createAudit({ availability: 'NOT_REPORTED' }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream did not report its counts.'
+            );
+        });
+
+        it('should show its own loading state before the first answer', () => {
+            store.audit.set(null);
+            store.auditStatus.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-loading'))).toExist();
+            expect(spectator.query(byTestId('overview-health-summary'))).toExist();
+        });
+
+        it('should show its own error state without hiding the health card', () => {
+            store.audit.set(null);
+            store.auditStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-error'))).toHaveText(
+                'The audit stream could not be loaded.'
+            );
+            expect(spectator.query(byTestId('overview-health-summary'))).toExist();
+        });
+
+        it('should say the counts are out of date after a failed refresh', () => {
+            setLoadedAudit(store, createAvailableAudit());
+            store.auditStale.set(true);
+            store.auditLastGoodAt.set(new Date('2026-12-09T14:00:00Z').getTime());
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit'))).toContainText(
                 'This data is out of date'
             );
         });

@@ -23,7 +23,7 @@ import { DotObservabilityShellComponent } from './dot-observability-shell.compon
 
 import { dotObservabilityRoutes } from '../lib.routes';
 import { ObservabilityStore } from '../store/observability.store';
-import { createHealth } from '../testing/observability.mocks';
+import { createAudit, createHealth } from '../testing/observability.mocks';
 
 @Component({ selector: 'dot-section-stub', template: '' })
 class SectionStubComponent {}
@@ -42,7 +42,7 @@ const messages = {
 
 /** The fixed order of FR-003. Only the sections built so far are shown. */
 const FIXED_ORDER = ['overview', 'health', 'metrics', 'logging', 'logs', 'audit'];
-const BUILT_SECTIONS = ['overview', 'health'];
+const BUILT_SECTIONS = ['overview', 'health', 'audit'];
 
 describe('DotObservabilityShellComponent', () => {
     let spectator: SpectatorRouting<DotObservabilityShellComponent>;
@@ -142,6 +142,10 @@ describe('DotObservabilityShellComponent', () => {
             httpTesting
                 .match('/api/v1/observability/health')
                 .forEach((req) => req.flush({ entity: createHealth() }));
+            // Answered so the audit read's time limit is not left pending for whenStable().
+            httpTesting
+                .match('/api/v1/observability/audit')
+                .forEach((req) => req.flush({ entity: createAudit() }));
         });
 
         afterEach(() => {
@@ -164,10 +168,11 @@ describe('DotObservabilityShellComponent', () => {
         it('should label each tab with its section name', () => {
             expect(spectator.query(byTestId('observability-tab-overview'))).toHaveText('Overview');
             expect(spectator.query(byTestId('observability-tab-health'))).toHaveText('Health');
+            expect(spectator.query(byTestId('observability-tab-audit'))).toHaveText('Audit stream');
         });
 
         it('should not show sections that are not built yet', () => {
-            for (const id of ['metrics', 'logging', 'logs', 'audit']) {
+            for (const id of ['metrics', 'logging', 'logs']) {
                 expect(spectator.query(byTestId(`observability-tab-${id}`))).not.toExist();
             }
         });

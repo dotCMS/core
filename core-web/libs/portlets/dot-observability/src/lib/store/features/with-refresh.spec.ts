@@ -7,7 +7,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { DotCurrentUserService, DotHttpErrorManagerService } from '@dotcms/data-access';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
-import { createDegradedHealth, createHealth } from '../../testing/observability.mocks';
+import { createAudit, createDegradedHealth, createHealth } from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
 /**
@@ -45,7 +45,8 @@ describe('withRefresh', () => {
                 }),
                 mockProvider(DotObservabilityService, {
                     getHealth,
-                    rerunHealth: vi.fn().mockReturnValue(of(createHealth()))
+                    rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
+                    getAudit: vi.fn().mockReturnValue(of(createAudit()))
                 })
             ]
         });
@@ -136,6 +137,57 @@ describe('withRefresh', () => {
             store.refresh();
 
             expect(service.getHealth).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('switching section', () => {
+        it('should read the audit counts at once when the user opens the Audit stream section', () => {
+            setUp();
+            store.setActiveSection('health');
+            (service.getAudit as Mock).mockClear();
+
+            store.setActiveSection('audit');
+
+            expect(service.getAudit).toHaveBeenCalledTimes(1);
+        });
+
+        it('should read health and the audit counts at once when the user returns to the Overview', () => {
+            setUp();
+            store.setActiveSection('health');
+            (service.getHealth as Mock).mockClear();
+            (service.getAudit as Mock).mockClear();
+
+            store.setActiveSection('overview');
+
+            expect(service.getHealth).toHaveBeenCalledTimes(1);
+            expect(service.getAudit).toHaveBeenCalledTimes(1);
+        });
+
+        it('should read nothing when the section stays the same', () => {
+            setUp();
+            (service.getHealth as Mock).mockClear();
+            (service.getAudit as Mock).mockClear();
+
+            store.setActiveSection('overview');
+
+            expect(service.getHealth).not.toHaveBeenCalled();
+            expect(service.getAudit).not.toHaveBeenCalled();
+        });
+
+        it('should read nothing on a section change before access is granted', () => {
+            setUp({ admin: false });
+
+            store.setActiveSection('audit');
+
+            expect(service.getAudit).not.toHaveBeenCalled();
+        });
+
+        it('should never re-run the checks', () => {
+            setUp();
+
+            store.setActiveSection('health');
+
+            expect(service.rerunHealth).not.toHaveBeenCalled();
         });
     });
 

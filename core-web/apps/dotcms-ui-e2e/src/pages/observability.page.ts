@@ -6,6 +6,7 @@ export type ObservabilitySection = 'overview' | 'health' | 'metrics' | 'logging'
 
 const OBSERVABILITY_API = '**/api/v1/observability/**';
 const HEALTH_API = '**/api/v1/observability/health';
+const AUDIT_API = '**/api/v1/observability/audit';
 
 /**
  * Page object for the Observability (Beta) portlet. Responses can be mocked so a spec controls
@@ -61,6 +62,44 @@ export class ObservabilityPage {
     async holdHealth(): Promise<() => void> {
         const held: Route[] = [];
         await this.page.route(HEALTH_API, (route) => {
+            held.push(route);
+        });
+
+        return () => held.forEach((route) => route.abort().catch(() => undefined));
+    }
+
+    get overviewAudit(): Locator {
+        return this.page.getByTestId('overview-audit');
+    }
+
+    get overviewAuditSummary(): Locator {
+        return this.page.getByTestId('overview-audit-summary');
+    }
+
+    get auditNotInThisVersion(): Locator {
+        return this.page.getByTestId('audit-not-in-this-version');
+    }
+
+    get auditRefresh(): Locator {
+        return this.page.getByTestId('audit-refresh-button');
+    }
+
+    /** Answers `GET /api/v1/observability/audit` with the given entity. */
+    async mockAudit(entity: unknown): Promise<void> {
+        await this.page.route(AUDIT_API, (route) => route.fulfill({ json: { entity } }));
+    }
+
+    /** Answers `GET /api/v1/observability/audit` with an error status. */
+    async mockAuditFailure(status: number): Promise<void> {
+        await this.page.route(AUDIT_API, (route) =>
+            route.fulfill({ status, json: { entity: null, errors: [], messages: [] } })
+        );
+    }
+
+    /** Holds `GET /api/v1/observability/audit` unanswered so the loading state stays on screen. */
+    async holdAudit(): Promise<() => void> {
+        const held: Route[] = [];
+        await this.page.route(AUDIT_API, (route) => {
             held.push(route);
         });
 
