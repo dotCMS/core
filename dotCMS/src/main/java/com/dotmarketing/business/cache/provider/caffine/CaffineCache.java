@@ -13,7 +13,6 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import com.github.benmanes.caffeine.cache.RemovalCause;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.Optional;
@@ -50,23 +49,14 @@ public class CaffineCache extends CacheProvider {
     private static final long serialVersionUID = 1L;
 
     // we use a cache for groups because concurrentHashMap has a recusion problem in its computeIfAbsent method
-    /** Lookups counted by regions that have since been removed, so a flush never lowers the totals. */
-    private static final LongAdder removedRegionHits = new LongAdder();
-    private static final LongAdder removedRegionMisses = new LongAdder();
+    private static final Cache<String, DynamicTTLCache<String, Object>> groups = Caffeine.newBuilder().maximumSize(10000).build();
 
-    // The removal listener runs on the removing thread, so a region's counts are carried over
-    // before the removal returns and the totals never dip.
-    private static final Cache<String, DynamicTTLCache<String, Object>> groups = Caffeine.newBuilder()
-            .maximumSize(10000)
-            .executor(Runnable::run)
-            .removalListener((String group, DynamicTTLCache<String, Object> region, RemovalCause cause) -> {
-                if (region != null) {
-                    final com.github.benmanes.caffeine.cache.stats.CacheStats regionStats = region.stats();
-                    removedRegionHits.add(regionStats.hitCount());
-                    removedRegionMisses.add(regionStats.missCount());
-                }
-            })
-            .build();
+    /**
+     * Lookups across every region since start, counted as they happen rather than summed from the
+     * regions, so flushing a region never lowers them, not even while a reading is in progress.
+     */
+    private static final LongAdder lookupHits = new LongAdder();
+    private static final LongAdder lookupMisses = new LongAdder();
     private static final AtomicBoolean isInitialized = new AtomicBoolean(false);
 
     @Override
@@ -119,11 +109,23 @@ public class CaffineCache extends CacheProvider {
 
     }
 
+    /**
+     * Returns the value cached under the key in the group, and counts the lookup as a hit or a
+     * miss for {@link #getLookupTotals()}.
+     *
+     * @param group the cache region
+     * @param key the key within the region
+     * @return the cached value, or {@code null} when there is none
+     */
     @Override
     public Object get(String group, String key) {
-        return getCache(group).getIfPresent(key);
-
-
+        final Object value = getCache(group).getIfPresent(key);
+        if (value != null) {
+            lookupHits.increment();
+        } else {
+            lookupMisses.increment();
+        }
+        return value;
     }
 
     @Override
@@ -236,21 +238,14 @@ public class CaffineCache extends CacheProvider {
 
 
     /**
-     * Sums the hits and misses Caffeine has recorded for each region, including regions that have
-     * been flushed since, without reading any region's size.
+     * Returns the hits and misses of every lookup through {@link #get(String, String)} since start,
+     * including lookups in regions that have been flushed since, without reading any region.
      *
      * @return the totals since start
      */
     @Override
     public Optional<CacheLookupTotals> getLookupTotals() {
-        long hits = removedRegionHits.sum();
-        long misses = removedRegionMisses.sum();
-        for (final DynamicTTLCache<String, Object> region : groups.asMap().values()) {
-            final com.github.benmanes.caffeine.cache.stats.CacheStats regionStats = region.stats();
-            hits += regionStats.hitCount();
-            misses += regionStats.missCount();
-        }
-        return Optional.of(new CacheLookupTotals(hits, misses));
+        return Optional.of(new CacheLookupTotals(lookupHits.sum(), lookupMisses.sum()));
     }
 
     private DynamicTTLCache<String, Object> getCache(String cacheName) {
