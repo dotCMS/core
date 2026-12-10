@@ -151,14 +151,17 @@ export class DotObservabilityProfileDialogComponent {
     );
 
     /**
-     * The value a refusal's text names: the latest allowed end time for a refusal past the cap, otherwise the
-     * profile the dialog is for.
+     * The value a refusal's text names: the latest allowed end time for a refusal past the cap, the change being
+     * extended for a change that no longer exists, otherwise the profile the dialog is for.
      */
     protected readonly errorArgs = computed(() => {
         if (this.store.loggingErrorKey() === 'observability.error.END_TIME_BEYOND_MAXIMUM') {
             const cap = this.extending()?.latestAllowedEndsAt;
 
             return [cap ? this.formatTime(cap) : ''];
+        }
+        if (this.store.loggingErrorKey() === 'observability.error.CHANGE_NOT_FOUND') {
+            return [this.extending()?.changeId ?? ''];
         }
 
         return [this.selectedProfileId() ?? this.extending()?.profileId ?? ''];

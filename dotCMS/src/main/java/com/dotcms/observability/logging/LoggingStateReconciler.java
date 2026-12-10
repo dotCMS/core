@@ -50,6 +50,7 @@ public class LoggingStateReconciler {
     private long recordsVersion = -1;
     private long recordsMaxId = -1;
     private boolean inOutage;
+    private boolean applyFailing;
     private Instant lastPurge;
     private ScheduledFuture<?> expiryTimer;
     private Instant expiryAt;
@@ -216,12 +217,27 @@ public class LoggingStateReconciler {
         scheduleExpiry(now);
     }
 
+    /**
+     * Applies the active changes to this node's loggers. The first failure in a run of failures is logged at WARN and
+     * the rest at DEBUG, since a failed push stays pending and is tried again on every cycle until it succeeds.
+     *
+     * @return the failure, when the changes could not be applied
+     */
     private Optional<String> apply() {
         try {
             engine.reconcile(active);
+            if (applyFailing) {
+                Logger.info(LoggingStateReconciler.class, "The logging changes can be applied again.");
+            }
+            applyFailing = false;
             return Optional.empty();
         } catch (final RuntimeException e) {
-            Logger.warn(LoggingStateReconciler.class, "Could not apply the logging changes: " + e, e);
+            if (applyFailing) {
+                Logger.debug(LoggingStateReconciler.class, () -> "Could not apply the logging changes: " + e);
+            } else {
+                Logger.warn(LoggingStateReconciler.class, "Could not apply the logging changes: " + e, e);
+            }
+            applyFailing = true;
             return Optional.of(e.toString());
         }
     }
