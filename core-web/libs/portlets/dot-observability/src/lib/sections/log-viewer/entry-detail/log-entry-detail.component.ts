@@ -17,8 +17,8 @@ import { formatLogTime, isoTime } from '../log-time';
 
 /**
  * One entry in full: every line of the message and the whole stack trace, as text. It takes focus
- * when it opens and when another entry is shown in it, so Escape closes it straight away; the close button closes it too, and the section
- * gives focus back to the entry's row.
+ * when it opens and when another entry is shown in it, so Escape closes it straight away; the
+ * close button closes it too, and the section gives focus back to the entry's row.
  */
 @Component({
     selector: 'dot-log-entry-detail',

@@ -93,7 +93,7 @@ export class DotLogEntryTableComponent {
             .map((entry, offset) => ({ entry, index: this.first() + offset }));
     });
 
-    /** Index of the active entry; -1 when it has left the list. */
+    /** Index of the active entry: 0 when there is none yet, -1 when it has left the list. */
     readonly #activeIndex = computed(() => {
         const seq = this.#activeSeq();
 
