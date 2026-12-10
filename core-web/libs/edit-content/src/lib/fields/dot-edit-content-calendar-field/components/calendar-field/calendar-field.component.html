@@ -8,7 +8,7 @@
     [defaultDate]="$defaultDate()"
     [timeOnly]="fieldTypeConfig.timeOnly"
     [showTime]="fieldTypeConfig.showTime"
-    [hideOnDateTimeSelect]="false"
+    [hideOnDateTimeSelect]="fieldTypeConfig.hideOnDateTimeSelect"
     [appendTo]="'body'"
     (onSelect)="onCalendarChange($event)"
     (onClear)="onCalendarChange(null)"

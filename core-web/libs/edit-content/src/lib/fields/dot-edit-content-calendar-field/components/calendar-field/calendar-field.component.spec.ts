@@ -220,6 +220,49 @@ describe('DotCalendarFieldComponent', () => {
         );
     });
 
+    /**
+     * A Date field is done once a day is picked, so the popup closes like PrimeNG's default. Date
+     * and Time takes two values (a day, then a time), so picking the day must leave it open.
+     * PrimeNG hides the popup 150 ms after the click, hence the wait.
+     */
+    describe('Closing on a day pick (#38965)', () => {
+        const pickADay = async (): Promise<void> => {
+            const day = queryInOverlay(
+                'td:not(.p-datepicker-other-month) span[data-date]:not(.p-disabled)'
+            );
+            spectator.click(day as HTMLElement);
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            spectator.detectChanges();
+        };
+
+        it('should close the Date picker once a day is picked', async () => {
+            spectator = buildHost(DotCMSFieldTypes.DATE);
+            spectator.detectChanges();
+            openPicker();
+
+            await pickADay();
+
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(false);
+        });
+
+        it('should keep the Date and Time picker open once a day is picked', async () => {
+            spectator = buildHost(DotCMSFieldTypes.DATE_AND_TIME);
+            spectator.detectChanges();
+            openPicker();
+
+            await pickADay();
+
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(true);
+        });
+
+        it('should keep the Time picker open when a value is picked', () => {
+            spectator = buildHost(DotCMSFieldTypes.TIME);
+            spectator.detectChanges();
+
+            expect(spectator.query(DatePicker)?.hideOnDateTimeSelect).toBe(false);
+        });
+    });
+
     describe('Error state (#38724)', () => {
         it('should mark the PrimeNG DatePicker invalid through its own input when the field has an error', () => {
             // PrimeNG first: the DatePicker's `invalid` input draws the error border, no custom CSS.
@@ -717,9 +760,9 @@ describe('DotCalendarFieldComponent', () => {
         });
 
         // T037 — FR-014a.
-        // The footer action never closes the picker, matching a day click: hideOnDateTimeSelect
-        // is false for all three types, so selecting a value keeps the overlay open until the
-        // author clicks outside it.
+        // The footer action never closes the picker: it sets the value without going through
+        // PrimeNG's day click, so hideOnDateTimeSelect (true only on Date, #38965) does not apply
+        // and the overlay stays open until the author clicks outside it.
         it.each([...ALL_TYPES])(
             'should leave the picker open after the footer action on a %s field',
             async (fieldType) => {

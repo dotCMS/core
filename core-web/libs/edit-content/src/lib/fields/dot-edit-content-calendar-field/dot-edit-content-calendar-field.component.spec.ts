@@ -523,13 +523,19 @@ describe('DotEditContentCalendarFieldComponent', () => {
             ['Time', DotCMSFieldTypes.TIME]
         ] as const;
 
-        it.each(FIELD_TYPES_UNDER_TEST)(
-            'should keep the %s picker open on selection (closes only on click-outside)',
-            (_label, fieldType) => {
+        // #38965: a Date is complete after one pick, so it closes like PrimeNG's default; the two
+        // types that also take a time close only on a click outside.
+        it.each([
+            ['Date', DotCMSFieldTypes.DATE, true],
+            ['Date/Time', DotCMSFieldTypes.DATE_AND_TIME, false],
+            ['Time', DotCMSFieldTypes.TIME, false]
+        ] as const)(
+            'should set hideOnDateTimeSelect on the %s picker to %s',
+            (_label, fieldType, expected) => {
                 buildHost(fieldType);
 
                 const calendar = spectator.query(DatePicker);
-                expect(calendar?.hideOnDateTimeSelect).toBe(false);
+                expect(calendar?.hideOnDateTimeSelect).toBe(expected);
             }
         );
 
