@@ -547,6 +547,17 @@ describe('DotAssetPickerComponent', () => {
             expect(list?.rows).toBe(40);
         });
 
+        it('should let the list wrap names and editors instead of clipping them', () => {
+            // The dialog is narrower than the portlet the list was sized for, so a one-line
+            // ellipsis left only a few characters of a name ("demo-dra…") (#38965).
+            const list = spectator.query(byTestId('asset-picker-list')) as {
+                wrapLabels?: boolean;
+            } | null;
+
+            expect(list).toBeTruthy();
+            expect(list?.wrapLabels).toBe(true);
+        });
+
         it('should give the list the sort the store fetches', () => {
             store.sort.set({ field: 'title', order: 'asc' });
             spectator.detectChanges();

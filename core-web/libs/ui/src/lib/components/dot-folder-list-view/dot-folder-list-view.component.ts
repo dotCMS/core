@@ -288,6 +288,19 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
     $titleOpensItem = input(true, { alias: 'titleOpensItem' });
 
     /**
+     * Whether a long name or "Edited By" value wraps to a second line before it is clipped, instead
+     * of being clipped at one.
+     *
+     * Off by default: Content Drive sizes its columns for the portlet's width, where one line holds.
+     * The AssetPicker turns it on — its table sits in one panel of a dialog, so the same percentages
+     * left only a few characters of a name ("demo-dra…"). Two lines stay inside the height the
+     * thumbnail already gives the row, so wrapping does not make rows taller.
+     *
+     * @alias wrapLabels
+     */
+    $wrapLabels = input(false, { alias: 'wrapLabels' });
+
+    /**
      * An output that emits the selected items.
      *
      * @alias selectionChange
@@ -686,6 +699,17 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
      */
     protected readonly $recordCount = computed(() =>
         this.$lazy() ? this.$totalItems() : this.$items().length
+    );
+
+    /**
+     * What "Page N" shows for N. PrimeNG reports page 0 whenever it has no records to divide into
+     * pages, which is every first load of a lazy table: the count arrives with the rows. Until there
+     * is a count, report the page being fetched — the one `offset` points at — instead.
+     */
+    protected readonly $currentPageToken = computed(() =>
+        this.$recordCount() > 0
+            ? '{currentPage}'
+            : String(Math.floor(this.$offset() / (this.dataTable()?.rows ?? this.$rows())) + 1)
     );
 
     /** One placeholder per result the coming page will hold. */

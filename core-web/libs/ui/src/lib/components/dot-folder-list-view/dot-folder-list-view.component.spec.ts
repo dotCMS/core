@@ -424,6 +424,84 @@ describe('DotFolderListViewComponent', () => {
         });
     });
 
+    describe('wrapLabels', () => {
+        const longTitle = 'demo-drawing-with-a-name-longer-than-its-column.png';
+        const longEditor = 'My Project Manager With A Long Name';
+
+        beforeEach(() => {
+            spectator.setInput('items', [
+                { ...mockItems[0], title: longTitle, modUserName: longEditor }
+            ]);
+            spectator.setInput('loading', false);
+        });
+
+        it('should clip the name and the editor to one line by default', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('item-title-text'))).toHaveClass('truncate');
+            expect(spectator.query(byTestId('item-mod-user-name'))).toHaveClass('truncate');
+            expect(spectator.query(byTestId('item-mod-user-name-text'))).toBeNull();
+        });
+
+        it('should wrap the name and the editor to two lines instead of clipping them at one', () => {
+            spectator.setInput('wrapLabels', true);
+            spectator.detectChanges();
+
+            const title = spectator.query(byTestId('item-title-text'));
+            const editorCell = spectator.query(byTestId('item-mod-user-name'));
+            const editor = spectator.query(byTestId('item-mod-user-name-text'));
+
+            expect(title).toHaveClass('line-clamp-2', 'wrap-anywhere');
+            expect(title).not.toHaveClass('truncate');
+            expect(title).toHaveText(longTitle);
+            expect(title?.getAttribute('title')).toBe(longTitle);
+
+            // `line-clamp` sets `display: -webkit-box`, which would stop the cell being a cell, so
+            // the clamp goes on an inner element.
+            expect(editorCell).not.toHaveClass('truncate');
+            expect(editorCell?.getAttribute('title')).toBe(longEditor);
+            expect(editor).toHaveClass('line-clamp-2', 'wrap-anywhere');
+            expect(editor).toHaveText(longEditor);
+        });
+    });
+
+    describe('current page report', () => {
+        const pageReport = () => spectator.query('.p-paginator-current')?.textContent?.trim();
+
+        it('should report the page being fetched while the first count is still loading', () => {
+            // The count arrives with the rows, so on every first load PrimeNG has no records to
+            // divide into pages and reported "Page 0" until the response landed (#38965).
+            spectator.setInput('items', []);
+            spectator.setInput('totalItems', 0);
+            spectator.setInput('loading', true);
+            spectator.detectChanges();
+
+            expect(pageReport()).toBe('Page 1');
+        });
+
+        it('should report the page at the requested offset while its count is still loading', () => {
+            spectator.setInput('items', []);
+            spectator.setInput('totalItems', 0);
+            spectator.setInput('rows', 20);
+            spectator.setInput('offset', 40);
+            spectator.setInput('loading', true);
+            spectator.detectChanges();
+
+            expect(pageReport()).toBe('Page 3');
+        });
+
+        it('should report the current page once there is a count', () => {
+            spectator.setInput('items', mockItems);
+            spectator.setInput('totalItems', 50);
+            spectator.setInput('rows', 20);
+            spectator.setInput('offset', 20);
+            spectator.setInput('loading', false);
+            spectator.detectChanges();
+
+            expect(pageReport()).toBe('Page 2');
+        });
+    });
+
     describe('busyRows', () => {
         const busyItem = { ...mockItems[0], inode: 'busy-inode' };
 
