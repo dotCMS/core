@@ -246,8 +246,10 @@ describe('LogViewerStore', () => {
             vi.advanceTimersByTime(LOG_VIEWER_POLL_MS * 2);
 
             expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([1, 2]);
-            expect(store.skipped()).toBe(1);
+            // As on opening: the older matches are offered through hasOlder, not counted as skipped.
+            expect(store.skipped()).toBe(0);
             expect(store.missed()).toBe(0);
+            expect(store.hasOlder()).toBe(true);
 
             vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
 
@@ -278,6 +280,45 @@ describe('LogViewerStore', () => {
             ]);
             expect(store.hasOlder()).toBe(true);
             expect(store.skipped()).toBe(0);
+        });
+
+        it('should drop an older page still loading when the node says its buffer started over', () => {
+            open();
+            const pending = new Subject<LogEntries>();
+            answers(
+                pending,
+                createLogEntries({ entries: createLogEntryRange(1, 2), cursor: 2, reset: true })
+            );
+            store.loadOlder();
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            pending.next(createLogEntries({ entries: createLogEntryRange(17_001, 2) }));
+            pending.complete();
+
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([1, 2]);
+        });
+
+        it('should drop an older page still loading when the node started capturing at a new time', () => {
+            open();
+            const pending = new Subject<LogEntries>();
+            answers(
+                pending,
+                createLogEntries({ entries: [], cursor: 30_000, capturingSince: LOG_T0 }),
+                createLogEntries({
+                    entries: createLogEntryRange(29_998, 3),
+                    cursor: 30_000,
+                    capturingSince: LOG_T0
+                })
+            );
+            store.loadOlder();
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            pending.next(createLogEntries({ entries: createLogEntryRange(17_001, 2) }));
+            pending.complete();
+
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                29_998, 29_999, 30_000
+            ]);
         });
 
         it('should not poll when the filter turns following off', () => {
