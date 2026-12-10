@@ -8,8 +8,10 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.cdi.CDIUtils;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.service.HealthStateManager;
@@ -32,6 +34,7 @@ import java.util.stream.Collectors;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 
 /**
  * Unit tests for {@link ObservabilityMetricsService}, which builds the Metrics section's figures
@@ -98,8 +101,8 @@ public class ObservabilityMetricsServiceTest {
             Map.entry("dotcms.http.responses.5xx", new AtomicLong()),
             Map.entry("dotcms.http.responses.other", new AtomicLong()),
             Map.entry("dotcms.http.requests.duration.total_ms_tracked", new AtomicLong()),
-            Map.entry("dotcms.cache.hits.total", new AtomicLong()),
-            Map.entry("dotcms.cache.loads.total", new AtomicLong()));
+            Map.entry("dotcms.cache.lookups.hits", new AtomicLong()),
+            Map.entry("dotcms.cache.lookups.misses", new AtomicLong()));
 
     private SimpleMeterRegistry registry;
     private Timer gcPause;
@@ -119,6 +122,29 @@ public class ObservabilityMetricsServiceTest {
         // Restored to the production default rather than cleared: Config has no clear-for-tests
         // hook, and a value left set would follow the JVM fork into other test classes.
         Config.setProperty(CONFIGURATION_MANAGED, "false");
+    }
+
+    /**
+     * Method to test: {@link ObservabilityMetricsService#read()} with the sampler looked up from CDI.
+     * Given scenario: the sampler bean cannot be found.
+     * Expected result: the service is still created and answers, with the last-minute figures not
+     * ready yet, so a failed lookup cannot take down the health endpoints that share the resource.
+     */
+    @Test
+    public void testMissingSamplerBeanOnlyCostsTheLastMinuteFigures() {
+        registerAllMeters();
+        try (MockedStatic<CDIUtils> cdi = mockStatic(CDIUtils.class)) {
+            cdi.when(() -> CDIUtils.getBean(MetricsSampler.class)).thenReturn(Optional.empty());
+            cdi.when(() -> CDIUtils.getBeanThrows(MetricsSampler.class))
+                    .thenThrow(new IllegalStateException("no CDI container"));
+
+            final ObservabilityMetricsService service =
+                    new ObservabilityMetricsService(new MeterReader(registry), health, true);
+
+            final Map<String, Metric> metrics = byKey(service.read());
+            assertEquals(MetricState.NOT_ENOUGH_DATA, metrics.get("http.requests.perMinute").state());
+            assertEquals(MetricState.OK, metrics.get("db.connections.active").state());
+        }
     }
 
     /** Every key of data-model.md 2.6 is listed once, with its unit, period and headline flag. */
@@ -400,8 +426,8 @@ public class ObservabilityMetricsServiceTest {
             counters.get("dotcms.http.responses.4xx").addAndGet(5);
             counters.get("dotcms.http.responses.5xx").addAndGet(5);
             counters.get("dotcms.http.requests.duration.total_ms_tracked").addAndGet(50 * 20);
-            counters.get("dotcms.cache.hits.total").addAndGet(30);
-            counters.get("dotcms.cache.loads.total").addAndGet(10);
+            counters.get("dotcms.cache.lookups.hits").addAndGet(30);
+            counters.get("dotcms.cache.lookups.misses").addAndGet(10);
             gcPause.record(Duration.ofMillis(50));
             sampler.sample();
         }

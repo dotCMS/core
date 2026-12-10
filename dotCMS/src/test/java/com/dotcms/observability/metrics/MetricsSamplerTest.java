@@ -155,7 +155,7 @@ public class MetricsSamplerTest {
         sampler.sample();
         advanceSeconds(10);
 
-        final MetricsSampler.Delta delta = sampler.window().delta(SampledCounter.CACHE_LOADS);
+        final MetricsSampler.Delta delta = sampler.window().delta(SampledCounter.CACHE_MISSES);
 
         assertEquals(MetricState.NOT_REPORTED, delta.state());
     }

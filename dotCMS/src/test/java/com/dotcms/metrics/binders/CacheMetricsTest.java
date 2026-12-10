@@ -3,18 +3,23 @@ package com.dotcms.metrics.binders;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DotCacheAdministrator;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.provider.CacheStats;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Optional;
 import org.junit.Test;
 import org.mockito.MockedStatic;
 
@@ -124,16 +129,39 @@ public class CacheMetricsTest {
     }
 
     /**
-     * Method to test: the new {@code dotcms.cache.loads.total} gauge, which the portlet's cache
-     * hit rate over the last minute needs alongside {@code dotcms.cache.hits.total}.
-     * Given Scenario: two regions with 4 and 6 loads.
-     * Expected Result: the gauge exists and reads 10.
+     * Method to test: the {@code dotcms.cache.lookups.hits} and {@code dotcms.cache.lookups.misses}
+     * gauges, which the portlet's cache hit rate over the last minute is computed from.
+     * Given Scenario: the providers have counted 30 hits and 10 misses in memory.
+     * Expected Result: the gauges read 30 and 10 without reading any region statistics, which
+     * would count disk cache rows and scan Redis keys.
      */
     @Test
-    public void testLoadsTotalGaugeExists() {
-        try (MockedStatic<CacheLocator> locator = withRegions(region("a", 5, 4), region("b", 0, 6))) {
+    public void testLookupGaugesReadInMemoryTotalsOnly() {
+        try (MockedStatic<CacheLocator> locator = withRegions(region("a", 5, 4))) {
+            final DotCacheAdministrator admin = CacheLocator.getCacheAdministrator();
+            when(admin.getLookupTotals()).thenReturn(Optional.of(new CacheLookupTotals(30, 10)));
             final SimpleMeterRegistry registry = bind();
-            assertEquals(10.0, gauge(registry, "dotcms.cache.loads.total"), 0);
+            clearInvocations(admin);
+
+            assertEquals(30.0, gauge(registry, "dotcms.cache.lookups.hits"), 0);
+            assertEquals(10.0, gauge(registry, "dotcms.cache.lookups.misses"), 0);
+            verify(admin, never()).getCacheStatsList();
+        }
+    }
+
+    /**
+     * Method to test: the lookup gauges.
+     * Given Scenario: no cache provider counts lookups.
+     * Expected Result: both gauges read NaN, not 0.
+     */
+    @Test
+    public void testLookupGaugesAreNaNWhenNoProviderCountsLookups() {
+        try (MockedStatic<CacheLocator> locator = withRegions(region("a", 5, 4))) {
+            when(CacheLocator.getCacheAdministrator().getLookupTotals()).thenReturn(Optional.empty());
+            final SimpleMeterRegistry registry = bind();
+
+            assertNaN(gauge(registry, "dotcms.cache.lookups.hits"));
+            assertNaN(gauge(registry, "dotcms.cache.lookups.misses"));
         }
     }
 
@@ -151,9 +179,11 @@ public class CacheMetricsTest {
             final SimpleMeterRegistry registry = bind();
 
             when(admin.getCacheStatsList()).thenThrow(new IllegalStateException("cache provider gone"));
+            when(admin.getLookupTotals()).thenThrow(new IllegalStateException("cache provider gone"));
 
             assertNaN(gauge(registry, "dotcms.cache.hits.total"));
-            assertNaN(gauge(registry, "dotcms.cache.loads.total"));
+            assertNaN(gauge(registry, "dotcms.cache.lookups.hits"));
+            assertNaN(gauge(registry, "dotcms.cache.lookups.misses"));
             assertNaN(gauge(registry, "dotcms.cache.size.total"));
             assertNaN(gauge(registry, "dotcms.cache.hit_rate.overall"));
         }
