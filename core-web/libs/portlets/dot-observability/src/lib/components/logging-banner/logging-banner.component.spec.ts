@@ -9,6 +9,7 @@ import { MockInstance, vi } from 'vitest';
 import { Confirmation, ConfirmationService } from 'primeng/api';
 
 import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityLoggingBannerComponent } from './logging-banner.component';
 
@@ -261,6 +262,37 @@ describe('DotObservabilityLoggingBannerComponent', () => {
             confirmSpy.mock.calls[0][0].reject?.();
 
             expect(store.turnOffChange).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('failures', () => {
+        it('should say the active changes could not be loaded when the first read fails', () => {
+            store.loggingActiveStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('logging-banner-load-error'))).toHaveText(
+                'Active logging changes could not be loaded.'
+            );
+            expect(rows()).toHaveLength(0);
+        });
+
+        it('should show a refused turn-off next to the changes', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            store.loggingNoticeErrorKey.set('observability.logging.error.generic');
+            spectator.detectChanges();
+
+            const error = spectator.query(byTestId('logging-banner-error'));
+            expect(error).toHaveText('The change could not be made. Try again.');
+            expect(error).toHaveAttribute('role', 'alert');
+            expect(rows()).toHaveLength(1);
+        });
+
+        it('should show no failure while there is none', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('logging-banner-error'))).not.toExist();
+            expect(spectator.query(byTestId('logging-banner-load-error'))).not.toExist();
         });
     });
 });
