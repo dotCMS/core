@@ -516,6 +516,15 @@ describe('DotObservabilityProfileDialogComponent', () => {
             );
         });
 
+        it('should name the change in a refusal saying it no longer exists', () => {
+            store.loggingErrorKey.set('observability.error.CHANGE_NOT_FOUND');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('profile-dialog-error'), { root: true })).toHaveText(
+                'There is no logging change with the id c-7f3e.'
+            );
+        });
+
         it('should extend the change by the chosen minutes', () => {
             pick('profile-dialog-duration-60');
 
