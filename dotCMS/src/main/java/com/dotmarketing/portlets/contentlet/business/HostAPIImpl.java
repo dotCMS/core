@@ -257,6 +257,7 @@ public class HostAPIImpl implements HostAPI, Flushable<Host> {
         if (siteOpt.isPresent()) {
             this.checkSitePermission(user, respectFrontendRoles, siteOpt.get());
         } else {
+            // credential-check: reviewed - writes the site id or host name that was asked for
             Logger.debug(this, () -> String.format("Site ID/Key '%s' was not found", siteIdOrKey));
         }
         return siteOpt;
