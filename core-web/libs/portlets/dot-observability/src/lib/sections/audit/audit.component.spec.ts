@@ -88,6 +88,16 @@ describe('DotObservabilityAuditComponent', () => {
             expect(count('failed')).toContainText('3');
         });
 
+        it('should use the admin UI locale that is set after the section was created', () => {
+            spectator.inject(DotFormatDateService).localeOptions = {
+                locale: { code: 'de-DE' }
+            } as DotFormatDateService['localeOptions'];
+            setLoadedAudit(store, createAvailableAudit());
+            spectator.detectChanges();
+
+            expect(count('written')).toContainText('18.342');
+        });
+
         it('should say since when the node has been counting', () => {
             setLoadedAudit(store, createAvailableAudit());
             spectator.detectChanges();

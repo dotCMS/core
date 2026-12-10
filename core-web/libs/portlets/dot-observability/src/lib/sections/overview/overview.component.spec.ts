@@ -252,6 +252,18 @@ describe('DotObservabilityOverviewComponent', () => {
             expect(spectator.query(byTestId('overview-audit-attention'))).not.toExist();
         });
 
+        it('should use the admin UI locale that is set after the card was created', () => {
+            spectator.inject(DotFormatDateService).localeOptions = {
+                locale: { code: 'de-DE' }
+            } as DotFormatDateService['localeOptions'];
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                '18.342 written, 0 dropped, 0 failed'
+            );
+        });
+
         it('should draw attention to a non-zero dropped or failed count', () => {
             setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 3 }));
             spectator.detectChanges();
