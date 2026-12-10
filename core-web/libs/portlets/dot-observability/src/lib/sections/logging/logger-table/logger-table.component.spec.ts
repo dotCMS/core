@@ -422,6 +422,51 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(store.searchLoggers).toHaveBeenCalledWith({ filter: 'rendering', page: 2 });
         });
 
+        it('should move focus to the section title when a retry from the out-of-date note succeeds', () => {
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.rendering' })]);
+            store.loggersStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            spectator.focus(byTestId('logger-table-retry'));
+            spectator.click(byTestId('logger-table-retry'));
+
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.content' })]);
+            spectator.detectChanges();
+
+            const title = spectator.query(byTestId('logger-table-title'));
+            expect(spectator.query(byTestId('logger-table-retry'))).not.toExist();
+            expect(title).toHaveAttribute('tabindex', '-1');
+            expect(document.activeElement).toBe(title);
+        });
+
+        it('should move focus to the section title when a retry after nothing could be loaded succeeds', () => {
+            store.loggersStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            spectator.focus(byTestId('logger-table-retry'));
+            spectator.click(byTestId('logger-table-retry'));
+            store.loggersStatus.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.content' })]);
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(spectator.query(byTestId('logger-table-title')));
+        });
+
+        it('should leave focus where it was moved while a retry from the out-of-date note waits', () => {
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.rendering' })]);
+            store.loggersStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            spectator.focus(byTestId('logger-table-retry'));
+            spectator.click(byTestId('logger-table-retry'));
+            const searchBox = spectator.query(byTestId('logger-table-search')) as HTMLElement;
+            searchBox.focus();
+
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.content' })]);
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(searchBox);
+        });
+
         it('should keep the rows and note that they are not current when a later read fails', () => {
             setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.rendering' })]);
             store.loggersStatus.set(ComponentStatus.ERROR);
