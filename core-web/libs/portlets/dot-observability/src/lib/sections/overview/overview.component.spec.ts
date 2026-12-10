@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 
 import { Clipboard } from '@angular/cdk/clipboard';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
@@ -35,6 +35,12 @@ import {
 
 import type { ObservabilityAuditAvailability } from '../../models/observability.models';
 
+/**
+ * What `DotFormatDateService.localeOptions` holds after a page reload: the login form is the only
+ * caller of `setLang`, so the getter returns undefined even though its type does not say so.
+ */
+const DATE_LOCALE_NEVER_SET = undefined as unknown as DotFormatDateService['localeOptions'];
+
 describe('DotObservabilityOverviewComponent', () => {
     let spectator: Spectator<DotObservabilityOverviewComponent>;
     let store: ObservabilityStoreMock;
@@ -44,6 +50,7 @@ describe('DotObservabilityOverviewComponent', () => {
         detectChanges: false,
         providers: [
             mockProvider(Clipboard),
+            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
@@ -252,10 +259,8 @@ describe('DotObservabilityOverviewComponent', () => {
             expect(spectator.query(byTestId('overview-audit-attention'))).not.toExist();
         });
 
-        it('should use the admin UI locale that is set after the card was created', () => {
-            spectator.inject(DotFormatDateService).localeOptions = {
-                locale: { code: 'de-DE' }
-            } as DotFormatDateService['localeOptions'];
+        it('should use the signed-in language that is set after the card was created', () => {
+            spectator.inject(LoginService).currentUserLanguageId = 'de_DE';
             setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
             spectator.detectChanges();
 
@@ -263,6 +268,31 @@ describe('DotObservabilityOverviewComponent', () => {
                 '18.342 written, 0 dropped, 0 failed'
             );
         });
+
+        it('should use the signed-in language after a page reload, when the date locale was never set', () => {
+            spectator.inject(DotFormatDateService).localeOptions = DATE_LOCALE_NEVER_SET;
+            spectator.inject(LoginService).currentUserLanguageId = 'de_DE';
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                '18.342 written, 0 dropped, 0 failed'
+            );
+        });
+
+        it.each(['', 'not a locale'])(
+            'should fall back to the browser default for the signed-in language "%s"',
+            (languageId) => {
+                spectator.inject(DotFormatDateService).localeOptions = DATE_LOCALE_NEVER_SET;
+                spectator.inject(LoginService).currentUserLanguageId = languageId;
+                setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
+
+                expect(() => spectator.detectChanges()).not.toThrow();
+                expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                    `${new Intl.NumberFormat().format(18342)} written, 0 dropped, 0 failed`
+                );
+            }
+        );
 
         it('should draw attention to a non-zero dropped or failed count', () => {
             setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 3 }));
