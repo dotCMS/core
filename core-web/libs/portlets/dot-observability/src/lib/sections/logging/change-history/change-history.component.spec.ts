@@ -1,14 +1,10 @@
-import {
-    byTestId,
-    createComponentFactory,
-    mockProvider,
-    Spectator
-} from '@openng/spectator/vitest';
+import { byTestId, createComponentFactory, Spectator } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
 import { provideRouter } from '@angular/router';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityChangeHistoryComponent } from './change-history.component';
@@ -27,13 +23,15 @@ const NOW = new Date('2026-12-09T15:00:00Z');
 describe('DotObservabilityChangeHistoryComponent', () => {
     let spectator: Spectator<DotObservabilityChangeHistoryComponent>;
     let store: ObservabilityStoreMock;
+    /** The signed-in user's language, as LoginService holds it; read when the page loads. */
+    const login = { currentUserLanguageId: 'en_US' };
 
     const createComponent = createComponentFactory({
         component: DotObservabilityChangeHistoryComponent,
         detectChanges: false,
         providers: [
             provideRouter([]),
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            { provide: LoginService, useValue: login },
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
     });
@@ -41,6 +39,7 @@ describe('DotObservabilityChangeHistoryComponent', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         vi.setSystemTime(NOW);
+        login.currentUserLanguageId = 'en_US';
         store = createObservabilityStoreMock();
         spectator = createComponent({
             providers: [{ provide: ObservabilityStore, useValue: store }]
@@ -188,6 +187,32 @@ describe('DotObservabilityChangeHistoryComponent', () => {
 
         it('should show until when a change lasts', () => {
             expect(times(94, 'change-history-until')).toEqual(['2026-12-09T15:15:00Z']);
+        });
+
+        it('should read an end time still to come as a future time', () => {
+            const until = inEntry(94, 'change-history-until');
+
+            expect(until?.querySelector('[data-testid="time-relative"]')).toHaveText(
+                'in 15 minutes'
+            );
+        });
+
+        it('should show the times in German for a German user after a reload', () => {
+            login.currentUserLanguageId = 'de_DE';
+            const shown = store.history();
+            spectator.fixture.destroy();
+
+            spectator = createComponent();
+            setLoadedHistory(store, shown);
+            spectator.detectChanges();
+
+            const german = new Intl.RelativeTimeFormat('de-DE', { numeric: 'auto' });
+            expect(
+                inEntry(91, 'change-history-when')?.querySelector('[data-testid="time-relative"]')
+            ).toHaveText(german.format(-40, 'minute'));
+            expect(
+                inEntry(94, 'change-history-until')?.querySelector('[data-testid="time-relative"]')
+            ).toHaveText(german.format(15, 'minute'));
         });
 
         it('should say "Until restart" for an untimed level change', () => {

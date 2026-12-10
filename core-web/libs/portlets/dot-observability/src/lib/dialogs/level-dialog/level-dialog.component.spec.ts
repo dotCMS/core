@@ -6,7 +6,8 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { Confirmation, ConfirmationService } from 'primeng/api';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 
 import { DotObservabilityLevelDialogComponent } from './level-dialog.component';
 
@@ -43,7 +44,7 @@ describe('DotObservabilityLevelDialogComponent', () => {
         providers: [
             provideNoopAnimations(),
             ConfirmationService,
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
     });
