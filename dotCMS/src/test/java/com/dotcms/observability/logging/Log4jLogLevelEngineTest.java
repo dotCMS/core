@@ -94,6 +94,7 @@ public class Log4jLogLevelEngineTest {
     @Test
     public void failedEditAndFailedPush_throwsTheEditFailureWithThePushSuppressed() {
         context.setConfiguration(new RefusingConfiguration());
+        engine.reconcile(List.of());
         context.failNextUpdate = true;
         try {
             engine.reconcile(List.of(profile("p1", 1, t, plus30(t), "pkg")));
