@@ -33,6 +33,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
@@ -274,6 +275,39 @@ public class HealthStateManagerSnapshotTest {
 
         assertNotSame(first, second);
         assertRejected(second);
+    }
+
+    /**
+     * Given Scenario: a re-run in which a check runs but its result cannot be recorded.
+     * Expected Result: the re-run completes exceptionally with that failure instead of reporting
+     * that every result was recorded, and the next re-run can start.
+     */
+    @Test
+    public void testRerunAll_WhenResultCannotBeRecorded_ShouldFailAndAllowTheNextRun()
+            throws Exception {
+        final AtomicBoolean broken = new AtomicBoolean();
+        registeredAndRun(new ScriptedCheck("unrecordable", true) {
+            @Override
+            public boolean isLivenessCheck() {
+                if (broken.get()) {
+                    throw new IllegalStateException("cannot record");
+                }
+                return false;
+            }
+        });
+        broken.set(true);
+
+        try {
+            healthStateManager.rerunAll().get(5, TimeUnit.SECONDS);
+            fail("A re-run that could not record a result must not complete normally");
+        } catch (final ExecutionException e) {
+            assertTrue(String.valueOf(e.getCause()),
+                    e.getCause() instanceof IllegalStateException
+                            || e.getCause().getCause() instanceof IllegalStateException);
+        }
+
+        broken.set(false);
+        healthStateManager.rerunAll().get(5, TimeUnit.SECONDS);
     }
 
     private static void assertRejected(final CompletableFuture<Void> rerun) throws Exception {

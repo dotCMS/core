@@ -14351,8 +14351,8 @@ paths:
       description: "Runs every health check of the node that answers once, joining\
         \ a run already in flight, and answers with the new results. Waits up to the\
         \ longest check timeout plus 5 seconds; rerun.completed is false when the\
-        \ wait ran out or the run could not start. Requires the CMS Administrator\
-        \ role."
+        \ wait ran out, the run could not start or a result could not be recorded.\
+        \ Requires the CMS Administrator role."
       operationId: rerunObservabilityHealth
       responses:
         "200":
