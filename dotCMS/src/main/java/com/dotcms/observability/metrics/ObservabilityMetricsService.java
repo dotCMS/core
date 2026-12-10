@@ -304,7 +304,19 @@ public class ObservabilityMetricsService {
                 check);
     }
 
-    /** A cache invalidation count since start, from the cache transport check. */
+    /**
+     * A cache invalidation count since start, from the cache transport check. The dropped count
+     * leaves out invalidations dropped before the transport first came up: every clustered node
+     * drops some while it boots, before there is a cluster to notify, and the transport keeps
+     * those apart as {@code startupDroppedInvalidations} so that a non-zero dropped count means
+     * invalidations were lost while the node was expected to deliver them.
+     *
+     * @param key the figure's key
+     * @param dataKey the entry of the check's data that holds the count
+     * @param check the cache transport check's stored result, if it has run
+     * @return the figure; not applicable when the node has no transport, not reported when the
+     *         check has not run or its count cannot be read
+     */
     private static Metric invalidations(final String key, final String dataKey,
             final Optional<HealthCheckResult> check) {
         final Map<String, Object> data = data(check);
