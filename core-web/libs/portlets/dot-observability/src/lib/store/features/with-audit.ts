@@ -6,7 +6,7 @@ import { pipe } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 
-import { exhaustMap } from 'rxjs/operators';
+import { exhaustMap, timeout } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
@@ -23,6 +23,9 @@ export interface AuditState {
     /** When the counts on screen arrived, in epoch milliseconds. */
     auditLastGoodAt: number | null;
 }
+
+/** A read that has not answered by then ends as a failure, so the next refresh can read again. */
+const AUDIT_READ_TIMEOUT_MS = 10_000;
 
 const initialState: AuditState = {
     audit: null,
@@ -44,11 +47,15 @@ export function withAudit() {
             const httpErrorManager = inject(DotHttpErrorManagerService);
 
             return {
-                /** Reads the audit stream's counts. A call while a read is in flight is ignored. */
+                /**
+                 * Reads the audit stream's counts. A call while a read is in flight is ignored; a
+                 * read that takes longer than 10 seconds fails like any other.
+                 */
                 loadAudit: rxMethod<void>(
                     pipe(
                         exhaustMap(() =>
                             service.getAudit().pipe(
+                                timeout(AUDIT_READ_TIMEOUT_MS),
                                 tapResponse({
                                     next: (audit) =>
                                         patchState(store, {
@@ -57,8 +64,11 @@ export function withAudit() {
                                             auditStale: false,
                                             auditLastGoodAt: Date.now()
                                         }),
-                                    error: (error: HttpErrorResponse) => {
-                                        if (error.status === 401) {
+                                    error: (error: unknown) => {
+                                        if (
+                                            error instanceof HttpErrorResponse &&
+                                            error.status === 401
+                                        ) {
                                             httpErrorManager.handle(error);
                                         }
 

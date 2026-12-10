@@ -23,7 +23,7 @@ import { DotObservabilityShellComponent } from './dot-observability-shell.compon
 
 import { dotObservabilityRoutes } from '../lib.routes';
 import { ObservabilityStore } from '../store/observability.store';
-import { createHealth } from '../testing/observability.mocks';
+import { createAudit, createHealth } from '../testing/observability.mocks';
 
 @Component({ selector: 'dot-section-stub', template: '' })
 class SectionStubComponent {}
@@ -142,6 +142,10 @@ describe('DotObservabilityShellComponent', () => {
             httpTesting
                 .match('/api/v1/observability/health')
                 .forEach((req) => req.flush({ entity: createHealth() }));
+            // Answered so the audit read's time limit is not left pending for whenStable().
+            httpTesting
+                .match('/api/v1/observability/audit')
+                .forEach((req) => req.flush({ entity: createAudit() }));
         });
 
         afterEach(() => {
