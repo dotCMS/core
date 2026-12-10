@@ -365,6 +365,26 @@ describe('DotObservabilityChangeHistoryComponent', () => {
             expect(document.activeElement).toBe(spectator.query(byTestId('change-history-title')));
         });
 
+        it('should not move focus on a later reload when the retry itself failed', () => {
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 91 })]);
+            store.historyStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            spectator.focus(byTestId('change-history-retry'));
+            spectator.click(byTestId('change-history-retry'));
+            // The retried read fails: the status stays ERROR.
+            store.historyAnswers.update((answers) => answers + 1);
+            spectator.detectChanges();
+            (document.activeElement as HTMLElement).blur();
+
+            // A later ordinary reload succeeds.
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 92 })]);
+            spectator.detectChanges();
+
+            expect(document.activeElement).not.toBe(
+                spectator.query(byTestId('change-history-title'))
+            );
+        });
+
         it('should keep the entries and note that they are not current when a later read fails', () => {
             setLoadedHistory(store, [createChangeRecordEntry({ id: 91 })]);
             store.historyStatus.set(ComponentStatus.ERROR);
