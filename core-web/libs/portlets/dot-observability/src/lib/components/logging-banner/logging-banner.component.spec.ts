@@ -203,7 +203,9 @@ describe('DotObservabilityLoggingBannerComponent', () => {
 
     describe('view output', () => {
         function viewOutput(row: HTMLElement): HTMLAnchorElement {
-            return row.querySelector('[data-testid="logging-banner-view-output"]') as HTMLAnchorElement;
+            return row.querySelector(
+                '[data-testid="logging-banner-view-output"]'
+            ) as HTMLAnchorElement;
         }
 
         it('should link a profile to the Log viewer on its names since it was turned on', () => {

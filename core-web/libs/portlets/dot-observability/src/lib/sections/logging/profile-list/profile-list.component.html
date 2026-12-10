@@ -51,6 +51,19 @@
                             {{ 'observability.logging.profiles.off' | dm }}
                         }
                     </span>
+                    @if (row.link; as link) {
+                        <a
+                            pButton
+                            [text]="true"
+                            [routerLink]="link.commands"
+                            [queryParams]="link.queryParams"
+                            [attr.aria-label]="
+                                'observability.logging.view-output.label' | dm: [row.profile.name]
+                            "
+                            data-testid="profile-list-view-output">
+                            {{ 'observability.logging.view-output' | dm }}
+                        </a>
+                    }
                     @if (row.change; as change) {
                         <button
                             pButton
