@@ -72,7 +72,12 @@ public class LoggingChangeServiceImpl implements LoggingChangeService {
         final int minutes = durationMinutes.orElse(DEFAULT_DURATION_MINUTES);
         checkDuration(minutes);
         final LoggingChange change = write(user, "turn on profile " + profileId, now -> {
-            final Optional<LoggingChange> active = factory.findActiveProfile(profileId);
+            Optional<LoggingChange> active = factory.findActiveProfile(profileId);
+            // A change past its end time that no reconcile has ended yet is ended here, so the profile can be turned on.
+            if (active.isPresent() && active.get().endsAt().filter(end -> !end.isAfter(now)).isPresent()
+                    && factory.endByTime(active.get().id(), APILocator.getServerAPI().readServerId())) {
+                active = Optional.empty();
+            }
             if (active.isPresent()) {
                 throw new LoggingChangeException(LoggingChangeError.PROFILE_ALREADY_ACTIVE,
                         "Profile " + profileId + " is already on", active.get());

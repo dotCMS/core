@@ -44,6 +44,8 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
     private Configuration configuration;
     private final Map<String, Baseline> baselines = new HashMap<>();
     private final Map<String, Level> applied = new HashMap<>();
+    /** True while an edit to the configuration has not yet reached the loggers through {@code updateLoggers()}. */
+    private boolean needsUpdate;
     private final List<Layer> transientLayers = new ArrayList<>();
     private List<LoggingChange> current = List.of();
     private long highestSequence;
@@ -224,31 +226,40 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
 
     /**
      * Brings every touched name to the level of its top layer and restores the names no layer holds any more.
+     * <p>
+     * The edits reach the loggers through one {@code updateLoggers()} call at the end, made even when a later edit
+     * fails. If that call fails too, the edits stay pending and the next call pushes them, although they are
+     * already recorded as applied.
      *
-     * @return {@code true} when anything was changed, in which case the loggers were updated once
+     * @return {@code true} when anything was changed or pushed, in which case the loggers were updated once
      */
     private boolean applyLayers() {
         final Map<String, Level> desired = new HashMap<>();
         layers().forEach((name, stack) -> desired.put(name, stack.get(0).level));
-        boolean changed = false;
-        for (final Map.Entry<String, Level> entry : desired.entrySet()) {
-            if (entry.getValue() != applied.get(entry.getKey())) {
-                setLevel(entry.getKey(), entry.getValue());
-                applied.put(entry.getKey(), entry.getValue());
-                changed = true;
+        boolean pushed = false;
+        try {
+            for (final Map.Entry<String, Level> entry : desired.entrySet()) {
+                if (entry.getValue() != applied.get(entry.getKey())) {
+                    needsUpdate = true;
+                    setLevel(entry.getKey(), entry.getValue());
+                    applied.put(entry.getKey(), entry.getValue());
+                }
+            }
+            for (final String name : new ArrayList<>(applied.keySet())) {
+                if (!desired.containsKey(name)) {
+                    needsUpdate = true;
+                    restore(name);
+                    applied.remove(name);
+                }
+            }
+        } finally {
+            if (needsUpdate) {
+                context.updateLoggers();
+                needsUpdate = false;
+                pushed = true;
             }
         }
-        for (final String name : new ArrayList<>(applied.keySet())) {
-            if (!desired.containsKey(name)) {
-                restore(name);
-                applied.remove(name);
-                changed = true;
-            }
-        }
-        if (changed) {
-            context.updateLoggers();
-        }
-        return changed;
+        return pushed;
     }
 
     /** Returns the layers per name, highest first, from the live changes and the transient layers. */
