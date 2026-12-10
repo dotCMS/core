@@ -1,0 +1,140 @@
+<p-dialog
+    [visible]="visible()"
+    (visibleChange)="visible.set($event)"
+    [header]="header()"
+    [modal]="true"
+    [closable]="true"
+    [closeOnEscape]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [closeAriaLabel]="'observability.logging.dialog.cancel' | dm"
+    [style]="{ width: '40rem', maxWidth: '95vw' }">
+    <div #body class="flex flex-col gap-4" data-testid="level-dialog">
+        @if (currentLevel(); as current) {
+            <p class="m-0" data-testid="level-dialog-current">
+                {{ 'observability.logging.level-dialog.current' | dm: [current] }}
+            </p>
+        }
+
+        <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+            <legend class="mb-2 font-semibold">
+                {{ 'observability.logging.level-dialog.level' | dm }}
+            </legend>
+            <div class="flex flex-wrap gap-4">
+                @for (option of levels; track option) {
+                    <label
+                        class="flex cursor-pointer items-center gap-2"
+                        [attr.data-testid]="'level-dialog-level-' + option">
+                        <input
+                            type="radio"
+                            name="observability-level"
+                            [value]="option"
+                            [checked]="level() === option"
+                            (change)="level.set(option)" />
+                        {{ option }}
+                    </label>
+                }
+            </div>
+        </fieldset>
+
+        @if (timed()) {
+            <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+                <legend class="mb-2 font-semibold">
+                    {{ 'observability.logging.dialog.duration' | dm }}
+                </legend>
+                <div class="flex flex-wrap gap-4">
+                    @for (choice of durationChoices; track choice) {
+                        <label
+                            class="flex cursor-pointer items-center gap-2"
+                            [attr.data-testid]="'level-dialog-duration-' + choice">
+                            <input
+                                type="radio"
+                                name="observability-level-duration"
+                                [checked]="duration() === choice"
+                                (change)="duration.set(choice)" />
+                            {{ 'observability.logging.dialog.duration.' + choice | dm }}
+                        </label>
+                    }
+                    <label
+                        class="flex cursor-pointer items-center gap-2"
+                        data-testid="level-dialog-duration-custom">
+                        <input
+                            type="radio"
+                            name="observability-level-duration"
+                            [checked]="duration() === 'custom'"
+                            (change)="duration.set('custom')" />
+                        {{ 'observability.logging.dialog.duration.custom' | dm }}
+                    </label>
+                </div>
+                @if (duration() === 'custom') {
+                    <div class="field">
+                        <label for="observability-level-custom-minutes">
+                            {{ 'observability.logging.dialog.duration.custom.label' | dm }}
+                        </label>
+                        <input
+                            #customInput
+                            pInputText
+                            id="observability-level-custom-minutes"
+                            type="text"
+                            inputmode="numeric"
+                            class="w-32"
+                            [value]="customMinutes()"
+                            [attr.aria-invalid]="showMinutesError()"
+                            [attr.aria-describedby]="
+                                showMinutesError()
+                                    ? 'observability-level-custom-minutes-error'
+                                    : null
+                            "
+                            (input)="customMinutes.set(customInput.value); customTouched.set(true)"
+                            (blur)="customTouched.set(true)"
+                            data-testid="level-dialog-custom-minutes" />
+                        @if (showMinutesError()) {
+                            <small
+                                id="observability-level-custom-minutes-error"
+                                class="p-error"
+                                data-testid="level-dialog-duration-error">
+                                {{ 'observability.logging.dialog.duration.invalid' | dm }}
+                            </small>
+                        }
+                    </div>
+                }
+            </fieldset>
+        } @else {
+            <p class="m-0" role="note" data-testid="level-dialog-until-restart">
+                {{ 'observability.logging.level.until-restart-note' | dm }}
+            </p>
+        }
+
+        @if (needsConfirmation()) {
+            <p class="m-0" role="note" data-testid="level-dialog-volume-note">
+                {{ 'observability.logging.level-dialog.volume-note' | dm }}
+            </p>
+        }
+
+        @if (store.loggingErrorKey(); as errorKey) {
+            <p class="p-error m-0" role="alert" data-testid="level-dialog-error">
+                {{ errorKey | dm: [name()] }}
+            </p>
+        }
+    </div>
+
+    <ng-template #footer>
+        <button
+            pButton
+            type="button"
+            [outlined]="true"
+            (click)="close()"
+            data-testid="level-dialog-cancel">
+            {{ 'observability.logging.dialog.cancel' | dm }}
+        </button>
+        <button
+            pButton
+            type="button"
+            [disabled]="!canSubmit()"
+            [loading]="store.loggingSaving()"
+            (click)="submit()"
+            data-testid="level-dialog-submit">
+            {{ submitLabel() }}
+        </button>
+    </ng-template>
+</p-dialog>

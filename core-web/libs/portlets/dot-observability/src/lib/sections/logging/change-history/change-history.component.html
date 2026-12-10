@@ -1,0 +1,173 @@
+<section
+    class="flex flex-col gap-3"
+    aria-labelledby="change-history-title"
+    data-testid="change-history">
+    <h2
+        #titleEl
+        id="change-history-title"
+        class="m-0 text-lg font-semibold"
+        tabindex="-1"
+        data-testid="change-history-title">
+        {{ 'observability.logging.history.title' | dm }}
+    </h2>
+
+    @if (isError() && rows().length === 0) {
+        <div class="flex flex-wrap items-center gap-3">
+            <p class="m-0" role="alert" data-testid="change-history-error">
+                {{ 'observability.logging.history.error' | dm }}
+            </p>
+            <button
+                pButton
+                type="button"
+                [outlined]="true"
+                (click)="retry()"
+                data-testid="change-history-retry">
+                {{ 'observability.logging.retry' | dm }}
+            </button>
+        </div>
+    } @else if (isLoading()) {
+        <div
+            class="flex flex-col gap-2"
+            role="status"
+            [attr.aria-label]="'observability.logging.history.loading' | dm"
+            data-testid="change-history-loading">
+            <p-skeleton height="2.5rem" />
+            <p-skeleton height="2.5rem" />
+        </div>
+    } @else if (rows().length === 0) {
+        <p class="m-0" data-testid="change-history-empty">
+            {{ 'observability.logging.history.empty' | dm }}
+        </p>
+    } @else {
+        @if (isError()) {
+            <div class="flex flex-wrap items-center gap-3">
+                <p class="m-0 text-sm text-red-800" role="alert" data-testid="change-history-stale">
+                    {{ 'observability.logging.history.stale' | dm }}
+                </p>
+                <button
+                    pButton
+                    type="button"
+                    [outlined]="true"
+                    size="small"
+                    #staleRetry
+                    (click)="retry()"
+                    data-testid="change-history-retry">
+                    {{ 'observability.logging.retry' | dm }}
+                </button>
+            </div>
+        }
+        <table class="w-full border-collapse text-left">
+            <thead>
+                <tr class="border-b border-gray-300">
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.history.column.action' | dm }}
+                    </th>
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.history.column.who' | dm }}
+                    </th>
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.history.column.what' | dm }}
+                    </th>
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.history.column.when' | dm }}
+                    </th>
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.history.column.until' | dm }}
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (row of rows(); track row.entry.id) {
+                    <tr
+                        class="border-b border-gray-200 align-top"
+                        [attr.data-testid]="'change-history-entry-' + row.entry.id">
+                        <td class="p-2" data-testid="change-history-action">
+                            {{ 'observability.logging.history.action.' + row.entry.action | dm }}
+                        </td>
+                        <td class="p-2">
+                            <span data-testid="change-history-who">{{ row.who }}</span>
+                            @if (row.entry.origin === 'API') {
+                                <span
+                                    class="block text-sm text-gray-700"
+                                    data-testid="change-history-origin">
+                                    {{ 'observability.logging.history.api' | dm }}
+                                </span>
+                            }
+                        </td>
+                        <td class="p-2">
+                            <div class="flex flex-col gap-1" data-testid="change-history-what">
+                                @if (row.entry.type === 'PROFILE') {
+                                    <span class="font-medium">{{ row.area }}</span>
+                                }
+                                <span class="font-mono text-sm">
+                                    {{ row.entry.names.join(', ') }}
+                                    <span class="text-gray-700">({{ row.entry.level }})</span>
+                                </span>
+                            </div>
+                            <a
+                                pButton
+                                [text]="true"
+                                size="small"
+                                [routerLink]="row.link.commands"
+                                [queryParams]="row.link.queryParams"
+                                [attr.aria-label]="
+                                    'observability.logging.view-output.label' | dm: [row.area]
+                                "
+                                data-testid="change-history-view-output">
+                                {{ 'observability.logging.view-output' | dm }}
+                            </a>
+                        </td>
+                        <td class="p-2" data-testid="change-history-when">
+                            <dot-observability-time [value]="row.entry.at" />
+                        </td>
+                        <td class="p-2" data-testid="change-history-until">
+                            @if (row.running) {
+                                @if (row.entry.endsAt) {
+                                    <dot-observability-time [value]="row.entry.endsAt" />
+                                } @else {
+                                    {{ 'observability.logging.history.until-restart' | dm }}
+                                }
+                                @if (row.entry.action === 'EXTENDED' && row.entry.previousEndsAt) {
+                                    <span class="block text-sm text-gray-700">
+                                        {{ 'observability.logging.history.extended-from' | dm }}
+                                        <dot-observability-time
+                                            [value]="row.entry.previousEndsAt" />
+                                    </span>
+                                }
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        @if (pageCount() > 1) {
+            <div class="flex items-center gap-3">
+                <button
+                    pButton
+                    type="button"
+                    [text]="true"
+                    [disabled]="store.historyPage() <= 1"
+                    (click)="store.loadHistory(store.historyPage() - 1)"
+                    data-testid="change-history-previous">
+                    {{ 'observability.logging.paging.previous' | dm }}
+                </button>
+                <span data-testid="change-history-page">
+                    {{
+                        'observability.logging.paging.page'
+                            | dm: [store.historyPage() + '', pageCount() + '']
+                    }}
+                </span>
+                <button
+                    pButton
+                    type="button"
+                    [text]="true"
+                    [disabled]="store.historyPage() >= pageCount()"
+                    (click)="store.loadHistory(store.historyPage() + 1)"
+                    data-testid="change-history-next">
+                    {{ 'observability.logging.paging.next' | dm }}
+                </button>
+            </div>
+        }
+    }
+</section>

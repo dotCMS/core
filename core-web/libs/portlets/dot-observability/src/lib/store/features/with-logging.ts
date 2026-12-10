@@ -14,6 +14,8 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import {
     OBSERVABILITY_LOGGING_ERROR_CODES,
     ObservabilityActiveChanges,
+    ObservabilityChangeRecordEntry,
+    ObservabilityLoggerState,
     ObservabilityLoggingChange,
     ObservabilityLogProfile
 } from '../../models/observability.models';
@@ -52,6 +54,30 @@ export interface LoggingState {
     /** The change that already holds the profile, when turning on was refused for that reason. */
     loggingConflict: ObservabilityLoggingChange | null;
     loggingAnnouncement: LoggingAnnouncement | null;
+    /** One page of the logger search; INIT until the first search. */
+    loggers: ObservabilityLoggerState[];
+    loggersStatus: ComponentStatus;
+    loggersFilter: string;
+    loggersPage: number;
+    loggersTotal: number;
+    /** How many logger searches have been answered, loaded or failed; a view tells its own read's end by it. */
+    loggersAnswers: number;
+    /**
+     * The last level change made here, or its Undo, with its confirmations. It stays until the
+     * next level change or a dismissal, never on a timer, so Undo stays available (FR-031).
+     */
+    levelNotice: ObservabilityLoggingChange | null;
+    /** Message key of a refused Undo from the level notice; other refusals show where they were made. */
+    levelNoticeErrorKey: string | null;
+    /** One page of the record of changes; INIT until it is first shown. */
+    history: ObservabilityChangeRecordEntry[];
+    historyStatus: ComponentStatus;
+    historyPage: number;
+    historyTotal: number;
+    /** How many reads of the record have been answered, loaded or failed. */
+    historyAnswers: number;
+    /** The page last asked for; historyPage changes only once it loads, so Try again repeats this one. */
+    historyRequestedPage: number;
 }
 
 const initialState: LoggingState = {
@@ -69,7 +95,21 @@ const initialState: LoggingState = {
     loggingNoticeErrorChangeId: null,
     loggingTurningOff: [],
     loggingConflict: null,
-    loggingAnnouncement: null
+    loggingAnnouncement: null,
+    loggers: [],
+    loggersStatus: ComponentStatus.INIT,
+    loggersFilter: '',
+    loggersPage: 1,
+    loggersTotal: 0,
+    loggersAnswers: 0,
+    levelNotice: null,
+    levelNoticeErrorKey: null,
+    history: [],
+    historyStatus: ComponentStatus.INIT,
+    historyPage: 1,
+    historyTotal: 0,
+    historyAnswers: 0,
+    historyRequestedPage: 1
 };
 
 const GENERIC_ERROR_KEY = 'observability.logging.error.generic';
@@ -83,9 +123,11 @@ function errorCode(error: HttpErrorResponse): string | null {
 
 /**
  * The logging area: the active changes (read with every refresh, on every section, so the notice
- * above the sections stays current), the profiles (read when the profile list or dialog opens), and
- * the turn-on, extend and turn-off actions. Refusals are shown inline from their error code, so
- * only a 401 goes to the shared error handler.
+ * above the sections stays current), the profiles (read when the profile list or dialog opens), the
+ * logger search and the record of changes (read when the Logging section shows them, and the record
+ * again after each change made here, never on a timer), and the turn-on, extend, turn-off,
+ * set-level and Undo actions. Refusals are shown inline from their error code, so only a 401 goes
+ * to the shared error handler.
  */
 export function withLogging() {
     return signalStoreFeature(
@@ -102,6 +144,20 @@ export function withLogging() {
 
             const withoutChange = (changeId: string) =>
                 store.loggingActive().filter((change) => change.changeId !== changeId);
+
+            /** Shows the level notice's change as ended, so it no longer offers Undo. */
+            const endLevelNotice = (changeId: string): void => {
+                const notice = store.levelNotice();
+                if (notice?.changeId !== changeId || notice.state !== 'ACTIVE') {
+                    return;
+                }
+
+                const serverNow = Date.now() + store.loggingClockOffsetMs();
+                const byTime = notice.endsAt !== null && Date.parse(notice.endsAt) <= serverNow;
+                patchState(store, {
+                    levelNotice: { ...notice, state: byTime ? 'ENDED_BY_TIME' : 'TURNED_OFF' }
+                });
+            };
 
             // Moves on with every successful write. A read that started before the latest write is
             // dropped and made again, so an older answer never replaces what the write put on screen.
@@ -125,6 +181,14 @@ export function withLogging() {
                         readActive().pipe(
                             tapResponse({
                                 next: ({ changes, generatedAt }) => {
+                                    // A change that ended by time or was made in another tab
+                                    // moves levels the logger table shows.
+                                    const shown = new Set(
+                                        store.loggingActive().map((change) => change.changeId)
+                                    );
+                                    const moved =
+                                        shown.size !== changes.length ||
+                                        changes.some((change) => !shown.has(change.changeId));
                                     patchState(store, {
                                         loggingActive: changes,
                                         loggingActiveStatus: ComponentStatus.LOADED,
@@ -143,6 +207,18 @@ export function withLogging() {
                                             loggingNoticeErrorKey: null,
                                             loggingNoticeErrorChangeId: null
                                         });
+                                    }
+                                    const notice = store.levelNotice();
+                                    if (
+                                        notice &&
+                                        !changes.some(
+                                            (change) => change.changeId === notice.changeId
+                                        )
+                                    ) {
+                                        endLevelNotice(notice.changeId);
+                                    }
+                                    if (moved) {
+                                        searchLoggersAgain();
                                     }
                                 },
                                 error: (error: HttpErrorResponse) => {
@@ -163,6 +239,83 @@ export function withLogging() {
                     )
                 )
             );
+
+            /** Reads one page of the record of changes; entries on screen stay while it loads. */
+            const loadHistory = rxMethod<number>(
+                pipe(
+                    switchMap((page) => {
+                        patchState(store, { historyRequestedPage: page });
+                        if (store.history().length === 0) {
+                            patchState(store, { historyStatus: ComponentStatus.LOADING });
+                        }
+
+                        return service.getHistory(page).pipe(
+                            tapResponse({
+                                next: ({ items, totalEntries }) =>
+                                    patchState(store, {
+                                        history: items,
+                                        historyTotal: totalEntries,
+                                        historyPage: page,
+                                        historyStatus: ComponentStatus.LOADED,
+                                        historyAnswers: store.historyAnswers() + 1
+                                    }),
+                                error: (error: HttpErrorResponse) => {
+                                    reportUnauthorized(error);
+                                    patchState(store, {
+                                        historyStatus: ComponentStatus.ERROR,
+                                        historyAnswers: store.historyAnswers() + 1
+                                    });
+                                }
+                            })
+                        );
+                    })
+                )
+            );
+
+            /** Reads one page of the loggers matching a filter; only the latest answer is kept. */
+            const searchLoggers = rxMethod<{ filter: string; page: number }>(
+                pipe(
+                    switchMap(({ filter, page }) => {
+                        // Rows stay only while the same search is read again; rows of another
+                        // search or page would offer actions on loggers it may not list.
+                        const sameSearch =
+                            filter === store.loggersFilter() && page === store.loggersPage();
+                        if (!sameSearch) {
+                            patchState(store, { loggers: [] });
+                        }
+                        patchState(store, { loggersFilter: filter, loggersPage: page });
+                        if (store.loggers().length === 0) {
+                            patchState(store, { loggersStatus: ComponentStatus.LOADING });
+                        }
+
+                        return service.getLoggers(filter, page).pipe(
+                            tapResponse({
+                                next: ({ items, totalEntries }) =>
+                                    patchState(store, {
+                                        loggers: items,
+                                        loggersTotal: totalEntries,
+                                        loggersStatus: ComponentStatus.LOADED,
+                                        loggersAnswers: store.loggersAnswers() + 1
+                                    }),
+                                error: (error: HttpErrorResponse) => {
+                                    reportUnauthorized(error);
+                                    patchState(store, {
+                                        loggersStatus: ComponentStatus.ERROR,
+                                        loggersAnswers: store.loggersAnswers() + 1
+                                    });
+                                }
+                            })
+                        );
+                    })
+                )
+            );
+
+            /** Shows the loggers again with the same filter and page, once they have been shown. */
+            const searchLoggersAgain = (): void => {
+                if (store.loggersStatus() !== ComponentStatus.INIT) {
+                    searchLoggers({ filter: store.loggersFilter(), page: store.loggersPage() });
+                }
+            };
 
             /**
              * Runs a write and reads the active changes again after it. A dialog write shows its progress,
@@ -197,6 +350,17 @@ export function withLogging() {
                             onDone(change);
                             writeGeneration++;
                             loadActiveChanges();
+                            // Any change can move a logger's level or source, and adds an entry
+                            // to the record: both are read again once they have been shown.
+                            if (store.loggersStatus() !== ComponentStatus.INIT) {
+                                searchLoggers({
+                                    filter: store.loggersFilter(),
+                                    page: store.loggersPage()
+                                });
+                            }
+                            if (store.historyStatus() !== ComponentStatus.INIT) {
+                                loadHistory(1);
+                            }
                         },
                         error: (error: HttpErrorResponse) => {
                             reportUnauthorized(error);
@@ -220,6 +384,56 @@ export function withLogging() {
 
             return {
                 loadActiveChanges,
+                searchLoggers,
+                loadHistory,
+                /** Sets a logger's level; the notice shows the change with its confirmations and Undo. */
+                setLevel: rxMethod<{ name: string; level: string; durationMinutes: number | null }>(
+                    pipe(
+                        exhaustMap(({ name, level, durationMinutes }) =>
+                            write(service.setLevel(name, level, durationMinutes), (change) =>
+                                patchState(store, {
+                                    loggingActive: [...withoutChange(change.changeId), change],
+                                    levelNotice: change,
+                                    levelNoticeErrorKey: null
+                                })
+                            )
+                        )
+                    )
+                ),
+                /** Undoes a level change on every node; the notice then reports the Undo's confirmations. */
+                undoLevel: rxMethod<string>(
+                    pipe(
+                        exhaustMap((changeId) =>
+                            write(
+                                service.turnOffChange(changeId),
+                                (change) =>
+                                    patchState(store, {
+                                        loggingActive: withoutChange(changeId),
+                                        levelNotice: change,
+                                        levelNoticeErrorKey: null
+                                    }),
+                                (code, _error, errorKey) => {
+                                    patchState(store, { levelNoticeErrorKey: errorKey });
+                                    // The change had already ended: say so, without Undo.
+                                    if (
+                                        code === 'CHANGE_NOT_ACTIVE' ||
+                                        code === 'CHANGE_NOT_FOUND'
+                                    ) {
+                                        patchState(store, {
+                                            loggingActive: withoutChange(changeId)
+                                        });
+                                        endLevelNotice(changeId);
+                                        searchLoggersAgain();
+                                    }
+                                }
+                            )
+                        )
+                    )
+                ),
+                /** Takes the level-change notice away. */
+                dismissLevelNotice(): void {
+                    patchState(store, { levelNotice: null, levelNoticeErrorKey: null });
+                },
                 /** Reads the profiles. Profiles already on screen stay there while they reload and if that fails. */
                 loadProfiles: rxMethod<void>(
                     pipe(
@@ -316,7 +530,12 @@ export function withLogging() {
                                         loggingAnnouncement: {
                                             key: 'observability.logging.announce.off',
                                             change
-                                        }
+                                        },
+                                        // A level notice on this change says it ended, without Undo.
+                                        levelNotice:
+                                            store.levelNotice()?.changeId === changeId
+                                                ? change
+                                                : store.levelNotice()
                                     }),
                                 (code, _error, errorKey) => {
                                     patchState(store, {
@@ -330,6 +549,8 @@ export function withLogging() {
                                         patchState(store, {
                                             loggingActive: withoutChange(changeId)
                                         });
+                                        endLevelNotice(changeId);
+                                        searchLoggersAgain();
                                     }
                                 },
                                 false

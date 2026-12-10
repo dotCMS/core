@@ -1,0 +1,254 @@
+<section class="flex flex-col gap-3" aria-labelledby="logger-table-title">
+    <h2
+        #titleEl
+        id="logger-table-title"
+        class="m-0 text-lg font-semibold"
+        tabindex="-1"
+        data-testid="logger-table-title">
+        {{ 'observability.logging.loggers.title' | dm }}
+    </h2>
+
+    @if (notice(); as notice) {
+        <div
+            #noticeEl
+            class="flex flex-wrap items-start gap-3 rounded-sm border border-gray-300 bg-white p-3"
+            role="status"
+            tabindex="-1"
+            data-testid="level-notice">
+            <div class="flex min-w-64 flex-1 flex-col gap-1">
+                <p class="m-0">{{ notice.text }}</p>
+                @if (notice.untilRestart) {
+                    <p class="m-0">{{ 'observability.logging.level.until-restart-note' | dm }}</p>
+                }
+                @if (notice.confirmed) {
+                    <p class="m-0">{{ notice.confirmed }}</p>
+                }
+                @if (notice.unconfirmed) {
+                    <p class="m-0">
+                        {{ 'observability.logging.result.unconfirmed' | dm: [notice.unconfirmed] }}
+                    </p>
+                }
+                @if (store.levelNoticeErrorKey(); as errorKey) {
+                    <p class="p-error m-0" role="alert" data-testid="level-notice-error">
+                        {{ errorKey | dm: [notice.changeId] }}
+                    </p>
+                }
+            </div>
+            <div class="flex gap-2">
+                @if (!notice.undone) {
+                    <button
+                        pButton
+                        type="button"
+                        [outlined]="true"
+                        [disabled]="store.loggingSaving()"
+                        (click)="undo(notice.changeId)"
+                        data-testid="level-notice-undo">
+                        {{ 'observability.logging.level-notice.undo' | dm }}
+                    </button>
+                }
+                <button
+                    pButton
+                    type="button"
+                    [text]="true"
+                    (click)="store.dismissLevelNotice()"
+                    data-testid="level-notice-dismiss">
+                    {{ 'observability.logging.level-notice.dismiss' | dm }}
+                </button>
+            </div>
+        </div>
+    }
+
+    <div class="field">
+        <label for="observability-logger-search">
+            {{ 'observability.logging.loggers.search' | dm }}
+        </label>
+        <input
+            #searchInput
+            pInputText
+            id="observability-logger-search"
+            type="search"
+            class="w-full max-w-xl"
+            [value]="typed()"
+            (input)="onSearch(searchInput.value)"
+            data-testid="logger-table-search" />
+    </div>
+
+    @if (typedName(); as name) {
+        <div>
+            <button
+                pButton
+                type="button"
+                [outlined]="true"
+                (click)="openDialog(name, null)"
+                data-testid="logger-table-set-typed">
+                {{ 'observability.logging.loggers.set-typed' | dm: [name] }}
+            </button>
+        </div>
+    }
+
+    @if (isError() && rows().length === 0) {
+        <div class="flex flex-wrap items-center gap-3">
+            <p class="m-0" role="alert" data-testid="logger-table-error">
+                {{ 'observability.logging.loggers.error' | dm }}
+            </p>
+            <button
+                pButton
+                type="button"
+                [outlined]="true"
+                (click)="retry()"
+                data-testid="logger-table-retry">
+                {{ 'observability.logging.retry' | dm }}
+            </button>
+        </div>
+    } @else if (isLoading()) {
+        <div
+            class="flex flex-col gap-2"
+            role="status"
+            [attr.aria-label]="'observability.logging.loggers.loading' | dm"
+            data-testid="logger-table-loading">
+            <p-skeleton height="2.5rem" />
+            <p-skeleton height="2.5rem" />
+        </div>
+    } @else if (rows().length === 0) {
+        <p class="m-0" data-testid="logger-table-empty">
+            {{ 'observability.logging.loggers.empty' | dm }}
+        </p>
+    } @else {
+        @if (isError()) {
+            <div class="flex flex-wrap items-center gap-3">
+                <p class="m-0 text-sm text-red-800" role="alert" data-testid="logger-table-stale">
+                    {{ 'observability.logging.loggers.stale' | dm }}
+                </p>
+                <button
+                    pButton
+                    type="button"
+                    [outlined]="true"
+                    size="small"
+                    #staleRetry
+                    (click)="retry()"
+                    data-testid="logger-table-retry">
+                    {{ 'observability.logging.retry' | dm }}
+                </button>
+            </div>
+        }
+        <table class="w-full border-collapse text-left">
+            <thead>
+                <tr class="border-b border-gray-300">
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.loggers.column.logger' | dm }}
+                    </th>
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.loggers.column.level' | dm }}
+                    </th>
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.loggers.column.source' | dm }}
+                    </th>
+                    <th scope="col" class="p-2">
+                        {{ 'observability.logging.loggers.column.action' | dm }}
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (row of rows(); track row.logger.name; let index = $index) {
+                    <tr
+                        class="border-b border-gray-200 align-top"
+                        [attr.data-testid]="'logger-table-row-' + row.logger.name">
+                        <td class="p-2">
+                            <dot-observability-copy-name
+                                [label]="row.label"
+                                [technicalName]="row.logger.name" />
+                            @if (row.heldBy; as profile) {
+                                <p
+                                    class="m-0 mt-1 text-sm text-gray-700"
+                                    data-testid="logger-table-profile-note">
+                                    {{
+                                        'observability.logging.loggers.held-by-profile'
+                                            | dm: [profile]
+                                    }}
+                                </p>
+                            }
+                        </td>
+                        <td class="p-2 font-mono" data-testid="logger-table-level">
+                            {{ row.logger.level }}
+                        </td>
+                        <td class="p-2" data-testid="logger-table-source">
+                            {{ 'observability.logging.source.' + row.logger.source | dm }}
+                            @if (row.logger.source === 'INHERITED' && row.logger.inheritedFrom) {
+                                {{
+                                    'observability.logging.loggers.inherited-from'
+                                        | dm: [row.logger.inheritedFrom]
+                                }}
+                            }
+                        </td>
+                        <td class="p-2">
+                            <div class="flex flex-col items-start gap-1">
+                                <button
+                                    pButton
+                                    type="button"
+                                    [text]="true"
+                                    [disabled]="row.logger.protected"
+                                    [attr.aria-label]="row.setLevelLabel"
+                                    [attr.aria-describedby]="
+                                        row.logger.protected ? 'logger-table-reason-' + index : null
+                                    "
+                                    (click)="openDialog(row.logger.name, row.logger.level)"
+                                    data-testid="logger-table-set-level">
+                                    {{ 'observability.logging.loggers.set-level' | dm }}
+                                </button>
+                                @if (row.logger.protected) {
+                                    <span
+                                        class="text-sm font-semibold"
+                                        data-testid="logger-table-protected">
+                                        {{ 'observability.logging.loggers.protected' | dm }}
+                                    </span>
+                                    <span
+                                        class="text-sm text-gray-700"
+                                        [id]="'logger-table-reason-' + index">
+                                        {{ 'observability.logging.loggers.protected.reason' | dm }}
+                                    </span>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <!-- Outside the rows, so the button pressed keeps focus while the next page loads. -->
+    @if (pageCount() > 1) {
+        <div class="flex items-center gap-3">
+            <button
+                #previousButton
+                pButton
+                type="button"
+                [text]="true"
+                [disabled]="store.loggersPage() <= 1"
+                (click)="goToPage(store.loggersPage() - 1)"
+                data-testid="logger-table-previous">
+                {{ 'observability.logging.paging.previous' | dm }}
+            </button>
+            <span data-testid="logger-table-page">
+                {{
+                    'observability.logging.paging.page'
+                        | dm: [store.loggersPage() + '', pageCount() + '']
+                }}
+            </span>
+            <button
+                #nextButton
+                pButton
+                type="button"
+                [text]="true"
+                [disabled]="store.loggersPage() >= pageCount()"
+                (click)="goToPage(store.loggersPage() + 1)"
+                data-testid="logger-table-next">
+                {{ 'observability.logging.paging.next' | dm }}
+            </button>
+        </div>
+    }
+
+    <dot-observability-level-dialog
+        [(visible)]="dialogOpen"
+        [name]="dialogName()"
+        [currentLevel]="dialogLevel()" />
+</section>

@@ -22,6 +22,10 @@ export interface LoggingRequest {
 export interface LoggingMockState {
     profiles: unknown[];
     active: Record<string, unknown>[];
+    /** The loggers the search answers from; a level change updates the logger it names. */
+    loggers: Record<string, unknown>[];
+    /** The record of changes, newest first; every write adds its entry. */
+    history: Record<string, unknown>[];
     requests: LoggingRequest[];
 }
 
@@ -92,6 +96,42 @@ export class ObservabilityPage {
         return this.page.getByTestId(`profile-list-item-${id}`).getByTestId('profile-list-turn-on');
     }
 
+    get loggerSearch(): Locator {
+        return this.page.getByTestId('logger-table-search');
+    }
+
+    loggerRow(name: string): Locator {
+        return this.page.getByTestId(`logger-table-row-${name}`);
+    }
+
+    loggerSetLevel(name: string): Locator {
+        return this.loggerRow(name).getByTestId('logger-table-set-level');
+    }
+
+    get levelDialogSubmit(): Locator {
+        return this.page.getByTestId('level-dialog-submit');
+    }
+
+    levelOption(level: string): Locator {
+        return this.page.getByTestId(`level-dialog-level-${level}`);
+    }
+
+    get levelNotice(): Locator {
+        return this.page.getByTestId('level-notice');
+    }
+
+    get levelNoticeUndo(): Locator {
+        return this.page.getByTestId('level-notice-undo');
+    }
+
+    get changeHistory(): Locator {
+        return this.page.getByTestId('change-history');
+    }
+
+    historyEntry(id: number): Locator {
+        return this.page.getByTestId(`change-history-entry-${id}`);
+    }
+
     get confirmDialog(): Locator {
         return this.page.getByTestId('observability-confirm-dialog');
     }
@@ -105,17 +145,47 @@ export class ObservabilityPage {
 
     /**
      * Answers every `/api/v1/observability/logging/*` call from one in-memory state: profiles,
-     * active changes, POST (turn on), PATCH (extend), DELETE (turn off) and GET of one change.
+     * active changes, the logger search, the record of changes, POST (turn on a profile or set a
+     * level), PATCH (extend), DELETE (turn off or Undo) and GET of one change. A path listed in
+     * `failing` answers 500 instead.
      *
      * @returns The state, so a spec can read the requests made and change what is active.
      */
     async mockLogging(
-        initial: { profiles?: unknown[]; active?: Record<string, unknown>[] } = {}
+        initial: {
+            profiles?: unknown[];
+            active?: Record<string, unknown>[];
+            loggers?: Record<string, unknown>[];
+            history?: Record<string, unknown>[];
+            failing?: string[];
+        } = {}
     ): Promise<LoggingMockState> {
         const state: LoggingMockState = {
             profiles: initial.profiles ?? [],
             active: initial.active ?? [],
+            loggers: initial.loggers ?? [],
+            history: initial.history ?? [],
             requests: []
+        };
+        let entryId = 1000;
+        const record = (change: Record<string, unknown>, action: string) => {
+            state.history = [
+                {
+                    id: ++entryId,
+                    changeId: change['changeId'],
+                    action,
+                    type: change['type'],
+                    profileId: change['profileId'],
+                    names: change['names'],
+                    level: change['level'],
+                    origin: 'PORTLET',
+                    by: change['createdBy'],
+                    at: new Date().toISOString(),
+                    endsAt: change['endsAt'],
+                    previousEndsAt: null
+                },
+                ...state.history
+            ];
         };
         const userId = await this.currentUserId();
 
@@ -129,6 +199,64 @@ export class ObservabilityPage {
             state.requests.push({ method, path, body: request.postDataJSON() ?? null });
             const changeId = decodeURIComponent(path.split('/')[2] ?? '');
             const existing = state.active.find((change) => change['changeId'] === changeId);
+            const params = new URL(request.url()).searchParams;
+
+            if (initial.failing?.includes(path)) {
+                return route.fulfill({
+                    status: 500,
+                    json: { entity: null, errors: [], messages: [] }
+                });
+            }
+            if (method === 'GET' && path === '/loggers') {
+                const filter = (params.get('filter') ?? '').toLowerCase();
+                const matches = state.loggers.filter((logger) =>
+                    String(logger['name']).toLowerCase().includes(filter)
+                );
+
+                return route.fulfill({ json: paged(matches, params) });
+            }
+            if (method === 'GET' && path === '/history') {
+                return route.fulfill({ json: paged(state.history, params) });
+            }
+            if (
+                method === 'POST' &&
+                path === '/changes' &&
+                request.postDataJSON().type === 'LEVEL'
+            ) {
+                const form = request.postDataJSON();
+                const now = Date.now();
+                const change = {
+                    changeId: `c-level-${state.requests.length}`,
+                    type: 'LEVEL',
+                    profileId: null,
+                    names: [form.name],
+                    level: form.level,
+                    state: 'ACTIVE',
+                    origin: 'PORTLET',
+                    createdBy: { userId, name: 'Admin User' },
+                    createdAt: new Date(now).toISOString(),
+                    endsAt: form.durationMinutes
+                        ? new Date(now + form.durationMinutes * 60_000).toISOString()
+                        : null,
+                    latestAllowedEndsAt: form.durationMinutes
+                        ? new Date(now + 240 * 60_000).toISOString()
+                        : null,
+                    endedBy: null,
+                    endedAt: null
+                };
+                state.active = [...state.active, change];
+                state.loggers = state.loggers.map((logger) =>
+                    logger['name'] === form.name
+                        ? { ...logger, level: form.level, ownLevel: form.level, source: 'PERSON' }
+                        : logger
+                );
+                record(change, 'LEVEL_SET');
+
+                return route.fulfill({
+                    status: 201,
+                    json: { entity: { ...change, confirmation: confirmationOf(change.changeId) } }
+                });
+            }
 
             if (method === 'GET' && path === '/profiles') {
                 return route.fulfill({ json: { entity: state.profiles } });
@@ -155,6 +283,7 @@ export class ObservabilityPage {
                     endedAt: null
                 };
                 state.active = [...state.active, change];
+                record(change, 'TURNED_ON');
 
                 return route.fulfill({
                     status: 201,
@@ -163,6 +292,7 @@ export class ObservabilityPage {
             }
             if (existing && method === 'DELETE') {
                 state.active = state.active.filter((change) => change !== existing);
+                record(existing, existing['type'] === 'LEVEL' ? 'LEVEL_REVERTED' : 'TURNED_OFF');
 
                 return route.fulfill({
                     json: {
@@ -323,5 +453,18 @@ function confirmationOf(changeId: string) {
                 message: null
             }
         ]
+    };
+}
+
+/** An answer with one page of items and the standard pagination, from `page` and `per_page`. */
+function paged(items: unknown[], params: URLSearchParams) {
+    const page = Number(params.get('page') ?? '1');
+    const perPage = Number(params.get('per_page') ?? '50');
+
+    return {
+        entity: items.slice((page - 1) * perPage, page * perPage),
+        errors: [],
+        messages: [],
+        pagination: { currentPage: page, perPage, totalEntries: items.length }
     };
 }
