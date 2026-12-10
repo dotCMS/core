@@ -77,7 +77,7 @@ type RunTrackingMethods = {
         runId?: string,
         baseType?: string
     ) => void;
-    restoreUploadRuns: (runs: DotBulkUploadActiveRun[]) => void;
+    putBackUploadRuns: (runs: DotBulkUploadActiveRun[]) => void;
     restoreDuplicateRuns: (runs: DotFolderDuplicateActiveRun[]) => void;
     restoreImportRuns: (runs: DotActiveImport[]) => void;
     reportUploadCompleted: (actionName: string, event: DotBulkUploadCompletedEvent) => void;
@@ -179,7 +179,9 @@ export function withRunRecovery() {
                 }
 
                 if (type === 'upload') {
-                    store.restoreUploadRuns([
+                    // Not `restoreUploadRuns`: that drops every held completion, which is right
+                    // once on load but would lose another batch's early one here.
+                    store.putBackUploadRuns([
                         toBulkUploadActiveRun(job as DotJob<DotBulkUploadJobParameters>)
                     ]);
                 } else if (type === 'duplicate') {

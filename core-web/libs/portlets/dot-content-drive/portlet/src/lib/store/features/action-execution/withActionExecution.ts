@@ -1741,6 +1741,19 @@ function withRunExecution() {
                     },
 
                     /**
+                     * Puts back upload batches a status read found still running (#38378), as
+                     * {@link restoreUploadRuns} does, but keeps the completions held for other
+                     * batches: one may belong to a batch whose accepting answer is still on its
+                     * way, and dropping it would leave that batch's status running for good.
+                     *
+                     * @param runs this author's own batches, read one by one
+                     */
+                    putBackUploadRuns: (runs: DotBulkUploadActiveRun[]): void => {
+                        runs.forEach(reportEarlyUploadCompletion);
+                        runs.filter(isRestorableUpload).forEach(restoreUploadRun);
+                    },
+
+                    /**
                      * Remembers a batch this page submitted, so its completion can be told from
                      * another tab's, and reports it right away when that completion has already
                      * arrived: a small batch can finish before the answer that accepted it. A

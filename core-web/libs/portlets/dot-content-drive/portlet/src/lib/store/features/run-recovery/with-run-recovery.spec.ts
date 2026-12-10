@@ -588,6 +588,33 @@ describe('run recovery', () => {
             expect(store.actionExecutionResults()).toHaveLength(1);
         });
 
+        it("should keep another upload's early completion when a status read puts back a running one", () => {
+            remember('job-a', 'upload');
+            answers['job-a'] = finished({
+                id: 'job-a',
+                state: 'RUNNING',
+                parameters: { userId: 'u1', baseType: 'FILEASSET', stagedFiles: [{}] }
+            });
+            build();
+            // Upload B finished before the answer that accepted it, so its completion is held.
+            store.reportUploadCompleted('Upload', {
+                jobId: 'job-b',
+                state: 'SUCCESS',
+                total: 1,
+                processed: 1,
+                successCount: 1,
+                failedCount: 0,
+                skippedCount: 0,
+                results: []
+            });
+
+            reconnect();
+            store.trackUploadJob('job-b', ['//demo/a/'], undefined, 'FILEASSET');
+
+            expect(Object.keys(store.uploadJobs())).toEqual(['job-a']);
+            expect(store.actionExecutionResults()).toHaveLength(1);
+        });
+
         it('should leave no record of an upload its event settled while its status read was out', () => {
             const statusRead = new Subject<Answer>();
             readJobStatus.mockImplementationOnce(() => statusRead.asObservable());
