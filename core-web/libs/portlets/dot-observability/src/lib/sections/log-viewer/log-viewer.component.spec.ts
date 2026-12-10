@@ -8,7 +8,8 @@ import { vi } from 'vitest';
 
 import { Router } from '@angular/router';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotLogFilterBarComponent } from './filter-bar/log-filter-bar.component';
@@ -47,7 +48,7 @@ describe('DotObservabilityLogViewerComponent', () => {
             mockProvider(DotObservabilityLogsService, {
                 downloadUrl: vi.fn().mockReturnValue(DOWNLOAD_URL)
             }),
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
     });
@@ -173,6 +174,23 @@ describe('DotObservabilityLogViewerComponent', () => {
             expect(
                 spectator.query(byTestId('log-viewer-held'))?.querySelector('time')
             ).toHaveAttribute('datetime', new Date(LOG_T0).toISOString());
+        });
+
+        it('should state the counts in German for a German user after a reload', () => {
+            spectator.inject(LoginService).currentUserLanguageId = 'de_DE';
+            setLoadedLogs(
+                store,
+                createLogEntries({
+                    entries: createLogEntryRange(1, 3),
+                    matched: 1_412,
+                    heldEntries: 21_183,
+                    earliestTimestamp: LOG_T0
+                })
+            );
+            spectator.detectChanges();
+
+            expect(text('log-viewer-held')).toContain('21.183');
+            expect(text('log-viewer-matched')).toBe('1.412 matching entries');
         });
 
         it('should state how many entries match', () => {
