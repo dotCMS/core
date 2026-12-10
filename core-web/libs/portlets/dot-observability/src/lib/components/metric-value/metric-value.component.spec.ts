@@ -37,9 +37,7 @@ describe('DotObservabilityMetricValueComponent', () => {
     // As after a page reload: only the signed-in user's language is known
     function render(metric: ObservabilityMetric, languageId = 'en_US'): void {
         spectator = createComponent({
-            providers: [
-                mockProvider(LoginService, { currentUserLanguageId: languageId })
-            ]
+            providers: [mockProvider(LoginService, { currentUserLanguageId: languageId })]
         });
         spectator.setInput('metric', metric);
         spectator.detectChanges();
