@@ -18,7 +18,8 @@ public interface LoggingChangeService {
     int DEFAULT_DURATION_MINUTES = 30;
 
     /**
-     * Turns a shipped profile on at DEBUG, from the portlet.
+     * Turns a shipped profile on at DEBUG, from the portlet. An earlier change for the profile whose end time has
+     * passed but that no reconcile has ended yet is ended by time in the same write.
      *
      * @param profileId       the profile id
      * @param durationMinutes 1 to 240; 30 when empty
