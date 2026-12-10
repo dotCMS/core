@@ -67,8 +67,9 @@ export function withHealth() {
 
             return {
                 /**
-                 * Reads the node's health. A call while a read is in flight is ignored, and an
-                 * answer or failure of a read that a re-run overtook is dropped.
+                 * Reads the node's health. A call while a read is in flight is ignored, an
+                 * answer or failure of a read that a re-run overtook is dropped, and an answer
+                 * that arrives while a re-run is running does not replace results on screen.
                  */
                 loadHealth: rxMethod<void>(
                     pipe(
@@ -78,7 +79,12 @@ export function withHealth() {
                             return service.getHealth().pipe(
                                 tapResponse({
                                     next: (health) => {
-                                        if (generation === rerunGeneration) {
+                                        // During a re-run the server holds a mix of new and old
+                                        // results; keep what is on screen, as the progress
+                                        // message says, until the re-run answers.
+                                        const rerunHidesIt =
+                                            store.healthRerunning() && store.health() !== null;
+                                        if (generation === rerunGeneration && !rerunHidesIt) {
                                             patchState(store, received(health));
                                         }
                                     },
