@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.health.api.HealthEventManager;
+import com.dotcms.health.config.HealthCheckConfig;
 import com.dotcms.health.model.HealthCheckFailureWindow;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthSnapshot;
@@ -54,6 +55,7 @@ public class HealthStateManagerSnapshotTest {
 
     private static final String[] TOUCHED_PROPERTIES = {
             "health.check.slow.framework-timeout-ms",
+            "health.check.queued.framework-timeout-ms",
             "health.check.event-driven-check.event-driven.enabled"
     };
 
@@ -209,6 +211,43 @@ public class HealthStateManagerSnapshotTest {
         final HealthCheckResult result = healthStateManager.getHealthCheckResult("slow").get();
         assertFalse(result.lastChecked().isBefore(start));
         assertTrue(result.message().orElse("").contains("timed out"));
+    }
+
+    /**
+     * Given Scenario: every thread of the pool is held by a running check, and one more check with a
+     * 200 ms framework timeout has to wait in the queue for longer than that timeout.
+     * Expected Result: the queued check is not recorded as timed out; it runs once a thread frees up
+     * and its own result is recorded, because its timeout starts when it starts running.
+     */
+    @Test
+    public void testRerunAll_WhenCheckWaitsForAThread_ShouldStartItsTimeoutWhenItRuns()
+            throws Exception {
+        final ScriptedCheck[] holders = new ScriptedCheck[HealthCheckConfig.THREAD_POOL_SIZE];
+        for (int i = 0; i < holders.length; i++) {
+            holders[i] = registeredAndRun(new ScriptedCheck("holder-" + i, true));
+        }
+        Config.setProperty("health.check.queued.framework-timeout-ms", "200");
+        final ScriptedCheck queued = registeredAndRun(new ScriptedCheck("queued", true));
+        final int queuedCallsBefore = queued.calls.get();
+        for (final ScriptedCheck holder : holders) {
+            holder.gate.set(release);
+        }
+        final Instant start = Instant.now();
+
+        final CompletableFuture<Void> rerun = healthStateManager.rerunAll();
+        for (final ScriptedCheck holder : holders) {
+            await().atMost(Duration.ofSeconds(5)).until(() -> holder.calls.get() == 2);
+        }
+        // Wait well past the queued check's timeout while it still has no thread
+        await().pollDelay(Duration.ofMillis(600)).atMost(Duration.ofSeconds(2)).until(() -> true);
+        assertEquals(queuedCallsBefore, queued.calls.get());
+        release.countDown();
+        rerun.get(5, TimeUnit.SECONDS);
+
+        final HealthCheckResult result = healthStateManager.getHealthCheckResult("queued").get();
+        assertEquals(queuedCallsBefore + 1, queued.calls.get());
+        assertFalse(result.lastChecked().isBefore(start));
+        assertEquals(result.message().orElse(""), HealthStatus.UP, result.status());
     }
 
     /**
