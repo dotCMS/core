@@ -526,4 +526,34 @@ public class LogEntryBufferTest {
             assertEquals(i + 1L, (long) seen.get(i));
         }
     }
+
+    /**
+     * Given two numbers never filled, 2 and 3, where readers waited out 2 and started waiting for 3,
+     * When a reader that read the clock before all that, and still thinks 2 is the number in question, finishes its
+     * check late,
+     * Then it neither restarts nor shortens the wait for 3: 3 is passed exactly one grace period after readers first
+     * found it unfilled, not earlier and not later.
+     */
+    @Test
+    public void abandoned_staleReader_cannotDisturbTheWaitForALaterNumber() {
+        final AtomicLong now = new AtomicLong(1_000_000L);
+        final long grace = TimeUnit.SECONDS.toNanos(1);
+        final LogEntryBuffer buffer = new LogEntryBuffer(10, Long.MAX_VALUE, now::get, grace);
+        buffer.add(LogEntry.of(1_000L, "INFO", "a", "t", "m1", null));
+        final long staleNow = now.get();
+        buffer.reserve();
+        buffer.reserve();
+        buffer.add(LogEntry.of(1_003L, "INFO", "a", "t", "m4", null));
+        assertEquals(1L, buffer.publishedUpTo());
+        now.addAndGet(grace);
+        assertEquals(2L, buffer.publishedUpTo());
+        final long waitForThreeStarted = now.get();
+
+        assertTrue(buffer.abandoned(2L, staleNow));
+
+        now.set(waitForThreeStarted + grace - 1);
+        assertEquals(2L, buffer.publishedUpTo());
+        now.set(waitForThreeStarted + grace);
+        assertEquals(4L, buffer.publishedUpTo());
+    }
 }
