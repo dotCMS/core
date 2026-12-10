@@ -13,7 +13,7 @@ import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { DotFormatDateService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -26,6 +26,7 @@ import { LogViewerStore } from './log-viewer.store';
 import { DotObservabilityTimeComponent } from '../../components/time/time.component';
 import { LogEntry, LogViewerFilter } from '../../models/log-viewer.models';
 import { DotObservabilityLogsService } from '../../services/dot-observability-logs.service';
+import { userLocale } from '../../utils/user-locale';
 
 /** True when two filters differ only in whether to follow. */
 function sameExceptFollow(a: LogViewerFilter | null, b: LogViewerFilter): boolean {
@@ -60,7 +61,7 @@ export class DotObservabilityLogViewerComponent {
     readonly #router = inject(Router);
     readonly #route = inject(ActivatedRoute);
     readonly #logs = inject(DotObservabilityLogsService);
-    readonly #locale = inject(DotFormatDateService).localeOptions?.locale?.code;
+    readonly #login = inject(LoginService);
     protected readonly table = viewChild(DotLogEntryTableComponent);
 
     protected readonly filter = signal<LogViewerFilter | null>(null);
@@ -97,7 +98,7 @@ export class DotObservabilityLogViewerComponent {
     }
 
     protected number(value: number): string {
-        return value.toLocaleString(this.#locale);
+        return value.toLocaleString(userLocale(this.#login.currentUserLanguageId));
     }
 
     protected iso(timestamp: number | null): string | null {
