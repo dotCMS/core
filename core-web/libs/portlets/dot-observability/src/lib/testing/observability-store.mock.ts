@@ -35,6 +35,7 @@ export function createObservabilityStoreMock() {
         loggingSaving: signal(false),
         loggingLastChange: signal<ObservabilityLoggingChange | null>(null),
         loggingErrorKey: signal<string | null>(null),
+        loggingNoticeErrorKey: signal<string | null>(null),
         loggingConflict: signal<ObservabilityLoggingChange | null>(null),
         refresh: vi.fn(),
         loadHealth: vi.fn(),

@@ -59,6 +59,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.error.PROFILE_ALREADY_ACTIVE': 'This profile is already on.',
     'observability.error.CHANGE_NOT_ACTIVE': 'This logging change has already ended.',
     'observability.logging.error.generic': 'The change could not be made. Try again.',
+    'observability.logging.notice.load-error': 'Active logging changes could not be loaded.',
     'observability.logging.notice.label': 'Logging changes in effect',
     'observability.logging.notice.level': '{0} at {1}',
     'observability.logging.notice.by': 'by {0}',

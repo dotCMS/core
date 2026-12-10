@@ -102,6 +102,21 @@ public class ConfirmationCollectorTest {
     }
 
     /**
+     * Given: no running node is known, as before the first refresh of the running-node list.
+     * When:  confirmations are collected.
+     * Then:  no node was asked, and the result is not reported as complete.
+     */
+    @Test
+    public void noRunningNode_isNotComplete() {
+        running();
+
+        final Confirmation result = collector().collect("c1", 5);
+
+        assertEquals(0, result.requested());
+        assertFalse(result.complete());
+    }
+
+    /**
      * Given: a second node that never applies the write.
      * When:  the confirmations are collected with the default wait.
      * Then:  it polls every 500 ms for 10 seconds, then reports that node as NOT_CONFIRMED and the result incomplete.
