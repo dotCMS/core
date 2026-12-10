@@ -267,8 +267,9 @@ available: `search.reachable`, `search.clusterState`, `cache.invalidations.dropp
 `cache.invalidations.failed`.
 
 Sampler state: a ring of 13 samples taken every 5 seconds, each `{nanos, at, values}` where `values` maps each counter
-(requests started; responses 2xx, 3xx, 4xx, 5xx and other; total duration; total GC pause; cache hits; cache loads) to
-a reading or empty. Lost on restart, so a just-started node shows "not enough data yet" until its second reading.
+(requests started; responses 2xx, 3xx, 4xx, 5xx and other; total duration; total GC pause; cache lookup hits; cache lookup misses) to
+a reading or empty. Every counter is an in-memory value: the cache counters come from the providers' lookup counts,
+never from their region statistics, which count disk cache rows and scan Redis keys (FR-014). Lost on restart, so a just-started node shows "not enough data yet" until its second reading.
 
 ### 2.7 Audit stream counts
 

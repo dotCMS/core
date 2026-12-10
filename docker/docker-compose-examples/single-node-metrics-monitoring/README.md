@@ -132,6 +132,10 @@ Pre-configured Prometheus alerts for:
 - High storage utilization (>85%)
 - High JVM memory usage (>90%)
 
+A gauge whose value cannot be read reports NaN, not 0, and a comparison with NaN is never true, so these alerts stay
+quiet while a value is unreadable (for example, the cache hit rate before the first lookup). To be told when a value
+goes missing, add a rule on `absent(...)` or on `metric != metric`, which is true only for NaN.
+
 ## 🏥 **Health Check Integration**
 
 This setup makes full use of dotCMS's advanced health check infrastructure with Kubernetes-compatible endpoints:

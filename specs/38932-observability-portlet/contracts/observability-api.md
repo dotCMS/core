@@ -97,8 +97,9 @@ scheduled checks are unaffected (FR-009). The portlet's timed and chosen refresh
   cache transport). When `state` is not OK, `value` and `text` are null, never 0 (FR-013).
 - `period`: `CURRENT`, `LAST_INTERVAL` (with the real `intervalSeconds`, normally 60 to 65), `SINCE_START`, or
   `AS_OF_CHECK` (with `asOf`, the check's last run) (FR-012).
-- `collection` is `SWITCHED_OFF` when metrics collection is off on the node; then only the two figures that come from
-  health checks (`search.reachable`, `search.clusterState`) and the invalidation counts are listed.
+- `collection` is `SWITCHED_OFF` when metrics collection is off on the node; then only the four figures that come from
+  health checks are listed: `search.reachable`, `search.clusterState`, `cache.invalidations.dropped` and
+  `cache.invalidations.failed`.
   `configurationManaged` is the value of `OBSERVABILITY_CONFIGURATION_MANAGED` and tells the UI to say "contact dotCMS
   support" instead of how to switch collection on (US3 scenario 3).
 
@@ -158,8 +159,8 @@ are unchanged.
 ## Additive changes outside REST
 
 - The search health check's `data` gains `clusterStatus`, `engine` and `timedOut`.
-- The metric binders report NaN instead of 0 for a value that cannot be read, and two gauges are added
-  (`dotcms.http.requests.duration.total_ms_tracked`, `dotcms.cache.loads.total`). `/dotmgt/metrics` shows these
+- The metric binders report NaN instead of 0 for a value that cannot be read, and three gauges are added
+  (`dotcms.http.requests.duration.total_ms_tracked`, `dotcms.cache.lookups.hits`, `dotcms.cache.lookups.misses`). `/dotmgt/metrics` shows these
   changes; the release notes say so, because an alert written as "equals 0" on those gauges behaves differently.
 
 ## Rollback
