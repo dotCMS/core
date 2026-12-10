@@ -31,9 +31,6 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<List<String>> NAMES = new TypeReference<>() { };
 
-    private static final String CHANGE_COLUMNS = "id, kind, profile_id, logger_names, level, status, origin,"
-            + " created_by, created_by_name, created_at, ends_at, ended_at, ended_by, ended_by_name, sequence, version";
-
     /** {@inheritDoc} */
     @Override
     public void lock() throws DotDataException {
@@ -50,8 +47,10 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     /** {@inheritDoc} */
     @Override
     public void insert(final LoggingChange change) throws DotDataException {
-        new DotConnect().setSQL("INSERT INTO logging_change (" + CHANGE_COLUMNS + ", modified_at)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())")
+        new DotConnect().setSQL("""
+                INSERT INTO logging_change (id, kind, profile_id, logger_names, level, status, origin, created_by,
+                created_by_name, created_at, ends_at, ended_at, ended_by, ended_by_name, sequence, version, modified_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""")
                 .addParam(change.id()).addParam(change.kind().name()).addParam(change.profileId().orElse(null))
                 .addParam(toJson(change.names())).addParam(change.level()).addParam(change.status().name())
                 .addParam(change.origin().name()).addParam(change.createdBy())
@@ -65,8 +64,9 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     /** {@inheritDoc} */
     @Override
     public void update(final LoggingChange change) throws DotDataException {
-        new DotConnect().setSQL("UPDATE logging_change SET status = ?, ends_at = ?, ended_at = ?, ended_by = ?,"
-                        + " ended_by_name = ?, version = ?, modified_at = now() WHERE id = ?")
+        new DotConnect().setSQL("""
+                UPDATE logging_change SET status = ?, ends_at = ?, ended_at = ?, ended_by = ?, ended_by_name = ?,
+                version = ?, modified_at = now() WHERE id = ?""")
                 .addParam(change.status().name()).addParam(timestamp(change.endsAt()))
                 .addParam(timestamp(change.endedAt())).addParam(change.endedBy().orElse(null))
                 .addParam(change.endedByName().orElse(null)).addParam(change.version()).addParam(change.id())
@@ -76,10 +76,10 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     /** {@inheritDoc} */
     @Override
     public LoggingChangeRecord insertRecord(final LoggingChangeRecord entry) throws DotDataException {
-        final List<Map<String, Object>> rows = new DotConnect().setSQL("INSERT INTO logging_change_record"
-                        + " (change_id, action, kind, profile_id, logger_names, level, actor_id, actor_name, origin,"
-                        + " occurred_at, ends_at, old_ends_at, server_id)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
+        final List<Map<String, Object>> rows = new DotConnect().setSQL("""
+                INSERT INTO logging_change_record (change_id, action, kind, profile_id, logger_names, level, actor_id,
+                actor_name, origin, occurred_at, ends_at, old_ends_at, server_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""")
                 .addParam(entry.changeId()).addParam(entry.action().name()).addParam(entry.kind().name())
                 .addParam(entry.profileId().orElse(null)).addParam(toJson(entry.names()))
                 .addParam(entry.level().orElse(null)).addParam(entry.actorId().orElse(null))
@@ -93,27 +93,34 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     /** {@inheritDoc} */
     @Override
     public Optional<LoggingChange> find(final String changeId) throws DotDataException {
-        return new DotConnect().setSQL("SELECT " + CHANGE_COLUMNS + " FROM logging_change WHERE id = ?")
+        return new DotConnect().setSQL("""
+                SELECT id, kind, profile_id, logger_names, level, status, origin, created_by, created_by_name,
+                created_at, ends_at, ended_at, ended_by, ended_by_name, sequence, version
+                FROM logging_change WHERE id = ?""")
                 .addParam(changeId).loadObjectResults().stream().map(LoggingChangeFactoryImpl::toChange).findFirst();
     }
 
     /** {@inheritDoc} */
     @Override
     public Optional<LoggingChange> findActiveProfile(final String profileId) throws DotDataException {
-        return new DotConnect().setSQL("SELECT " + CHANGE_COLUMNS + " FROM logging_change"
-                        + " WHERE kind = 'PROFILE' AND status = 'ACTIVE' AND profile_id = ?")
+        return new DotConnect().setSQL("""
+                SELECT id, kind, profile_id, logger_names, level, status, origin, created_by, created_by_name,
+                created_at, ends_at, ended_at, ended_by, ended_by_name, sequence, version
+                FROM logging_change WHERE kind = 'PROFILE' AND status = 'ACTIVE' AND profile_id = ?""")
                 .addParam(profileId).loadObjectResults().stream().map(LoggingChangeFactoryImpl::toChange).findFirst();
     }
 
     /** {@inheritDoc} */
     @Override
     public LoggingStateSnapshot readSnapshot() throws DotDataException {
-        final Map<String, Object> marks = new DotConnect().setSQL("SELECT"
-                + " (SELECT COALESCE(MAX(version), 0) FROM logging_change) AS max_version,"
-                + " (SELECT COALESCE(MAX(id), 0) FROM logging_change_record) AS max_record_id")
+        final Map<String, Object> marks = new DotConnect().setSQL("""
+                SELECT (SELECT COALESCE(MAX(version), 0) FROM logging_change) AS max_version,
+                (SELECT COALESCE(MAX(id), 0) FROM logging_change_record) AS max_record_id""")
                 .loadObjectResults().get(0);
-        final List<LoggingChange> active = new DotConnect().setSQL("SELECT " + CHANGE_COLUMNS
-                        + " FROM logging_change WHERE status = 'ACTIVE' ORDER BY sequence")
+        final List<LoggingChange> active = new DotConnect().setSQL("""
+                SELECT id, kind, profile_id, logger_names, level, status, origin, created_by, created_by_name,
+                created_at, ends_at, ended_at, ended_by, ended_by_name, sequence, version
+                FROM logging_change WHERE status = 'ACTIVE' ORDER BY sequence""")
                 .loadObjectResults().stream().map(LoggingChangeFactoryImpl::toChange).collect(Collectors.toList());
         return ImmutableLoggingStateSnapshot.builder().activeChanges(active)
                 .maxVersion(number(marks.get("max_version"))).maxRecordId(number(marks.get("max_record_id"))).build();
@@ -122,9 +129,10 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     /** {@inheritDoc} */
     @Override
     public List<LoggingChangeRecord> readRecords(final Instant since) throws DotDataException {
-        return new DotConnect().setSQL("SELECT id, change_id, action, kind, profile_id, logger_names, level, actor_id,"
-                        + " actor_name, origin, occurred_at, ends_at, old_ends_at, server_id FROM logging_change_record"
-                        + " WHERE occurred_at >= ? ORDER BY id DESC")
+        return new DotConnect().setSQL("""
+                SELECT id, change_id, action, kind, profile_id, logger_names, level, actor_id, actor_name, origin,
+                occurred_at, ends_at, old_ends_at, server_id
+                FROM logging_change_record WHERE occurred_at >= ? ORDER BY id DESC""")
                 .addParam(Timestamp.from(since)).loadObjectResults().stream()
                 .map(LoggingChangeFactoryImpl::toRecord).collect(Collectors.toList());
     }
@@ -134,17 +142,21 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     public boolean endByTime(final String changeId, final String serverId) throws DotDataException {
         return wrap(() -> {
             lock();
-            final int ended = new DotConnect().executeUpdate("UPDATE logging_change SET status = 'ENDED_BY_TIME',"
-                    + " ended_at = now(), modified_at = now()"
-                    + " WHERE id = ? AND status = 'ACTIVE' AND ends_at IS NOT NULL AND ends_at <= now()", changeId);
-            if (ended == 0) {
+            final Optional<LoggingChange> ended = new DotConnect().setSQL("""
+                    UPDATE logging_change SET status = 'ENDED_BY_TIME', ended_at = now(), modified_at = now()
+                    WHERE id = ? AND status = 'ACTIVE' AND ends_at IS NOT NULL AND ends_at <= now()
+                    RETURNING id, kind, profile_id, logger_names, level, status, origin, created_by, created_by_name,
+                    created_at, ends_at, ended_at, ended_by, ended_by_name, sequence, version""")
+                    .addParam(changeId).loadObjectResults().stream().map(LoggingChangeFactoryImpl::toChange)
+                    .findFirst();
+            if (ended.isEmpty()) {
                 return false;
             }
-            final LoggingChange change = find(changeId).orElseThrow();
+            final LoggingChange change = ended.get();
             insertRecord(ImmutableLoggingChangeRecord.builder().id(0).changeId(changeId)
                     .action(RecordAction.ENDED_BY_TIME).kind(change.kind()).profileId(change.profileId())
                     .names(change.names()).level(change.level()).origin(ChangeOrigin.SYSTEM)
-                    .occurredAt(change.endedAt().orElseGet(Instant::now)).endsAt(change.endsAt()).serverId(serverId)
+                    .occurredAt(change.endedAt().orElseThrow()).endsAt(change.endsAt()).serverId(serverId)
                     .build());
             return true;
         });
@@ -153,18 +165,20 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     /** {@inheritDoc} */
     @Override
     public void endByRestart(final String changeId) throws DotDataException {
-        new DotConnect().executeUpdate("UPDATE logging_change SET status = 'ENDED_BY_RESTART', ended_at = now(),"
-                + " modified_at = now() WHERE id = ? AND status = 'ACTIVE' AND ends_at IS NULL", changeId);
+        new DotConnect().executeUpdate("""
+                UPDATE logging_change SET status = 'ENDED_BY_RESTART', ended_at = now(), modified_at = now()
+                WHERE id = ? AND status = 'ACTIVE' AND ends_at IS NULL""", changeId);
     }
 
     /** {@inheritDoc} */
     @Override
     public void upsertNodeState(final String serverId, final long appliedVersion, final Instant appliedAt,
             final Optional<String> lastError) throws DotDataException {
-        new DotConnect().executeUpdate("INSERT INTO logging_node_state (server_id, applied_version, applied_at,"
-                        + " last_error) VALUES (?, ?, ?, ?) ON CONFLICT (server_id) DO UPDATE SET"
-                        + " applied_version = EXCLUDED.applied_version, applied_at = EXCLUDED.applied_at,"
-                        + " last_error = EXCLUDED.last_error",
+        new DotConnect().executeUpdate("""
+                        INSERT INTO logging_node_state (server_id, applied_version, applied_at, last_error)
+                        VALUES (?, ?, ?, ?) ON CONFLICT (server_id) DO UPDATE SET
+                        applied_version = EXCLUDED.applied_version, applied_at = EXCLUDED.applied_at,
+                        last_error = EXCLUDED.last_error""",
                 serverId, appliedVersion, Timestamp.from(appliedAt),
                 lastError.map(e -> e.length() > MAX_ERROR_LENGTH ? e.substring(0, MAX_ERROR_LENGTH) : e)
                         .orElse(null));
@@ -173,8 +187,9 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     /** {@inheritDoc} */
     @Override
     public List<NodeState> readNodeStates() throws DotDataException {
-        return new DotConnect().setSQL("SELECT server_id, applied_version, applied_at, last_error"
-                        + " FROM logging_node_state").loadObjectResults().stream()
+        return new DotConnect().setSQL("""
+                SELECT server_id, applied_version, applied_at, last_error FROM logging_node_state""")
+                .loadObjectResults().stream()
                 .map(row -> (NodeState) ImmutableNodeState.builder().serverId((String) row.get("server_id"))
                         .appliedVersion(number(row.get("applied_version"))).appliedAt(instant(row.get("applied_at")))
                         .lastError(Optional.ofNullable((String) row.get("last_error"))).build())
@@ -198,10 +213,12 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
         final Timestamp cutoff = Timestamp.from(now.minus(retention()));
         wrap(() -> {
             new DotConnect().executeUpdate("DELETE FROM logging_change_record WHERE occurred_at < ?", cutoff);
-            new DotConnect().executeUpdate("DELETE FROM logging_change WHERE status <> 'ACTIVE'"
-                    + " AND COALESCE(ended_at, modified_at) < ?", cutoff);
-            new DotConnect().executeUpdate("DELETE FROM logging_node_state"
-                    + " WHERE server_id NOT IN (SELECT server_id FROM cluster_server WHERE server_id IS NOT NULL)");
+            new DotConnect().executeUpdate("""
+                    DELETE FROM logging_change WHERE status <> 'ACTIVE' AND COALESCE(ended_at, modified_at) < ?""",
+                    cutoff);
+            new DotConnect().executeUpdate("""
+                    DELETE FROM logging_node_state
+                    WHERE server_id NOT IN (SELECT server_id FROM cluster_server WHERE server_id IS NOT NULL)""");
             return null;
         });
     }
