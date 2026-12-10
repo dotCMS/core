@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    DOCUMENT,
+    effect,
+    ElementRef,
+    inject,
+    viewChild
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ButtonModule } from 'primeng/button';
@@ -58,9 +67,35 @@ const RUNNING_ACTIONS: readonly ObservabilityChangeRecordAction[] = [
 export class DotObservabilityChangeHistoryComponent {
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
+    readonly #document = inject(DOCUMENT);
+    private readonly titleEl = viewChild<ElementRef<HTMLElement>>('titleEl');
+    private readonly staleRetry = viewChild('staleRetry', { read: ElementRef });
+    /** True from a Try again until the entries arrive. */
+    #retrying = false;
 
     constructor() {
         this.store.loadHistory(1);
+
+        // Try again goes away with its error or note once the entries arrive; focus moves to the
+        // section title, unless the person has moved on meanwhile.
+        effect(() => {
+            const status = this.store.historyStatus();
+            if (!this.#retrying || status !== ComponentStatus.LOADED) {
+                return;
+            }
+
+            this.#retrying = false;
+            const active = this.#document.activeElement;
+            const button = this.staleRetry()?.nativeElement;
+            if (active === this.#document.body || (button && active === button)) {
+                this.titleEl()?.nativeElement.focus();
+            }
+        });
+    }
+
+    protected retry(): void {
+        this.#retrying = true;
+        this.store.loadHistory(this.store.historyPage());
     }
 
     protected readonly isLoading = computed(() => {
