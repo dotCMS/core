@@ -25,7 +25,9 @@ import {
 
 import type { ObservabilityLoggingChange } from '../../models/observability.models';
 
-@Component({ selector: 'dot-host', template: '' })
+// Spectator declares the host in its testing module, so it cannot be standalone.
+// eslint-disable-next-line @angular-eslint/prefer-standalone
+@Component({ selector: 'dot-host', template: '', standalone: false })
 class HostComponent {
     readonly open = signal(false);
     profileId: string | null = null;
@@ -495,10 +497,11 @@ describe('DotObservabilityProfileDialogComponent', () => {
         });
 
         it('should move focus into the dialog when it opens', async () => {
-            await spectator.fixture.whenStable();
-
-            expect(dialog()?.closest('[role="dialog"]')?.contains(document.activeElement)).toBe(
-                true
+            // PrimeNG moves focus once its opening motion ends, after the app is stable.
+            await vi.waitFor(() =>
+                expect(dialog()?.closest('[role="dialog"]')?.contains(document.activeElement)).toBe(
+                    true
+                )
             );
         });
 
@@ -508,7 +511,9 @@ describe('DotObservabilityProfileDialogComponent', () => {
             await spectator.fixture.whenStable();
 
             expect(spectator.hostComponent.open()).toBe(false);
-            expect(document.activeElement).toBe(spectator.query(byTestId('dialog-opener')));
+            expect(document.activeElement).toBe(
+                spectator.query(byTestId('dialog-opener'), { root: true })
+            );
         });
 
         it('should return focus to the opener when closed with Cancel', async () => {
@@ -516,7 +521,9 @@ describe('DotObservabilityProfileDialogComponent', () => {
             await spectator.fixture.whenStable();
 
             expect(spectator.hostComponent.open()).toBe(false);
-            expect(document.activeElement).toBe(spectator.query(byTestId('dialog-opener')));
+            expect(document.activeElement).toBe(
+                spectator.query(byTestId('dialog-opener'), { root: true })
+            );
         });
 
         it('should give the close button an accessible name', () => {
