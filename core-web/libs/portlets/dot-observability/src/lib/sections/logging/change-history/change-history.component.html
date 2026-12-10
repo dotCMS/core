@@ -9,10 +9,20 @@
         {{ 'observability.logging.history.title' | dm }}
     </h2>
 
-    @if (isError()) {
-        <p class="m-0" role="alert" data-testid="change-history-error">
-            {{ 'observability.logging.history.error' | dm }}
-        </p>
+    @if (isError() && rows().length === 0) {
+        <div class="flex flex-wrap items-center gap-3">
+            <p class="m-0" role="alert" data-testid="change-history-error">
+                {{ 'observability.logging.history.error' | dm }}
+            </p>
+            <button
+                pButton
+                type="button"
+                [outlined]="true"
+                (click)="store.loadHistory(store.historyPage())"
+                data-testid="change-history-retry">
+                {{ 'observability.logging.retry' | dm }}
+            </button>
+        </div>
     } @else if (isLoading()) {
         <div
             class="flex flex-col gap-2"
@@ -27,6 +37,11 @@
             {{ 'observability.logging.history.empty' | dm }}
         </p>
     } @else {
+        @if (isError()) {
+            <p class="m-0 text-sm text-red-800" role="alert" data-testid="change-history-stale">
+                {{ 'observability.logging.history.stale' | dm }}
+            </p>
+        }
         <table class="w-full border-collapse text-left">
             <thead>
                 <tr class="border-b border-gray-300">

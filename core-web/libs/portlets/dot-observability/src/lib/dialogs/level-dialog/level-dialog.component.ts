@@ -76,6 +76,8 @@ export class DotObservabilityLevelDialogComponent {
     protected readonly level = signal<ObservabilityLoggerLevel>('DEBUG');
     protected readonly duration = signal<DurationChoice>(30);
     protected readonly customMinutes = signal('');
+    /** True once the custom minutes field has been typed in or left, so it is not called invalid before. */
+    protected readonly customTouched = signal(false);
 
     #opener: HTMLElement | null = null;
     /** True from a submit until its answer arrives, so only this dialog's change closes it. */
@@ -124,6 +126,10 @@ export class DotObservabilityLevelDialogComponent {
         return /^\d+$/.test(text) && value >= 1 && value <= MAX_MINUTES ? value : null;
     });
 
+    protected readonly showMinutesError = computed(
+        () => this.customTouched() && this.minutes() === null
+    );
+
     protected readonly submitLabel = computed(() => {
         const level = this.level();
         if (!this.timed()) {
@@ -133,7 +139,11 @@ export class DotObservabilityLevelDialogComponent {
             );
         }
 
-        const minutes = this.minutes() ?? 0;
+        const minutes = this.minutes();
+        if (minutes === null) {
+            return this.#messages.get('observability.logging.level-dialog.set.level', level);
+        }
+
         if (minutes === 60) {
             return this.#messages.get('observability.logging.level-dialog.set.hour', level);
         }
@@ -201,6 +211,7 @@ export class DotObservabilityLevelDialogComponent {
         this.level.set('DEBUG');
         this.duration.set(30);
         this.customMinutes.set('');
+        this.customTouched.set(false);
         this.store.clearLoggingResult();
 
         // PrimeNG focuses the dialog once its opening motion ends; focusing the first control as
