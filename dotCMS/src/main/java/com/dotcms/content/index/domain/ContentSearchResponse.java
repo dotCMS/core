@@ -53,8 +53,8 @@ import javax.annotation.Nullable;
 // {@code suggest} shared the same latent regression). A class-level {@code @JsonIgnoreProperties} is
 // read by Jackson but NOT by the vendored JSONObject, so it keeps the wire shape unchanged while
 // leaving the {@code getX()} aliases visible to Velocity's json tool.
-// "runStatus" (#38766) is ignored the same way: captured for the Velocity compatibility wrapper,
-// kept out of the neutral Jackson JSON, still visible to $json.generate.
+// "runStatus" (#38766) is captured for the Elasticsearch-era templates and hidden from both outputs:
+// class-level for Jackson, method-level @JsonIgnore for $json.generate (#38914), so neither gains keys.
 @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"aggregations", "tookInMillis", "suggest", "runStatus"})
 public record ContentSearchResponse(
         SearchHits hits,
@@ -100,6 +100,7 @@ public record ContentSearchResponse(
      * @return the run status, or {@code null} when it was not captured
      */
     @Nullable
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public SearchRunStatus getRunStatus() {
         return runStatus;
     }

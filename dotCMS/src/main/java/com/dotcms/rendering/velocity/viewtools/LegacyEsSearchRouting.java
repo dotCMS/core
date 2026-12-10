@@ -21,7 +21,9 @@ final class LegacyEsSearchRouting {
      * <ul>
      *   <li>Phase 3: always, since Elasticsearch no longer receives writes. The flag is ignored.</li>
      *   <li>Before Phase 3: an explicit value of
-     *       {@link FeatureFlagName#FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT} wins.</li>
+     *       {@link FeatureFlagName#FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT} wins. Only
+     *       {@code true} (any case) turns it on; any other non-blank value, such as {@code 1},
+     *       {@code yes} or {@code on}, counts as an explicit {@code false}.</li>
      *   <li>Not set: on in Phase 2 (reads already come from OpenSearch), off in Phases 0 and 1.</li>
      * </ul>
      *

@@ -32,6 +32,12 @@ import org.apache.velocity.util.introspection.Info;
  */
 public class SearchResultInvalidReferenceHandler implements InvalidReferenceEventHandler {
 
+    /**
+     * Fixed prefix of every warning, so support can find the affected pages with
+     * {@code grep '\[VTL-COMPAT\]'}. Part of the contract with the migration docs: do not change it.
+     */
+    public static final String LOG_PREFIX = "[VTL-COMPAT]";
+
     /** How often, at most, the same member on the same template line is warned about. */
     private static final int WARNING_INTERVAL_MILLIS = 5 * 60 * 1000;
 
@@ -88,7 +94,11 @@ public class SearchResultInvalidReferenceHandler implements InvalidReferenceEven
         return pkg != null && NEUTRAL_SEARCH_PACKAGE.equals(pkg.getName());
     }
 
-    /** Whether Velocity could have read {@code property} as a bean property of {@code type}. */
+    /**
+     * Whether Velocity could have read {@code property} as a bean property of {@code type}: a
+     * {@code getX()}, {@code getx()} or {@code isX()} method. A bare {@code x()} accessor does not
+     * count, because Velocity's property syntax cannot call it.
+     */
     private static boolean hasProperty(final Class<?> type, final String property) {
         if (property == null || property.isEmpty()) {
             return false;
@@ -100,7 +110,7 @@ public class SearchResultInvalidReferenceHandler implements InvalidReferenceEven
             }
             final String name = method.getName();
             if (name.equals("get" + capitalized) || name.equals("get" + property)
-                    || name.equals("is" + capitalized) || name.equals(property)) {
+                    || name.equals("is" + capitalized)) {
                 return true;
             }
         }
@@ -122,7 +132,7 @@ public class SearchResultInvalidReferenceHandler implements InvalidReferenceEven
         final int line = info == null ? -1 : info.getLine();
         final String type = object.getClass().getSimpleName();
         final String key = "search-result-member:" + type + "." + member + "@" + template + ":" + line;
-        final String message = String.format("Template %s, line %d%s reads '%s' on %s, which the search "
+        final String message = String.format(LOG_PREFIX + " Template %s, line %d%s reads '%s' on %s, which the search "
                         + "result does not have, so it renders as an unresolved reference. This is "
                         + "usually an Elasticsearch-only member of $estool.esSearch()/$estool.esRaw() "
                         + "that the OpenSearch-compatible result does not cover: rewrite that part "
@@ -131,13 +141,17 @@ public class SearchResultInvalidReferenceHandler implements InvalidReferenceEven
         Logger.warnEvery(SearchResultInvalidReferenceHandler.class, key, message, WARNING_INTERVAL_MILLIS);
     }
 
-    /** The page path being rendered, without its query string, or nothing when there is no request. */
+    /**
+     * The page path being rendered, or nothing when there is no request. Neither the query string nor
+     * the path parameters are kept: on Tomcat the session id can travel as {@code ;jsessionid=...}.
+     */
     private static String pageOf(final Context context) {
         final Object request = context == null ? null : context.get("request");
         if (request instanceof HttpServletRequest) {
             final String uri = ((HttpServletRequest) request).getRequestURI();
-            if (uri != null && !uri.isEmpty()) {
-                return " (page " + uri + ")";
+            final String path = uri == null ? null : uri.split(";", 2)[0];
+            if (path != null && !path.isEmpty()) {
+                return " (page " + path + ")";
             }
         }
         return "";

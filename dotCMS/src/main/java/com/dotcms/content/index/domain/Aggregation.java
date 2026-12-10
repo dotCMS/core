@@ -42,7 +42,7 @@ import org.jetbrains.annotations.NotNull;
  * @see AggregationBucket
  */
 // The captured metric (#38766) and the wire-hidden marker are kept out of the neutral Jackson JSON;
-// getValue/getValueAsString stay visible to $json.generate, which reads getters.
+// their getters are @JsonIgnore'd so $json.generate does not print them either (#38914).
 @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"metric", "wireHidden", "value", "valueAsString"})
 public record Aggregation(
         String getName,
@@ -84,12 +84,37 @@ public record Aggregation(
     }
 
     /**
+     * Engine-specific metric value, read by templates as {@code $agg.metric}. Hidden from
+     * {@code $json.generate} so its output does not gain keys (#38914).
+     *
+     * @return the metric value, or {@code null} for non-metric aggregations
+     */
+    @Override
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public @Nullable MetricValue getMetric() {
+        return getMetric;
+    }
+
+    /**
+     * Whether the raw search endpoint must leave this aggregation out. Hidden from
+     * {@code $json.generate} so its output does not gain keys (#38914).
+     *
+     * @return {@code true} for OpenSearch metric aggregations
+     */
+    @Override
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isWireHidden() {
+        return isWireHidden;
+    }
+
+    /**
      * The value of a metric aggregation, read in templates as {@code $agg.value}: a {@link Long} for
      * cardinality and value_count, a {@link Double} for the others.
      *
      * @return the value, or {@code null} for non-metric aggregations or when there is no value
      */
     @Nullable
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public Number getValue() {
         return getMetric == null ? null : getMetric.getValue();
     }
@@ -106,6 +131,7 @@ public record Aggregation(
      * @return the formatted value, or {@code null} for non-metric aggregations or when there is no value
      */
     @Nullable
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getValueAsString() {
         if (getMetric == null) {
             return null;

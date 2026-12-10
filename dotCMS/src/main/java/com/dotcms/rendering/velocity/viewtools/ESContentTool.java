@@ -97,7 +97,9 @@ public class ESContentTool implements ViewTool {
 	 * {@link ContentMap}, so {@code $item.map.fieldName} still resolves.</p>
 	 *
 	 * <p>The neutral path goes through {@link com.dotmarketing.portlets.contentlet.business.ContentletAPI#search},
-	 * so the license check and the plugin hooks run as they did for the old method. In Phase 2 a
+	 * so the same license handling as the old method applies. Plugin hooks are not the same: this
+	 * path runs the {@code search} pre- and post-hooks, not the deprecated {@code esSearch} ones, so a
+	 * plugin that watches these calls must implement {@code search}. In Phase 2 a
 	 * read that fails on OpenSearch is retried on Elasticsearch.</p>
 	 *
 	 * @param esQuery the Elasticsearch query, as JSON

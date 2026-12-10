@@ -32,7 +32,7 @@ import javax.annotation.Nullable;
  * @see ContentSearchHit
  */
 // metadata (#38766) is captured for the Velocity compatibility wrapper and kept out of the neutral
-// Jackson JSON; it stays visible to $json.generate, which reads getters.
+// Jackson JSON; its accessor is @JsonIgnore'd so $json.generate does not print it either (#38914).
 @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"metadata"})
 public record SiteSearchHit(
         @JsonProperty("id") String getId,
@@ -90,5 +90,18 @@ public record SiteSearchHit(
     public List<String> highlightsFor(final String fieldName) {
         final List<String> fragments = getHighlights.get(fieldName);
         return fragments == null ? List.of() : fragments;
+    }
+
+    /**
+     * Engine metadata of this hit (version, explanation, inner hits, ...), read by templates through
+     * the Elasticsearch-named getters. Hidden from {@code $json.generate} so its output does not
+     * gain keys (#38914).
+     *
+     * @return the metadata, or {@code null} when it was not captured
+     */
+    @Override
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public @Nullable HitMetadata getMetadata() {
+        return getMetadata;
     }
 }

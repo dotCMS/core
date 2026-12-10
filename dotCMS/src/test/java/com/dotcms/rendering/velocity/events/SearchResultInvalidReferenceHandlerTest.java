@@ -89,9 +89,54 @@ public class SearchResultInvalidReferenceHandlerTest {
         assertTrue(message, message.contains("legacy-page.vtl"));
         assertTrue(message, message.contains("line 1"));
         assertTrue(message, message.contains("/products/list"));
+        assertTrue("the warning must start with the grep prefix: " + message,
+                message.startsWith(SearchResultInvalidReferenceHandler.LOG_PREFIX + " "));
+        assertEquals("[VTL-COMPAT]", SearchResultInvalidReferenceHandler.LOG_PREFIX);
         for (final Warning w : warnings) {
             assertFalse("the warning must not carry query text: " + w, w.toString().contains("secret"));
         }
+    }
+
+    /**
+     * Method to test: {@code SearchResultInvalidReferenceHandler.invalidGetMethod}, the page path it logs.
+     * Given Scenario: the request URI carries a path parameter with the session id, as Tomcat does
+     *          when cookies are off: {@code /products/list;jsessionid=ABC123}.
+     * ExpectedResult: the warning names the page as {@code /products/list} and never carries the
+     *          session id.
+     */
+    @Test
+    public void testInvalidGetMethod_WhenUriCarriesSessionId_ShouldLogPathWithoutIt() {
+        final List<Warning> warnings = new ArrayList<>();
+        renderCapturing(engineWithHandler(), "legacy-page.vtl", "$resp.profileResults",
+                Map.of("resp", NeutralSearchFixtures.fullResponse(),
+                        "request", request("/products/list;jsessionid=ABC123", null)),
+                warnings);
+
+        assertFalse("expected a warning", warnings.isEmpty());
+        for (final Warning w : warnings) {
+            assertFalse("the warning must not carry the session id: " + w, w.toString().contains("ABC123"));
+            assertFalse("the warning must not carry path parameters: " + w, w.toString().contains("jsessionid"));
+        }
+        assertTrue(warnings.get(0).message(), warnings.get(0).message().contains("(page /products/list)"));
+    }
+
+    /**
+     * Method to test: {@code SearchResultInvalidReferenceHandler.invalidGetMethod} on a member that
+     * exists only as a record accessor without the {@code get} prefix.
+     * Given Scenario: a template reads {@code $resp.aggregationTree}; the response has an
+     *          {@code aggregationTree()} accessor but no {@code getAggregationTree()}, and Velocity's
+     *          property syntax cannot call a bare accessor.
+     * ExpectedResult: the reference renders unresolved and the handler warns about it.
+     */
+    @Test
+    public void testInvalidGetMethod_WhenOnlyBareAccessorExists_ShouldWarn() {
+        final List<Warning> warnings = new ArrayList<>();
+        final String output = renderCapturing(engineWithHandler(), "legacy-page.vtl", "$resp.aggregationTree",
+                Map.of("resp", NeutralSearchFixtures.fullResponse()), warnings);
+
+        assertEquals("$resp.aggregationTree", output);
+        assertFalse("expected a warning for a bare accessor Velocity cannot read", warnings.isEmpty());
+        assertTrue(warnings.get(0).message(), warnings.get(0).message().contains("aggregationTree"));
     }
 
     /**
