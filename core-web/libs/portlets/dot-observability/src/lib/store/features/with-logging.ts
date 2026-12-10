@@ -522,12 +522,10 @@ export function withLogging() {
                                         code === 'CHANGE_NOT_FOUND'
                                     ) {
                                         patchState(store, {
-                                            loggingActive: withoutChange(changeId),
-                                            levelNotice:
-                                                store.levelNotice()?.changeId === changeId
-                                                    ? null
-                                                    : store.levelNotice()
+                                            loggingActive: withoutChange(changeId)
                                         });
+                                        endLevelNotice(changeId);
+                                        searchLoggersAgain();
                                     }
                                 },
                                 false
