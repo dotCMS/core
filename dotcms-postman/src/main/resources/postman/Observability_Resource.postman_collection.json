@@ -1541,12 +1541,12 @@
 					]
 				},
 				{
-					"name": "GET /api/v1/observability/logs with level WARN",
+					"name": "GET /api/v1/observability/logs with level warn, in any letter case",
 					"request": {
 						"method": "GET",
 						"header": [],
 						"url": {
-							"raw": "{{serverURL}}/api/v1/observability/logs?level=WARN",
+							"raw": "{{serverURL}}/api/v1/observability/logs?level=warn",
 							"host": [
 								"{{serverURL}}"
 							],
@@ -1559,7 +1559,7 @@
 							"query": [
 								{
 									"key": "level",
-									"value": "WARN"
+									"value": "warn"
 								}
 							]
 						}
