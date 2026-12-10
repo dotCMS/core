@@ -8,8 +8,8 @@ import javax.enterprise.inject.spi.CDI;
 
 /**
  * Reads the audit stream's counts for the Observability portlet through the {@link AuditStreamCountsSource} seam
- * (FR-037). Never throws: a missing source means the stream is not in this version, and a failing one means its
- * counts were not reported.
+ * (FR-037). Never throws: a missing source means the stream is not in this version, and a failing one, including one
+ * whose classes cannot be loaded, means its counts were not reported.
  */
 public class ObservabilityAuditService {
 
@@ -34,7 +34,8 @@ public class ObservabilityAuditService {
 
     /**
      * Returns the audit stream's status: its counts and whether the stream is switched on, or why there are no
-     * counts.
+     * counts. A failure to find or call the source is logged at WARN at most once every 15 minutes, with the
+     * exception at DEBUG.
      *
      * @return the status
      */
@@ -47,10 +48,14 @@ public class ObservabilityAuditService {
                 return AuditStreamStatus.withoutCounts(AuditAvailability.NOT_IN_THIS_VERSION);
             }
             counts = found.get().counts();
-        } catch (final RuntimeException e) {
-            Logger.warnEveryAndDebug(ObservabilityAuditService.class, "The audit stream's counts could not be read, so "
-                    + "the Audit stream section shows them as not reported. Check that exactly one bean implements "
-                    + AuditStreamCountsSource.class.getName(), e, WARN_EVERY_MILLIS);
+        } catch (final RuntimeException | LinkageError e) {
+            // Not warnEveryAndDebug: it reads the first stack frame and fails on an exception that has none.
+            final String message = "The audit stream's counts could not be read from "
+                    + AuditStreamCountsSource.class.getName() + ", so the Audit stream section shows them as not "
+                    + "reported: " + e;
+            Logger.warnEvery(ObservabilityAuditService.class, "observability.audit.read-failed", message,
+                    WARN_EVERY_MILLIS);
+            Logger.debug(ObservabilityAuditService.class, message, e);
             return AuditStreamStatus.withoutCounts(AuditAvailability.NOT_REPORTED);
         }
         if (null == counts) {

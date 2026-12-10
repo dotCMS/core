@@ -32,10 +32,10 @@ import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 
 /**
- * Node health and audit stream counts for the Observability portlet. Every endpoint requires the CMS Administrator role; an anonymous caller
- * and any other user, including one whose layout holds the portlet, get 401 and no node data (FR-001). Every answer
- * names the node that built it and when (FR-004). Reads use only what the node already holds and never run a check
- * (FR-014).
+ * Node health and audit stream counts for the Observability portlet. Every endpoint requires the CMS Administrator
+ * role; an anonymous caller and any other user, including one whose layout holds the portlet, get 401 and no node
+ * data (FR-001). Every answer names the node that built it and when (FR-004). Reads use only what the node already
+ * holds and never run a check (FR-014).
  */
 @Path("/v1/observability")
 @Tag(name = "Observability")
