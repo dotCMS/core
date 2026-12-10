@@ -16,6 +16,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.health.api.HealthCheck;
 import com.dotcms.health.api.HealthEventManager;
 import com.dotcms.health.config.HealthCheckConfig;
 import com.dotcms.health.model.HealthCheckFailureWindow;
@@ -25,6 +26,7 @@ import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.util.HealthCheckBase;
 import com.dotcms.shutdown.ShutdownCoordinator;
 import com.dotmarketing.util.Config;
+import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -297,6 +299,45 @@ public class HealthStateManagerSnapshotTest {
         await().pollDelay(Duration.ofMillis(300)).atMost(Duration.ofSeconds(1)).until(() -> true);
         assertEquals(starvedCallsBefore, starved.calls.get());
         assertEquals(result, healthStateManager.getHealthCheckResult("starved").get());
+    }
+
+    /**
+     * Given Scenario: every thread of the pool is held by a check that has not returned, and a
+     * scheduled run of a check with a 200 ms framework timeout is started, as the schedule, the
+     * probes and the event callbacks start one.
+     * Expected Result: as on main, the check's timeout counts from when it is queued, so it is
+     * recorded as timed out after its own 200 ms without having run, and a stuck pool shows in
+     * the probes after one check timeout. Only a re-run waits for a thread before timing a check.
+     */
+    @Test
+    public void testScheduledRun_WhenEveryThreadIsHeld_ShouldTimeOutAfterItsOwnTimeout()
+            throws Exception {
+        final ScriptedCheck[] holders = new ScriptedCheck[HealthCheckConfig.THREAD_POOL_SIZE];
+        for (int i = 0; i < holders.length; i++) {
+            holders[i] = registeredAndRun(new ScriptedCheck("holder-" + i, true));
+        }
+        Config.setProperty("health.check.queued.framework-timeout-ms", "200");
+        final ScriptedCheck queued = registeredAndRun(new ScriptedCheck("queued", true));
+        final int queuedCallsBefore = queued.calls.get();
+        final Method scheduledRun =
+                HealthStateManager.class.getDeclaredMethod("runSingleHealthCheck", HealthCheck.class);
+        scheduledRun.setAccessible(true);
+        for (final ScriptedCheck holder : holders) {
+            holder.gate.set(release);
+            scheduledRun.invoke(healthStateManager, holder);
+        }
+        for (final ScriptedCheck holder : holders) {
+            await().atMost(Duration.ofSeconds(5)).until(() -> holder.calls.get() == 2);
+        }
+
+        scheduledRun.invoke(healthStateManager, queued);
+
+        await().atMost(Duration.ofSeconds(2)).until(() -> healthStateManager.getHealthCheckResult("queued")
+                .map(result -> result.status() == HealthStatus.DOWN).orElse(false));
+        final HealthCheckResult result = healthStateManager.getHealthCheckResult("queued").get();
+        assertTrue(result.message().orElse(""),
+                result.message().orElse("").contains("timed out after 200ms"));
+        assertEquals(queuedCallsBefore, queued.calls.get());
     }
 
     /**
