@@ -1,0 +1,310 @@
+import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import { Observable, Subscription } from 'rxjs';
+
+import { DOCUMENT } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { DestroyRef, inject } from '@angular/core';
+
+import { DotHttpErrorManagerService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
+
+import {
+    LogEntries,
+    LogEntry,
+    LogLevelNote,
+    LogNotHeld,
+    LogPaging,
+    LogViewerFilter
+} from '../../models/log-viewer.models';
+import { ObservabilityNode } from '../../models/observability.models';
+import { DotObservabilityLogsService } from '../../services/dot-observability-logs.service';
+
+/** Entries asked for on open and on each filter change: only the newest page. */
+export const LOG_VIEWER_PAGE_SIZE = 2000;
+
+/** How often new entries are asked for while following. */
+export const LOG_VIEWER_POLL_MS = 2000;
+
+export interface LogViewerState {
+    filter: LogViewerFilter | null;
+    entries: LogEntry[];
+    matched: number;
+    /** Entries skipped since the filter was set, while following or resuming. */
+    skipped: number;
+    /** Entries that left the buffer before they could be read, since the filter was set. */
+    missed: number;
+    heldEntries: number;
+    earliestTimestamp: number | null;
+    notHeld: LogNotHeld;
+    levelNotes: LogLevelNote[];
+    node: ObservabilityNode | null;
+    /** LOADING until the first page arrives; ERROR only when there is nothing to show. */
+    status: ComponentStatus;
+    /** True when the last poll failed and the entries on screen may be out of date. */
+    stale: boolean;
+    /** When the last answer arrived, in epoch milliseconds. */
+    lastGoodAt: number | null;
+    following: boolean;
+    /** True while older matching entries can be loaded. */
+    hasOlder: boolean;
+}
+
+const initialState: LogViewerState = {
+    filter: null,
+    entries: [],
+    matched: 0,
+    skipped: 0,
+    missed: 0,
+    heldEntries: 0,
+    earliestTimestamp: null,
+    notHeld: { count: 0, first: null, last: null },
+    levelNotes: [],
+    node: null,
+    status: ComponentStatus.LOADING,
+    stale: false,
+    lastGoodAt: null,
+    following: true,
+    hasOlder: false
+};
+
+/** The parts of an answer that describe the buffer rather than the page. */
+function bufferState(answer: LogEntries): Partial<LogViewerState> {
+    return {
+        matched: answer.matched,
+        heldEntries: answer.heldEntries,
+        earliestTimestamp: answer.earliestTimestamp,
+        notHeld: answer.notHeld,
+        levelNotes: answer.levelNotes,
+        node: answer.node,
+        lastGoodAt: Date.now(),
+        stale: false
+    };
+}
+
+/**
+ * The Log viewer section's state. Opening and each filter change load only the newest page;
+ * older pages load on demand. While following, it polls every 2 seconds with the last cursor,
+ * one request at a time, and stops while paused or while the tab is hidden; on resuming it asks
+ * for everything since the cursor. A failed poll keeps the entries and marks them stale.
+ */
+export const LogViewerStore = signalStore(
+    withState(initialState),
+    withMethods((store) => {
+        const service = inject(DotObservabilityLogsService);
+        const httpErrorManager = inject(DotHttpErrorManagerService);
+        const document = inject(DOCUMENT);
+
+        let cursor: number | null = null;
+        let maxEntries = LOG_VIEWER_PAGE_SIZE;
+        /** When the node started capturing; a new value means it restarted. */
+        let capturingSince: number | null = null;
+        let request: Subscription | null = null;
+        let older: Subscription | null = null;
+        let timer: ReturnType<typeof setInterval> | null = null;
+
+        const inFlight = () => request !== null && !request.closed;
+
+        function fetch(paging: LogPaging): Observable<LogEntries> {
+            return service.getLogs(store.filter() as LogViewerFilter, paging);
+        }
+
+        function failed(error: HttpErrorResponse): void {
+            if (error.status === 401) {
+                httpErrorManager.handle(error);
+            }
+        }
+
+        /** Whether the node started capturing at another time than the entries held came from. */
+        function restarted(answer: LogEntries): boolean {
+            return (
+                capturingSince !== null &&
+                answer.capturingSince !== null &&
+                answer.capturingSince !== capturingSince
+            );
+        }
+
+        function loadNewest(): void {
+            request?.unsubscribe();
+            request = fetch({ after: -1, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({
+                next: (answer) => {
+                    cursor = answer.cursor;
+                    maxEntries = answer.maxEntries;
+                    capturingSince = answer.capturingSince;
+                    patchState(store, {
+                        ...bufferState(answer),
+                        entries: answer.entries,
+                        hasOlder: answer.skipped > 0,
+                        status: ComponentStatus.LOADED
+                    });
+                },
+                error: (error: HttpErrorResponse) => {
+                    failed(error);
+                    patchState(store, { status: ComponentStatus.ERROR });
+                }
+            });
+        }
+
+        function loadNewer(limit: number): void {
+            if (cursor === null) {
+                loadNewest();
+
+                return;
+            }
+            request?.unsubscribe();
+            request = fetch({ after: cursor, limit }).subscribe({
+                next: (answer) => {
+                    if (answer.reset) {
+                        // The node numbered its entries from 1 again (a restart): start over, as on
+                        // opening. An older page still loading belongs to the old run.
+                        older?.unsubscribe();
+                        cursor = answer.cursor;
+                        maxEntries = answer.maxEntries;
+                        capturingSince = answer.capturingSince;
+                        patchState(store, {
+                            ...bufferState(answer),
+                            entries: answer.entries,
+                            hasOlder: answer.skipped > 0,
+                            skipped: 0,
+                            missed: 0
+                        });
+
+                        return;
+                    }
+                    if (restarted(answer)) {
+                        // The node restarted and has already numbered past the cursor: the entries
+                        // after it belong to another run, so start over from the newest page.
+                        older?.unsubscribe();
+                        patchState(store, { skipped: 0, missed: 0 });
+                        loadNewest();
+
+                        return;
+                    }
+                    cursor = answer.cursor;
+                    maxEntries = answer.maxEntries;
+                    const entries = [...store.entries(), ...answer.entries];
+                    // Bound the list only when new entries arrive, so older pages the administrator just
+                    // loaded stay while nothing new comes in, and not while an older page is loading, which
+                    // joins the list at its current first entry.
+                    const loadingOlder = older !== null && !older.closed;
+                    const dropped =
+                        answer.entries.length && !loadingOlder
+                            ? Math.max(0, entries.length - maxEntries)
+                            : 0;
+                    patchState(store, {
+                        ...bufferState(answer),
+                        entries: dropped ? entries.slice(dropped) : entries,
+                        hasOlder: store.hasOlder() || dropped > 0,
+                        skipped: store.skipped() + answer.skipped,
+                        missed: store.missed() + answer.missed
+                    });
+                },
+                error: (error: HttpErrorResponse) => {
+                    failed(error);
+                    patchState(store, { stale: true });
+                }
+            });
+        }
+
+        function stopTimer(): void {
+            if (timer !== null) {
+                clearInterval(timer);
+                timer = null;
+            }
+        }
+
+        function startTimer(): void {
+            stopTimer();
+            if (store.following() && !document.hidden) {
+                timer = setInterval(() => {
+                    if (!inFlight()) {
+                        loadNewer(LOG_VIEWER_PAGE_SIZE);
+                    }
+                }, LOG_VIEWER_POLL_MS);
+            }
+        }
+
+        /** Catches up on everything since the cursor, then follows again. */
+        function catchUp(): void {
+            loadNewer(maxEntries);
+            startTimer();
+        }
+
+        const onVisibilityChange = () => {
+            if (document.hidden) {
+                stopTimer();
+            } else if (store.following() && timer === null) {
+                catchUp();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        inject(DestroyRef).onDestroy(() => {
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            stopTimer();
+            request?.unsubscribe();
+            older?.unsubscribe();
+        });
+
+        return {
+            /** Loads the newest page for a new filter and follows when the filter says so. */
+            setFilter(filter: LogViewerFilter): void {
+                older?.unsubscribe();
+                cursor = null;
+                patchState(store, {
+                    filter,
+                    entries: [],
+                    skipped: 0,
+                    missed: 0,
+                    hasOlder: false,
+                    stale: false,
+                    status: ComponentStatus.LOADING,
+                    following: filter.follow
+                });
+                loadNewest();
+                startTimer();
+            },
+
+            /** Loads the page before the oldest loaded entry and puts it in front. */
+            loadOlder(): void {
+                const first = store.entries()[0];
+                if (!first || (older !== null && !older.closed)) {
+                    return;
+                }
+                older = fetch({ before: first.seq, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({
+                    next: (answer) => {
+                        if (restarted(answer)) {
+                            // The older entries belong to another run of the node: start over.
+                            patchState(store, { skipped: 0, missed: 0 });
+                            loadNewest();
+
+                            return;
+                        }
+                        patchState(store, {
+                            entries: [...answer.entries, ...store.entries()],
+                            hasOlder: answer.skipped > 0
+                        });
+                    },
+                    error: (error: HttpErrorResponse) => {
+                        failed(error);
+                        patchState(store, { stale: true });
+                    }
+                });
+            },
+
+            /** Loads the newest page again after it could not be loaded. */
+            retry(): void {
+                patchState(store, { status: ComponentStatus.LOADING });
+                loadNewest();
+            },
+
+            pause(): void {
+                stopTimer();
+                patchState(store, { following: false });
+            },
+
+            resume(): void {
+                patchState(store, { following: true });
+                catchUp();
+            }
+        };
+    })
+);

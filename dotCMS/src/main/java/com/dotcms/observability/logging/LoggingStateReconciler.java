@@ -4,6 +4,7 @@ import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.cluster.bean.Server;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.observability.cluster.RunningNodes;
+import com.dotcms.observability.logviewer.LogCapture;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
@@ -37,6 +38,7 @@ public class LoggingStateReconciler {
     static final String RECONCILE_SECONDS = "OBSERVABILITY_LOGGING_RECONCILE_SECONDS";
     private static final int MAX_RECONCILE_SECONDS = 30;
     private static final Duration RETENTION_EVERY = Duration.ofHours(24);
+    private static final int CAPTURE_WARN_EVERY_MILLIS = 60 * 60 * 1000;
 
     private final LoggingChangeFactory factory;
     private final LogLevelEngine engine;
@@ -44,6 +46,7 @@ public class LoggingStateReconciler {
     private final String serverId;
     private final Clock clock;
     private final ScheduledExecutorService scheduler;
+    private final LogCapture logCapture;
 
     private volatile List<LoggingChange> active = List.of();
     private volatile List<LoggingChangeRecord> records = List.of();
@@ -57,7 +60,7 @@ public class LoggingStateReconciler {
 
     /** For CDI proxies only. */
     protected LoggingStateReconciler() {
-        this(null, null, null, null, null, null);
+        this(null, null, null, null, null, null, null);
     }
 
     /**
@@ -85,6 +88,23 @@ public class LoggingStateReconciler {
     public LoggingStateReconciler(final LoggingChangeFactory factory, final LogLevelEngine engine,
             final RunningNodes runningNodes, final String serverId, final Clock clock,
             final ScheduledExecutorService scheduler) {
+        this(factory, engine, runningNodes, serverId, clock, scheduler, LogCapture.get());
+    }
+
+    /**
+     * @param factory      the logging tables
+     * @param engine       the level engine to drive
+     * @param runningNodes the running-node list to refresh
+     * @param serverId     this node's server id
+     * @param clock        the clock end times are compared with
+     * @param scheduler    runs the periodic reconcile and the expiry timer
+     * @param logCapture   the Log viewer's capture, checked on every cycle so a configuration reload never leaves it
+     *                     detached
+     */
+    public LoggingStateReconciler(final LoggingChangeFactory factory, final LogLevelEngine engine,
+            final RunningNodes runningNodes, final String serverId, final Clock clock,
+            final ScheduledExecutorService scheduler, final LogCapture logCapture) {
+        this.logCapture = logCapture;
         this.factory = factory;
         this.engine = engine;
         this.runningNodes = runningNodes;
@@ -131,6 +151,7 @@ public class LoggingStateReconciler {
     @CloseDBIfOpened
     public synchronized void reconcile() {
         final Instant now = clock.instant();
+        ensureLogCaptureAttached();
         refreshRunningNodes();
         final Optional<LoggingStateSnapshot> snapshot = readSnapshot();
         if (snapshot.isPresent()) {
@@ -145,6 +166,19 @@ public class LoggingStateReconciler {
             purgeOncePerDay(now);
         }
         scheduleExpiry(now);
+    }
+
+    /**
+     * Makes sure the Log viewer's capture is still attached, the backstop for a configuration reload. A failure is
+     * logged at most once an hour and never stops the reconcile.
+     */
+    private void ensureLogCaptureAttached() {
+        try {
+            logCapture.ensureAttached();
+        } catch (final RuntimeException e) {
+            Logger.warnEveryAndDebug(LoggingStateReconciler.class,
+                    "Could not check the Log viewer capture: " + e.getMessage(), e, CAPTURE_WARN_EVERY_MILLIS);
+        }
     }
 
     /**

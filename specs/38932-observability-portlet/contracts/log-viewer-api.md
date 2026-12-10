@@ -16,7 +16,7 @@
 
 | Parameter | Meaning | Validation |
 |---|---|---|
-| `level` | Minimum level; matches entries at that level or more serious | TRACE, DEBUG, INFO, WARN, ERROR or FATAL |
+| `level` | Minimum level; matches entries at that level or more serious | TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in any letter case |
 | `logger` | One or more parts of a name, comma-separated; a logger matches when its name contains any of them | At most 50 terms, each at most 300 characters |
 | `names` | One or more scoped names, comma-separated; a logger matches when it is the name or lies below it after `.` or `$` | At most 200 names, each at most 300 characters of `[A-Za-z0-9_.$]` |
 | `text` | Literal text matched without regard to case in the message or the stack trace | At most 500 characters |
@@ -24,6 +24,19 @@
 
 A logger matches the name filter when it matches any `logger` term or any `names` entry. All set filters combine
 (FR-048). Invalid input answers 400 with the error shape in `contracts/logging-api.md`.
+
+Invalid input answers 400 with one of these error codes, naming the parameter in `fieldName`:
+
+| Error code | Parameter | When |
+|---|---|---|
+| `INVALID_LOG_LEVEL` | `level` | Not one of the six levels (OFF, ALL and empty included) |
+| `INVALID_LOGGER_FILTER` | `logger` | More than 50 terms, or a term longer than 300 characters |
+| `INVALID_NAMES_FILTER` | `names` | More than 200 names, a name longer than 300 characters, or a character outside `[A-Za-z0-9_.$]` |
+| `INVALID_TEXT_FILTER` | `text` | Longer than 500 characters |
+| `INVALID_RANGE` | `from` or `to` | Not an ISO-8601 instant, or `from` later than `to` |
+| `INVALID_LOG_PAGING` | `after`, `before` or `limit` | Not a whole number, `limit` below 1 or above the buffer size |
+| `INVALID_TIME_ZONE` | `tz` | Not a known IANA zone id |
+| `INVALID_NODES` | `nodes` | Not `this` or `all`; `all` is refused until the every-node view is available |
 
 ## Endpoints
 
@@ -44,7 +57,7 @@ A logger matches the name filter when it matches any `logger` term or any `names
       "thrown": "java.lang.IllegalStateException: ...",
       "messageTruncated": false, "thrownTruncated": false }
   ],
-  "matched": 412, "skipped": 0, "missed": 0, "cursor": 81240,
+  "matched": 412, "skipped": 0, "missed": 0, "cursor": 81240, "reset": false,
   "earliestTimestamp": 1796821200034, "heldEntries": 25000, "capturingSince": 1796820000000,
   "maxEntries": 25000, "maxBytes": 50331648,
   "notHeld": { "count": 0, "first": null, "last": null },
@@ -57,8 +70,17 @@ A logger matches the name filter when it matches any `logger` term or any `names
 - `matched` counts every held entry matching the filters (FR-048). `skipped` counts matches newer than `after` that
   were not returned because of `limit` (FR-049). `missed` counts entries evicted after `after` before they could be
   read; their match status is unknown.
-- `cursor` is the highest sequence scanned, which the client sends back as `after`; it advances even when nothing
-  matched.
+- `cursor` is the newest sequence published to readers, which the client sends back as `after`; it advances even
+  when nothing matched. An entry whose writer has taken a sequence number but not yet stored the entry holds the
+  cursor back until it lands, so following does not pass an entry that lands a moment late. A number left unfilled
+  for a second, as when an Error strikes the writer, is passed so following cannot stop. An entry stored more than a
+  second after its number was first seen unfilled is therefore not delivered to a follower and is not counted in
+  `missed`, though a fresh read (`after=-1`, or with `before`) shows it.
+- `reset` is true when `after` is above `cursor`, as when the node restarted and numbered its entries from 1 again.
+  The answer is then read as if `after` were -1: `entries` is the newest page, which replaces what the client holds,
+  and `missed` is 0, since the entries lost with the restart cannot be counted. A node that restarted and has
+  already numbered past the client's cursor cannot be told apart by `after`, so the client also compares
+  `capturingSince` with the previous answer and, when it changed, loads the newest page again with `after=-1`.
 - `earliestTimestamp` is the time of the earliest entry held, and `heldEntries` how many are held. Both are in every
   answer and the section always shows them (FR-046). The buffer holds at least the last 20,000 entries of typical size
   (message and stack trace together averaging up to 1,000 characters) with the default 48 MiB limit; larger entries
@@ -72,11 +94,11 @@ A logger matches the name filter when it matches any `logger` term or any `names
   `thrownTruncated` mark text cut at 10,000 characters when the entry was held, which also ends with a visible
   marker; the full text is never stored (FR-046).
 
-Following: the client polls with the last `cursor` every 2 seconds while following and while the tab is visible, at
-most one request in flight. Opening the section and changing a filter ask with `after=-1` and the default `limit`
-(2,000), so only the newest page is loaded; `matched` gives the exact total and older pages load on demand with
-`before`. Resuming after a pause asks from the saved cursor with `limit` equal to `maxEntries`, so every matching
-entry still held comes back (FR-049).
+Following: the client polls with the last `cursor` every 2 seconds while following and while the tab is visible, at most
+one request in flight; an answer with `reset` replaces the entries shown. Opening the section and changing a filter ask
+with `after=-1` and the default `limit` (2,000), so only the newest page is loaded; `matched` gives the exact total and
+older pages load on demand with `before`. Resuming after a pause asks from the saved cursor with `limit` equal to
+`maxEntries`, so every matching entry still held comes back (FR-049).
 
 ### 2. GET /logs/cluster (P3)
 

@@ -276,6 +276,10 @@
 	<listener>
 		<listener-class>org.jboss.weld.environment.servlet.Listener</listener-class>
 	</listener>
+	<!-- Log viewer capture: straight after CDI, so start-up output is held -->
+	<listener>
+		<listener-class>com.dotcms.observability.logviewer.LogCaptureListener</listener-class>
+	</listener>
 	<listener>
 		<listener-class>com.dotmarketing.listeners.ContextLifecycleListener</listener-class>
 	</listener>

@@ -3,6 +3,7 @@ import { expect, Locator, Page, test } from '@playwright/test';
 import { ensurePortletInMenu } from '@requests/menu';
 
 import { healthyResponse } from './helpers/health-responses';
+import { logEntries, logsResponse } from './helpers/log-responses';
 import { activeProfileChange, profiles } from './helpers/logging-responses';
 
 /** True when the element that has focus is inside the given element. */
@@ -45,9 +46,9 @@ async function expectNamedButtons(page: Page): Promise<void> {
 }
 
 /**
- * Keyboard use of the shell, the notice and the profile dialog (FR-042): a logical order, focus
- * kept inside a dialog, Escape to close with focus back on the opener, and a name for every
- * control shown only as an icon.
+ * Keyboard use of the shell, the notice, the profile dialog and the Log viewer (FR-042, FR-047): a
+ * logical order, focus kept inside a dialog, Escape to close with focus back on the opener, the
+ * arrow keys through the log entries, and a name for every control shown only as an icon.
  */
 test.describe('Observability keyboard', () => {
     test.beforeEach(async ({ request, page }) => {
@@ -179,5 +180,24 @@ test.describe('Observability keyboard', () => {
         await observability.overviewTurnOnProfile.click();
         await expect(observability.profileDialog).toBeVisible();
         await expectNamedButtons(page);
+    });
+
+    test('the keyboard reaches an entry, opens it and returns to it', async ({ page }) => {
+        const observability = new ObservabilityPage(page);
+        await observability.mockLogs(() => logsResponse(logEntries(5)));
+        await observability.goto('logs', '?follow=false');
+        await expect(observability.logRows.first()).toBeVisible();
+
+        await observability.logRows.first().focus();
+        await page.keyboard.press('ArrowDown');
+        await expect(observability.logRows.nth(1)).toBeFocused();
+        await page.keyboard.press('Enter');
+
+        await expect(observability.logDetail).toBeVisible();
+        await expect(observability.logDetail).toContainText('entry 2');
+        await page.keyboard.press('Escape');
+
+        await expect(observability.logDetail).toHaveCount(0);
+        await expect(observability.logRows.nth(1)).toBeFocused();
     });
 });

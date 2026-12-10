@@ -171,7 +171,8 @@ export interface ObservabilitySection {
 export const OBSERVABILITY_SECTIONS: readonly ObservabilitySection[] = [
     { id: 'overview', labelKey: 'observability.section.overview' },
     { id: 'health', labelKey: 'observability.section.health' },
-    { id: 'logging', labelKey: 'observability.section.logging' }
+    { id: 'logging', labelKey: 'observability.section.logging' },
+    { id: 'logs', labelKey: 'observability.section.logs' }
 ];
 
 /** True for a switched-on check that is not Up. */

@@ -72,6 +72,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logging.notice.remaining.under-minute': 'Less than a minute left',
     'observability.logging.notice.until-restart': 'Until restart',
     'observability.logging.notice.turn-off': 'Turn off',
+    'observability.logging.view-output': 'View output',
+    'observability.logging.view-output.label': 'View output of {0}',
     'observability.logging.notice.turn-off.label': 'Turn off {0}',
     'observability.logging.confirm.turn-off.header': 'Turn off a change someone else made',
     'observability.logging.confirm.turn-off.message':
@@ -136,7 +138,45 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.overview.logging.none': 'No logging changes are in effect.',
     'observability.overview.logging.one': '1 logging change is in effect.',
     'observability.overview.logging.count': '{0} logging changes are in effect.',
-    'observability.overview.logging.turn-on': 'Turn on a log profile'
+    'observability.overview.logging.turn-on': 'Turn on a log profile',
+    'observability.section.logs': 'Log viewer',
+    'observability.logs.held': 'Holding {0} entries since',
+    'observability.logs.matched': '{0} matching entries',
+    'observability.logs.not-held': '{0} entries could not be held, written between',
+    'observability.logs.level-note':
+        '{0} writes {1} and less detailed entries. More detailed entries are not written until a log profile or a level change turns them on.',
+    'observability.logs.skipped':
+        'Entries arrived faster than they could be shown: {0} were skipped.',
+    'observability.logs.missed': '{0} entries left the buffer before they could be shown.',
+    'observability.logs.follow': 'Follow',
+    'observability.logs.pause': 'Pause',
+    'observability.logs.download': 'Download',
+    'observability.logs.loading': 'Loading log entries',
+    'observability.logs.error': 'Log entries could not be loaded.',
+    'observability.logs.retry': 'Retry',
+    'observability.logs.empty': 'No held entry matches the filters.',
+    'observability.logs.filter.level': 'Minimum level',
+    'observability.logs.filter.level.any': 'Any',
+    'observability.logs.filter.name': 'Logger or package',
+    'observability.logs.filter.name.scoped': '{0} and below',
+    'observability.logs.filter.name.remove': 'Remove {0}',
+    'observability.logs.filter.text': 'Text in message or stack trace',
+    'observability.logs.filter.from': 'From',
+    'observability.logs.filter.to': 'To',
+    'observability.logs.filter.clear': 'Clear filters',
+    'observability.logs.column.time': 'Time',
+    'observability.logs.column.level': 'Level',
+    'observability.logs.column.logger': 'Logger',
+    'observability.logs.column.thread': 'Thread',
+    'observability.logs.column.message': 'Message',
+    'observability.logs.continues': 'continues',
+    'observability.logs.load-older': 'Load older entries',
+    'observability.logs.detail.title': 'Log entry',
+    'observability.logs.detail.close': 'Close',
+    'observability.logs.detail.message': 'Message',
+    'observability.logs.detail.thrown': 'Stack trace',
+    'observability.logs.detail.truncated':
+        'The message or the stack trace was shortened to 10,000 characters when it was held.'
 };
 
 export function createObservabilityMessageService(): MockDotMessageService {

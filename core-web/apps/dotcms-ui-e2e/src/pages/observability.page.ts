@@ -32,10 +32,11 @@ export interface LoggingMockState {
 export class ObservabilityPage {
     constructor(private readonly page: Page) {}
 
-    /** Opens the portlet, on a given section or on its default. */
-    async goto(section?: ObservabilitySection): Promise<void> {
+    /** Opens the portlet, on a given section or on its default, with optional query parameters. */
+    async goto(section?: ObservabilitySection, query = ''): Promise<void> {
         await this.page.goto(
-            section ? `${Portlet.ObservabilityBeta}/${section}` : Portlet.ObservabilityBeta
+            (section ? `${Portlet.ObservabilityBeta}/${section}` : Portlet.ObservabilityBeta) +
+                query
         );
     }
 
@@ -226,6 +227,59 @@ export class ObservabilityPage {
         await this.page.route(HEALTH_API, (route) => {
             held.push(route);
         });
+
+        return () => held.forEach((route) => route.abort().catch(() => undefined));
+    }
+
+    get logRows(): Locator {
+        return this.page.getByTestId('log-entry-row');
+    }
+
+    get logDetail(): Locator {
+        return this.page.getByTestId('log-entry-detail');
+    }
+
+    get logMatched(): Locator {
+        return this.page.getByTestId('log-viewer-matched');
+    }
+
+    get logDownload(): Locator {
+        return this.page.getByTestId('log-viewer-download');
+    }
+
+    /** The button of one level in the Log viewer's minimum-level choice ("Any", "WARN", ...). */
+    logLevel(label: string): Locator {
+        return this.page.getByTestId('log-filter-level').getByRole('button', { name: label });
+    }
+
+    /**
+     * Answers `GET /api/v1/observability/logs` (not the download) with what `answer` builds from
+     * the request's address, so a spec can answer each filter differently.
+     */
+    async mockLogs(answer: (url: URL) => unknown): Promise<void> {
+        await this.page.route(
+            (url) => url.pathname.endsWith('/api/v1/observability/logs'),
+            (route) => route.fulfill({ json: { entity: answer(new URL(route.request().url())) } })
+        );
+    }
+
+    /** Answers `GET /api/v1/observability/logs` with an error status. */
+    async mockLogsFailure(status: number): Promise<void> {
+        await this.page.route(
+            (url) => url.pathname.endsWith('/api/v1/observability/logs'),
+            (route) => route.fulfill({ status, json: { entity: null, errors: [], messages: [] } })
+        );
+    }
+
+    /** Holds `GET /api/v1/observability/logs` unanswered so the loading state stays on screen. */
+    async holdLogs(): Promise<() => void> {
+        const held: Route[] = [];
+        await this.page.route(
+            (url) => url.pathname.endsWith('/api/v1/observability/logs'),
+            (route) => {
+                held.push(route);
+            }
+        );
 
         return () => held.forEach((route) => route.abort().catch(() => undefined));
     }

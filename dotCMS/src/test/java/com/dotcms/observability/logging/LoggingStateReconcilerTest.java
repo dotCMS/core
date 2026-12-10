@@ -26,6 +26,7 @@ import com.dotcms.cluster.bean.Server;
 import com.dotcms.observability.cluster.RunningNodes;
 import com.dotcms.observability.logging.TestChanges.MutableClock;
 import com.dotcms.observability.logging.TestLog4j.CapturingAppender;
+import com.dotcms.observability.logviewer.LogCapture;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
 import java.time.Duration;
@@ -247,6 +248,42 @@ public class LoggingStateReconcilerTest {
         node.reconcile();
 
         verify(engine, times(2)).reconcile(anyCollection());
+    }
+
+    /**
+     * Given: a reconciler with a log capture.
+     * When:  two cycles run.
+     * Then:  each asks the log capture to make sure it is attached, the backstop for a configuration reload
+     *        (research R-07, R-28).
+     */
+    @Test
+    public void everyCycle_callsLogCaptureEnsureAttached() throws Exception {
+        final LogCapture logCapture = mock(LogCapture.class);
+        final LoggingStateReconciler node =
+                new LoggingStateReconciler(store, engine, runningNodes, "self", clock, scheduler, logCapture);
+
+        node.reconcile();
+        node.reconcile();
+
+        verify(logCapture, times(2)).ensureAttached();
+    }
+
+    /**
+     * Given: a log capture whose ensureAttached throws.
+     * When:  a cycle runs.
+     * Then:  the reconcile still applies the active changes.
+     */
+    @Test
+    public void logCaptureFailure_doesNotStopTheReconcile() throws Exception {
+        store.put(profile("p1", 1, START, START.plus(Duration.ofMinutes(30)), "pkg.a"));
+        final LogCapture logCapture = mock(LogCapture.class);
+        doThrow(new IllegalStateException("capture")).when(logCapture).ensureAttached();
+        final LoggingStateReconciler node =
+                new LoggingStateReconciler(store, engine, runningNodes, "self", clock, scheduler, logCapture);
+
+        node.reconcile();
+
+        assertEquals(List.of("p1"), lastAppliedIds(engine));
     }
 
     /**
