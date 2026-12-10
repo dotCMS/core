@@ -13,12 +13,14 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.RemovalCause;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
 
 
 /**
@@ -48,7 +50,23 @@ public class CaffineCache extends CacheProvider {
     private static final long serialVersionUID = 1L;
 
     // we use a cache for groups because concurrentHashMap has a recusion problem in its computeIfAbsent method
-    private static final Cache<String, DynamicTTLCache<String, Object>> groups = Caffeine.newBuilder().maximumSize(10000).build();
+    /** Lookups counted by regions that have since been removed, so a flush never lowers the totals. */
+    private static final LongAdder removedRegionHits = new LongAdder();
+    private static final LongAdder removedRegionMisses = new LongAdder();
+
+    // The removal listener runs on the removing thread, so a region's counts are carried over
+    // before the removal returns and the totals never dip.
+    private static final Cache<String, DynamicTTLCache<String, Object>> groups = Caffeine.newBuilder()
+            .maximumSize(10000)
+            .executor(Runnable::run)
+            .removalListener((String group, DynamicTTLCache<String, Object> region, RemovalCause cause) -> {
+                if (region != null) {
+                    final com.github.benmanes.caffeine.cache.stats.CacheStats regionStats = region.stats();
+                    removedRegionHits.add(regionStats.hitCount());
+                    removedRegionMisses.add(regionStats.missCount());
+                }
+            })
+            .build();
     private static final AtomicBoolean isInitialized = new AtomicBoolean(false);
 
     @Override
@@ -218,15 +236,15 @@ public class CaffineCache extends CacheProvider {
 
 
     /**
-     * Sums the hits and misses Caffeine has recorded for each region, without reading any
-     * region's size.
+     * Sums the hits and misses Caffeine has recorded for each region, including regions that have
+     * been flushed since, without reading any region's size.
      *
-     * @return the totals over the regions that exist now
+     * @return the totals since start
      */
     @Override
     public Optional<CacheLookupTotals> getLookupTotals() {
-        long hits = 0;
-        long misses = 0;
+        long hits = removedRegionHits.sum();
+        long misses = removedRegionMisses.sum();
         for (final DynamicTTLCache<String, Object> region : groups.asMap().values()) {
             final com.github.benmanes.caffeine.cache.stats.CacheStats regionStats = region.stats();
             hits += regionStats.hitCount();

@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
+import javax.enterprise.inject.Instance;
+import javax.enterprise.inject.spi.CDI;
 
 /**
  * Builds the Metrics section's figures for this node (FR-011 to FR-014).
@@ -136,15 +138,20 @@ public class ObservabilityMetricsService {
                 Config.getBooleanProperty(CONFIGURATION_MANAGED, false), List.copyOf(metrics));
     }
 
-    /** The application's sampler, or one that never started when the bean cannot be found. */
+    /**
+     * The application's sampler, or one that never started when the bean cannot be resolved. Asks
+     * CDI directly rather than through {@link CDIUtils}, whose failed lookup logs an ERROR, because
+     * this runs on every request: a missing bean logs only the throttled warning below.
+     */
     private static MetricsSampler samplerBean() {
         try {
-            final Optional<MetricsSampler> bean = CDIUtils.getBean(MetricsSampler.class);
-            if (bean.isPresent()) {
+            final Instance<MetricsSampler> bean = CDI.current().select(MetricsSampler.class);
+            if (bean.isResolvable()) {
                 return bean.get();
             }
         } catch (RuntimeException e) {
-            Logger.debug(ObservabilityMetricsService.class, () -> "Metrics sampler lookup failed: " + e.getMessage());
+            Logger.debug(ObservabilityMetricsService.class, () -> "No CDI container for the metrics sampler: "
+                    + e.getMessage());
         }
         // at most once every five minutes: the resource, and so this lookup, is created per request
         Logger.warnEvery(ObservabilityMetricsService.class, "observability-metrics-sampler-missing",
