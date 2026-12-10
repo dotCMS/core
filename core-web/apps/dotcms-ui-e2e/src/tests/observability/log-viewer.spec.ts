@@ -9,8 +9,8 @@ import { filterLike, logEntries, logsResponse } from './helpers/log-responses';
  * The Log viewer section with mocked answers: a shared address restores the filters, the level
  * filter replaces the address and asks the server again, the download goes to the server with the
  * browser's time zone, 20,000 entries render in the virtual table and filter (SC-012), text is
- * shown literally, the keyboard reaches every entry, and axe finds no WCAG 2.1 AA violations in
- * any state (FR-046 to FR-049, FR-051, SC-006).
+ * shown literally, and axe finds no WCAG 2.1 AA violations in any state (FR-046 to FR-049, FR-051,
+ * SC-006). The keyboard path through the entries is in observability-keyboard.spec.ts.
  */
 const WCAG_21_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -139,25 +139,6 @@ test.describe('Observability Log viewer', () => {
             '<img src=x data-testid="injected"><b>bold</b>'
         );
         await expect(page.getByTestId('injected')).toHaveCount(0);
-    });
-
-    test('the keyboard reaches an entry, opens it and returns to it', async ({ page }) => {
-        const observability = new ObservabilityPage(page);
-        await observability.mockLogs(() => logsResponse(logEntries(5)));
-        await openLogs(page, '?follow=false');
-        await expect(observability.logRows.first()).toBeVisible();
-
-        await observability.logRows.first().focus();
-        await page.keyboard.press('ArrowDown');
-        await expect(observability.logRows.nth(1)).toBeFocused();
-        await page.keyboard.press('Enter');
-
-        await expect(observability.logDetail).toBeVisible();
-        await expect(observability.logDetail).toContainText('entry 2');
-        await page.keyboard.press('Escape');
-
-        await expect(observability.logDetail).toHaveCount(0);
-        await expect(observability.logRows.nth(1)).toBeFocused();
     });
 
     test.describe('accessibility', () => {
