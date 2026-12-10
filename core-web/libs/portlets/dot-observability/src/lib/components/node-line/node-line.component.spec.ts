@@ -6,7 +6,7 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -28,7 +28,6 @@ describe('DotObservabilityNodeLineComponent', () => {
         component: DotObservabilityNodeLineComponent,
         providers: [
             { provide: DotMessageService, useValue: new MockDotMessageService(messages) },
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' })
         ]
     });

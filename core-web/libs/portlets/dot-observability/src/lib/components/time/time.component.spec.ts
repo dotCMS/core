@@ -6,7 +6,7 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -29,14 +29,11 @@ describe('DotObservabilityTimeComponent', () => {
         ]
     });
 
-    // As after a page reload: the date service has no locale, only the signed-in user's language
+    // As after a page reload: only the signed-in user's language is known
     function render(value: string | null, languageId = 'en_US'): void {
         spectator = createComponent({
             detectChanges: false,
-            providers: [
-                mockProvider(DotFormatDateService, { localeOptions: undefined }),
-                mockProvider(LoginService, { currentUserLanguageId: languageId })
-            ]
+            providers: [mockProvider(LoginService, { currentUserLanguageId: languageId })]
         });
         spectator.setInput('value', value);
         spectator.detectChanges();
@@ -83,7 +80,7 @@ describe('DotObservabilityTimeComponent', () => {
         expect(spectator.query(byTestId('time-relative'))).toHaveText('now');
     });
 
-    it('should use the signed-in user\'s language', () => {
+    it("should use the signed-in user's language", () => {
         render(FIVE_MINUTES_AGO, 'es_ES');
 
         expect(spectator.query(byTestId('time-relative'))).toHaveText(
