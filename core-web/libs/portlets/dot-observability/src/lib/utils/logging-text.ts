@@ -2,7 +2,10 @@ import { DestroyRef, inject, NgZone, signal, Signal } from '@angular/core';
 
 import { DotMessageService } from '@dotcms/data-access';
 
-import { ObservabilityLoggingChange } from '../models/observability.models';
+import {
+    OBSERVABILITY_ROOT_LOGGER,
+    ObservabilityLoggingChange
+} from '../models/observability.models';
 
 /** How often countdowns are worked out again; the live region never repeats them. */
 export const OBSERVABILITY_COUNTDOWN_TICK_MS = 15_000;
@@ -64,4 +67,29 @@ export function remainingText(
     return minutes === 1
         ? messages.get('observability.logging.notice.remaining.minute')
         : messages.get('observability.logging.notice.remaining.minutes', `${minutes}`);
+}
+
+/** "Root logger" for the root logger, otherwise the logger name itself. */
+export function loggerName(messages: DotMessageService, name: string): string {
+    return name === OBSERVABILITY_ROOT_LOGGER
+        ? messages.get('observability.logging.logger.root')
+        : name;
+}
+
+/**
+ * The readable name of a logger (FR-045): "Root logger", or the last part of its name, the class or
+ * package it stands for. The full name is shown beside it.
+ */
+export function loggerLabel(messages: DotMessageService, name: string): string {
+    return name === OBSERVABILITY_ROOT_LOGGER
+        ? messages.get('observability.logging.logger.root')
+        : name.slice(name.lastIndexOf('.') + 1);
+}
+
+/** A logger name the server accepts: ROOT, or Java identifiers joined by dots, at most 512 characters. */
+export function isLoggerName(text: string): boolean {
+    return (
+        text === OBSERVABILITY_ROOT_LOGGER ||
+        (text.length <= 512 && /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(text))
+    );
 }

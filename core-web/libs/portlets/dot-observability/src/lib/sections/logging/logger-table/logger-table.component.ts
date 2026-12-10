@@ -1,0 +1,182 @@
+import { Subject } from 'rxjs';
+
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+import { ButtonModule } from 'primeng/button';
+import { InputTextModule } from 'primeng/inputtext';
+import { SkeletonModule } from 'primeng/skeleton';
+
+import { debounceTime } from 'rxjs/operators';
+
+import { DotMessageService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
+import { DotMessagePipe } from '@dotcms/ui';
+
+import { DotObservabilityCopyNameComponent } from '../../../components/copy-name/copy-name.component';
+import { DotObservabilityLevelDialogComponent } from '../../../dialogs/level-dialog/level-dialog.component';
+import { ObservabilityLoggerState } from '../../../models/observability.models';
+import { OBSERVABILITY_PAGE_SIZE } from '../../../services/dot-observability.service';
+import { ObservabilityStore } from '../../../store/observability.store';
+import { isLoggerName, loggerLabel, profileLabel } from '../../../utils/logging-text';
+
+/** How long typing must pause before the search runs. */
+export const LOGGER_SEARCH_DEBOUNCE_MS = 300;
+
+/**
+ * The logger search: each logger with its level, where the level comes from, a note when a
+ * profile holds it, and an action that opens the level dialog, disabled with the reason for a
+ * protected logger. A typed name with no logger yet can be set too (FR-028). Above the table, the
+ * notice for the last level change states it, its node confirmations and how long it lasts, with
+ * Undo; it has no timer and stays until the next change or a dismissal (FR-031).
+ */
+@Component({
+    selector: 'dot-observability-logger-table',
+    imports: [
+        ButtonModule,
+        InputTextModule,
+        SkeletonModule,
+        DotMessagePipe,
+        DotObservabilityCopyNameComponent,
+        DotObservabilityLevelDialogComponent
+    ],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    templateUrl: './logger-table.component.html'
+})
+export class DotObservabilityLoggerTableComponent {
+    protected readonly store = inject(ObservabilityStore);
+    readonly #messages = inject(DotMessageService);
+    readonly #search = new Subject<string>();
+
+    /** The text in the search box, ahead of the debounced search. */
+    protected readonly typed = signal(this.store.loggersFilter());
+    protected readonly dialogOpen = signal(false);
+    protected readonly dialogName = signal('');
+    protected readonly dialogLevel = signal<string | null>(null);
+
+    constructor() {
+        this.#search
+            .pipe(debounceTime(LOGGER_SEARCH_DEBOUNCE_MS), takeUntilDestroyed())
+            .subscribe((filter) => this.store.searchLoggers({ filter, page: 1 }));
+
+        if (this.store.loggersStatus() === ComponentStatus.INIT) {
+            this.store.searchLoggers({ filter: '', page: 1 });
+        }
+    }
+
+    protected readonly isLoading = computed(() => {
+        const status = this.store.loggersStatus();
+
+        return status === ComponentStatus.LOADING || status === ComponentStatus.INIT;
+    });
+
+    protected readonly isError = computed(
+        () => this.store.loggersStatus() === ComponentStatus.ERROR
+    );
+
+    protected readonly rows = computed(() =>
+        this.store.loggers().map((logger) => ({
+            logger,
+            label: loggerLabel(this.#messages, logger.name),
+            heldBy:
+                logger.source === 'PROFILE' && logger.profileId
+                    ? profileLabel(this.#messages, logger.profileId)
+                    : null
+        }))
+    );
+
+    /** The typed name, when it is a logger name the list does not show, so it can be set anyway. */
+    protected readonly typedName = computed(() => {
+        const name = this.typed().trim();
+        const listed = this.store.loggers().some((logger) => logger.name === name);
+
+        return !this.isLoading() && isLoggerName(name) && !listed ? name : null;
+    });
+
+    protected readonly pageCount = computed(() =>
+        Math.max(1, Math.ceil(this.store.loggersTotal() / OBSERVABILITY_PAGE_SIZE))
+    );
+
+    /** What the notice says about the last level change or its Undo, with its confirmations. */
+    protected readonly notice = computed(() => {
+        const change = this.store.levelNotice();
+        if (!change) {
+            return null;
+        }
+
+        const names = change.names.join(', ');
+        const undone = change.state !== 'ACTIVE';
+        let text: string;
+        if (undone) {
+            text = this.#messages.get('observability.logging.level-notice.undone', names);
+        } else if (change.endsAt === null) {
+            text = this.#messages.get(
+                'observability.logging.level-notice.untimed',
+                names,
+                change.level
+            );
+        } else {
+            const minutes = Math.round(
+                (Date.parse(change.endsAt) - Date.parse(change.createdAt)) / 60_000
+            );
+            text = this.#messages.get(
+                'observability.logging.level-notice.timed',
+                names,
+                change.level,
+                `${minutes}`
+            );
+        }
+
+        const confirmation = change.confirmation;
+        let confirmed = '';
+        let unconfirmed = '';
+        if (confirmation) {
+            if (confirmation.confirmed < confirmation.requested) {
+                confirmed = this.#messages.get(
+                    'observability.logging.result.partial',
+                    `${confirmation.confirmed}`,
+                    `${confirmation.requested}`
+                );
+            } else if (confirmation.requested === 1) {
+                confirmed = this.#messages.get('observability.logging.result.single');
+            } else {
+                confirmed = this.#messages.get(
+                    'observability.logging.result.all',
+                    `${confirmation.requested}`
+                );
+            }
+            unconfirmed = confirmation.nodes
+                .filter((node) => node.state === 'NOT_CONFIRMED' || node.state === 'FAILED')
+                .map((node) => node.name)
+                .join(', ');
+        }
+
+        return {
+            changeId: change.changeId,
+            text,
+            undone,
+            untilRestart: !undone && change.endsAt === null,
+            confirmed,
+            unconfirmed
+        };
+    });
+
+    protected onSearch(text: string): void {
+        this.typed.set(text);
+        this.#search.next(text.trim());
+    }
+
+    protected goToPage(page: number): void {
+        this.store.searchLoggers({ filter: this.store.loggersFilter(), page });
+    }
+
+    protected openDialog(name: string, level: string | null): void {
+        this.dialogName.set(name);
+        this.dialogLevel.set(level);
+        this.dialogOpen.set(true);
+    }
+
+    protected setLevelLabel(logger: ObservabilityLoggerState): string {
+        return this.#messages.get('observability.logging.loggers.set-level.label', logger.name);
+    }
+}
