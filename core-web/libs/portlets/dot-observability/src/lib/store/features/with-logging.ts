@@ -65,6 +65,8 @@ export interface LoggingState {
      * next level change or a dismissal, never on a timer, so Undo stays available (FR-031).
      */
     levelNotice: ObservabilityLoggingChange | null;
+    /** Message key of a refused Undo from the level notice; other refusals show where they were made. */
+    levelNoticeErrorKey: string | null;
     /** One page of the record of changes; INIT until it is first shown. */
     history: ObservabilityChangeRecordEntry[];
     historyStatus: ComponentStatus;
@@ -94,6 +96,7 @@ const initialState: LoggingState = {
     loggersPage: 1,
     loggersTotal: 0,
     levelNotice: null,
+    levelNoticeErrorKey: null,
     history: [],
     historyStatus: ComponentStatus.INIT,
     historyPage: 1,
@@ -133,6 +136,20 @@ export function withLogging() {
             const withoutChange = (changeId: string) =>
                 store.loggingActive().filter((change) => change.changeId !== changeId);
 
+            /** Shows the level notice's change as ended, so it no longer offers Undo. */
+            const endLevelNotice = (changeId: string): void => {
+                const notice = store.levelNotice();
+                if (notice?.changeId !== changeId || notice.state !== 'ACTIVE') {
+                    return;
+                }
+
+                const serverNow = Date.now() + store.loggingClockOffsetMs();
+                const byTime = notice.endsAt !== null && Date.parse(notice.endsAt) <= serverNow;
+                patchState(store, {
+                    levelNotice: { ...notice, state: byTime ? 'ENDED_BY_TIME' : 'TURNED_OFF' }
+                });
+            };
+
             // Moves on with every successful write. A read that started before the latest write is
             // dropped and made again, so an older answer never replaces what the write put on screen.
             let writeGeneration = 0;
@@ -155,6 +172,14 @@ export function withLogging() {
                         readActive().pipe(
                             tapResponse({
                                 next: ({ changes, generatedAt }) => {
+                                    // A change that ended by time or was made in another tab
+                                    // moves levels the logger table shows.
+                                    const shown = new Set(
+                                        store.loggingActive().map((change) => change.changeId)
+                                    );
+                                    const moved =
+                                        shown.size !== changes.length ||
+                                        changes.some((change) => !shown.has(change.changeId));
                                     patchState(store, {
                                         loggingActive: changes,
                                         loggingActiveStatus: ComponentStatus.LOADED,
@@ -173,6 +198,18 @@ export function withLogging() {
                                             loggingNoticeErrorKey: null,
                                             loggingNoticeErrorChangeId: null
                                         });
+                                    }
+                                    const notice = store.levelNotice();
+                                    if (
+                                        notice &&
+                                        !changes.some(
+                                            (change) => change.changeId === notice.changeId
+                                        )
+                                    ) {
+                                        endLevelNotice(notice.changeId);
+                                    }
+                                    if (moved) {
+                                        searchLoggersAgain();
                                     }
                                 },
                                 error: (error: HttpErrorResponse) => {
@@ -247,6 +284,13 @@ export function withLogging() {
                     })
                 )
             );
+
+            /** Shows the loggers again with the same filter and page, once they have been shown. */
+            const searchLoggersAgain = (): void => {
+                if (store.loggersStatus() !== ComponentStatus.INIT) {
+                    searchLoggers({ filter: store.loggersFilter(), page: store.loggersPage() });
+                }
+            };
 
             /**
              * Runs a write and reads the active changes again after it. A dialog write shows its progress,
@@ -324,7 +368,8 @@ export function withLogging() {
                             write(service.setLevel(name, level, durationMinutes), (change) =>
                                 patchState(store, {
                                     loggingActive: [...withoutChange(change.changeId), change],
-                                    levelNotice: change
+                                    levelNotice: change,
+                                    levelNoticeErrorKey: null
                                 })
                             )
                         )
@@ -334,18 +379,35 @@ export function withLogging() {
                 undoLevel: rxMethod<string>(
                     pipe(
                         exhaustMap((changeId) =>
-                            write(service.turnOffChange(changeId), (change) =>
-                                patchState(store, {
-                                    loggingActive: withoutChange(changeId),
-                                    levelNotice: change
-                                })
+                            write(
+                                service.turnOffChange(changeId),
+                                (change) =>
+                                    patchState(store, {
+                                        loggingActive: withoutChange(changeId),
+                                        levelNotice: change,
+                                        levelNoticeErrorKey: null
+                                    }),
+                                (code, _error, errorKey) => {
+                                    patchState(store, { levelNoticeErrorKey: errorKey });
+                                    // The change had already ended: say so, without Undo.
+                                    if (
+                                        code === 'CHANGE_NOT_ACTIVE' ||
+                                        code === 'CHANGE_NOT_FOUND'
+                                    ) {
+                                        patchState(store, {
+                                            loggingActive: withoutChange(changeId)
+                                        });
+                                        endLevelNotice(changeId);
+                                        searchLoggersAgain();
+                                    }
+                                }
                             )
                         )
                     )
                 ),
                 /** Takes the level-change notice away. */
                 dismissLevelNotice(): void {
-                    patchState(store, { levelNotice: null });
+                    patchState(store, { levelNotice: null, levelNoticeErrorKey: null });
                 },
                 /** Reads the profiles. Profiles already on screen stay there while they reload and if that fails. */
                 loadProfiles: rxMethod<void>(

@@ -37,6 +37,17 @@ function refusal(status: number, errorCode: string, entity: unknown = null): Htt
 
 const NOW = new Date('2026-12-09T14:01:00Z');
 
+/**
+ * Answers the first read of the active changes and holds the ones after, so a test checks what a
+ * write itself put on screen rather than the read that follows it.
+ */
+function firstReadOnly(): Mock {
+    return vi
+        .fn()
+        .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
+        .mockReturnValue(new Subject());
+}
+
 describe('withLogging', () => {
     let spectator: SpectatorService<InstanceType<typeof ObservabilityStore>>;
     let store: InstanceType<typeof ObservabilityStore>;
@@ -816,7 +827,10 @@ describe('withLogging', () => {
         });
 
         it('should show a notice with the change and its node confirmations', () => {
-            setUp({ setLevel: vi.fn().mockReturnValue(of(timed)) });
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(timed))
+            });
 
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
 
@@ -853,6 +867,7 @@ describe('withLogging', () => {
             vi.setSystemTime(NOW);
             const next = createLevelChange({ changeId: 'c-lvl2', names: ['com.dotcms.rendering'] });
             setUp({
+                getActiveChanges: firstReadOnly(),
                 setLevel: vi.fn().mockReturnValueOnce(of(timed)).mockReturnValue(of(next))
             });
 
@@ -950,12 +965,11 @@ describe('withLogging', () => {
 
         it('should keep the notice and show the refusal in it when the undo is refused', () => {
             setUp({
+                getActiveChanges: firstReadOnly(),
                 setLevel: vi.fn().mockReturnValue(of(timed)),
                 turnOffChange: vi
                     .fn()
-                    .mockReturnValue(
-                        throwError(() => new HttpErrorResponse({ status: 500 }))
-                    )
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
 
@@ -1006,9 +1020,7 @@ describe('withLogging', () => {
                 setLevel: vi.fn().mockReturnValue(of(timed)),
                 turnOffChange: vi
                     .fn()
-                    .mockReturnValue(
-                        throwError(() => new HttpErrorResponse({ status: 500 }))
-                    )
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
             store.undoLevel('c-lvl1');
@@ -1071,6 +1083,7 @@ describe('withLogging', () => {
         it('should leave the notice alone when another change is turned off', () => {
             const level = createLevelChange();
             setUp({
+                getActiveChanges: firstReadOnly(),
                 setLevel: vi.fn().mockReturnValue(of(level)),
                 turnOffChange: vi
                     .fn()
