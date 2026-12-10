@@ -16,6 +16,7 @@ import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.rendering.velocity.WidgetRenderer;
 import com.dotcms.rendering.velocity.services.VelocityResourceKey;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import com.dotmarketing.business.web.WebAPILocator;
@@ -135,8 +136,17 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
     }
 
     /**
-     * Evaluates the fieldValue as velocity and then parses the result as JSON, only if
-     * a $dotJSON.put was found. Otherwise returns empty map
+     * Evaluates the content's Velocity and returns what it put in {@code $dotJSON}. The code cannot
+     * change any content, site, container or template object, even inside a workflow action's
+     * editing scope (see {@link TemplateEditableObject}).
+     *
+     * @param request the current request, or {@code null} for the one bound to the thread
+     * @param response the current response, or {@code null} for the one bound to the thread
+     * @param fieldValue the raw field value; nothing is evaluated when it is empty
+     * @param contentlet the {@link Contentlet} whose Velocity is evaluated
+     * @param fieldVar the field's variable name
+     * @return the {@code $dotJSON} map, an empty map when nothing was put in it, or {@code null}
+     *         when there is no value or no request and response
      */
     public static Object parseAsJSON(HttpServletRequest request,
             HttpServletResponse response, final String fieldValue,
@@ -168,6 +178,7 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
 
             final VelocityResourceKey key = new VelocityResourceKey(contentlet, pageMode, lang.getId());
             try {
+                // Merged with nothing editable (see VelocityUtil.mergeTemplate)
                 VelocityUtil.mergeTemplate(key.path, context);
             } catch (Exception e) {
                 Logger.warn(ContainerRenderedBuilder.class, e.getMessage());
@@ -204,7 +215,9 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
     /**
      * Same as {@link #renderFieldValue(HttpServletRequest, HttpServletResponse, String, Contentlet,
      * String)} for a caller that already resolved the rule, so a whole content map costs one
-     * lookup instead of one per field.
+     * lookup instead of one per field. The value cannot change any content, site, container or
+     * template object, even inside a workflow action's editing scope (see
+     * {@link TemplateEditableObject}).
      *
      * @param request the current request, used to build the Velocity context
      * @param response the current response, used to build the Velocity context
@@ -236,12 +249,15 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
             context.put("contentlet", contentlet);
             context.put("dotJSON", new DotJSON());
 
-            Try.runRunnable(()-> com.dotmarketing.util.VelocityUtil
-                    .getEngine()
-                    .evaluate(context, evalResult, "", fieldValue)).onFailure((error)->
-                    Logger.warnAndDebug(RenderFieldStrategy.class, "Unable to render velocity in field: "
-                            + fieldVar, error)
-            );
+            // The value was written by whoever edited the content, not by a workflow action that may be rendering it
+            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                Try.runRunnable(()-> com.dotmarketing.util.VelocityUtil
+                        .getEngine()
+                        .evaluate(context, evalResult, "", fieldValue)).onFailure((error)->
+                        Logger.warnAndDebug(RenderFieldStrategy.class, "Unable to render velocity in field: "
+                                + fieldVar, error)
+                );
+            }
         } finally {
             restoreViewTools(context, removedTools);
             RestrictedViewToolAccess.restoreRenderingAuthor(request, previousAuthor);

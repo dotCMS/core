@@ -15,6 +15,7 @@ import com.dotcms.rendering.velocity.directive.ParseContainer;
 import com.dotcms.rendering.velocity.directive.DotCacheDirective;
 import com.dotcms.rendering.velocity.services.TemplateLoader;
 import com.dotcms.rendering.velocity.viewtools.DotTemplateTool;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.util.CollectionsUtils;
 import com.dotcms.util.transform.TransformerLocator;
@@ -504,7 +505,11 @@ public class TemplateFactoryImpl implements TemplateFactory {
 				final VelocityContext context = VelocityUtil.getInstance().getContext(requestProxy, responseProxy);
 				context.put(DotCacheDirective.DONT_USE_DIRECTIVE_CACHE, Boolean.TRUE); // Disable cache for this parsing
 				context.put(ParseContainer.DONT_LOAD_CONTAINERS, Boolean.TRUE); // Disable loading containers
-				VelocityUtil.eval(templateBody, context);
+				// The body was written by whoever edited the template, so it runs with nothing editable, whichever
+				// scope the caller has open (a workflow action may load a page whose containers are not cached)
+				try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+					VelocityUtil.eval(templateBody, context);
+				}
 
 				final Object containerIdsObj = context.get(ParseContainer.DOT_TEMPLATE_CONTAINER_IDS);
 				if (containerIdsObj instanceof Collection<?>) {

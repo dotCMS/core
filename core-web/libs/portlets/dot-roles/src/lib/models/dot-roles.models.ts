@@ -68,18 +68,17 @@ export interface DotRoleMember {
 }
 
 /**
- * A tool group row in the Tools tab: the catalog entry plus where (if
- * anywhere) the selected role gets it from.
+ * A tool group row in the Tools tab: the catalog entry plus whether the
+ * selected role has it.
  *
- * `grantedFrom*` follows the same rule as `DotRoleMember`: when it matches the
- * selected role the grant is direct and can be toggled here; when it matches
- * an ancestor the grant is inherited and can only be revoked on that ancestor,
- * so the checkbox renders checked but disabled.
+ * `granted` is true if and only if the group is granted directly to the
+ * selected role. Unlike `DotRoleMember`, there is no inherited case: the server
+ * gives a user only the tool groups of the roles assigned to it directly
+ * (`LayoutAPIImpl#loadLayoutsForUser`), so an ancestor's tool groups never
+ * reach the role's members.
  */
 export interface DotRoleToolGroupRow extends DotToolGroup {
     readonly granted: boolean;
-    readonly grantedFromRoleId: string | null;
-    readonly grantedFromRoleName: string | null;
 }
 
 export type DotRoleTab = 'users' | 'permissions' | 'tools';

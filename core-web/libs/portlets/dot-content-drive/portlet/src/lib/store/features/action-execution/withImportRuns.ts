@@ -18,6 +18,7 @@ import {
     DotContentDriveActionExecutionResult,
     DotContentDriveRun
 } from '../../../shared/models';
+import { rememberDriveRun } from '../../../utils/drive-run-records';
 
 /**
  * How many completions of untracked imports are held for a later claim. Other tabs' imports keep
@@ -156,10 +157,46 @@ export function withImportRuns() {
             return {
                 /**
                  * Shows a CSV import the import dialog just started on the status indicator until
-                 * its completion arrives.
+                 * its completion arrives, and remembers it. One already reported is left alone.
                  */
-                startImportRun: (jobId: string, fileName: string): void =>
-                    trackImportRun(jobId, fileName),
+                startImportRun: (jobId: string, fileName: string): void => {
+                    // Already reported, restored by the load read and settled before the dialog
+                    // handed over the id: a record now would show the outcome again after a reload.
+                    if (store.settledImportJobs().includes(jobId)) {
+                        return;
+                    }
+
+                    // Remembered so its outcome survives a reload or a lost socket (#38378).
+                    // Before tracking: a completion that arrived early settles the run inside
+                    // `trackImportRun`, and only a record that exists by then is forgotten.
+                    rememberDriveRun(jobId, 'import');
+                    trackImportRun(jobId, fileName);
+                },
+
+                /**
+                 * Ends, with no outcome, the run of an import the server no longer knows: its
+                 * status read answered 404, so no completion will come to end it (#38378). Marked
+                 * as reported, so nothing tracks it again. One already reported is left alone.
+                 */
+                dropVanishedImportRun: (jobId: string): void => {
+                    if (store.settledImportJobs().includes(jobId)) {
+                        return;
+                    }
+
+                    const tracked = store.importJobs()[jobId];
+                    const remaining = { ...store.importJobs() };
+                    delete remaining[jobId];
+                    patchState(store, {
+                        importJobs: remaining,
+                        settledImportJobs: [...store.settledImportJobs(), jobId].slice(
+                            -MAX_SETTLED_IMPORT_JOBS
+                        )
+                    });
+
+                    if (tracked) {
+                        store.endExternalRun(tracked.runId);
+                    }
+                },
 
                 /** Puts back the status of CSV imports still running after a reload. */
                 restoreImportRuns: (runs: DotActiveImport[]): void =>

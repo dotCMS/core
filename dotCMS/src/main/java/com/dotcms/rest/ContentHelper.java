@@ -653,8 +653,13 @@ public class ContentHelper {
 
             try {
                 relationship = relationshipAPI.getRelationshipFromField(field, user);
-            }catch(DotDataException | DotSecurityException e){
-                Logger.warn("Error getting relationship for field " + field, e.getMessage(), e);
+            } catch (final DotSecurityException e) {
+                Logger.debug(this, () -> "User may not read the relationship of field '" + field.variable()
+                        + "': " + e.getMessage());
+                continue;
+            } catch (final DotDataException e) {
+                Logger.warn(this, "Error getting the relationship of field '" + field.variable() + "': "
+                        + e.getMessage(), e);
                 continue;
             }
 

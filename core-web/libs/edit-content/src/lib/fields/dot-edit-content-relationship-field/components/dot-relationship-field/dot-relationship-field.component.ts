@@ -19,6 +19,7 @@ import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MenuModule } from 'primeng/menu';
+import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule, TableRowReorderEvent } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 
@@ -44,6 +45,8 @@ import { LanguagePipe } from '../../../../pipes/language.pipe';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
+import { DEFAULT_RELATIONSHIP_COLUMNS } from '../../dot-edit-content-relationship-field.constants';
+import { TableColumn, TableColumnType } from '../../models/relationship.models';
 
 /**
  * Revision of the contentlet data a relationship field initialises from: the version
@@ -73,6 +76,7 @@ function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: s
         TagModule,
         ButtonModule,
         MenuModule,
+        SkeletonModule,
         DotMessagePipe,
         DotContentletStatusBadgeComponent,
         DotContentThumbnailComponent,
@@ -177,14 +181,18 @@ export class DotRelationshipFieldComponent
                 label: this.#dotMessageService.get(
                     'dot.file.relationship.field.table.existing.content'
                 ),
-                disabled: isDisabledCreateNewContent || this.$isDisabled(),
+                automationId: 'relationship-existing-content-item',
+                disabled: isDisabledCreateNewContent || this.$isInteractionDisabled(),
                 command: () => {
                     this.showExistingContentDialog();
                 }
             },
             {
                 label: this.#dotMessageService.get('dot.file.relationship.field.table.new.content'),
-                disabled: isDisabledCreateNewContent || this.$isDisabled() || !isNewEditorEnabled,
+                disabled:
+                    isDisabledCreateNewContent ||
+                    this.$isInteractionDisabled() ||
+                    !isNewEditorEnabled,
                 command: () => {
                     this.showCreateNewContentDialog();
                 }
@@ -261,7 +269,17 @@ export class DotRelationshipFieldComponent
      *
      * @memberof DotEditContentRelationshipFieldComponent
      */
-    $totalColumns = computed(() => this.store.columns().length + this.store.staticColumns());
+    $totalColumns = computed(() => this.$columns().length + this.store.staticColumns());
+
+    /**
+     * The table's data columns; the defaults stand in until the store's load answers, so the
+     * skeleton rows get cells.
+     */
+    protected readonly $columns = computed((): TableColumn[] => {
+        const columns = this.store.columns();
+
+        return columns.length || !this.$isLoading() ? columns : DEFAULT_RELATIONSHIP_COLUMNS;
+    });
 
     /**
      * Whether related content can be navigated to by clicking its title. Enabled
@@ -272,6 +290,19 @@ export class DotRelationshipFieldComponent
      * @memberof DotRelationshipFieldComponent
      */
     $canNavigate = computed(() => !this.$isDisabled());
+
+    /** Whether the stored related items are loading for the first time; re-inits keep the rows. */
+    override readonly $isLoading = this.store.isLoading;
+
+    /** The column kinds the template switches on. */
+    protected readonly columnType = TableColumnType;
+
+    /** Placeholder rows shown while loading; only their count and title widths matter. */
+    protected readonly skeletonRows: { width: string }[] = [
+        { width: '55%' },
+        { width: '70%' },
+        { width: '45%' }
+    ];
 
     /**
      * Creates an instance of DotEditContentRelationshipFieldComponent.
@@ -304,7 +335,7 @@ export class DotRelationshipFieldComponent
      * @param index - The index of the item to delete.
      */
     deleteItem(inode: string) {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -338,7 +369,14 @@ export class DotRelationshipFieldComponent
         }
 
         this.#host.openContent({
-            request: { mode: 'edit', inode: item.inode, title: item.title ?? '' },
+            // The type tells a side panel whether the item can replace its content in place
+            // (new editor) or needs a panel of its own (legacy editor) (#38664).
+            request: {
+                mode: 'edit',
+                inode: item.inode,
+                title: item.title ?? '',
+                contentType: item.contentType
+            },
             source: 'relationship',
             from: this.#relatedOrigin(item.inode),
             onSaved: (contentlet) => this.#refreshRelatedItem(contentlet)
@@ -431,7 +469,7 @@ export class DotRelationshipFieldComponent
      * Shows the existing content dialog.
      */
     showExistingContentDialog() {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -537,7 +575,7 @@ export class DotRelationshipFieldComponent
     onRowReorder(event: TableRowReorderEvent) {
         const dragIndex = event?.dragIndex;
         const dropIndex = event?.dropIndex;
-        if (this.$isDisabled() || dragIndex == null || dropIndex == null) {
+        if (this.$isInteractionDisabled() || dragIndex == null || dropIndex == null) {
             return;
         }
 
@@ -559,7 +597,7 @@ export class DotRelationshipFieldComponent
     showCreateNewContentDialog(): void {
         const contentType = this.store.contentType();
         const relationships = this.store.relationships();
-        if (this.$isDisabled() || !contentType || !relationships) {
+        if (this.$isInteractionDisabled() || !contentType || !relationships) {
             return;
         }
 

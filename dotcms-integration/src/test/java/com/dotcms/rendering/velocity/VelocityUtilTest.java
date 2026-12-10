@@ -17,6 +17,7 @@ import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.VelocityRequestWrapper;
 import com.dotcms.rendering.velocity.viewtools.VelocitySessionWrapper;
@@ -30,11 +31,14 @@ import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.portlets.workflows.model.WorkflowProcessor;
 import com.dotmarketing.portlets.workflows.model.WorkflowStep;
+import com.dotmarketing.portlets.workflows.model.WorkflowTask;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.LoginMode;
 import com.dotmarketing.util.PageMode;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.util.WebKeys;
+import java.util.Date;
+import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
@@ -271,6 +275,34 @@ public class VelocityUtilTest {
             first.setEmailAddress(emailAddress);
             first.setSize(backgroundColor);
         }
+    }
+
+    /**
+     * Method to test: {@link VelocityUtil#getWorkflowContext(WorkflowProcessor)}.
+     * Given scenario: Velocity that runs with nothing editable (a field's value read during a workflow action) calls
+     * {@code $modDate.setTime(0)}, for a processor with a task and for one without.
+     * Expected result: {@code $modDate} holds the date the task or the content has, as a copy, so the task's and the
+     * content's own dates are unchanged.
+     */
+    @Test
+    public void test_workflow_context_mod_date_is_a_copy() throws Exception {
+        final WorkflowProcessor withoutTask = workflowProcessor();
+        final Date contentDate = withoutTask.getContentlet().getModDate();
+        final long contentTime = contentDate.getTime();
+        final WorkflowProcessor withTask = workflowProcessor();
+        final WorkflowTask task = new WorkflowTask();
+        task.setModDate(new Date(86_400_000L));
+        when(withTask.getTask()).thenReturn(task);
+
+        for (final WorkflowProcessor processor : List.of(withoutTask, withTask)) {
+            final Context context = VelocityUtil.getInstance().getWorkflowContext(processor);
+            try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+                VelocityUtil.eval("$modDate.setTime(0)", context);
+            }
+        }
+
+        Assert.assertEquals("the content's date is unchanged", contentTime, contentDate.getTime());
+        Assert.assertEquals("the task's date is unchanged", 86_400_000L, task.getModDate().getTime());
     }
 
     /**

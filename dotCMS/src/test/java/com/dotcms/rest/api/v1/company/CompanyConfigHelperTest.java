@@ -35,6 +35,11 @@ class CompanyConfigHelperTest {
     private static final String STOCK_SHA =
             "6f59e8d34e7b67b14948f228110f14ef13bf2f19d949dc19ea3da08cd7ef74d0";
     private static final String LIVE_INODE = "52f6c0e2-7978-483b-a0a2-c589044db9e7";
+    /** The dotCMS logo the demo starter ships, under the same identifier in every version. */
+    private static final String DEMO_ID = "164bf10d3ef4fdf363d39011e8cab4f4";
+    private static final String DEMO_SHA =
+            "bda7de8199f4b9fe90b4e2a3ab5755eba44cbb06c64d3f63d0a12470c890016e";
+    private static final String DEMO_INODE = "59039fbf-f823-4f8c-97f0-431a603c3068";
 
     /**
      * The header values are read from the license file, trimmed, and the title carries the
@@ -81,6 +86,7 @@ class CompanyConfigHelperTest {
     private Contentlet live;
     private ContentletVersionInfo versionInfo;
     private User anonymous;
+    private User systemUser;
     private CompanyConfigHelper helper;
 
     /**
@@ -92,7 +98,7 @@ class CompanyConfigHelperTest {
         versionableAPI = mock(VersionableAPI.class);
         permissionAPI = mock(PermissionAPI.class);
         final UserAPI userAPI = mock(UserAPI.class);
-        final User systemUser = mock(User.class);
+        systemUser = mock(User.class);
         anonymous = mock(User.class);
         when(userAPI.getSystemUser()).thenReturn(systemUser);
         when(userAPI.getAnonymousUser()).thenReturn(anonymous);
@@ -218,6 +224,68 @@ class CompanyConfigHelperTest {
                 "company_logo.png");
 
         assertEquals(Optional.empty(), helper.findStockLoginLogoPath());
+    }
+
+    /**
+     * Stubs the demo starter's dotCMS logo as published and readable by anonymous users, with
+     * the given file.
+     *
+     * @param sha256 sha256 of its file
+     */
+    private void stubDemoLogo(final String sha256) throws Exception {
+        final ContentletVersionInfo demo = new ContentletVersionInfo();
+        demo.setIdentifier(DEMO_ID);
+        demo.setLang(1L);
+        demo.setWorkingInode(DEMO_INODE);
+        demo.setLiveInode(DEMO_INODE);
+        when(versionableAPI.findContentletVersionInfos(DEMO_ID, VariantAPI.DEFAULT_VARIANT.name()))
+                .thenReturn(List.of(demo));
+
+        final Contentlet demoLive = mock(Contentlet.class);
+        when(contentletAPI.find(DEMO_INODE, systemUser, false)).thenReturn(demoLive);
+        when(permissionAPI.doesUserHavePermission(demoLive, PermissionAPI.PERMISSION_READ,
+                anonymous, true)).thenReturn(true);
+        when(demoLive.getBinaryMetadata(DotAssetContentType.ASSET_FIELD_VAR)).thenReturn(
+                new Metadata(DotAssetContentType.ASSET_FIELD_VAR,
+                        Map.<String, Serializable>of("sha256", sha256, "name",
+                                "dotCMS-400x200.png")));
+    }
+
+    /**
+     * An instance created from the demo starter has no empty-starter logo, so the demo
+     * starter's dotCMS logo is offered instead.
+     */
+    @Test
+    void findStockLoginLogoPath_demoStarterLogoOnly_returnsDemoPath() throws Exception {
+        stubVersions();
+        stubDemoLogo(DEMO_SHA);
+
+        assertEquals(Optional.of("/dA/" + DEMO_ID + "/asset/dotCMS-400x200.png"),
+                helper.findStockLoginLogoPath());
+    }
+
+    /**
+     * The demo starter's logo counts only while its own file is untouched: another image under
+     * its identifier gives no path, even the empty starter's.
+     */
+    @Test
+    void findStockLoginLogoPath_demoStarterLogoReplaced_returnsEmpty() throws Exception {
+        stubVersions();
+        stubDemoLogo(STOCK_SHA);
+
+        assertEquals(Optional.empty(), helper.findStockLoginLogoPath());
+    }
+
+    /**
+     * When both stock logos are present, the empty starter's one wins, as before the demo
+     * starter's logo was recognized.
+     */
+    @Test
+    void findStockLoginLogoPath_bothStarterLogos_prefersEmptyStarterLogo() throws Exception {
+        stubDemoLogo(DEMO_SHA);
+
+        assertEquals(Optional.of("/dA/" + STOCK_ID + "/asset/company_logo.png"),
+                helper.findStockLoginLogoPath());
     }
 
     /**

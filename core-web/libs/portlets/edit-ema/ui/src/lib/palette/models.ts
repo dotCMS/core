@@ -2,7 +2,9 @@ import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotCMSContentType,
-    DotPagination
+    DotPagination,
+    DotPaletteSortOption,
+    DotPaletteViewMode
 } from '@dotcms/dotcms-models';
 
 /**
@@ -59,13 +61,6 @@ export enum DotPaletteListStatus {
 }
 
 /**
- * Display mode for content types in the palette.
- * - grid: Card-based grid layout
- * - list: Compact list layout
- */
-export type DotPaletteViewMode = 'grid' | 'list';
-
-/**
  * Parameters for Elasticsearch content queries.
  * Used when fetching contentlets for a specific content type.
  */
@@ -80,16 +75,6 @@ export interface DotESContentParams {
     offset: string;
     /** Lucene query string */
     query: string;
-}
-
-/**
- * Sort configuration for content types in the palette.
- */
-export interface DotPaletteSortOption {
-    /** Field to sort by */
-    orderby: 'name' | 'usage';
-    /** Sort direction */
-    direction: 'ASC' | 'DESC';
 }
 
 /**
@@ -109,10 +94,6 @@ export interface DotPaletteSearchParams {
     listType: DotUVEPaletteListTypes;
     /** Selected content type for drill-down view (empty = content types view) */
     selectedContentType: string;
-    /** Field to sort results by */
-    orderby: 'name' | 'usage';
-    /** Direction to sort results */
-    direction: 'ASC' | 'DESC';
     /** Current page number for pagination */
     page: number;
     /** Search filter text for content types/contentlets */
@@ -142,8 +123,12 @@ export interface DotPaletteListState {
     currentView: DotUVEPaletteListView;
     /** Loading/data status */
     status: DotPaletteListStatus;
-    /** Layout mode (grid or list) */
+    /** Layout mode (grid or list). Saved per user. */
     layoutMode: DotPaletteViewMode;
+    /** How content types are sorted; sent with every content-type request. Saved per user. */
+    sort: DotPaletteSortOption;
+    /** The user's favorite content types, as kept by `DotFavoriteContentTypeService`. */
+    favorites: DotCMSContentType[];
 }
 
 /**

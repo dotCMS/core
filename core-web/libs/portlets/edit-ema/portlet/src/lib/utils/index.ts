@@ -1270,6 +1270,51 @@ export function shouldNavigate(targetUrl: unknown, currentUrl: string): boolean 
 }
 
 /**
+ * The language parameter of sites built before `language_id`, still common in their language
+ * switch links (`?com.dotmarketing.htmlpage.language=2`). The server reads it before
+ * `language_id`.
+ */
+export const LEGACY_LANGUAGE_PARAM = 'com.dotmarketing.htmlpage.language';
+
+/**
+ * Turns the legacy language parameter into `language_id`, so the editor holds a single language.
+ *
+ * While the legacy parameter sat in the editor's params, every load rendered its language,
+ * because the server reads it first: declining "Create New Language Version?" reloaded the same
+ * untranslated language and asked again, forever (#38902). The id of a system language wins over
+ * a `language_id` in the same params, as on the server, since it is what the site's language link
+ * asked for. Any other value is dropped and the `language_id` of the params, if any, stays: the
+ * server ignores a legacy id that is not a language, but answers the same id as `language_id` with
+ * an error.
+ *
+ * @param params the params a page load was asked for
+ * @param languageIds the ids of the system languages; empty when they could not be read
+ * @returns the same params without the legacy parameter, with its language as `language_id`
+ */
+export function normalizeLegacyLanguageParam<T extends Record<string, unknown>>(
+    params: T,
+    languageIds: number[]
+): T {
+    if (!(LEGACY_LANGUAGE_PARAM in params)) {
+        return params;
+    }
+
+    const { [LEGACY_LANGUAGE_PARAM]: legacyLanguage, ...rest } = params;
+    // Read as the server reads it (`Long.parseLong`): `02` and `+2` are language 2.
+    const raw = String(legacyLanguage ?? '').trim();
+    const languageId = Number(raw);
+    const isLanguage =
+        /^\+?\d+$/.test(raw) &&
+        Number.isSafeInteger(languageId) &&
+        languageId > 0 &&
+        languageIds.includes(languageId);
+
+    return isLanguage
+        ? ({ ...rest, language_id: String(languageId) } as unknown as T)
+        : (rest as T);
+}
+
+/**
  * The page to load after the legacy editor saved a page in a new language. The language comes from
  * the `htmlPageReferer` the editor reports; the URL is added only when that page is not the one on
  * screen. A URL-mapped page is compared by its URL map, since its referer is the detail page.
@@ -1291,7 +1336,7 @@ export function getLanguageChangePageParams(
 ): { url?: string; language_id?: string } {
     const url = new URL(htmlPageReferer, origin); // Add base for relative URLs
     const targetUrl = getTargetUrl(url.pathname, urlContentMap);
-    const language_id = url.searchParams.get('com.dotmarketing.htmlpage.language') ?? undefined;
+    const language_id = url.searchParams.get(LEGACY_LANGUAGE_PARAM) ?? undefined;
 
     if (shouldNavigate(targetUrl, currentUrl)) {
         return { url: targetUrl, language_id };

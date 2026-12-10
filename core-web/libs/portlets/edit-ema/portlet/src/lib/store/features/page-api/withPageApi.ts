@@ -26,7 +26,13 @@ import {
     PageContainer,
     SaveStylePropertiesPayload
 } from '../../../shared/models';
-import { compareUrlPaths, getIframeAccessMode, isForwardOrPage } from '../../../utils';
+import {
+    compareUrlPaths,
+    getIframeAccessMode,
+    isForwardOrPage,
+    LEGACY_LANGUAGE_PARAM,
+    normalizeLegacyLanguageParam
+} from '../../../utils';
 import { PageType, UVEState } from '../../models';
 import { PageAssetSource, PageSnapshot } from '../page/withPage';
 
@@ -179,6 +185,45 @@ export function withPageApi(deps: WithPageApiDeps) {
                  */
                 pageLoad: rxMethod<Partial<DotPageAssetParams>>(
                     pipe(
+                        // Every `pageLoad` passes through here, so the legacy language parameter
+                        // never reaches the stored params, the editor URL or later merges through
+                        // it (#38902). Only a load that carries it reads the system languages, to
+                        // keep an id that is not a language from becoming a `language_id` the
+                        // server rejects.
+                        switchMap((requested) => {
+                            if (!(LEGACY_LANGUAGE_PARAM in requested)) {
+                                return of(requested);
+                            }
+
+                            // The editor reads the params as soon as it opens, so a first load
+                            // holds them, without the legacy key and with only the language the
+                            // request names, while the languages are read. The legacy id is not
+                            // stored until it is checked: a load that interrupts this one merges
+                            // these params and would send it to the Page API.
+                            if (!store.pageParams()) {
+                                // Below, a stored client request without a URL counts as the
+                                // page's when its URL matches the stored params. Holding them now
+                                // would make another page's request look like this one's.
+                                if (!deps.requestMetadata()?.variables?.['url']) {
+                                    deps.resetRequestMetadata();
+                                }
+
+                                patchState(store, {
+                                    pageParams: normalizeLegacyLanguageParam(
+                                        requested,
+                                        []
+                                    ) as DotPageAssetParams
+                                });
+                            }
+
+                            return dotLanguagesService.list().pipe(
+                                map((languages) => languages.map(({ id }) => id)),
+                                catchError(() => of<number[]>([])),
+                                map((languageIds) =>
+                                    normalizeLegacyLanguageParam(requested, languageIds)
+                                )
+                            );
+                        }),
                         map((params) => {
                             const current = store.pageParams();
 

@@ -376,16 +376,83 @@ describe('DotRolesStore', () => {
     });
 
     describe('loadToolGroups', () => {
-        it('refuses to fan out when the role is not in the tree', () => {
-            // Same rule as loadMembers: with no chain there is no way to know
-            // which ancestors grant what, and rendering the catalog anyway
-            // shows every inherited group unchecked — the reading that makes
-            // an admin create a redundant direct grant.
-            service.getAllToolGroups.mockReturnValue(of([{ id: 'tg-1', name: 'Site' }]));
+        // Tool groups are NOT inherited: the server gives a user only the tool
+        // groups of the roles assigned to it directly
+        // (`LayoutAPIImpl.loadLayoutsForUser`). The fixtures make the parent
+        // grant something the child does not, so an ancestor's grant leaking
+        // onto the child is observable.
+        const SITE = { id: 'tg-site', name: 'Site' };
+        const DASHBOARD = { id: 'tg-dashboard', name: 'Dashboard' };
+        const MARKETING = { id: 'tg-marketing', name: 'Marketing' };
+
+        beforeEach(() => {
+            store.loadRootRoles();
+            service.getAllToolGroups.mockReturnValue(of([SITE, DASHBOARD, MARKETING]));
+            service.saveToolGroups.mockReturnValue(of({}));
+            // r-categories is r-eco's parent.
+            service.getToolGroups.mockImplementation((roleId: string) => {
+                if (roleId === 'r-categories') {
+                    return of([SITE, DASHBOARD]);
+                }
+
+                return of(roleId === 'r-eco' ? [MARKETING] : []);
+            });
+        });
+
+        const grantedIds = () =>
+            store
+                .toolGroups()
+                .filter((group) => group.granted)
+                .map((group) => group.id);
+
+        it("asks for the selected role's tool groups only, never its ancestors'", () => {
+            store.selectRole('r-eco');
+
+            expect(service.getToolGroups).toHaveBeenCalledTimes(1);
+            expect(service.getToolGroups).toHaveBeenCalledWith('r-eco');
+        });
+
+        it('marks granted only the groups granted directly to the role', () => {
+            store.selectRole('r-eco');
+
+            expect(store.toolGroupsStatus()).toBe('LOADED');
+            expect(grantedIds()).toEqual(['tg-marketing']);
+            expect(store.toolGroupCount()).toBe(1);
+        });
+
+        it('loads the tool groups of a role that is not in the tree', () => {
+            // Nothing about a role's own grants depends on finding its
+            // ancestors, so a role missing from the tree and the search
+            // results still gets its tab.
+            service.getToolGroups.mockReturnValue(of([DASHBOARD]));
 
             store.selectRole('r-nowhere');
 
-            expect(service.getToolGroups).not.toHaveBeenCalled();
+            expect(service.getToolGroups).toHaveBeenCalledWith('r-nowhere');
+            expect(store.toolGroupsStatus()).toBe('LOADED');
+            expect(grantedIds()).toEqual(['tg-dashboard']);
+        });
+
+        it('grants the role a group its ancestor has when the admin checks it', async () => {
+            store.selectRole('r-eco');
+            service.getToolGroups.mockImplementation((roleId: string) =>
+                of(roleId === 'r-eco' ? [MARKETING, DASHBOARD] : [SITE, DASHBOARD])
+            );
+
+            await store.saveToolGroups(['tg-marketing', 'tg-dashboard']);
+
+            expect(service.saveToolGroups).toHaveBeenCalledWith('r-eco', [
+                'tg-marketing',
+                'tg-dashboard'
+            ]);
+            expect(grantedIds()).toEqual(['tg-dashboard', 'tg-marketing']);
+        });
+
+        it("lands on the error state when the role's grants cannot be read", () => {
+            service.getToolGroups.mockReturnValue(throwError(() => new Error('boom')));
+
+            store.selectRole('r-eco');
+
             expect(store.toolGroupsStatus()).toBe('ERROR');
         });
     });
