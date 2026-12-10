@@ -154,7 +154,8 @@ public class LogEntryBuffer {
 
     /**
      * Stores an entry under a sequence number taken with {@link #reserve()}, and evicts the oldest entries if the
-     * byte cap is exceeded and no other thread is evicting. Never waits.
+     * byte cap is exceeded and no other thread is evicting; the thread that evicts checks the cap again after it lets
+     * go of the lock. Never waits.
      *
      * @param seq the sequence number taken
      * @param entry the entry, as made by {@link LogEntry#of}
@@ -182,7 +183,9 @@ public class LogEntryBuffer {
             // Eviction passed this sequence number while the entry was being written: drop it as evicted.
             remove(index, numbered);
         }
-        if (estimatedBytes.get() > maxBytes && evictionLock.tryLock()) {
+        // A loop, not a single pass: a writer that adds while this thread holds the lock skips eviction, so this
+        // thread checks the cap again after letting go, and a writer adding after that finds the lock free.
+        while (estimatedBytes.get() > maxBytes && evictionLock.tryLock()) {
             try {
                 evictForBytes();
             } finally {
