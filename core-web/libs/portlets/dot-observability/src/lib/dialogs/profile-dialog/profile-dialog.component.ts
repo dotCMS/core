@@ -19,12 +19,14 @@ import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { ObservabilityLoggingChange } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
 import { changeLabel } from '../../utils/logging-text';
+import { userLocale } from '../../utils/user-locale';
 
 /** The fixed choices; four hours is the cap, so it is never offered. */
 const DURATION_CHOICES = [30, 60, 120] as const;
@@ -56,7 +58,7 @@ export class DotObservabilityProfileDialogComponent {
 
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
-    readonly #formatDate = inject(DotFormatDateService);
+    readonly #login = inject(LoginService);
     readonly #document = inject(DOCUMENT);
     readonly #injector = inject(Injector);
     private readonly body = viewChild<ElementRef<HTMLElement>>('body');
@@ -222,7 +224,7 @@ export class DotObservabilityProfileDialogComponent {
 
     protected formatTime(value: string): string {
         return new Intl.DateTimeFormat(
-            this.#formatDate.localeOptions?.locale?.code,
+            userLocale(this.#login.currentUserLanguageId),
             TIME_FORMAT
         ).format(new Date(value));
     }

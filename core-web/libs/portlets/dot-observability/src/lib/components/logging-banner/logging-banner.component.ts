@@ -3,13 +3,15 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { ObservabilityLoggingChange } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
 import { changeLabel, injectTickingNow, remainingText } from '../../utils/logging-text';
+import { userLocale } from '../../utils/user-locale';
 import { DotObservabilityTimeComponent } from '../time/time.component';
 
 const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
@@ -93,7 +95,7 @@ export class DotObservabilityLoggingBannerComponent {
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
     readonly #confirmation = inject(ConfirmationService);
-    readonly #formatDate = inject(DotFormatDateService);
+    readonly #login = inject(LoginService);
     readonly #now = injectTickingNow();
 
     /** True when the first read of the active changes failed, so there is nothing to show. */
@@ -120,7 +122,7 @@ export class DotObservabilityLoggingBannerComponent {
         }
 
         const when = new Intl.DateTimeFormat(
-            this.#formatDate.localeOptions?.locale?.code,
+            userLocale(this.#login.currentUserLanguageId),
             WHEN_FORMAT
         ).format(new Date(change.createdAt));
 
