@@ -11,7 +11,8 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { ConfirmationService } from 'primeng/api';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityLoggerTableComponent } from './logger-table.component';
@@ -43,7 +44,7 @@ describe('DotObservabilityLoggerTableComponent', () => {
             provideNoopAnimations(),
             ConfirmationService,
             mockProvider(Clipboard),
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
     });
