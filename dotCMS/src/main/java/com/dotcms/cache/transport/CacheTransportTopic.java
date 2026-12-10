@@ -131,7 +131,8 @@ public class CacheTransportTopic implements DotPubSubTopic {
             return true;
         }
 
-        Logger.debug(getClass(), () -> "got cache invalidation event:" + event.summary());
+        Logger.debug(getClass(), () -> "got cache invalidation event:" + event.summary() + ", "
+                + invalidationTarget(event.getMessage()));
         CacheLocator.getCacheAdministrator().invalidateCacheMesageFromCluster(event.getMessage());
         return true;
     };
@@ -142,6 +143,23 @@ public class CacheTransportTopic implements DotPubSubTopic {
                         new DotPubSubEvent.Builder(event).withTopic(this).withType(CacheEventType.PONG.name()).build());
         return true;
     };
+
+    /**
+     * Describes where an invalidation message goes: its cache group, and whether it flushes the whole group. The
+     * message has the form {@code key:group}, and a key of {@code 0} flushes the group. The key itself is left out.
+     *
+     * @param message the invalidation message; may be {@code null}
+     * @return {@code group=<group>}, followed by {@code (flush)} for a whole-group flush, or {@code group=unknown}
+     */
+    @VisibleForTesting
+    static String invalidationTarget(final String message) {
+        final int separator = message == null ? -1 : message.lastIndexOf(':');
+        if (separator <= 0) {
+            return "group=unknown";
+        }
+        final boolean flush = "0".equals(message.substring(0, separator));
+        return "group=" + message.substring(separator + 1) + (flush ? " (flush)" : "");
+    }
 
     final private Function2<DotPubSubEvent, CacheTransportTopic, Boolean> pong = (event, topic) -> {
         Logger.debug(this.getClass(), () -> "Got PONG from server:" + event.getOrigin() + ".");
