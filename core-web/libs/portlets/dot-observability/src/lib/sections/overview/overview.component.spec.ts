@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 
 import { Clipboard } from '@angular/cdk/clipboard';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
@@ -44,8 +44,6 @@ describe('DotObservabilityOverviewComponent', () => {
         detectChanges: false,
         providers: [
             mockProvider(Clipboard),
-            // the key figures' metric values still read the date service's locale
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
