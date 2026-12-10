@@ -116,21 +116,32 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
     /** {@inheritDoc} */
     @Override
     public synchronized LoggerState currentState(final String name) {
+        return currentState(name, layers());
+    }
+
+    /**
+     * Returns the state of one logger with the layers already built, so a listing builds them once.
+     *
+     * @param name   the logger name; {@code ROOT} or the empty string is the root logger
+     * @param layers the layers of every touched name
+     * @return its state
+     */
+    private LoggerState currentState(final String name, final Map<String, List<Layer>> layers) {
         final String normalized = normalize(name);
         final Configuration config = context.getConfiguration();
         final LoggerConfig own = ownConfig(config, normalized);
         final LoggerConfig nearest = normalized.isEmpty() ? config.getRootLogger() : config.getLoggerConfig(normalized);
-        final List<Layer> layers = layers().getOrDefault(normalized, List.of());
-        final LevelSource source = layers.isEmpty()
+        final List<Layer> stack = layers.getOrDefault(normalized, List.of());
+        final LevelSource source = stack.isEmpty()
                 ? (own != null ? LevelSource.CONFIGURATION : LevelSource.INHERITED)
-                : layers.get(0).source;
+                : stack.get(0).source;
         return ImmutableLoggerState.builder()
                 .name(normalized)
                 .effectiveLevel(nearest.getLevel().name())
                 .ownLevel(Optional.ofNullable(own).map(LoggerConfig::getExplicitLevel).map(Level::name))
                 .source(source)
                 .inheritedFrom(own == null ? Optional.of(nearest.getName()) : Optional.empty())
-                .holdingChangeIds(layers.stream().map(l -> l.changeId).filter(id -> id != null)
+                .holdingChangeIds(stack.stream().map(l -> l.changeId).filter(id -> id != null)
                         .collect(Collectors.toList()))
                 .isProtected(ProtectedLoggers.isProtected(normalized))
                 .build();
@@ -143,9 +154,10 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
         final Set<String> names = new TreeSet<>();
         context.getLoggers().forEach(logger -> names.add(logger.getName()));
         names.addAll(context.getConfiguration().getLoggers().keySet());
-        names.addAll(layers().keySet());
-        return names.stream().filter(n -> n.toLowerCase(Locale.ROOT).contains(part)).map(this::currentState)
-                .collect(Collectors.toList());
+        final Map<String, List<Layer>> layers = layers();
+        names.addAll(layers.keySet());
+        return names.stream().filter(n -> n.toLowerCase(Locale.ROOT).contains(part))
+                .map(n -> currentState(n, layers)).collect(Collectors.toList());
     }
 
     /** {@inheritDoc} */
@@ -184,7 +196,8 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
 
     /**
      * Notices a replaced configuration. On the first call and after a reload it forgets the previous states and the
-     * applied levels, which the new configuration no longer carries, and pins the protected loggers.
+     * applied levels, which the new configuration no longer carries, and pins the protected loggers: each gets its own
+     * configuration at the level it has now, including one the configuration names without a level.
      *
      * @return {@code true} when the configuration was replaced since the last call
      */
@@ -198,8 +211,11 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
         baselines.clear();
         applied.clear();
         for (final String name : ProtectedLoggers.names()) {
-            if (!latest.getLoggers().containsKey(name)) {
+            final LoggerConfig existing = latest.getLoggers().get(name);
+            if (existing == null) {
                 latest.addLogger(name, new LoggerConfig(name, latest.getLoggerConfig(name).getLevel(), true));
+            } else if (existing.getExplicitLevel() == null) {
+                existing.setLevel(existing.getLevel());
             }
         }
         context.updateLoggers();
