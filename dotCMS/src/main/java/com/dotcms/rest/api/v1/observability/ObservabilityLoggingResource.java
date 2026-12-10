@@ -219,11 +219,12 @@ public class ObservabilityLoggingResource {
      *
      * @param request  the current request
      * @param response the current response
-     * @return the active changes, without confirmations
+     * @return the active changes, without confirmations, with the server time the answer was built
      */
     @Operation(operationId = "getObservabilityActiveLoggingChanges", summary = "List the active logging changes",
             description = "Lists every active logging change, made in the portlet or through PUT /api/v1/logger"
-                    + " (origin API), from this node's memory without a database read. Requires the CMS"
+                    + " (origin API), from this node's memory without a database read."
+                    + " generatedAt, beside the list, is the server time the answer was built. Requires the CMS"
                     + " Administrator role.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Active changes listed", content = @Content(
@@ -240,7 +241,7 @@ public class ObservabilityLoggingResource {
         init(request, response);
         final List<LoggingChangeView> active = reconciler().activeChanges().stream()
                 .map(c -> LoggingChangeView.from(c, null)).collect(Collectors.toList());
-        return Response.ok(new ResponseEntityLoggingChangesView(active, List.of(), null)).build();
+        return Response.ok(new ResponseEntityLoggingChangesView(active, Instant.now())).build();
     }
 
     /**
