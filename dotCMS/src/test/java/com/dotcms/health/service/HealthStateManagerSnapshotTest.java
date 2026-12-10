@@ -36,6 +36,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -268,7 +269,9 @@ public class HealthStateManagerSnapshotTest {
      * Expected Result: once that bound has passed the re-run ends, reporting that the waiting check
      * did not get a thread, and the check's stored result is left as it was, because a shortage of
      * re-run threads says nothing about the dependency the check measures and must not change what
-     * the probes report. When a thread frees up later, the check is not run.
+     * the probes report. The waiting check's task is taken out of the re-run pool's queue, so a
+     * starved run leaves nothing queued behind it. When a thread frees up later, the check is not
+     * run.
      */
     @Test
     public void testRerunAll_WhenNoThreadFreesUp_ShouldEndTheRunAndLeaveTheWaitingCheck()
@@ -298,6 +301,9 @@ public class HealthStateManagerSnapshotTest {
 
         assertEquals(before, healthStateManager.getHealthCheckResult("starved").get());
         assertEquals(starvedCallsBefore, starved.calls.get());
+        final Field rerunPool = HealthStateManager.class.getDeclaredField("rerunExecutor");
+        rerunPool.setAccessible(true);
+        assertTrue(((ThreadPoolExecutor) rerunPool.get(healthStateManager)).getQueue().isEmpty());
 
         release.countDown();
         for (final ScriptedCheck holder : holders) {
