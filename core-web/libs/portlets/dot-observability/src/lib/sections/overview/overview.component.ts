@@ -3,7 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { ButtonModule } from 'primeng/button';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -12,6 +13,7 @@ import { DotObservabilityNodeLineComponent } from '../../components/node-line/no
 import { DotObservabilityStatusTagComponent } from '../../components/status-tag/status-tag.component';
 import { auditNeedsAttention, checkLabel, needsAttention } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
+import { userNumberFormat } from '../../utils/user-number-format';
 
 /**
  * The Overview: one card per area. The health card states the node's overall status in words,
@@ -39,7 +41,7 @@ export class DotObservabilityOverviewComponent {
         () => !this.store.health() && this.store.healthStatus() === ComponentStatus.ERROR
     );
 
-    readonly #formatDate = inject(DotFormatDateService);
+    readonly #login = inject(LoginService);
 
     protected readonly isAuditError = computed(
         () => !this.store.audit() && this.store.auditStatus() === ComponentStatus.ERROR
@@ -69,10 +71,8 @@ export class DotObservabilityOverviewComponent {
                 return this.#messages.get('observability.audit.switched-off');
             case 'AVAILABLE':
                 if (written !== null && dropped !== null && failed !== null) {
-                    // Read each time: the admin UI locale is set asynchronously after sign-in.
-                    const numbers = new Intl.NumberFormat(
-                        this.#formatDate.localeOptions?.locale?.code
-                    );
+                    // Read each time: the signed-in language is set after the card opens.
+                    const numbers = userNumberFormat(this.#login.currentUserLanguageId);
 
                     return this.#messages.get(
                         'observability.overview.audit.counts',
