@@ -45,7 +45,10 @@ const LEVEL_ICONS: Record<string, string> = {
  * The entries as a grid of one-line rows, of which only the visible window is rendered, so
  * tens of thousands of entries stay fast. Text is shown as written, never as markup; a message
  * over several lines shows its first line and is marked as continuing. One row is in the tab
- * order; the arrow keys, Home and End move between rows and Enter opens the entry. While the
+ * order: the active entry's, or the first rendered row when the active one is scrolled out of the
+ * window. The active entry is kept by sequence number, so it stays the same entry when newer
+ * entries push older ones out. The arrow keys, Home and End move between rows and Enter opens the
+ * entry. While the
  * view is at the bottom, new entries keep it there.
  */
 @Component({
@@ -73,7 +76,8 @@ export class DotLogEntryTableComponent {
     protected readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
     readonly #scrollTop = signal(0);
     readonly #viewportHeight = signal(DEFAULT_VIEWPORT);
-    readonly #active = signal(0);
+    /** Sequence number of the active entry; null for the first entry. */
+    readonly #activeSeq = signal<number | null>(null);
     #atBottom = true;
     #firstSeq: number | null = null;
 
@@ -89,9 +93,17 @@ export class DotLogEntryTableComponent {
             .map((entry, offset) => ({ entry, index: this.first() + offset }));
     });
 
-    protected readonly activeIndex = computed(() =>
-        Math.min(this.#active(), Math.max(0, this.entries().length - 1))
-    );
+    /** The row in the tab order: the active entry's when it is rendered, else the first rendered. */
+    protected readonly tabIndex = computed(() => {
+        const seq = this.#activeSeq();
+        const active = seq === null ? 0 : this.entries().findIndex((entry) => entry.seq === seq);
+        const rows = this.visible();
+        if (!rows.length) {
+            return -1;
+        }
+
+        return rows.some((row) => row.index === active) ? active : rows[0].index;
+    });
 
     constructor() {
         afterNextRender(() => {
@@ -150,7 +162,7 @@ export class DotLogEntryTableComponent {
     }
 
     protected open(index: number): void {
-        this.#active.set(index);
+        this.#activeSeq.set(this.entries()[index].seq);
         this.openEntry.emit(this.entries()[index]);
     }
 
@@ -167,7 +179,7 @@ export class DotLogEntryTableComponent {
     }
 
     #focusIndex(index: number): void {
-        this.#active.set(index);
+        this.#activeSeq.set(this.entries()[index].seq);
         const viewport = this.viewport().nativeElement;
         const top = index * LOG_ROW_HEIGHT;
         if (
@@ -191,7 +203,6 @@ export class DotLogEntryTableComponent {
                 const viewport = this.viewport().nativeElement;
                 if (prepended > 0) {
                     viewport.scrollTop += prepended * LOG_ROW_HEIGHT;
-                    this.#active.update((active) => active + prepended);
                 } else if (this.#atBottom) {
                     viewport.scrollTop = viewport.scrollHeight;
                 }

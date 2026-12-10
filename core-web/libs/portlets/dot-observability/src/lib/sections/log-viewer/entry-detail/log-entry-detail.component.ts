@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import {
+    afterNextRender,
+    ChangeDetectionStrategy,
+    Component,
+    ElementRef,
+    input,
+    output,
+    viewChild
+} from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
 
@@ -8,8 +16,9 @@ import { LogEntry } from '../../../models/log-viewer.models';
 import { formatLogTime, isoTime } from '../log-time';
 
 /**
- * One entry in full: every line of the message and the whole stack trace, as text. Escape and
- * the close button close it; the section gives focus back to the entry's row.
+ * One entry in full: every line of the message and the whole stack trace, as text. It takes focus
+ * when it opens, so Escape closes it straight away; the close button closes it too, and the section
+ * gives focus back to the entry's row.
  */
 @Component({
     selector: 'dot-log-entry-detail',
@@ -18,6 +27,7 @@ import { formatLogTime, isoTime } from '../log-time';
     template: `
         @let item = entry();
         <section
+            #panel
             class="flex flex-col gap-3 border-t border-gray-300 p-3"
             role="region"
             aria-labelledby="log-entry-detail-title"
@@ -79,4 +89,9 @@ export class DotLogEntryDetailComponent {
 
     protected readonly format = formatLogTime;
     protected readonly iso = isoTime;
+    protected readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
+
+    constructor() {
+        afterNextRender(() => this.panel().nativeElement.focus());
+    }
 }
