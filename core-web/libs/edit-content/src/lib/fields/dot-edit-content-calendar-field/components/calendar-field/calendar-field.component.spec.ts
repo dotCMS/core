@@ -305,6 +305,56 @@ describe('DotCalendarFieldComponent', () => {
         });
     });
 
+    /**
+     * PrimeNG closes the popup on Escape only when the key is pressed on its own input or
+     * controls. Clicking a day moves focus to the page, so the next Escape reached the side
+     * panel's handler instead and the calendar stayed open (#38965). Multi Select's overlay hears
+     * Escape on the window; the calendar now does the same.
+     */
+    describe('Escape from outside the picker (#38965)', () => {
+        const pressEscapeOnPage = (): void => {
+            document.body.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+            );
+            spectator.detectChanges();
+        };
+
+        it.each([...ALL_TYPES])(
+            'should close the %s popup and return focus to its input',
+            async (fieldType) => {
+                spectator = buildHost(fieldType);
+                spectator.detectChanges();
+                openPicker();
+                await new Promise((resolve) => setTimeout(resolve, 50));
+                const picker = spectator.query(DatePicker);
+                expect(picker?.overlayVisible).toBe(true);
+
+                pressEscapeOnPage();
+
+                expect(picker?.overlayVisible).toBe(false);
+                expect(document.activeElement).toBe(
+                    document.getElementById(DATE_FIELD_MOCK.variable)
+                );
+            }
+        );
+
+        it('should still close the popup when the side panel has already claimed the key', async () => {
+            // The side panel's handler marks Escape handled while an overlay sits above it, so
+            // the field must not skip an event whose default is prevented.
+            spectator = buildHost(DotCMSFieldTypes.DATE);
+            spectator.detectChanges();
+            openPicker();
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const claim = (event: Event) => event.preventDefault();
+            document.addEventListener('keydown', claim);
+
+            pressEscapeOnPage();
+            document.removeEventListener('keydown', claim);
+
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(false);
+        });
+    });
+
     describe('Error state (#38724)', () => {
         it('should mark the PrimeNG DatePicker invalid through its own input when the field has an error', () => {
             // PrimeNG first: the DatePicker's `invalid` input draws the error border, no custom CSS.

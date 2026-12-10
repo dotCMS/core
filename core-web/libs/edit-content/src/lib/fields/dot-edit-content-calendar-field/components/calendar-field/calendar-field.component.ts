@@ -150,8 +150,8 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
     readonly #renderer = inject(Renderer2);
     readonly #document = inject(DOCUMENT);
 
-    /** Removes the scroll listener {@link onOverlayShow} adds; null while the popup is closed. */
-    #stopFollowingScroll: (() => void) | null = null;
+    /** Removes the listeners {@link onOverlayShow} adds; empty while the popup is closed. */
+    #overlayListeners: (() => void)[] = [];
 
     /**
      * The internal form control for the calendar field.
@@ -333,37 +333,58 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
     }
 
     /**
-     * Keeps the popup on its input while the form scrolls, from the moment it opens.
+     * Listens, while the popup is open, for what PrimeNG's own handlers miss.
      *
-     * The popup is appended to `body`, so when the form scrolls the input moves and the popup does
-     * not. PrimeNG hides it on scroll, but it fades out where the input used to be, visibly
-     * detached from it (#38965). Re-aligning on every scroll keeps it on the input for as long as
-     * it is on screen, fade included.
+     * **Scroll.** The popup is appended to `body`, so when the form scrolls the input moves and
+     * the popup does not. PrimeNG hides it on scroll, but it fades out where the input used to be,
+     * visibly detached from it (#38965). Re-aligning on every scroll keeps it on the input for as
+     * long as it is on screen, fade included. Capture phase on the document, because scroll does
+     * not bubble and the element that scrolls depends on where the form is hosted (side panel or
+     * full page). Not `appendTo="self"`, the way Multi Select avoids this: inside the form the
+     * popup is clipped by the form's scroll container, and the calendar is tall enough that when
+     * it opens upwards its month navigation ends up out of sight.
      *
-     * Not `appendTo="self"`, the way Multi Select avoids this: inside the form the popup is
-     * clipped by the form's scroll container, and the calendar is tall enough that when it opens
-     * upwards its month navigation ends up out of sight.
-     *
-     * Capture phase on the document, because scroll does not bubble and the element that scrolls
-     * depends on where the form is hosted (side panel or full page).
+     * **Escape.** PrimeNG closes the popup on Escape only when the key is pressed on its input or
+     * on one of its controls. Clicking a day moves focus to the page, so the next Escape left the
+     * calendar open and went to the side panel instead (#38965). This closes it from anywhere, as
+     * Multi Select's overlay does with its own window listener. The side panel stands down while
+     * the popup is above it, and marks the key handled, so `defaultPrevented` is not checked here:
+     * it would skip exactly the Escape this is for.
      */
     onOverlayShow(): void {
         this.onOverlayClose();
-        this.#stopFollowingScroll = this.#renderer.listen(
-            this.#document,
-            'scroll',
-            () => this.$picker()?.alignOverlay(),
-            { capture: true, passive: true }
-        );
+        this.#overlayListeners = [
+            this.#renderer.listen(this.#document, 'scroll', () => this.$picker()?.alignOverlay(), {
+                capture: true,
+                passive: true
+            }),
+            this.#renderer.listen('window', 'keydown', (event: KeyboardEvent) =>
+                this.#closeOnEscape(event)
+            )
+        ];
     }
 
     /**
-     * Stops following the scroll. PrimeNG emits `onClose` once the popup has finished fading out,
-     * so the popup follows its input until it is gone.
+     * Removes the listeners {@link onOverlayShow} added. PrimeNG emits `onClose` once the popup
+     * has finished fading out, so the popup follows its input until it is gone.
      */
     onOverlayClose(): void {
-        this.#stopFollowingScroll?.();
-        this.#stopFollowingScroll = null;
+        this.#overlayListeners.forEach((remove) => remove());
+        this.#overlayListeners = [];
+    }
+
+    /**
+     * Closes the popup on Escape and puts focus back on the input, which is what PrimeNG does when
+     * the key reaches its own controls.
+     *
+     * @param event any keydown on the page while the popup is open
+     */
+    #closeOnEscape(event: KeyboardEvent): void {
+        const picker = this.$picker();
+
+        if (event.key === 'Escape' && picker?.overlayVisible) {
+            picker.hideOverlay();
+        }
     }
 
     /**
