@@ -63,6 +63,23 @@ describe('DotObservabilityTimeComponent', () => {
         expect(spectator.query(byTestId('time-relative'))).toHaveText('6 minutes ago');
     });
 
+    it('should show a time that arrives between two ticks as now, not in the future', () => {
+        render(FIVE_MINUTES_AGO);
+
+        // 10 seconds on, before the next tick, a re-run stamps its results with the time now
+        vi.advanceTimersByTime(10_000);
+        spectator.setInput('value', '2026-12-09T14:00:10Z');
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('time-relative'))).toHaveText('now');
+    });
+
+    it('should show a time a few seconds ahead of the browser clock as now', () => {
+        render('2026-12-09T14:00:03Z');
+
+        expect(spectator.query(byTestId('time-relative'))).toHaveText('now');
+    });
+
     it('should use the admin UI locale', () => {
         render(FIVE_MINUTES_AGO, 'es-ES');
 
