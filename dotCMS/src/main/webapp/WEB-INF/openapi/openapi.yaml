@@ -14328,6 +14328,27 @@ paths:
           description: default response
       tags:
       - Notifications
+  /v1/observability/audit:
+    get:
+      description: "Returns how many audit events the node that answers has written,\
+        \ dropped and failed to write since it started. availability is AVAILABLE\
+        \ when the stream is on, SWITCHED_OFF when it is off, NOT_IN_THIS_VERSION\
+        \ when the audit stream is not part of this release and NOT_REPORTED when\
+        \ the counts could not be read; the counts are null for the last two. Requires\
+        \ the CMS Administrator role."
+      operationId: getObservabilityAudit
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityAuditStreamView"
+          description: The audit stream's status
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+      summary: Get this node's audit stream counts
+      tags:
+      - Observability
   /v1/observability/health:
     get:
       description: "Returns every health check of the node that answers, with its\
@@ -27155,6 +27176,54 @@ components:
         comment:
           type: string
           description: Free-form comment recorded against the workflow task.
+    AuditStreamView:
+      type: object
+      description: "The audit stream's written, dropped and failed counts since the\
+        \ node started, or why there are none"
+      properties:
+        availability:
+          type: string
+          description: AVAILABLE when the stream is on; SWITCHED_OFF when it is off
+            on this node; NOT_IN_THIS_VERSION when the audit stream is not part of
+            this release; NOT_REPORTED when the counts could not be read
+          enum:
+          - AVAILABLE
+          - SWITCHED_OFF
+          - NOT_IN_THIS_VERSION
+          - NOT_REPORTED
+        dropped:
+          type: integer
+          format: int64
+          description: Events dropped since the node started; null unless AVAILABLE
+            or SWITCHED_OFF
+          example: 0
+          nullable: true
+        failed:
+          type: integer
+          format: int64
+          description: Events that could not be written since the node started; null
+            unless AVAILABLE or SWITCHED_OFF
+          example: 3
+          nullable: true
+        generatedAt:
+          type: string
+          format: date-time
+          description: When this answer was built (ISO-8601)
+        node:
+          $ref: "#/components/schemas/NodeView"
+        since:
+          type: string
+          format: date-time
+          description: When counting started (ISO-8601); null unless AVAILABLE or
+            SWITCHED_OFF
+          nullable: true
+        written:
+          type: integer
+          format: int64
+          description: Events written since the node started; null unless AVAILABLE
+            or SWITCHED_OFF
+          example: 18342
+          nullable: true
     AuthenticationForm:
       type: object
       properties:
@@ -36007,6 +36076,29 @@ components:
           type: object
           additionalProperties:
             type: object
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityAuditStreamView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/AuditStreamView"
         errors:
           type: array
           items:

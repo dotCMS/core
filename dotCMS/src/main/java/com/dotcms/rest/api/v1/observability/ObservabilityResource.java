@@ -1,6 +1,8 @@
 package com.dotcms.rest.api.v1.observability;
 
 import com.dotcms.observability.NodeIdentity;
+import com.dotcms.observability.audit.AuditStreamStatus;
+import com.dotcms.observability.audit.ObservabilityAuditService;
 import com.dotcms.observability.health.ObservabilityHealth;
 import com.dotcms.observability.health.ObservabilityHealthService;
 import com.dotcms.rest.WebResource;
@@ -30,7 +32,7 @@ import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 
 /**
- * Node health for the Observability portlet. Every endpoint requires the CMS Administrator role; an anonymous caller
+ * Node health and audit stream counts for the Observability portlet. Every endpoint requires the CMS Administrator role; an anonymous caller
  * and any other user, including one whose layout holds the portlet, get 401 and no node data (FR-001). Every answer
  * names the node that built it and when (FR-004). Reads use only what the node already holds and never run a check
  * (FR-014).
@@ -44,11 +46,13 @@ public class ObservabilityResource {
 
     private final WebResource webResource;
     private final ObservabilityHealthService healthService;
+    private final ObservabilityAuditService auditService;
     private final NodeIdentity nodeIdentity;
 
-    /** Creates the resource over the node's shared health state and identity. */
+    /** Creates the resource over the node's shared health state, audit stream counts and identity. */
     public ObservabilityResource() {
-        this(new WebResource(), new ObservabilityHealthService(), NodeIdentity.getInstance());
+        this(new WebResource(), new ObservabilityHealthService(), new ObservabilityAuditService(),
+                NodeIdentity.getInstance());
     }
 
     /**
@@ -56,13 +60,15 @@ public class ObservabilityResource {
      *
      * @param webResource   the request initialiser
      * @param healthService the health service
+     * @param auditService  the audit stream counts service
      * @param nodeIdentity  the node identity
      */
     @VisibleForTesting
     public ObservabilityResource(final WebResource webResource, final ObservabilityHealthService healthService,
-            final NodeIdentity nodeIdentity) {
+            final ObservabilityAuditService auditService, final NodeIdentity nodeIdentity) {
         this.webResource = webResource;
         this.healthService = healthService;
+        this.auditService = auditService;
         this.nodeIdentity = nodeIdentity;
     }
 
@@ -148,6 +154,44 @@ public class ObservabilityResource {
         }
         return new ResponseEntityObservabilityHealthView(
                 view(healthService.health(), new RerunView(requestedAt, completed)));
+    }
+
+    /**
+     * Returns the audit stream's written, dropped and failed counts since the node started, or why there are none:
+     * the stream is switched off, it is not part of this release, or its counts could not be read (FR-037). The
+     * counts come from the audit stream itself, so they do not depend on metrics collection being on.
+     *
+     * @param request  HTTP request
+     * @param response HTTP response
+     * @return the audit stream's status
+     */
+    @Operation(
+            operationId = "getObservabilityAudit",
+            summary = "Get this node's audit stream counts",
+            description = "Returns how many audit events the node that answers has written, dropped and failed to "
+                    + "write since it started. availability is AVAILABLE when the stream is on, SWITCHED_OFF when it "
+                    + "is off, NOT_IN_THIS_VERSION when the audit stream is not part of this release and NOT_REPORTED "
+                    + "when the counts could not be read; the counts are null for the last two. Requires the CMS "
+                    + "Administrator role.",
+            tags = {"Observability"},
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The audit stream's status",
+                            content = @Content(mediaType = "application/json",
+                                    schema = @Schema(implementation = ResponseEntityAuditStreamView.class))),
+                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator")
+            }
+    )
+    @GET
+    @Path("/audit")
+    @NoCache
+    @Produces(MediaType.APPLICATION_JSON)
+    public ResponseEntityAuditStreamView getAudit(@Context final HttpServletRequest request,
+            @Context final HttpServletResponse response) {
+        final User user = administrator(request, response);
+        Logger.debug(this, () -> "Audit stream counts read by user " + user.getUserId());
+        final AuditStreamStatus status = auditService.status();
+        return new ResponseEntityAuditStreamView(new AuditStreamView(NodeView.of(nodeIdentity), Instant.now(),
+                status.availability(), status.written(), status.dropped(), status.failed(), status.since()));
     }
 
     /**

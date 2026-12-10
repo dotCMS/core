@@ -17,6 +17,7 @@ import com.dotcms.health.model.HealthSnapshot;
 import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.observability.NodeIdentity;
+import com.dotcms.observability.audit.ObservabilityAuditService;
 import com.dotcms.observability.health.ObservabilityHealthService;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
@@ -26,6 +27,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.liferay.portal.model.User;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import javax.servlet.http.HttpServletRequest;
@@ -77,7 +79,8 @@ public class ObservabilityResourceTest {
                 .build());
         healthService = spy(new ObservabilityHealthService(manager));
 
-        resource = new ObservabilityResource(webResource, healthService, nodeIdentity);
+        resource = new ObservabilityResource(webResource, healthService,
+                new ObservabilityAuditService(Optional::empty), nodeIdentity);
         request = mock(HttpServletRequest.class);
         response = mock(HttpServletResponse.class);
     }
