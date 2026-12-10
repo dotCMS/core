@@ -15,9 +15,11 @@ import com.dotcms.cdi.CDIUtils;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.metrics.MetricsConfig;
+import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.google.common.annotations.VisibleForTesting;
+import com.zaxxer.hikari.HikariDataSource;
 import io.vavr.Lazy;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Tags;
@@ -56,6 +58,7 @@ public class ObservabilityMetricsService {
 
     private final MeterReader reader;
     private final LongSupplier heapMax;
+    private final Supplier<Optional<String>> mainPool;
     private final Supplier<MetricsSampler> sampler;
     private final HealthStateManager health;
     private final boolean collectionEnabled;
@@ -77,7 +80,7 @@ public class ObservabilityMetricsService {
     public ObservabilityMetricsService(final MeterReader reader, final HealthStateManager health,
             final boolean collectionEnabled) {
         this(reader, Lazy.of(ObservabilityMetricsService::samplerBean), health, collectionEnabled,
-                ObservabilityMetricsService::jvmHeapMax);
+                ObservabilityMetricsService::jvmHeapMax, ObservabilityMetricsService::mainPoolName);
     }
 
     /**
@@ -90,23 +93,26 @@ public class ObservabilityMetricsService {
      */
     public ObservabilityMetricsService(final MeterReader reader, final MetricsSampler sampler,
             final HealthStateManager health, final boolean collectionEnabled) {
-        this(reader, () -> sampler, health, collectionEnabled, ObservabilityMetricsService::jvmHeapMax);
+        this(reader, () -> sampler, health, collectionEnabled, ObservabilityMetricsService::jvmHeapMax,
+                ObservabilityMetricsService::mainPoolName);
     }
 
     /**
-     * Creates the service with the given collaborators and heap maximum; used by tests, which
-     * cannot set the JVM's own.
+     * Creates the service with the given collaborators, heap maximum and main pool; used by tests,
+     * which cannot set the JVM's heap maximum or the application's data source.
      *
      * @param reader reads the registry
      * @param sampler holds the readings behind the last-minute figures
      * @param health holds the stored health check results
      * @param collectionEnabled whether metrics collection is switched on
      * @param heapMax gives the heap maximum in bytes, negative when it is not defined
+     * @param mainPool the name of the application's main connection pool, or null when unknown
      */
     @VisibleForTesting
     ObservabilityMetricsService(final MeterReader reader, final MetricsSampler sampler,
-            final HealthStateManager health, final boolean collectionEnabled, final LongSupplier heapMax) {
-        this(reader, () -> sampler, health, collectionEnabled, heapMax);
+            final HealthStateManager health, final boolean collectionEnabled, final LongSupplier heapMax,
+            final String mainPool) {
+        this(reader, () -> sampler, health, collectionEnabled, heapMax, () -> Optional.ofNullable(mainPool));
     }
 
     /**
@@ -117,11 +123,14 @@ public class ObservabilityMetricsService {
      * @param health holds the stored health check results
      * @param collectionEnabled whether metrics collection is switched on
      * @param heapMax gives the heap maximum in bytes, negative when it is not defined
+     * @param mainPool gives the name of the application's main connection pool, empty when unknown
      */
     private ObservabilityMetricsService(final MeterReader reader, final Supplier<MetricsSampler> sampler,
-            final HealthStateManager health, final boolean collectionEnabled, final LongSupplier heapMax) {
+            final HealthStateManager health, final boolean collectionEnabled, final LongSupplier heapMax,
+            final Supplier<Optional<String>> mainPool) {
         this.reader = reader;
         this.heapMax = heapMax;
+        this.mainPool = mainPool;
         this.sampler = sampler;
         this.health = health;
         this.collectionEnabled = collectionEnabled;
@@ -140,12 +149,14 @@ public class ObservabilityMetricsService {
         // one window for every interval figure, so they all cover the same interval
         final MetricsSampler.Window window = collectionEnabled ? sampler.get().window() : null;
         if (collectionEnabled) {
+            // only the main pool: other pools, such as a disk cache's, have their own limits
+            final Optional<Tags> pool = mainPool.get().map(name -> Tags.of("pool", name));
             metrics.add(current("db.connections.active", true, COUNT,
-                    reader.read("dotcms.database.hikari.connections.active")));
+                    readPool("dotcms.database.hikari.connections.active", pool)));
             metrics.add(current("db.connections.max", false, COUNT,
-                    reader.read("dotcms.database.hikari.config.max_pool_size")));
+                    readPool("dotcms.database.hikari.config.max_pool_size", pool)));
             metrics.add(current("db.connections.waiting", false, COUNT,
-                    reader.read("dotcms.database.hikari.threads.awaiting")));
+                    readPool("dotcms.database.hikari.threads.awaiting", pool)));
             metrics.add(requestsPerMinute(window.delta(SampledCounter.REQUESTS_STARTED)));
             metrics.add(errorShare("http.errors.serverShare", true, window, SampledCounter.RESPONSES_5XX));
             metrics.add(errorShare("http.errors.clientShare", false, window, SampledCounter.RESPONSES_4XX));
@@ -167,6 +178,28 @@ public class ObservabilityMetricsService {
         metrics.add(invalidations("cache.invalidations.failed", "failedInvalidations", transport));
         return new NodeMetrics(collectionEnabled ? MetricsCollection.ENABLED : MetricsCollection.SWITCHED_OFF,
                 Config.getBooleanProperty(CONFIGURATION_MANAGED, false), List.copyOf(metrics));
+    }
+
+    /** Reads a pool gauge for the main pool; empty when the main pool is not known. */
+    private OptionalDouble readPool(final String name, final Optional<Tags> pool) {
+        return pool.map(tags -> reader.read(name, tags)).orElse(OptionalDouble.empty());
+    }
+
+    /**
+     * The name of the application's main connection pool, the tag its pool gauges carry; empty
+     * when the data source is not a Hikari pool or cannot be had. Read on each call because the
+     * data source is created once and then only returned.
+     */
+    private static Optional<String> mainPoolName() {
+        try {
+            return DbConnectionFactory.getDataSource() instanceof HikariDataSource hikari
+                    ? Optional.ofNullable(hikari.getPoolName())
+                    : Optional.empty();
+        } catch (RuntimeException e) {
+            Logger.debug(ObservabilityMetricsService.class, () -> "No data source for the database figures: "
+                    + e.getMessage());
+            return Optional.empty();
+        }
     }
 
     /**

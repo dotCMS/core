@@ -249,7 +249,7 @@ Keys and sources (FR-011; headline keys marked H):
 
 | Key | Source | Period |
 |---|---|---|
-| `db.connections.active` (H), `db.connections.max`, `db.connections.waiting` | Sum over pools of the Hikari active, maximum-pool-size and awaiting-threads gauges | CURRENT |
+| `db.connections.active` (H), `db.connections.max`, `db.connections.waiting` | The Hikari active, maximum-pool-size and awaiting-threads gauges of the application's main pool, the one `DbConnectionFactory.getDataSource()` returns; other pools, such as a disk cache's, are left out, and the figures are not reported when the main pool is not known | CURRENT |
 | `http.requests.perMinute` (H) | Change in requests started, scaled to one minute | LAST_INTERVAL |
 | `http.errors.serverShare` (H), `http.errors.clientShare` | Change in 5xx (or 4xx) responses over change in completed responses | LAST_INTERVAL; NO_TRAFFIC when no responses completed |
 | `http.requests.inProgress` | Active requests gauge | CURRENT |
