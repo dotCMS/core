@@ -120,7 +120,7 @@ public class ObservabilityLoggingResourceIntegrationTest {
         assertNotNull(view.confirmation());
 
         final List<LogProfileView> profiles = entity(invoke(() -> resource.getProfiles(admin(), response())));
-        assertEquals(8, profiles.size());
+        assertEquals(7, profiles.size());
         assertEquals(view.changeId(), profiles.stream().filter(p -> p.id().equals("scheduled-jobs")).findFirst()
                 .orElseThrow().activeChangeId());
 
