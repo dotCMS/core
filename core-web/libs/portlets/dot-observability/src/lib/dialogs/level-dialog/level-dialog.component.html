@@ -113,7 +113,7 @@
 
         @if (store.loggingErrorKey(); as errorKey) {
             <p class="p-error m-0" role="alert" data-testid="level-dialog-error">
-                {{ errorKey | dm }}
+                {{ errorKey | dm: [name()] }}
             </p>
         }
     </div>
