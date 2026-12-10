@@ -70,6 +70,7 @@ describe('DotPublishingEnvironmentsDialogComponent — endpoint status (US7)', (
         saving: signal(false),
         saveResult: signal(null),
         failures: signal({}),
+        failedRemovals: signal([]),
         hasPendingChanges: signal(false),
         pendingStates: signal({}),
         pendingChanges: computed(() => []),

@@ -234,6 +234,46 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
         expect(store.pendingChanges()).toEqual([]);
     });
 
+    it('lists an environment whose deletion was refused, with the message, still pending (FR-027)', () => {
+        service.deleteEnvironment.mockReturnValue(refused('Environment has bundles in the queue'));
+        threeChanges();
+
+        store.save();
+
+        expect(store.failedRemovals()).toEqual([
+            expect.objectContaining({ id: 'env-staging', name: 'Staging' })
+        ]);
+        expect(store.failures()['env-staging']).toEqual({
+            reason: 'error',
+            message: 'Environment has bundles in the queue'
+        });
+        expect(store.pendingChanges()).toContainEqual({
+            kind: 'environment',
+            action: 'delete',
+            id: 'env-staging'
+        });
+    });
+
+    it('lists an environment whose deletion has an unknown outcome, for review (FR-029)', () => {
+        service.deleteEnvironment.mockReturnValue(lost());
+        threeChanges();
+
+        store.save();
+
+        expect(store.failedRemovals().map((env) => env.id)).toEqual(['env-staging']);
+        expect(store.failures()['env-staging']).toEqual({ reason: 'unknown' });
+    });
+
+    it('lists no environment once its deletion is saved', () => {
+        service.deleteEnvironment.mockReturnValueOnce(refused('Busy'));
+        threeChanges();
+        store.save();
+
+        store.save();
+
+        expect(store.failedRemovals()).toEqual([]);
+    });
+
     it('discards only what is still pending after a partial save', () => {
         service.updateEndpoint.mockReturnValue(refused('No'));
         threeChanges();

@@ -6,7 +6,7 @@
         [text]="true"
         [rounded]="true"
         severity="secondary"
-        [attr.aria-label]="'publishing-environments.close' | dm"
+        [ariaLabel]="'publishing-environments.close' | dm"
         (onClick)="requestClose($event.target)"
         data-testid="pe-close-btn">
         <span class="material-symbols-rounded" aria-hidden="true">close</span>
@@ -119,6 +119,30 @@
                                 </button>
                             </li>
                         }
+                        <!-- Deleted, but the deletion did not save: kept in sight with its failure. -->
+                        @for (environment of store.failedRemovals(); track environment.id) {
+                            <li
+                                class="flex flex-col items-start gap-1 rounded-md border border-transparent px-3 py-2"
+                                data-testid="pe-env-removed">
+                                <span class="flex w-full items-center gap-2">
+                                    <span class="truncate font-medium text-gray-500 line-through">
+                                        {{ environment.name }}
+                                    </span>
+                                    <span
+                                        class="shrink-0 rounded-sm bg-amber-100 px-1.5 text-xs text-amber-800"
+                                        data-testid="pe-pending-marker">
+                                        {{ 'publishing-environments.pending.deleted' | dm }}
+                                    </span>
+                                </span>
+                                @if (store.failures()[environment.id]; as failure) {
+                                    <span
+                                        class="text-sm text-red-700"
+                                        data-testid="pe-change-failure">
+                                        {{ failureText(failure) }}
+                                    </span>
+                                }
+                            </li>
+                        }
                     </ul>
                 </aside>
 
@@ -162,7 +186,7 @@
                                     [rounded]="true"
                                     severity="secondary"
                                     size="small"
-                                    [attr.aria-label]="'publishing-environments.actions' | dm"
+                                    [ariaLabel]="'publishing-environments.actions' | dm"
                                     [attr.aria-expanded]="$environmentMenuOpen()"
                                     (onClick)="$environmentMenuOpen.set(!$environmentMenuOpen())"
                                     data-testid="pe-env-menu-btn">
@@ -302,7 +326,7 @@
                                         [rounded]="true"
                                         severity="secondary"
                                         size="small"
-                                        [attr.aria-label]="'publishing-environments.close' | dm"
+                                        [ariaLabel]="'publishing-environments.close' | dm"
                                         (onClick)="store.dismissBanner()"
                                         data-testid="pe-integrity-banner-dismiss">
                                         <span class="material-symbols-rounded" aria-hidden="true">
@@ -467,7 +491,7 @@
                                                         [rounded]="true"
                                                         severity="secondary"
                                                         size="small"
-                                                        [attr.aria-label]="
+                                                        [ariaLabel]="
                                                             'publishing-environments.endpoint.actions'
                                                                 | dm
                                                         "
@@ -687,7 +711,7 @@
                         [text]="true"
                         [rounded]="true"
                         severity="secondary"
-                        [attr.aria-label]="'publishing-environments.close' | dm"
+                        [ariaLabel]="'publishing-environments.close' | dm"
                         (onClick)="closeConflicts()"
                         data-testid="pe-integrity-close">
                         <span class="material-symbols-rounded" aria-hidden="true">close</span>

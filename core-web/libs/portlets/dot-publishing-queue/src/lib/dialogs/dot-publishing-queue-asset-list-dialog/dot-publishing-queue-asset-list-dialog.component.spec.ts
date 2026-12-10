@@ -401,8 +401,12 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
         });
 
         it('labels the trash button like the Select Bundle dialog ("Delete from bundle")', () => {
-            const [button] = spectator.queryAll(byTestId('pq-asset-remove-btn'));
-            expect(button.getAttribute('aria-label')).toBe('Delete from bundle');
+            const [host] = spectator.queryAll(byTestId('pq-asset-remove-btn'));
+            // The name goes on the button itself: a screen reader reads the <button>, not its host.
+            expect(host.querySelector('button')).toHaveAttribute(
+                'aria-label',
+                'Delete from bundle'
+            );
         });
 
         it('confirms before removing, then calls store.removeBundleAsset with the asset id', () => {

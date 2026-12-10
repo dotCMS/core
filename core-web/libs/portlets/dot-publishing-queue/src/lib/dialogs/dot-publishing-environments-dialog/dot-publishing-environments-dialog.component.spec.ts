@@ -91,6 +91,7 @@ describe('DotPublishingEnvironmentsDialogComponent', () => {
         hasPendingChanges: signal(false),
         pendingStates: signal({}),
         failures: signal({}),
+        failedRemovals: signal([]),
         selectedEnvironment: computed(
             () => environments().find((env) => env.id === selectedId()) ?? null
         ),

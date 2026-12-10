@@ -52,7 +52,7 @@
                         [text]="true"
                         [rounded]="true"
                         severity="secondary"
-                        [attr.aria-label]="'publishing-queue.setup-bundle.back-to-items' | dm"
+                        [ariaLabel]="'publishing-queue.setup-bundle.back-to-items' | dm"
                         [disabled]="$isSending()"
                         (onClick)="onBackToItems()"
                         data-testid="pq-setup-bundle-back-btn">
@@ -79,7 +79,7 @@
                         [text]="true"
                         [rounded]="true"
                         severity="secondary"
-                        [attr.aria-label]="'publishing-queue.setup-bundle.back-to-items' | dm"
+                        [ariaLabel]="'publishing-queue.setup-bundle.back-to-items' | dm"
                         (onClick)="onBackToItems()"
                         [disabled]="$isDownloading()"
                         data-testid="pq-setup-bundle-download-back-btn">
@@ -99,7 +99,7 @@
             [text]="true"
             [rounded]="true"
             severity="secondary"
-            [attr.aria-label]="'publishing-queue.close' | dm"
+            [ariaLabel]="'publishing-queue.close' | dm"
             (onClick)="closeDialog()"
             data-testid="pq-setup-bundle-close-btn">
             <span class="material-symbols-rounded w-6 text-center" aria-hidden="true">close</span>
@@ -187,9 +187,7 @@
                                             [pTooltip]="'publishing-queue.delete-from-bundle' | dm"
                                             tooltipPosition="left"
                                             (onClick)="onRemoveAsset(asset)"
-                                            [attr.aria-label]="
-                                                'publishing-queue.delete-from-bundle' | dm
-                                            "
+                                            [ariaLabel]="'publishing-queue.delete-from-bundle' | dm"
                                             data-testid="pq-setup-bundle-asset-delete">
                                             <span
                                                 class="material-symbols-rounded text-lg! leading-none!"
@@ -236,7 +234,7 @@
                         severity="secondary"
                         [disabled]="$assetsPage() <= 1"
                         (onClick)="onAssetsPagePrev()"
-                        [attr.aria-label]="'publishing-queue.setup-bundle.prev-page' | dm"
+                        [ariaLabel]="'publishing-queue.setup-bundle.prev-page' | dm"
                         data-testid="pq-setup-bundle-asset-prev">
                         <span class="material-symbols-rounded w-6 text-center" aria-hidden="true">
                             keyboard_arrow_left
@@ -249,7 +247,7 @@
                         severity="secondary"
                         [disabled]="$assetsPage() * assetsPerPage >= $assetsTotal()"
                         (onClick)="onAssetsPageNext()"
-                        [attr.aria-label]="'publishing-queue.setup-bundle.next-page' | dm"
+                        [ariaLabel]="'publishing-queue.setup-bundle.next-page' | dm"
                         data-testid="pq-setup-bundle-asset-next">
                         <span class="material-symbols-rounded w-6 text-center" aria-hidden="true">
                             keyboard_arrow_right

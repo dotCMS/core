@@ -78,6 +78,7 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
         saving: signal(false),
         saveResult: signal(null),
         failures: signal({}),
+        failedRemovals: signal([]),
         hasPendingChanges: signal(false),
         pendingStates: signal({}),
         pendingChanges: computed(() => []),

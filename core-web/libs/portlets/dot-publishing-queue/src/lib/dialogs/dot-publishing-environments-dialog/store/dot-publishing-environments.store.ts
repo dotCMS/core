@@ -434,6 +434,17 @@ export const DotPublishingEnvironmentsStore = signalStore(
             pendingChanges,
             /** Whether anything is waiting for Save. */
             hasPendingChanges: computed(() => pendingChanges().length > 0),
+            /**
+             * Environments deleted in the dialog whose deletion did not save: refused, or its
+             * outcome unknown. Deleting takes an environment out of the working copy, so these are
+             * listed apart, still pending, to carry the failure the Save reported (FR-027, FR-029).
+             */
+            failedRemovals: computed(() => {
+                const workingIds = new Set(store.environments().map((env) => env.id));
+                const failures = store.failures();
+
+                return store.saved().filter((env) => !workingIds.has(env.id) && failures[env.id]);
+            }),
             /** How each changed environment or endpoint differs from what is saved. */
             pendingStates: computed<Record<string, DotPendingState>>(() =>
                 Object.fromEntries(

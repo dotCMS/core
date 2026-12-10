@@ -5,10 +5,9 @@
         [severity]="origin.direction === 'RECEIVED' ? 'info' : 'secondary'"
         data-testid="pq-bundles-direction" />
 }
-<span class="truncate">
-    @if (origin.direction === 'RECEIVED' && origin.originHost) {
-        {{ 'publishing-queue.pushed-by.from' | dm: [origin.originHost] }}
-    } @else {
-        {{ origin.pushedBy || origin.createdBy || '—' }}
-    }
-</span>
+<!-- The column clips long hosts and names; the title keeps the whole text readable (FR-045). -->
+@let text =
+    origin.direction === 'RECEIVED' && origin.originHost
+        ? ('publishing-queue.pushed-by.from' | dm: [origin.originHost])
+        : origin.pushedBy || origin.createdBy || '—';
+<span class="truncate" [title]="text" data-testid="pq-pushed-by-text">{{ text }}</span>

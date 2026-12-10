@@ -674,6 +674,20 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
         });
     });
 
+    it('names the icon-only buttons on the button itself, not only on its host', () => {
+        const button = (testId: string) =>
+            spectator.queryAll(byTestId(testId))[0]?.querySelector('button');
+
+        expect(button('pq-setup-bundle-close-btn')).toHaveAttribute(
+            'aria-label',
+            'publishing-queue.close'
+        );
+        expect(button('pq-setup-bundle-asset-delete')).toHaveAttribute(
+            'aria-label',
+            'publishing-queue.delete-from-bundle'
+        );
+    });
+
     it('the header X closes the dialog', () => {
         clickButton(spectator, 'pq-setup-bundle-close-btn');
         expect(dialogRef.close).toHaveBeenCalled();

@@ -87,6 +87,17 @@ export class DotPublishingQueueTableComponent {
 
     readonly $first = computed(() => (this.store.bundlesPage() - 1) * this.store.rowsPerPage());
 
+    /**
+     * What the paginator counts. It pages sent bundles only, so with nothing but New rows listed
+     * it would count 0 and show "Page 0" with Rows per page disabled. Counting one then shows
+     * Page 1 with no further page, as New rows are never paged (FR-006).
+     */
+    readonly $totalRecords = computed(() => {
+        const total = this.store.bundlesTotal();
+
+        return total === 0 && this.store.tableRows().length > 0 ? 1 : total;
+    });
+
     /** Page-size dropdown options. Mirrors `dot-folder-list-view` (content-drive)
      * for visual consistency across the admin UI. The store seeds at 20 too. */
     readonly rowsPerPageOptions = [20, 40, 60];

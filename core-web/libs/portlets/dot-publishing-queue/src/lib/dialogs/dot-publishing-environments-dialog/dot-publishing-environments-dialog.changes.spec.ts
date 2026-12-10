@@ -79,7 +79,9 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
     const pendingStates = signal<Record<string, DotPendingState>>({});
     const saveResult = signal<DotSaveResult | null>(null);
     const failures = signal<Record<string, DotChangeFailure>>({});
+    const failedRemovals = signal<DotWorkingEnvironment[]>([]);
     const storeStub = {
+        failedRemovals,
         status,
         errorMessage: signal<string | null>(null),
         environments,
@@ -134,6 +136,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         pendingStates.set({});
         saveResult.set(null);
         failures.set({});
+        failedRemovals.set([]);
         Object.values(storeStub).forEach((value) => {
             if (typeof value === 'function' && 'mockClear' in value) {
                 (value as ReturnType<typeof vi.fn>).mockClear();
@@ -300,6 +303,23 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         });
     });
 
+    it('names the icon-only buttons on the button itself, not only on its host', () => {
+        const button = (testId: string) =>
+            spectator.query(byTestId(testId))?.querySelector('button');
+
+        expect(button('pe-close-btn')).toHaveAttribute(
+            'aria-label',
+            'publishing-environments.close'
+        );
+        expect(button('pe-env-menu-btn')).toHaveAttribute(
+            'aria-label',
+            'publishing-environments.actions'
+        );
+        expect(
+            spectator.queryAll(byTestId('pe-endpoint-menu-btn'))[0]?.querySelector('button')
+        ).toHaveAttribute('aria-label', 'publishing-environments.endpoint.actions');
+    });
+
     describe('Save', () => {
         it('is disabled without pending changes', () => {
             expect(button('pe-save-btn')).toBeDisabled();
@@ -352,6 +372,29 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             expect(spectator.query(byTestId('pe-change-failure'))).toContainText(
                 'Waiting for its environment to be saved'
             );
+        });
+
+        it('lists an environment whose deletion failed, marked To be removed, with the message', () => {
+            environments.set([PROD]);
+            failedRemovals.set([STAGING]);
+            pendingStates.set({ 'env-staging': 'deleted' });
+            failures.set({ 'env-staging': { reason: 'error', message: 'Environment is in use' } });
+            spectator.detectChanges();
+
+            const removed = spectator.query(byTestId('pe-env-removed'));
+            expect(removed).toContainText('Staging');
+            expect(removed?.querySelector('[data-testid="pe-pending-marker"]')).toHaveText(
+                'publishing-environments.pending.deleted'
+            );
+            expect(removed?.querySelector('[data-testid="pe-change-failure"]')).toHaveText(
+                'Environment is in use'
+            );
+        });
+
+        it('lists no removed environment while every deletion is saved', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-env-removed'))).toBeNull();
         });
 
         it('asks the user to review a change whose outcome is unknown', () => {

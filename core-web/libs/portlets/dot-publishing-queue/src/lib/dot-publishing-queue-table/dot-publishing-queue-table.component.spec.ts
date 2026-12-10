@@ -286,6 +286,17 @@ describe('DotPublishingQueueTableComponent', () => {
             expect(cell()).toContainText('from sender.example.com');
         });
 
+        it('keeps the whole host readable when "from {host}" is clipped (FR-045, US8/AC3)', () => {
+            const host = 'a-very-long-sending-server-name.eu-west-1.compute.example.com';
+            tableRows.set([{ ...row('b1'), direction: 'RECEIVED', originHost: host }]);
+            spectator.detectChanges();
+
+            expect(cell()?.querySelector('[data-testid="pq-pushed-by-text"]')).toHaveAttribute(
+                'title',
+                `from ${host}`
+            );
+        });
+
         it('shows who uploaded a bundle by hand, tagged Received, with no host', () => {
             tableRows.set([{ ...row('b1'), direction: 'RECEIVED', createdBy: 'Ann Uploader' }]);
             spectator.detectChanges();
@@ -463,6 +474,23 @@ describe('DotPublishingQueueTableComponent', () => {
             expect(store.setBundlesPage).toHaveBeenCalledWith(2);
             expect(store.setRowsPerPage).not.toHaveBeenCalled();
         });
+
+        describe('with only New rows listed (FR-006)', () => {
+            beforeEach(() => {
+                tableRows.set([newRow('n1'), newRow('n2')]);
+                bundlesTotal.set(0);
+                spectator.detectChanges();
+            });
+
+            it('reports Page 1, not Page 0', () => {
+                expect(spectator.query('.p-paginator-current')).toHaveText('Page 1');
+            });
+
+            it('leaves Rows per page usable and no further page to move to', () => {
+                expect(spectator.query('.p-paginator p-select')).not.toHaveClass('p-disabled');
+                expect(spectator.query('.p-paginator-next')).toBeDisabled();
+            });
+        });
     });
 
     it('renders a dot-publishing-status-chip per row', () => {
@@ -488,6 +516,20 @@ describe('DotPublishingQueueTableComponent', () => {
     describe('row kebab menu', () => {
         it('renders a kebab button per row', () => {
             expect(spectator.queryAll(byTestId('pq-bundles-kebab-btn')).length).toBe(2);
+        });
+
+        it('names the icon-only buttons on the button itself, not only on its host', () => {
+            const button = (testId: string) =>
+                spectator.query(byTestId(testId))?.querySelector('button');
+
+            expect(button('pq-bundles-kebab-btn')).toHaveAttribute(
+                'aria-label',
+                'publishing-queue.row.actions'
+            );
+            expect(button('pq-bundles-bundle-id-copy')).toHaveAttribute(
+                'aria-label',
+                'publishing-queue.copy-bundle-id'
+            );
         });
 
         describe('only one menu open at a time', () => {
