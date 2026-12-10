@@ -331,7 +331,11 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
 
         it('keeps the typed token of an unsaved endpoint edited with the token left empty', () => {
             const created = store.addEndpoint('env-prod', NEW_ENDPOINT);
-            store.updateEndpoint('env-prod', created, { ...NEW_ENDPOINT, port: '8080', token: null });
+            store.updateEndpoint('env-prod', created, {
+                ...NEW_ENDPOINT,
+                port: '8080',
+                token: null
+            });
 
             store.save();
 
