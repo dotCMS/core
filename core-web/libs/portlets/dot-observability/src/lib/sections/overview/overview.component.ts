@@ -53,27 +53,35 @@ export class DotObservabilityOverviewComponent {
         return !!audit && auditNeedsAttention(audit);
     });
 
-    /** The audit card's one line: the counts when there are any, otherwise why there are none. */
+    /**
+     * The audit card's one line: the counts when there are all three, otherwise why there are
+     * none. A missing count or an availability this screen does not know reads as not reported.
+     */
     protected readonly auditSummary = computed(() => {
         const audit = this.store.audit();
         if (!audit) {
             return '';
         }
 
+        const { written, dropped, failed } = audit;
         switch (audit.availability) {
             case 'NOT_IN_THIS_VERSION':
                 return this.#messages.get('observability.audit.not-in-this-version');
-            case 'NOT_REPORTED':
-                return this.#messages.get('observability.audit.not-reported');
             case 'SWITCHED_OFF':
                 return this.#messages.get('observability.audit.switched-off');
+            case 'AVAILABLE':
+                if (written !== null && dropped !== null && failed !== null) {
+                    return this.#messages.get(
+                        'observability.overview.audit.counts',
+                        this.#numbers.format(written),
+                        this.#numbers.format(dropped),
+                        this.#numbers.format(failed)
+                    );
+                }
+
+                return this.#messages.get('observability.audit.not-reported');
             default:
-                return this.#messages.get(
-                    'observability.overview.audit.counts',
-                    this.#numbers.format(audit.written ?? 0),
-                    this.#numbers.format(audit.dropped ?? 0),
-                    this.#numbers.format(audit.failed ?? 0)
-                );
+                return this.#messages.get('observability.audit.not-reported');
         }
     });
 

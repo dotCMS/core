@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { ButtonModule } from 'primeng/button';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { DotFormatDateService } from '@dotcms/data-access';
+import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -15,7 +15,8 @@ import { ObservabilityStore } from '../../store/observability.store';
 /**
  * The Audit stream section: how many audit events the node has written, dropped and failed to
  * write since it started, with attention drawn to a non-zero dropped or failed count (FR-037).
- * Says so when the stream is switched off, not part of this release, or did not report.
+ * Says so when the stream is switched off, not part of this release, or did not report; an
+ * availability this screen does not know is shown as not reported, and so is a missing count.
  */
 @Component({
     selector: 'dot-observability-audit',
@@ -31,6 +32,7 @@ import { ObservabilityStore } from '../../store/observability.store';
 })
 export class DotObservabilityAuditComponent {
     protected readonly store = inject(ObservabilityStore);
+    readonly #messages = inject(DotMessageService);
     readonly #numbers = new Intl.NumberFormat(
         inject(DotFormatDateService).localeOptions?.locale?.code
     );
@@ -53,8 +55,10 @@ export class DotObservabilityAuditComponent {
         );
     });
 
-    /** A count formatted for the admin UI locale ("18,342" in en-US). */
+    /** A count formatted for the admin UI locale ("18,342" in en-US), never 0 for a missing one. */
     protected count(value: number | null): string {
-        return this.#numbers.format(value ?? 0);
+        return value === null
+            ? this.#messages.get('observability.audit.count-not-reported')
+            : this.#numbers.format(value);
     }
 }
