@@ -166,6 +166,32 @@ describe('LogViewerStore', () => {
             expect(store.hasOlder()).toBe(false);
         });
 
+        it('should load the newest page again when an older page comes from a node that started capturing at a new time', () => {
+            open(createLogViewerFilter({ follow: false }));
+            answers(
+                createLogEntries({
+                    entries: createLogEntryRange(1, 2),
+                    cursor: 30_000,
+                    capturingSince: LOG_T0
+                }),
+                createLogEntries({
+                    entries: createLogEntryRange(29_998, 3),
+                    cursor: 30_000,
+                    skipped: 7,
+                    capturingSince: LOG_T0
+                })
+            );
+
+            store.loadOlder();
+
+            expect(paging(2)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                29_998, 29_999, 30_000
+            ]);
+            expect(store.skipped()).toBe(0);
+            expect(store.hasOlder()).toBe(true);
+        });
+
         it('should not move the follow cursor when an older page loads', () => {
             open();
             answers(createLogEntries({ entries: createLogEntryRange(1, 1), cursor: 99_999 }));
@@ -321,6 +347,52 @@ describe('LogViewerStore', () => {
             ]);
         });
 
+        it('should keep the older pages it loaded when a poll brings nothing new', () => {
+            answers(
+                createLogEntries({
+                    entries: createLogEntryRange(18_001, 3),
+                    skipped: 2,
+                    cursor: 20_000,
+                    maxEntries: 4
+                })
+            );
+            store.setFilter(createLogViewerFilter());
+            answers(
+                createLogEntries({ entries: createLogEntryRange(17_999, 2), cursor: 20_000, maxEntries: 4 }),
+                createLogEntries({ entries: [], cursor: 20_000, maxEntries: 4 })
+            );
+            store.loadOlder();
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                17_999, 18_000, 18_001, 18_002, 18_003
+            ]);
+        });
+
+        it('should drop the oldest entries beyond the buffer cap when a poll brings new ones', () => {
+            answers(
+                createLogEntries({
+                    entries: createLogEntryRange(18_001, 3),
+                    skipped: 2,
+                    cursor: 20_000,
+                    maxEntries: 4
+                })
+            );
+            store.setFilter(createLogViewerFilter());
+            answers(
+                createLogEntries({ entries: createLogEntryRange(17_999, 2), cursor: 20_000, maxEntries: 4 }),
+                createLogEntries({ entries: createLogEntryRange(20_001, 1), cursor: 20_001, maxEntries: 4 })
+            );
+            store.loadOlder();
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                18_001, 18_002, 18_003, 20_001
+            ]);
+        });
+
         it('should not poll when the filter turns following off', () => {
             open(createLogViewerFilter({ follow: false }));
 
@@ -428,6 +500,22 @@ describe('LogViewerStore', () => {
 
             expect(store.status()).toBe(ComponentStatus.ERROR);
             expect(store.entries()).toEqual([]);
+        });
+
+        it('should load the newest page again on retry after the first page failed', () => {
+            answers(
+                throwError(() => new HttpErrorResponse({ status: 500 })) as Observable<LogEntries>
+            );
+            store.setFilter(createLogViewerFilter({ follow: false }));
+            answers(OPEN_PAGE);
+
+            store.retry();
+
+            expect(paging(1)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                18_001, 18_002, 18_003
+            ]);
         });
 
         it('should hand a 401 to the shared error handler, which sends the user to sign in', () => {
