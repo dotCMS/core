@@ -135,7 +135,8 @@ public class ObservabilityLogResourceIntegrationTest {
         final Response response = invoke(() -> resource.downloadLogs(admin(), response(), null, null, names, null,
                 null, null, "this", tz));
         assertEquals(200, response.getStatus());
-        assertEquals("text/plain; charset=utf-8", String.valueOf(response.getMediaType()).toLowerCase());
+        assertEquals("text/plain", response.getMediaType().getType() + "/" + response.getMediaType().getSubtype());
+        assertEquals("utf-8", response.getMediaType().getParameters().get("charset").toLowerCase());
         final String disposition = response.getHeaderString("Content-Disposition");
         assertTrue(disposition, DOWNLOAD_NAME.matcher(disposition).matches());
         final ByteArrayOutputStream out = new ByteArrayOutputStream();

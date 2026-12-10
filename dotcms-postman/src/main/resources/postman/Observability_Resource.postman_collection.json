@@ -2058,7 +2058,7 @@
 									"    pm.response.to.have.status(200);",
 									"});",
 									"pm.test(\"It is a UTF-8 text file named for the node and the time\", function () {",
-									"    pm.expect(pm.response.headers.get('Content-Type').toLowerCase()).to.eql('text/plain; charset=utf-8');",
+									"    pm.expect(pm.response.headers.get('Content-Type').toLowerCase().replace(/\\s/g, '')).to.eql('text/plain;charset=utf-8');",
 									"    pm.expect(pm.response.headers.get('Content-Disposition'))",
 									"        .to.match(/^attachment; filename=\"?dotcms-log-[A-Za-z0-9._-]+-\\d{8}-\\d{6}\\.txt\"?$/);",
 									"});",
