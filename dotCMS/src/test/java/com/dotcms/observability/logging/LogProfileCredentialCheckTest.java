@@ -48,7 +48,8 @@ public class LogProfileCredentialCheckTest {
     }
 
     /**
-     * Given: fixture statements that write a credential in each of the forms the check knows.
+     * Given: fixture statements that write a value in each of the forms the check knows, including cache keys and
+     *        whole events or payloads.
      * When:  they are checked.
      * Then:  each is flagged.
      */
@@ -66,7 +67,13 @@ public class LogProfileCredentialCheckTest {
                 "Logger.debug(this, \"cookie \" + request.getHeader(\"cookie\"));",
                 "Logger.debug(this, \"cookies \" + Arrays.toString(request.getCookies()));",
                 "logger.debug(\"jwt {}\", jwtToken);",
-                "Logger.debug(this,\n    \"multi line \" +\n    password);")) {
+                "Logger.debug(this,\n    \"multi line \" +\n    password);",
+                "Logger.debug(this, () -> \"group \" + group + \" key \" + key);",
+                "Logger.debug(this, () -> \"removing \" + keys);",
+                "Logger.debug(getClass(), () -> \"received \" + payload);",
+                "Logger.debug(getClass(), () -> \"got event:\" + event);",
+                "Logger.debug(this, () -> \"filtered: \" + eventIn);",
+                "Logger.debug(this, \"invalidating \" + message);")) {
             assertEquals(statement, 1, CredentialCheck.findings("Fixture.java", "class F {\n" + statement + "\n}").size());
         }
     }
@@ -86,7 +93,9 @@ public class LogProfileCredentialCheckTest {
                 "// credential-check: reviewed - only the token's expiry date is written\n"
                         + "Logger.debug(this, \"expires \" + token.getExpiresDate());",
                 "Logger.debug(this, \"expires \" + token.getExpiresDate()); "
-                        + "// credential-check: reviewed - only the expiry date")) {
+                        + "// credential-check: reviewed - only the expiry date",
+                "Logger.debug(getClass(), () -> \"got event of type \" + event.getType());",
+                "Logger.debug(this, () -> \"cache group \" + group);")) {
             assertEquals(source, List.of(), CredentialCheck.findings("Fixture.java", "class F {\n" + source + "\n}"));
         }
         assertTrue(CredentialCheck.findings("Fixture.java", "class F {}").isEmpty());

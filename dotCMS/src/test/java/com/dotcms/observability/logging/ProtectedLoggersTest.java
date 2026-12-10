@@ -140,6 +140,24 @@ public class ProtectedLoggersTest {
     }
 
     /**
+     * Given: an installation whose configuration names the security logger without a level, so it inherits one.
+     * When:  the root and {@code com.dotmarketing.util} are set to OFF.
+     * Then:  the security line still reaches the appender: the logger is pinned at the level it had.
+     */
+    @Test
+    public void protectedLoggerConfiguredWithoutALevel_isPinned() {
+        TestLog4j.declare(context, "com.dotmarketing.util.SecurityLogger", null, true);
+        final Log4jLogLevelEngine fresh = new Log4jLogLevelEngine(context, clock);
+
+        fresh.reconcile(List.of(
+                level("root", 1, "OFF", clock.instant(), Optional.empty(), ""),
+                level("util", 2, "OFF", clock.instant(), Optional.empty(), "com.dotmarketing.util")));
+
+        context.getLogger("com.dotmarketing.util.SecurityLogger").info("still written");
+        assertTrue(appender.received("com.dotmarketing.util.SecurityLogger", Level.INFO));
+    }
+
+    /**
      * Given: the root set to OFF, then the configuration replaced.
      * When:  the same set is reconciled.
      * Then:  the pins are rebuilt from the new configuration, so the security line still reaches the new appender.
