@@ -540,12 +540,12 @@ describe('DotEditContentCalendarFieldComponent', () => {
         );
 
         it.each(FIELD_TYPES_UNDER_TEST)(
-            'should size the %s control from its stylesheet, not from utility classes',
+            'should not widen the %s control with utility classes',
             (_label, fieldType) => {
                 buildHost(fieldType);
 
-                // The control fills its column (#37465 FR-001) through the component's own
-                // stylesheet, so no width utility class or inputStyleClass should appear here.
+                // The control keeps PrimeNG's default width (#38965), so no width utility class
+                // or inputStyleClass should appear here.
                 const calendar = spectator.query(DatePicker);
                 expect(calendar?.inputStyleClass).toBeFalsy();
 

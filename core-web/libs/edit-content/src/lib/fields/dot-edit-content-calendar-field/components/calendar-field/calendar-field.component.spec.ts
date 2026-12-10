@@ -264,6 +264,26 @@ describe('DotCalendarFieldComponent', () => {
     });
 
     /**
+     * The input keeps PrimeNG's default width rather than stretching across the field (#38965).
+     * PrimeNG stretches it only in fluid mode, through these two classes; the pixel width itself
+     * comes from the theme and is checked in the browser.
+     */
+    describe('Input width (#38965)', () => {
+        it.each([...ALL_TYPES])(
+            'should not stretch the %s input to the field width',
+            (fieldType) => {
+                spectator = buildHost(fieldType);
+                spectator.detectChanges();
+
+                expect(spectator.query('p-datepicker')).not.toHaveClass('p-datepicker-fluid');
+                expect(spectator.query(`#${DATE_FIELD_MOCK.variable}`)).not.toHaveClass(
+                    'p-inputtext-fluid'
+                );
+            }
+        );
+    });
+
+    /**
      * The popup lives in `body`, so the form scrolling under it left it behind: PrimeNG hides it
      * on scroll, but it faded out where the input used to be (#38965). The field re-aligns it on
      * every scroll until it has closed. Scroll does not bubble; the field listens in the capture
