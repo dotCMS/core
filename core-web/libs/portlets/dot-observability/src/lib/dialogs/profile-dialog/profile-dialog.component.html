@@ -1,0 +1,211 @@
+<p-dialog
+    [visible]="visible()"
+    (visibleChange)="visible.set($event)"
+    [header]="header()"
+    [modal]="true"
+    [closable]="true"
+    [closeOnEscape]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [closeAriaLabel]="'observability.logging.dialog.cancel' | dm"
+    [style]="{ width: '40rem', maxWidth: '95vw' }">
+    <div #body class="flex flex-col gap-4" data-testid="profile-dialog">
+        @if (!extending()) {
+            <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+                <legend class="mb-2 font-semibold">
+                    {{ 'observability.logging.dialog.profiles' | dm }}
+                </legend>
+                @for (profile of store.loggingProfiles(); track profile.id) {
+                    <label
+                        class="flex cursor-pointer items-start gap-3 rounded-sm border border-gray-300 p-3"
+                        [attr.data-testid]="'profile-dialog-option-' + profile.id">
+                        <input
+                            type="radio"
+                            name="observability-profile"
+                            class="mt-1"
+                            [value]="profile.id"
+                            [checked]="selectedProfileId() === profile.id"
+                            (change)="selectProfile(profile.id)"
+                            [attr.data-testid]="'profile-dialog-radio-' + profile.id" />
+                        <span class="flex flex-col gap-1">
+                            <span class="font-semibold">{{ profile.name }}</span>
+                            <span>{{ profile.description }}</span>
+                            <span class="text-sm text-gray-700">
+                                {{ 'observability.logging.volume.' + profile.volume | dm }}
+                            </span>
+                        </span>
+                    </label>
+                }
+            </fieldset>
+
+            @if (selectedProfile(); as profile) {
+                <div class="flex flex-col gap-1" data-testid="profile-dialog-names">
+                    <span class="font-semibold">
+                        {{ 'observability.logging.dialog.names' | dm }}
+                    </span>
+                    <ul class="m-0 list-none p-0 font-mono text-sm">
+                        @for (name of profile.packages.concat(profile.classes); track name) {
+                            <li>{{ name }}</li>
+                        }
+                    </ul>
+                </div>
+                @if (profile.volume === 'HIGH') {
+                    <p class="m-0" role="note" data-testid="profile-dialog-high-volume">
+                        {{ 'observability.logging.dialog.high-volume' | dm }}
+                    </p>
+                }
+            }
+        }
+
+        <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+            <legend class="mb-2 font-semibold">
+                {{ 'observability.logging.dialog.duration' | dm }}
+            </legend>
+            <div class="flex flex-wrap gap-4">
+                @for (choice of durationChoices; track choice) {
+                    <label
+                        class="flex cursor-pointer items-center gap-2"
+                        [attr.data-testid]="'profile-dialog-duration-' + choice">
+                        <input
+                            type="radio"
+                            name="observability-duration"
+                            [checked]="duration() === choice"
+                            (change)="duration.set(choice)" />
+                        {{ 'observability.logging.dialog.duration.' + choice | dm }}
+                    </label>
+                }
+                <label
+                    class="flex cursor-pointer items-center gap-2"
+                    data-testid="profile-dialog-duration-custom">
+                    <input
+                        type="radio"
+                        name="observability-duration"
+                        [checked]="duration() === 'custom'"
+                        (change)="duration.set('custom')" />
+                    {{ 'observability.logging.dialog.duration.custom' | dm }}
+                </label>
+            </div>
+            @if (duration() === 'custom') {
+                <div class="field">
+                    <label for="observability-custom-minutes">
+                        {{ 'observability.logging.dialog.duration.custom.label' | dm }}
+                    </label>
+                    <input
+                        #customInput
+                        pInputText
+                        id="observability-custom-minutes"
+                        type="text"
+                        inputmode="numeric"
+                        class="w-32"
+                        [value]="customMinutes()"
+                        [attr.aria-invalid]="minutes() === null"
+                        [attr.aria-describedby]="
+                            minutes() === null ? 'observability-custom-minutes-error' : null
+                        "
+                        (input)="customMinutes.set(customInput.value)"
+                        data-testid="profile-dialog-custom-minutes" />
+                    @if (minutes() === null) {
+                        <small
+                            id="observability-custom-minutes-error"
+                            class="p-error"
+                            data-testid="profile-dialog-duration-error">
+                            {{ 'observability.logging.dialog.duration.invalid' | dm }}
+                        </small>
+                    }
+                </div>
+            }
+        </fieldset>
+
+        @if (extending(); as change) {
+            @if (newEndsAt(); as ends) {
+                <p class="m-0" data-testid="profile-dialog-extend-ends">
+                    @let parts = around('observability.logging.dialog.extend.ends');
+                    {{ parts[0] }}
+                    <time [attr.datetime]="ends">{{ formatTime(ends) }}</time>
+                    {{ parts[1] }}
+                </p>
+            }
+            @if (change.latestAllowedEndsAt; as cap) {
+                <p class="m-0 text-sm text-gray-700" data-testid="profile-dialog-extend-cap">
+                    @let parts = around('observability.logging.dialog.extend.cap');
+                    {{ parts[0] }}
+                    <time [attr.datetime]="cap">{{ formatTime(cap) }}</time>
+                    {{ parts[1] }}
+                </p>
+                @if (beyondCap()) {
+                    <p
+                        class="p-error m-0"
+                        role="alert"
+                        data-testid="profile-dialog-extend-beyond-cap">
+                        {{
+                            'observability.logging.dialog.extend.beyond-cap' | dm: [formatTime(cap)]
+                        }}
+                    </p>
+                }
+            }
+        }
+
+        @if (store.loggingConflict() && !extending()) {
+            <div class="flex flex-wrap items-center gap-3" data-testid="profile-dialog-conflict">
+                <p class="m-0" role="alert">
+                    {{ 'observability.logging.dialog.conflict' | dm: [conflictBy()] }}
+                </p>
+                <button
+                    pButton
+                    type="button"
+                    [outlined]="true"
+                    (click)="extendInstead()"
+                    data-testid="profile-dialog-extend-instead">
+                    {{ 'observability.logging.dialog.extend-instead' | dm }}
+                </button>
+            </div>
+        } @else if (store.loggingErrorKey(); as errorKey) {
+            <p class="p-error m-0" role="alert" data-testid="profile-dialog-error">
+                {{ errorKey | dm: errorArgs() }}
+            </p>
+        }
+
+        @if (result(); as result) {
+            <div class="flex flex-col gap-1" role="status">
+                <p class="m-0" data-testid="profile-dialog-result">{{ result.text }}</p>
+                @if (result.unconfirmed) {
+                    <p class="m-0" data-testid="profile-dialog-unconfirmed">
+                        {{ 'observability.logging.result.unconfirmed' | dm: [result.unconfirmed] }}
+                    </p>
+                }
+                @if (result.canRecheck) {
+                    <div>
+                        <button
+                            pButton
+                            type="button"
+                            [text]="true"
+                            (click)="store.recheckConfirmations(result.changeId)"
+                            data-testid="profile-dialog-recheck">
+                            {{ 'observability.logging.result.recheck' | dm }}
+                        </button>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <ng-template #footer>
+        <button
+            pButton
+            type="button"
+            [outlined]="true"
+            (click)="close()"
+            data-testid="profile-dialog-cancel">
+            {{ 'observability.logging.dialog.cancel' | dm }}
+        </button>
+        <button
+            pButton
+            type="button"
+            [disabled]="!canSubmit()"
+            [loading]="store.loggingSaving()"
+            (click)="submit()"
+            data-testid="profile-dialog-submit">
+            {{ submitLabel() }}
+        </button>
+    </ng-template>
+</p-dialog>

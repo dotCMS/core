@@ -87,4 +87,44 @@
             </div>
         }
     </section>
+
+    <section
+        class="flex flex-col gap-3 rounded-sm border border-gray-300 bg-white p-4"
+        aria-labelledby="overview-logging-title"
+        data-testid="overview-logging">
+        <h2 id="overview-logging-title" class="m-0 text-lg font-semibold">
+            {{ 'observability.overview.logging.title' | dm }}
+        </h2>
+        <p class="m-0" data-testid="overview-logging-summary">
+            @switch (loggingAreas().length) {
+                @case (0) {
+                    {{ 'observability.overview.logging.none' | dm }}
+                }
+                @case (1) {
+                    {{ 'observability.overview.logging.one' | dm }}
+                }
+                @default {
+                    {{ 'observability.overview.logging.count' | dm: [loggingAreas().length + ''] }}
+                }
+            }
+        </p>
+        @if (loggingAreas().length > 0) {
+            <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                @for (area of loggingAreas(); track area.id) {
+                    <li>{{ area.label }}</li>
+                }
+            </ul>
+        }
+        <div>
+            <button
+                pButton
+                type="button"
+                (click)="profileDialogOpen.set(true)"
+                data-testid="overview-turn-on-profile">
+                {{ 'observability.overview.logging.turn-on' | dm }}
+            </button>
+        </div>
+    </section>
 </div>
+
+<dot-observability-profile-dialog [(visible)]="profileDialogOpen" />

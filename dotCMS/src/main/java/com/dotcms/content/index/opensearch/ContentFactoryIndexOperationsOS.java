@@ -126,7 +126,11 @@ public class ContentFactoryIndexOperationsOS implements ContentFactoryIndexOpera
                             new Object[]{searchRequest});
 
             OpenSearchClient client = clientProvider.getClient();
+            final long started = System.nanoTime();
             SearchResponse<Object> response = client.search(searchRequest, Object.class);
+            Logger.debug(ContentFactoryIndexOperationsOS.class, () -> String.format(
+                    "Search on index [%s] took %d ms: %s", String.join(",", searchRequest.index()),
+                    (System.nanoTime() - started) / 1_000_000, searchRequest.query()));
             HitsMetadata<Object> hits = response.hits();
 
             if(shouldQueryCache()) {
@@ -204,7 +208,11 @@ public class ContentFactoryIndexOperationsOS implements ContentFactoryIndexOpera
                     new Object[]{countRequest});
 
             OpenSearchClient client = clientProvider.getClient();
+            final long started = System.nanoTime();
             final CountResponse response = client.count(countRequest);
+            Logger.debug(ContentFactoryIndexOperationsOS.class, () -> String.format(
+                    "Count on index [%s] took %d ms: %s", String.join(",", countRequest.index()),
+                    (System.nanoTime() - started) / 1_000_000, countRequest.query()));
             final long count = response.count();
             if(shouldQueryCache()) {
                 queryCache.put(countRequest, count);

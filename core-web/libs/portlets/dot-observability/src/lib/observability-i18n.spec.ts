@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 
 import {
     OBSERVABILITY_CHECK_STATUSES,
+    OBSERVABILITY_LOG_PROFILE_VOLUMES,
+    OBSERVABILITY_LOGGING_ERROR_CODES,
     OBSERVABILITY_SECTIONS
 } from './models/observability.models';
 
@@ -34,6 +36,36 @@ const HEALTH_CHECK_NAMES = [
     'system',
     'threads',
     'velocity'
+];
+
+/** The shipped log profiles; the notice names an active profile by its key (FR-017, FR-033). */
+const LOG_PROFILE_IDS = [
+    'sign-in',
+    'saving-content',
+    'workflow',
+    'push-publishing',
+    'indexing',
+    'search-queries',
+    'cache-invalidation',
+    'scheduled-jobs'
+];
+
+/** Every error code the logging endpoints answer with (`contracts/logging-api.md`). */
+const CONTRACT_ERROR_CODES = [
+    'DURATION_OUT_OF_RANGE',
+    'DURATION_NOT_ALLOWED',
+    'INVALID_LEVEL',
+    'INVALID_LOGGER_NAME',
+    'PROTECTED_LOGGER',
+    'INVALID_CHANGE_TYPE',
+    'UNKNOWN_PROFILE',
+    'PROFILE_ALREADY_ACTIVE',
+    'CHANGE_NOT_FOUND',
+    'END_TIME_BEYOND_MAXIMUM',
+    'NOT_EXTENDABLE',
+    'CHANGE_NOT_ACTIVE',
+    'INVALID_PAGING',
+    'INVALID_RANGE'
 ];
 
 const KEY_PATTERN =
@@ -122,6 +154,43 @@ describe('observability message keys', () => {
     it('should have a readable name for every health check', () => {
         expect(
             missingOrEmpty(HEALTH_CHECK_NAMES.map((name) => `observability.health.check.${name}`))
+        ).toEqual([]);
+    });
+
+    it('should know every error code of the logging contract', () => {
+        expect([...OBSERVABILITY_LOGGING_ERROR_CODES].sort()).toEqual(
+            [...CONTRACT_ERROR_CODES].sort()
+        );
+    });
+
+    it('should have text for every logging error code', () => {
+        expect(
+            missingOrEmpty(
+                OBSERVABILITY_LOGGING_ERROR_CODES.map(
+                    (code: string) => `observability.error.${code}`
+                )
+            )
+        ).toEqual([]);
+    });
+
+    it('should have a name and description for every log profile', () => {
+        expect(
+            missingOrEmpty(
+                LOG_PROFILE_IDS.flatMap((id) => [
+                    `observability.profile.${id}.name`,
+                    `observability.profile.${id}.description`
+                ])
+            )
+        ).toEqual([]);
+    });
+
+    it('should have a word for every profile volume', () => {
+        expect(
+            missingOrEmpty(
+                OBSERVABILITY_LOG_PROFILE_VOLUMES.map(
+                    (volume: string) => `observability.logging.volume.${volume}`
+                )
+            )
         ).toEqual([]);
     });
 });

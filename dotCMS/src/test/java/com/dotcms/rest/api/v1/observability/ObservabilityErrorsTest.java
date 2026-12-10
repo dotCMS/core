@@ -104,6 +104,30 @@ public class ObservabilityErrorsTest {
     }
 
     /**
+     * Given Scenario: a refusal whose message names the value that was refused.
+     * Expected Result: the given status and field, the current state as entity, and the message in the user's
+     * language with the value filled in.
+     */
+    @Test
+    public void testError_ShouldFillTheMessageArgumentsAndKeepStatusAndField() {
+        final String code = "UNKNOWN_PROFILE";
+        final String key = "observability.error." + code;
+        languageUtil.when(() -> LanguageUtil.get(eq(Locale.GERMAN), eq(key), eq("indexing")))
+                .thenReturn("Es gibt kein Protokollprofil mit der ID indexing.");
+        final Object current = Map.of("id", "change-1");
+
+        final Response response = ObservabilityErrors.error(user, 404, code, "profileId", current, "indexing");
+
+        assertEquals(404, response.getStatus());
+        final ResponseEntityView<?> body = (ResponseEntityView<?>) response.getEntity();
+        assertSame(current, body.getEntity());
+        final ErrorEntity error = body.getErrors().get(0);
+        assertEquals(code, error.getErrorCode());
+        assertEquals("profileId", error.getFieldName());
+        assertEquals("Es gibt kein Protokollprofil mit der ID indexing.", error.getMessage());
+    }
+
+    /**
      * Given Scenario: the helper's public methods.
      * Expected Result: none builds a 401 or 403, because authentication failures keep the shape
      * {@code WebResource} produces and are never routed through this helper.

@@ -22,7 +22,7 @@
 | 1 | `GET /logging/profiles` | none | `List<LogProfileView>` | none | FR-017, FR-021 |
 | 2 | `GET /logging/loggers?filter=&page=1&per_page=50` | none | `List<LoggerStateView>` with `pagination` | 400 INVALID_PAGING | FR-028 |
 | 3 | `POST /logging/changes` | `LoggingChangeForm` | 201 `LoggingChangeView` | 400 DURATION_OUT_OF_RANGE, DURATION_NOT_ALLOWED, INVALID_LEVEL, INVALID_LOGGER_NAME, PROTECTED_LOGGER, INVALID_CHANGE_TYPE; 404 UNKNOWN_PROFILE; 409 PROFILE_ALREADY_ACTIVE | FR-020 to FR-024, FR-028 to FR-032, FR-036 |
-| 4 | `GET /logging/changes/active` | none | `List<LoggingChangeView>` | none | FR-033 |
+| 4 | `GET /logging/changes/active` | none | `List<LoggingChangeView>` with `generatedAt` | none | FR-033 |
 | 5 | `GET /logging/changes/{changeId}` | none | `LoggingChangeView` | 404 CHANGE_NOT_FOUND | FR-022, FR-031 |
 | 6 | `PATCH /logging/changes/{changeId}` | `ExtendChangeForm` | `LoggingChangeView` | 400 DURATION_OUT_OF_RANGE, END_TIME_BEYOND_MAXIMUM, NOT_EXTENDABLE; 404; 409 CHANGE_NOT_ACTIVE | FR-025 |
 | 7 | `DELETE /logging/changes/{changeId}` | none | `LoggingChangeView` | 404; 409 CHANGE_NOT_ACTIVE | FR-023, FR-026, FR-031 |
@@ -119,6 +119,16 @@ Validation:
 Every ACTIVE change, from the portlet and from the legacy API (marked `origin: "API"`), served from the node's
 in-memory snapshot without a database read (FR-014, FR-033). Each item is a `LoggingChangeView` without
 `confirmation`. Polled every 30 seconds by the notice above the sections.
+
+The answer also carries `generatedAt`, the server time when it was built, as ISO-8601 text beside `entity`, as the
+health and metrics answers do. The notice counts down from each change's `endsAt` with the clock offset taken from it
+(R-46), not from the browser's clock or the HTTP `Date` header, which a proxy may rewrite or drop.
+
+```json
+{ "entity": [ { "changeId": "c-7f3e", "type": "PROFILE", "endsAt": "2026-12-09T14:30:00Z", "...": "..." } ],
+  "generatedAt": "2026-12-09T14:00:00.120Z",
+  "errors": [], "messages": [], "i18nMessagesMap": {}, "permissions": [], "pagination": null }
+```
 
 ### 5. GET /logging/changes/{changeId}
 

@@ -3,7 +3,8 @@ import { ObservabilityPage } from '@pages';
 import { expect, Page, test } from '@playwright/test';
 import { ensurePortletInMenu } from '@requests/menu';
 
-import { degradedResponse, emptyResponse } from './helpers/health-responses';
+import { degradedResponse, emptyResponse, healthyResponse } from './helpers/health-responses';
+import { activeProfileChange, profiles } from './helpers/logging-responses';
 
 /**
  * axe with the WCAG 2.1 A and AA rules on every section in each of its states, with mocked
@@ -17,10 +18,17 @@ const WCAG_21_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
  */
 const RULES_OUTSIDE_THE_PORTLET = ['color-contrast'];
 
-/** Scans only the portlet, so findings in the surrounding admin shell do not fail this spec. */
+/**
+ * Scans only the portlet and its dialogs, so findings in the surrounding admin shell do not fail
+ * this spec.
+ */
 async function expectNoViolations(page: Page): Promise<void> {
-    const results = await new AxeBuilder({ page })
-        .include('dot-observability-shell')
+    const builder = new AxeBuilder({ page }).include('dot-observability-shell');
+    // A dialog may be attached outside the shell; axe refuses an include that matches nothing.
+    if ((await page.locator('[role="dialog"], [role="alertdialog"]').count()) > 0) {
+        builder.include('[role="dialog"], [role="alertdialog"]');
+    }
+    const results = await builder
         .withTags(WCAG_21_AA)
         .disableRules(RULES_OUTSIDE_THE_PORTLET)
         .analyze();
@@ -113,4 +121,94 @@ test.describe('Observability accessibility', () => {
             });
         });
     }
+
+    test.describe('logging', () => {
+        test('notice has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockHealth(healthyResponse());
+            await observability.mockLogging({
+                profiles: profiles(),
+                active: [activeProfileChange({ userId: 'someone-else', name: 'Second Admin' })]
+            });
+            await observability.goto('overview');
+            await expect(observability.notice).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('turn-off confirmation has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockHealth(healthyResponse());
+            await observability.mockLogging({
+                profiles: profiles(),
+                active: [activeProfileChange({ userId: 'someone-else', name: 'Second Admin' })]
+            });
+            await observability.goto('overview');
+            await observability.noticeTurnOff.click();
+            await expect(observability.confirmDialog).toContainText('Second Admin');
+
+            await expectNoViolations(page);
+        });
+
+        test('profile dialog has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockHealth(healthyResponse());
+            await observability.mockLogging({ profiles: profiles() });
+            await observability.goto('overview');
+            await observability.overviewTurnOnProfile.click();
+            await observability.profileOption('indexing').click();
+            await expect(page.getByTestId('profile-dialog-high-volume')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('profile dialog result has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockHealth(healthyResponse());
+            await observability.mockLogging({ profiles: profiles() });
+            await observability.goto('logging');
+            await observability.profileListTurnOn('sign-in').click();
+            await observability.profileDialogSubmit.click();
+            await expect(observability.profileDialog).toContainText('Confirmed on this node.');
+
+            await expectNoViolations(page);
+        });
+
+        test('Logging section loading state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            const release = await observability.holdProfiles();
+            await observability.goto('logging');
+            await expect(page.getByTestId('profile-list-loading')).toBeVisible();
+
+            await expectNoViolations(page);
+            release();
+        });
+
+        test('Logging section loaded state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles() });
+            await observability.goto('logging');
+            await expect(page.getByTestId('profile-list-item-sign-in')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('Logging section empty state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: [] });
+            await observability.goto('logging');
+            await expect(page.getByTestId('profile-list-empty')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('Logging section error state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockProfilesFailure(500);
+            await observability.goto('logging');
+            await expect(page.getByTestId('profile-list-error')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+    });
 });

@@ -958,6 +958,7 @@ public class ContentHandler implements IHandler {
         content = this.contentletAPI.checkin(content, userToUse, !RESPECT_FRONTEND_ROLES);
 
 		final String filterKey = this.getFilterKeyFromBundle();
+		// credential-check: reviewed - writes the push-publishing filter name
 		Logger.debug(this, () -> "Filter Key: " + filterKey);
 		final FilterDescriptor filterDescriptor = APILocator.getPublisherAPI().getFilterDescriptorByKey(filterKey);
 		boolean isRelationshipsFilter = filterDescriptor.getFilters().containsKey(RELATIONSHIPS_KEY) ? Boolean.class.cast(filterDescriptor.getFilters()

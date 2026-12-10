@@ -1,7 +1,11 @@
 import type {
+    ObservabilityConfirmation,
     ObservabilityHealth,
     ObservabilityHealthCheck,
+    ObservabilityLoggingChange,
+    ObservabilityLogProfile,
     ObservabilityNode,
+    ObservabilityNodeConfirmation,
     ObservabilityOverallHealth
 } from '../models/observability.models';
 
@@ -125,4 +129,102 @@ export function createDegradedHealth(
         ],
         ...overrides
     });
+}
+
+/** The `sign-in` profile from the logging contract example. */
+export function createLogProfile(
+    overrides: Partial<ObservabilityLogProfile> = {}
+): ObservabilityLogProfile {
+    return {
+        id: 'sign-in',
+        nameKey: 'observability.profile.sign-in.name',
+        descriptionKey: 'observability.profile.sign-in.description',
+        name: 'Sign-in and authentication',
+        description: 'Signing in, single sign-on, API tokens, account lockout and WebDAV sign-in.',
+        volume: 'MODERATE',
+        loggerCount: 3,
+        packages: ['com.dotcms.auth', 'com.dotcms.cms.login'],
+        classes: ['com.dotcms.rest.WebResource'],
+        activeChangeId: null,
+        ...overrides
+    };
+}
+
+/** The high-volume `indexing` profile. */
+export function createIndexingProfile(
+    overrides: Partial<ObservabilityLogProfile> = {}
+): ObservabilityLogProfile {
+    return createLogProfile({
+        id: 'indexing',
+        nameKey: 'observability.profile.indexing.name',
+        descriptionKey: 'observability.profile.indexing.description',
+        name: 'Indexing and reindexing',
+        description: 'Adding content to the search index and full reindexes.',
+        volume: 'HIGH',
+        loggerCount: 2,
+        packages: ['com.dotcms.content.elasticsearch.business'],
+        classes: ['com.dotcms.content.index.IndexAPIImpl'],
+        ...overrides
+    });
+}
+
+export function createNodeConfirmation(
+    overrides: Partial<ObservabilityNodeConfirmation> = {}
+): ObservabilityNodeConfirmation {
+    return {
+        serverId: 'a1b2c3d4',
+        name: 'dotcms-node-1',
+        self: true,
+        state: 'CONFIRMED',
+        confirmedAt: '2026-12-09T14:00:00.412Z',
+        message: null,
+        ...overrides
+    };
+}
+
+/** Two nodes, both confirmed, as in the contract example. */
+export function createConfirmation(
+    overrides: Partial<ObservabilityConfirmation> = {}
+): ObservabilityConfirmation {
+    return {
+        changeId: 'c-7f3e',
+        version: 42,
+        requested: 2,
+        confirmed: 2,
+        complete: true,
+        waitedMillis: 5310,
+        nodes: [
+            createNodeConfirmation(),
+            createNodeConfirmation({
+                serverId: 'e5f6a7b8',
+                name: 'dotcms-node-2',
+                self: false,
+                confirmedAt: '2026-12-09T14:00:05.301Z'
+            })
+        ],
+        ...overrides
+    };
+}
+
+/** The `sign-in` profile turned on for 30 minutes by `dotcms.org.1`, from the contract example. */
+export function createLoggingChange(
+    overrides: Partial<ObservabilityLoggingChange> = {}
+): ObservabilityLoggingChange {
+    return {
+        changeId: 'c-7f3e',
+        type: 'PROFILE',
+        profileId: 'sign-in',
+        names: ['com.dotcms.auth', 'com.dotcms.cms.login', 'com.dotcms.rest.WebResource'],
+        level: 'DEBUG',
+        state: 'ACTIVE',
+        origin: 'PORTLET',
+        createdBy: { userId: 'dotcms.org.1', name: 'Admin User' },
+        createdAt: '2026-12-09T14:00:00Z',
+        endsAt: '2026-12-09T14:30:00Z',
+        latestAllowedEndsAt: '2026-12-09T18:00:00Z',
+        endedBy: null,
+        endedAt: null,
+        confirmation: null,
+        ...overrides
+    };
 }

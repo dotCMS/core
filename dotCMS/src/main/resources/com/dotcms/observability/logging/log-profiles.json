@@ -1,0 +1,70 @@
+[
+  {
+    "id": "saving-content",
+    "volume": "MODERATE",
+    "packages": [
+      "com.dotmarketing.portlets.contentlet.business",
+      "com.dotcms.content.business"
+    ],
+    "classes": []
+  },
+  {
+    "id": "workflow",
+    "volume": "MODERATE",
+    "packages": [
+      "com.dotmarketing.portlets.workflows.business",
+      "com.dotmarketing.portlets.workflows.actionlet"
+    ],
+    "classes": []
+  },
+  {
+    "id": "push-publishing",
+    "volume": "MODERATE",
+    "packages": [
+      "com.dotcms.publisher.business",
+      "com.dotcms.publisher.pusher",
+      "com.dotcms.publishing",
+      "com.dotcms.enterprise.publishing"
+    ],
+    "classes": []
+  },
+  {
+    "id": "indexing",
+    "volume": "HIGH",
+    "packages": [
+      "com.dotmarketing.common.reindex"
+    ],
+    "classes": [
+      "com.dotcms.content.elasticsearch.business.ContentletIndexAPIImpl",
+      "com.dotcms.content.elasticsearch.business.ESMappingAPIImpl"
+    ]
+  },
+  {
+    "id": "search-queries",
+    "volume": "MODERATE",
+    "packages": [],
+    "classes": [
+      "com.dotcms.content.elasticsearch.business.ContentFactoryIndexOperationsES",
+      "com.dotcms.content.index.opensearch.ContentFactoryIndexOperationsOS"
+    ]
+  },
+  {
+    "id": "cache-invalidation",
+    "volume": "LOW",
+    "packages": [
+      "com.dotcms.cache.transport",
+      "com.dotcms.cache.lettuce",
+      "com.dotcms.dotpubsub"
+    ],
+    "classes": []
+  },
+  {
+    "id": "scheduled-jobs",
+    "volume": "LOW",
+    "packages": [
+      "com.dotmarketing.quartz",
+      "com.dotcms.jobs.business"
+    ],
+    "classes": []
+  }
+]

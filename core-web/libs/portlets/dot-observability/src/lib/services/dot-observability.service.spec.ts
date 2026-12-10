@@ -4,7 +4,16 @@ import { HttpErrorResponse } from '@angular/common/http';
 
 import { DotObservabilityService } from './dot-observability.service';
 
-import { createDegradedHealth, createHealth } from '../testing/observability.mocks';
+import {
+    createConfirmation,
+    createDegradedHealth,
+    createHealth,
+    createIndexingProfile,
+    createLoggingChange,
+    createLogProfile
+} from '../testing/observability.mocks';
+
+const LOGGING_URL = '/api/v1/observability/logging';
 
 describe('DotObservabilityService', () => {
     let spectator: SpectatorHttp<DotObservabilityService>;
@@ -53,6 +62,147 @@ describe('DotObservabilityService', () => {
 
             const req = spectator.expectOne('/api/v1/observability/health/rerun', HttpMethod.POST);
             req.flush({ entity, errors: [], messages: [] });
+
+            expect(received).toEqual(entity);
+        });
+    });
+
+    describe('getLogProfiles', () => {
+        it('should GET the profiles and unwrap the entity', () => {
+            const entity = [createLogProfile(), createIndexingProfile()];
+            let received: unknown;
+
+            spectator.service
+                .getLogProfiles()
+                .subscribe((profiles: unknown) => (received = profiles));
+            spectator
+                .expectOne(`${LOGGING_URL}/profiles`, HttpMethod.GET)
+                .flush({ entity, errors: [], messages: [] });
+
+            expect(received).toEqual(entity);
+        });
+    });
+
+    describe('getActiveChanges', () => {
+        it('should GET the active changes with the server time the answer was built at', () => {
+            const entity = [createLoggingChange()];
+            let received: unknown;
+
+            spectator.service
+                .getActiveChanges()
+                .subscribe((active: unknown) => (received = active));
+            spectator.expectOne(`${LOGGING_URL}/changes/active`, HttpMethod.GET).flush(
+                {
+                    entity,
+                    generatedAt: '2026-12-09T14:00:00.120Z',
+                    errors: [],
+                    messages: []
+                },
+                // A proxy may rewrite the Date header, so it is never the server time.
+                { headers: { Date: 'Wed, 09 Dec 2026 09:00:00 GMT' } }
+            );
+
+            expect(received).toEqual({
+                changes: entity,
+                generatedAt: '2026-12-09T14:00:00.120Z'
+            });
+        });
+
+        it('should report no server time when the answer has none', () => {
+            let received: { generatedAt: string | null } | undefined;
+
+            spectator.service
+                .getActiveChanges()
+                .subscribe((active: { generatedAt: string | null }) => (received = active));
+            spectator
+                .expectOne(`${LOGGING_URL}/changes/active`, HttpMethod.GET)
+                .flush({ entity: [], errors: [], messages: [] });
+
+            expect(received?.generatedAt).toBeNull();
+        });
+    });
+
+    describe('turnOnProfile', () => {
+        it('should POST a PROFILE change with the duration and unwrap the entity', () => {
+            const entity = createLoggingChange({ confirmation: createConfirmation() });
+            let received: unknown;
+
+            spectator.service
+                .turnOnProfile('sign-in', 30)
+                .subscribe((change: unknown) => (received = change));
+            const req = spectator.expectOne(`${LOGGING_URL}/changes`, HttpMethod.POST);
+            req.flush({ entity, errors: [], messages: [] }, { status: 201, statusText: 'Created' });
+
+            expect(req.request.body).toEqual({
+                type: 'PROFILE',
+                profileId: 'sign-in',
+                durationMinutes: 30
+            });
+            expect(received).toEqual(entity);
+        });
+
+        it('should pass a refusal on to the caller with its error code', () => {
+            let error: HttpErrorResponse | undefined;
+
+            spectator.service
+                .turnOnProfile('sign-in', 30)
+                .subscribe({ error: (e: HttpErrorResponse) => (error = e) });
+            spectator.expectOne(`${LOGGING_URL}/changes`, HttpMethod.POST).flush(
+                {
+                    entity: createLoggingChange(),
+                    errors: [{ errorCode: 'PROFILE_ALREADY_ACTIVE', message: 'already on' }]
+                },
+                { status: 409, statusText: 'Conflict' }
+            );
+
+            expect(error?.status).toBe(409);
+            expect(error?.error.errors[0].errorCode).toBe('PROFILE_ALREADY_ACTIVE');
+        });
+    });
+
+    describe('getChange', () => {
+        it('should GET one change by its encoded id', () => {
+            const entity = createLoggingChange({ changeId: 'c 1/2' });
+            let received: unknown;
+
+            spectator.service
+                .getChange('c 1/2')
+                .subscribe((change: unknown) => (received = change));
+            spectator
+                .expectOne(`${LOGGING_URL}/changes/c%201%2F2`, HttpMethod.GET)
+                .flush({ entity, errors: [], messages: [] });
+
+            expect(received).toEqual(entity);
+        });
+    });
+
+    describe('extendChange', () => {
+        it('should PATCH the change with the minutes to add', () => {
+            const entity = createLoggingChange({ endsAt: '2026-12-09T15:30:00Z' });
+            let received: unknown;
+
+            spectator.service
+                .extendChange('c-7f3e', 60)
+                .subscribe((change: unknown) => (received = change));
+            const req = spectator.expectOne(`${LOGGING_URL}/changes/c-7f3e`, HttpMethod.PATCH);
+            req.flush({ entity, errors: [], messages: [] });
+
+            expect(req.request.body).toEqual({ extendByMinutes: 60 });
+            expect(received).toEqual(entity);
+        });
+    });
+
+    describe('turnOffChange', () => {
+        it('should DELETE the change and unwrap the entity', () => {
+            const entity = createLoggingChange({ state: 'TURNED_OFF' });
+            let received: unknown;
+
+            spectator.service
+                .turnOffChange('c-7f3e')
+                .subscribe((change: unknown) => (received = change));
+            spectator
+                .expectOne(`${LOGGING_URL}/changes/c-7f3e`, HttpMethod.DELETE)
+                .flush({ entity, errors: [], messages: [] });
 
             expect(received).toEqual(entity);
         });

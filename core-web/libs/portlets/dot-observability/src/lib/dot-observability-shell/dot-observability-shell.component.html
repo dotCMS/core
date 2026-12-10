@@ -2,7 +2,11 @@
     @if (store.healthAnnouncement(); as announcement) {
         {{ announcement | dm }}
     }
+    {{ loggingSaid() }}
 </div>
+
+<!-- Rendered in place, so the host keeps its content for tests and assistive tools. -->
+<p-confirmdialog appendTo="self" data-testid="observability-confirm-dialog" />
 
 @switch (store.accessStatus()) {
     @case ('checking') {
@@ -26,6 +30,9 @@
         </p-message>
     }
     @case ('allowed') {
+        <div data-testid="observability-notice-slot">
+            <dot-observability-logging-banner />
+        </div>
         <p-tabs
             class="flex min-h-0 flex-1 flex-col"
             [value]="store.activeSection()"

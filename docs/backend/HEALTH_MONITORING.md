@@ -151,6 +151,26 @@ curl -H "Authorization: Basic $(echo -n 'admin@dotcms.com:admin' | base64)" \
 - `FATAL` - Fatal errors
 - `OFF` - Disable logging
 
+### What a level change does
+- A package name changes every class under it. `ROOT` means the root logger. Names are trimmed; a malformed name is
+  refused with 400 `INVALID_LOGGER_NAME`.
+- The security, admin and activity loggers (`SecurityLogger`, `AdminLogger`, `ActivityLogger`) and names under
+  `com.dotcms.audit` cannot be changed: a request naming one is refused whole with 400 `PROTECTED_LOGGER`. A change to
+  a parent package or to the root logger never lowers what those lines write.
+- The change applies on every running node and survives a logging reconfiguration. Without a duration it lasts until
+  it is changed back or the node restarts; add `"durationMinutes"` (1 to 240) to end it by time:
+  ```bash
+  curl -X PUT -H "Content-Type: application/json" \
+    -H "Authorization: Basic $(echo -n 'admin@dotcms.com:admin' | base64)" \
+    -d '{"name": "com.dotcms.health", "level": "DEBUG", "durationMinutes": 30}' \
+    "http://localhost:8080/api/v1/logger"
+  ```
+- Every change is recorded with who made it (`GET /api/v1/observability/logging/history`) and shows in the
+  Observability portlet's notice of active changes, where any administrator can turn it off. The answer adds an optional `confirmation` saying which nodes applied it;
+  on a cluster the request may wait up to 10 seconds (`OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS`) for it.
+- For a set of related loggers, prefer a log profile in the portlet (`/api/v1/observability/logging`): it turns on
+  DEBUG for one area for a limited time and turns itself off.
+
 ## Health Check Types
 
 ### Database Health Check
