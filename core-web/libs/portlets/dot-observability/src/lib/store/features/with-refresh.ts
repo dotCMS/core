@@ -37,6 +37,7 @@ export function withRefresh() {
                 loadHealth: () => void;
                 loadMetrics: () => void;
                 loadAudit: () => void;
+                loadActiveChanges: () => void;
             }>()
         },
         withState<{ activeSection: ObservabilitySectionId }>({ activeSection: 'overview' }),
@@ -47,6 +48,8 @@ export function withRefresh() {
                     return;
                 }
 
+                // The notice above the sections shows the active changes on every section.
+                store.loadActiveChanges();
                 if (HEALTH_SECTIONS.includes(store.activeSection())) {
                     store.loadHealth();
                 }

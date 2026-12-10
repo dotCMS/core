@@ -1,0 +1,108 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+
+import { ConfirmationService } from 'primeng/api';
+import { ButtonModule } from 'primeng/button';
+
+import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessagePipe } from '@dotcms/ui';
+
+import { ObservabilityLoggingChange } from '../../models/observability.models';
+import { ObservabilityStore } from '../../store/observability.store';
+import { changeLabel, injectTickingNow, remainingText } from '../../utils/logging-text';
+
+const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
+
+/**
+ * The notice above the sections: one row per active logging change with its area, who made it,
+ * the time remaining on the server clock (or "Until restart") and a turn-off button. Turning off
+ * someone else's change asks first, through the shell's confirm dialog. The countdown is never
+ * in a live region; the shell announces only turning on, turning off and five minutes left.
+ */
+@Component({
+    selector: 'dot-observability-logging-banner',
+    imports: [ButtonModule, DotMessagePipe],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    template: `
+        @if (rows().length) {
+            <section
+                class="flex flex-col gap-2 border-b border-yellow-300 bg-yellow-50 px-4 py-2"
+                role="region"
+                [attr.aria-label]="'observability.logging.notice.label' | dm"
+                data-testid="logging-banner">
+                <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                    @for (row of rows(); track row.change.changeId) {
+                        <li
+                            class="flex flex-wrap items-center gap-3"
+                            data-testid="logging-banner-row">
+                            <span class="font-semibold">{{ row.label }}</span>
+                            @if (row.change.createdBy; as createdBy) {
+                                <span data-testid="logging-banner-who">
+                                    {{
+                                        'observability.logging.notice.by'
+                                            | dm: [createdBy.name ?? createdBy.userId]
+                                    }}
+                                </span>
+                            }
+                            <span data-testid="logging-banner-remaining">{{ row.remaining }}</span>
+                            <button
+                                pButton
+                                type="button"
+                                size="small"
+                                [text]="true"
+                                [attr.aria-label]="
+                                    'observability.logging.notice.turn-off.label' | dm: [row.label]
+                                "
+                                (click)="turnOff(row.change, row.label)"
+                                data-testid="logging-banner-turn-off">
+                                {{ 'observability.logging.notice.turn-off' | dm }}
+                            </button>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    `
+})
+export class DotObservabilityLoggingBannerComponent {
+    protected readonly store = inject(ObservabilityStore);
+    readonly #messages = inject(DotMessageService);
+    readonly #confirmation = inject(ConfirmationService);
+    readonly #formatDate = inject(DotFormatDateService);
+    readonly #now = injectTickingNow();
+
+    protected readonly rows = computed(() => {
+        const serverNow = this.#now() + this.store.loggingClockOffsetMs();
+
+        return this.store.loggingActive().map((change) => ({
+            change,
+            label: changeLabel(this.#messages, change),
+            remaining: remainingText(this.#messages, change.endsAt, serverNow)
+        }));
+    });
+
+    protected turnOff(change: ObservabilityLoggingChange, label: string): void {
+        if (!change.createdBy || change.createdBy.userId === this.store.currentUserId()) {
+            this.store.turnOffChange(change.changeId);
+
+            return;
+        }
+
+        const when = new Intl.DateTimeFormat(
+            this.#formatDate.localeOptions?.locale?.code,
+            WHEN_FORMAT
+        ).format(new Date(change.createdAt));
+
+        this.#confirmation.confirm({
+            header: this.#messages.get('observability.logging.confirm.turn-off.header'),
+            message: this.#messages.get(
+                'observability.logging.confirm.turn-off.message',
+                change.createdBy.name ?? change.createdBy.userId,
+                label,
+                when
+            ),
+            acceptLabel: this.#messages.get('observability.logging.confirm.turn-off.accept'),
+            rejectLabel: this.#messages.get('observability.logging.confirm.cancel'),
+            accept: () => this.store.turnOffChange(change.changeId)
+        });
+    }
+}
