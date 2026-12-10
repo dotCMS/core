@@ -491,7 +491,10 @@ describe('withLogging', () => {
                 getActiveChanges: vi
                     .fn()
                     .mockReturnValueOnce(
-                        of({ changes: [createLoggingChange({ changeId: 'c-1' })], generatedAt: NOW.toISOString() })
+                        of({
+                            changes: [createLoggingChange({ changeId: 'c-1' })],
+                            generatedAt: NOW.toISOString()
+                        })
                     )
                     .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),
                 turnOffChange: vi
