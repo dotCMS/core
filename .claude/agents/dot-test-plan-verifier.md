@@ -145,7 +145,7 @@ Could not verify:
 
 ## Rules
 
-- One row per case, every case, in plan order. A case you did not get to reads `Valid | not checked (budget) | —`.
+- One row per case, every case, in plan order. A case you did not get to reads `Could not verify | not checked (budget) | —`, and is listed under `Could not verify` too. Never report `Valid` for a case you did not check.
 - Evidence is a SHA from `git log` or a `path:line` from HEAD. No evidence, no `Adjust`, no `Obsolete`.
 - Never add, renumber or reword a case; never fill a `Result`; never post anything.
 - Do not restate the plan. The caller has it.

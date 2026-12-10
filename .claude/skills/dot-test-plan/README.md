@@ -59,11 +59,11 @@ screen gets the fix and its happy path. The generation is decided by the **paths
 by the portlet name — the `content` portlet is both, a legacy listing and an Angular editor — and at
 equal risk Angular cases sort first.
 
-The two beta portlets still in flight (`publishing-queue-beta`, `configuration-beta`) are not the
-default yet, so a change on either side of a pair gets two cases: one in the beta and one
-no-regression case in the legacy default that users still open from the menu. Users, Roles and
+The three beta portlets still in flight (`publishing-queue-beta`, `configuration-beta`,
+`network-beta`) are not the default yet, so a change on either side of a pair gets two cases: one
+in the beta and one no-regression case in the legacy default that users still open from the menu. Users, Roles and
 Tools were promoted to GA on 2026-11-10 and are planned on the Angular portlet; their legacy screens
-(`users-legacy`, `roles-legacy`) are opt-in and get a case only when the diff touches them.
+were removed afterwards and cannot be re-enabled from a layout.
 
 A legacy fix with an Angular twin also gets **one parity case** per issue: the issue's own
 reproduction steps run against the Angular replacement, `Low` risk, named `Parity:`. It exists to
@@ -71,8 +71,8 @@ catch "fixed in the old editor, still broken in the new one", so its failure is 
 file against the Angular portlet, not a regression of the PR, and the Summary says so. It is never
 written for a JSP-internal fix or for a legacy portlet that has no replacement.
 
-[`references/portlets.md`](references/portlets.md) holds the classification: 30 Angular portlets,
-26 legacy ones and the replacement each legacy portlet maps to.
+[`references/portlets.md`](references/portlets.md) holds the classification: 31 Angular portlets,
+18 legacy ones and the replacement each legacy portlet maps to.
 
 ## What it does *not* do
 
