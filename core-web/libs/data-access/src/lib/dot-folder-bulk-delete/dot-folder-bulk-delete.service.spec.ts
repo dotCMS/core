@@ -217,7 +217,12 @@ describe('DotFolderBulkDeleteService', () => {
             ]);
 
             expect(runs).toEqual([
-                { id: 'two-folders', state: 'RUNNING', paths: [PATH_A, PATH_B] }
+                {
+                    id: 'two-folders',
+                    state: 'RUNNING',
+                    userId: 'dotcms.org.1',
+                    paths: [PATH_A, PATH_B]
+                }
             ]);
         });
 
@@ -229,7 +234,9 @@ describe('DotFolderBulkDeleteService', () => {
 
             flushJobs([{ id: 'bare', state: 'RUNNING', parameters: { userId: 'dotcms.org.1' } }]);
 
-            expect(runs).toEqual([{ id: 'bare', state: 'RUNNING', paths: [] }]);
+            expect(runs).toEqual([
+                { id: 'bare', state: 'RUNNING', userId: 'dotcms.org.1', paths: [] }
+            ]);
         });
 
         it('should treat a cancelling run as still in progress', () => {
