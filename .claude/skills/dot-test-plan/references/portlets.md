@@ -24,7 +24,7 @@ The diff decides. A portlet name is ambiguous — `content` is both — so look 
 32 Dojo/DWR files) is legacy. Its editor (`core-web/libs/edit-content`, route `content/:id`, on
 when `CONTENT_EDITOR2_ENABLED` is set) is Angular. A diff in one is not a diff in the other.
 
-## Angular portlets — 29
+## Angular portlets — 30
 
 | Portlet id | Name | Lib / route | Replaces | Notes |
 |---|---|---|---|---|

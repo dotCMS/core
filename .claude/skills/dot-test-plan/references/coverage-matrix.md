@@ -39,9 +39,9 @@ surface. If the change is reachable from a screen, a human has to look at that s
 ### UI / UX checklist
 
 When the axis is in scope, cover each sub-aspect that genuinely applies. These are all things a
-person checks by hand. The full list is for Angular surfaces; on a legacy Dojo screen only the first
-and the fifth items apply unless the issue names another — see SKILL.md §6, *Portlet generation*,
-and [`portlets.md`](portlets.md) for which is which:
+person checks by hand. The full list is for Angular surfaces; on a legacy Dojo screen skip Keyboard
+navigation, Focus management, Screen reader and Responsive layout unless the issue names one — see
+SKILL.md §6, *Portlet generation*, and [`portlets.md`](portlets.md) for which is which:
 
 - **Visual rendering** — correct content on the happy path and in each non-default state (empty,
   loading, error, disabled)

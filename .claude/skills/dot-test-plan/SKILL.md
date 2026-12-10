@@ -52,9 +52,9 @@ interactive run that stops to ask a question produces *nothing at all* in CI.
    record it as an assumption and keep going.
 4. **No local persistence.** Do not write plan files to disk; the runner discards them. Output goes
    to GitHub comments (§8).
-4b. **No verification against main.** §7b needs a repository checkout and a subagent, neither of
+5. **No verification against main.** §7b needs a repository checkout and a subagent, neither of
    which the CI executor has. Skip it and say "not verified against main" in the Summary.
-5. **Never invent a result.** See §9.
+6. **Never invent a result.** See §9.
 
 State the resolved context on the first line of your working output:
 

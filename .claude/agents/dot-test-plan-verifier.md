@@ -3,11 +3,7 @@ name: dot-test-plan-verifier
 description: Verifies a generated post-merge QA test plan against the current main branch. Given the plan, the PR set, the merge SHA and the files the PRs touched, it finds the commits that landed on main afterwards and touched those files or their one-hop dependents, checks that everything each case names still exists at HEAD, and returns a per-case verdict (Valid, Adjust, Obsolete) with the commit that motivates it. Read-only — it never edits the plan, posts a comment, or fills a result. Spawned by the dot-test-plan skill in interactive runs (SKILL.md §7b); also useful by hand to re-check a plan right before executing it.
 model: sonnet
 color: green
-allowed-tools:
-  - Grep
-  - Glob
-  - Read
-  - Bash
+tools: Read, Grep, Glob, Bash
 maxTurns: 20
 ---
 

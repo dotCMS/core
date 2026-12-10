@@ -71,7 +71,7 @@ catch "fixed in the old editor, still broken in the new one", so its failure is 
 file against the Angular portlet, not a regression of the PR, and the Summary says so. It is never
 written for a JSP-internal fix or for a legacy portlet that has no replacement.
 
-[`references/portlets.md`](references/portlets.md) holds the classification: 29 Angular portlets,
+[`references/portlets.md`](references/portlets.md) holds the classification: 30 Angular portlets,
 26 legacy ones and the replacement each legacy portlet maps to.
 
 ## What it does *not* do
