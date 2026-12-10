@@ -56,6 +56,12 @@ public class HealthStateManagerSnapshotTest {
     private static final String[] TOUCHED_PROPERTIES = {
             "health.check.slow.framework-timeout-ms",
             "health.check.queued.framework-timeout-ms",
+            "health.check.starved.framework-timeout-ms",
+            "health.check.holder-0.framework-timeout-ms",
+            "health.check.holder-1.framework-timeout-ms",
+            "health.check.holder-2.framework-timeout-ms",
+            "health.check.holder-3.framework-timeout-ms",
+            "health.check.holder-4.framework-timeout-ms",
             "health.check.event-driven-check.event-driven.enabled"
     };
 
@@ -248,6 +254,49 @@ public class HealthStateManagerSnapshotTest {
         assertEquals(queuedCallsBefore + 1, queued.calls.get());
         assertFalse(result.lastChecked().isBefore(start));
         assertEquals(result.message().orElse(""), HealthStatus.UP, result.status());
+    }
+
+    /**
+     * Given Scenario: every thread of the pool is held by a check that never returns, every check
+     * has a 50 ms framework timeout, and one more check waits in the queue. The longest a healthy
+     * pool could keep a check waiting is the longest timeout times the number of checks: 300 ms.
+     * Expected Result: the waiting check is recorded as Down once that bound has passed, with a
+     * message saying it did not get a thread, so a stuck pool still shows in the probes. When a
+     * thread frees up later, the check is not run and no second result is recorded.
+     */
+    @Test
+    public void testRerunAll_WhenNoThreadFreesUp_ShouldRecordTheWaitingCheckAsDown()
+            throws Exception {
+        final ScriptedCheck[] holders = new ScriptedCheck[HealthCheckConfig.THREAD_POOL_SIZE];
+        for (int i = 0; i < holders.length; i++) {
+            Config.setProperty("health.check.holder-" + i + ".framework-timeout-ms", "50");
+            holders[i] = registeredAndRun(new ScriptedCheck("holder-" + i, true));
+        }
+        Config.setProperty("health.check.starved.framework-timeout-ms", "50");
+        final ScriptedCheck starved = registeredAndRun(new ScriptedCheck("starved", true));
+        final int starvedCallsBefore = starved.calls.get();
+        for (final ScriptedCheck holder : holders) {
+            holder.gate.set(release);
+        }
+
+        final CompletableFuture<Void> rerun = healthStateManager.rerunAll();
+        // The holders time out after 50 ms but keep their threads, so only the bound can end the run
+        rerun.get(5, TimeUnit.SECONDS);
+
+        final HealthCheckResult result = healthStateManager.getHealthCheckResult("starved").get();
+        assertEquals(HealthStatus.DOWN, result.status());
+        assertTrue(result.message().orElse(""),
+                result.message().orElse("").contains("did not get a health-check thread"));
+        assertEquals(starvedCallsBefore, starved.calls.get());
+
+        release.countDown();
+        for (final ScriptedCheck holder : holders) {
+            await().atMost(Duration.ofSeconds(5)).until(() -> holder.calls.get() == 2);
+        }
+        // Give a wrongly started run time to show up before checking that none did
+        await().pollDelay(Duration.ofMillis(300)).atMost(Duration.ofSeconds(1)).until(() -> true);
+        assertEquals(starvedCallsBefore, starved.calls.get());
+        assertEquals(result, healthStateManager.getHealthCheckResult("starved").get());
     }
 
     /**
