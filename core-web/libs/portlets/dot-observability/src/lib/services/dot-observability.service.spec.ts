@@ -4,7 +4,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 
 import { DotObservabilityService } from './dot-observability.service';
 
-import { createDegradedHealth, createHealth } from '../testing/observability.mocks';
+import {
+    createAvailableAudit,
+    createDegradedHealth,
+    createHealth
+} from '../testing/observability.mocks';
 
 describe('DotObservabilityService', () => {
     let spectator: SpectatorHttp<DotObservabilityService>;
@@ -53,6 +57,21 @@ describe('DotObservabilityService', () => {
 
             const req = spectator.expectOne('/api/v1/observability/health/rerun', HttpMethod.POST);
             req.flush({ entity, errors: [], messages: [] });
+
+            expect(received).toEqual(entity);
+        });
+    });
+
+    describe('getAudit', () => {
+        it('should GET /api/v1/observability/audit and unwrap the entity', () => {
+            const entity = createAvailableAudit();
+            let received: unknown;
+
+            spectator.service.getAudit().subscribe((audit: unknown) => (received = audit));
+
+            spectator
+                .expectOne('/api/v1/observability/audit', HttpMethod.GET)
+                .flush({ entity, errors: [], messages: [] });
 
             expect(received).toEqual(entity);
         });

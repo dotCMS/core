@@ -13,6 +13,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
 import {
+    createAudit,
     createDegradedHealth,
     createHealth,
     createHealthCheck
@@ -39,7 +40,11 @@ describe('withHealth', () => {
                 mockProvider(DotCurrentUserService, {
                     getCurrentUser: vi.fn().mockReturnValue(of({ admin: true, userId: 'u1' }))
                 }),
-                mockProvider(DotObservabilityService, { getHealth, rerunHealth })
+                mockProvider(DotObservabilityService, {
+                    getHealth,
+                    rerunHealth,
+                    getAudit: vi.fn().mockReturnValue(of(createAudit()))
+                })
             ]
         });
         store = spectator.service;
