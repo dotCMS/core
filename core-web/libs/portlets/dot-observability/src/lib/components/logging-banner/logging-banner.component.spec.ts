@@ -8,7 +8,8 @@ import { MockInstance, vi } from 'vitest';
 
 import { Confirmation, ConfirmationService } from 'primeng/api';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityLoggingBannerComponent } from './logging-banner.component';
@@ -45,7 +46,7 @@ describe('DotObservabilityLoggingBannerComponent', () => {
         detectChanges: false,
         providers: [
             ConfirmationService,
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
     });
