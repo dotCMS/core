@@ -60,6 +60,8 @@ export interface LoggingState {
     loggersFilter: string;
     loggersPage: number;
     loggersTotal: number;
+    /** How many logger searches have been answered, loaded or failed; a view tells its own read's end by it. */
+    loggersAnswers: number;
     /**
      * The last level change made here, or its Undo, with its confirmations. It stays until the
      * next level change or a dismissal, never on a timer, so Undo stays available (FR-031).
@@ -72,6 +74,8 @@ export interface LoggingState {
     historyStatus: ComponentStatus;
     historyPage: number;
     historyTotal: number;
+    /** How many reads of the record have been answered, loaded or failed. */
+    historyAnswers: number;
 }
 
 const initialState: LoggingState = {
@@ -95,12 +99,14 @@ const initialState: LoggingState = {
     loggersFilter: '',
     loggersPage: 1,
     loggersTotal: 0,
+    loggersAnswers: 0,
     levelNotice: null,
     levelNoticeErrorKey: null,
     history: [],
     historyStatus: ComponentStatus.INIT,
     historyPage: 1,
-    historyTotal: 0
+    historyTotal: 0,
+    historyAnswers: 0
 };
 
 const GENERIC_ERROR_KEY = 'observability.logging.error.generic';
@@ -246,11 +252,15 @@ export function withLogging() {
                                         history: items,
                                         historyTotal: totalEntries,
                                         historyPage: page,
-                                        historyStatus: ComponentStatus.LOADED
+                                        historyStatus: ComponentStatus.LOADED,
+                                        historyAnswers: store.historyAnswers() + 1
                                     }),
                                 error: (error: HttpErrorResponse) => {
                                     reportUnauthorized(error);
-                                    patchState(store, { historyStatus: ComponentStatus.ERROR });
+                                    patchState(store, {
+                                        historyStatus: ComponentStatus.ERROR,
+                                        historyAnswers: store.historyAnswers() + 1
+                                    });
                                 }
                             })
                         );
@@ -280,11 +290,15 @@ export function withLogging() {
                                     patchState(store, {
                                         loggers: items,
                                         loggersTotal: totalEntries,
-                                        loggersStatus: ComponentStatus.LOADED
+                                        loggersStatus: ComponentStatus.LOADED,
+                                        loggersAnswers: store.loggersAnswers() + 1
                                     }),
                                 error: (error: HttpErrorResponse) => {
                                     reportUnauthorized(error);
-                                    patchState(store, { loggersStatus: ComponentStatus.ERROR });
+                                    patchState(store, {
+                                        loggersStatus: ComponentStatus.ERROR,
+                                        loggersAnswers: store.loggersAnswers() + 1
+                                    });
                                 }
                             })
                         );

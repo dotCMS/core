@@ -9,6 +9,7 @@ import {
     ElementRef,
     inject,
     signal,
+    untracked,
     viewChild
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -68,8 +69,8 @@ export class DotObservabilityLoggerTableComponent {
     private readonly nextButton = viewChild('nextButton', { read: ElementRef });
     private readonly titleEl = viewChild<ElementRef<HTMLElement>>('titleEl');
     private readonly staleRetry = viewChild('staleRetry', { read: ElementRef });
-    /** True from a Try again until the rows arrive. */
-    #retrying = false;
+    /** The answer count when Try again was pressed, until the read it started is answered. */
+    #retryFrom: number | null = null;
     /** The change whose Undo was pressed here, so focus can move to the notice once it is done. */
     #undoing: string | null = null;
 
@@ -95,13 +96,18 @@ export class DotObservabilityLoggerTableComponent {
 
         // Try again goes away with its error or note once the rows arrive; focus moves to the
         // section title, unless the person has moved on meanwhile.
+        // Only the answer to the press counts: a failed retry ends it, so a later reload does not.
         effect(() => {
-            const status = this.store.loggersStatus();
-            if (!this.#retrying || status !== ComponentStatus.LOADED) {
+            const answers = this.store.loggersAnswers();
+            if (this.#retryFrom === null || answers <= this.#retryFrom) {
                 return;
             }
 
-            this.#retrying = false;
+            this.#retryFrom = null;
+            if (untracked(this.store.loggersStatus) !== ComponentStatus.LOADED) {
+                return;
+            }
+
             const active = this.#document.activeElement;
             const button = this.staleRetry()?.nativeElement;
             if (active === this.#document.body || (button && active === button)) {
@@ -225,7 +231,7 @@ export class DotObservabilityLoggerTableComponent {
     }
 
     protected retry(): void {
-        this.#retrying = true;
+        this.#retryFrom = this.store.loggersAnswers();
         this.goToPage(this.store.loggersPage());
     }
 

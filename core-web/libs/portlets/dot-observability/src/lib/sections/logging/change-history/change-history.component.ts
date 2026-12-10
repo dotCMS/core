@@ -6,6 +6,7 @@ import {
     effect,
     ElementRef,
     inject,
+    untracked,
     viewChild
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -70,21 +71,26 @@ export class DotObservabilityChangeHistoryComponent {
     readonly #document = inject(DOCUMENT);
     private readonly titleEl = viewChild<ElementRef<HTMLElement>>('titleEl');
     private readonly staleRetry = viewChild('staleRetry', { read: ElementRef });
-    /** True from a Try again until the entries arrive. */
-    #retrying = false;
+    /** The answer count when Try again was pressed, until the read it started is answered. */
+    #retryFrom: number | null = null;
 
     constructor() {
         this.store.loadHistory(1);
 
         // Try again goes away with its error or note once the entries arrive; focus moves to the
         // section title, unless the person has moved on meanwhile.
+        // Only the answer to the press counts: a failed retry ends it, so a later reload does not.
         effect(() => {
-            const status = this.store.historyStatus();
-            if (!this.#retrying || status !== ComponentStatus.LOADED) {
+            const answers = this.store.historyAnswers();
+            if (this.#retryFrom === null || answers <= this.#retryFrom) {
                 return;
             }
 
-            this.#retrying = false;
+            this.#retryFrom = null;
+            if (untracked(this.store.historyStatus) !== ComponentStatus.LOADED) {
+                return;
+            }
+
             const active = this.#document.activeElement;
             const button = this.staleRetry()?.nativeElement;
             if (active === this.#document.body || (button && active === button)) {
@@ -94,7 +100,7 @@ export class DotObservabilityChangeHistoryComponent {
     }
 
     protected retry(): void {
-        this.#retrying = true;
+        this.#retryFrom = this.store.historyAnswers();
         this.store.loadHistory(this.store.historyPage());
     }
 
