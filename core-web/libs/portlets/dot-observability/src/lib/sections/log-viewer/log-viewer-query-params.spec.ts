@@ -108,10 +108,16 @@ describe('log viewer query params', () => {
             });
         });
 
-        it('should keep only the other names when a change holds the root logger and another name', () => {
-            expect(logViewerLink({ names: ['ROOT', 'com.dotcms.content'] }).queryParams).toEqual({
-                names: 'com.dotcms.content'
+        it('should open the Log viewer with no name filter for a change on the root logger as the server stores it', () => {
+            expect(logViewerLink({ names: [''], from: '2026-12-09T14:00:00Z' })).toEqual({
+                commands: ['/observability-beta', 'logs'],
+                queryParams: { from: '2026-12-09T14:00:00Z' }
             });
+        });
+
+        it('should drop the name filter when a change holds the root logger and another name', () => {
+            expect(logViewerLink({ names: ['ROOT', 'com.dotcms.content'] }).queryParams).toEqual({});
+            expect(logViewerLink({ names: ['com.dotcms.content', ''] }).queryParams).toEqual({});
         });
 
         it('should open the Log viewer on the names of a level change', () => {
