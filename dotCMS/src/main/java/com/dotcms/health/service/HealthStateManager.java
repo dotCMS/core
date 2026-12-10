@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -81,6 +82,11 @@ public class HealthStateManager {
     // Track ongoing targeted refreshes to prevent race conditions with probe requests
     private final ConcurrentHashMap<String, CompletableFuture<Void>> ongoingRefreshes = new ConcurrentHashMap<>();
 
+    /**
+     * Runs the checks of a re-run, apart from {@link #executor}, so that a re-run never delays the schedule, the
+     * probes or the event callbacks. Platform threads, because some checks read the local disk.
+     */
+    private final ExecutorService rerunExecutor;
     /** The re-run in flight, if any; empty when no re-run is running. */
     private final AtomicReference<CompletableFuture<Void>> rerunInFlight = new AtomicReference<>();
     
@@ -122,6 +128,12 @@ public class HealthStateManager {
             Thread t = new Thread(r, "health-check-" + System.currentTimeMillis());
             t.setDaemon(true); // Don't prevent JVM shutdown
             t.setPriority(Thread.NORM_PRIORITY - 1); // Lower priority than main threads
+            return t;
+        });
+        this.rerunExecutor = Executors.newFixedThreadPool(HealthCheckConfig.THREAD_POOL_SIZE, r -> {
+            Thread t = new Thread(r, "health-check-rerun-" + System.currentTimeMillis());
+            t.setDaemon(true);
+            t.setPriority(Thread.NORM_PRIORITY - 1);
             return t;
         });
         
@@ -1050,6 +1062,9 @@ public class HealthStateManager {
             Thread.currentThread().interrupt();
         }
         
+        // A re-run's checks are not waited for: nothing depends on them finishing
+        rerunExecutor.shutdownNow();
+
         // Clear all cached data
         healthResults.clear();
         healthCache.invalidateAll();
@@ -1233,17 +1248,17 @@ public class HealthStateManager {
     }
 
     /**
-     * Runs one health check for {@link #rerunAll()} and records its result. A re-run queues every check at once, so
-     * here the check's framework timeout counts from when it starts running on a pool thread, and time spent
-     * waiting for a free thread is not held against it. A check that has
-     * still not started after {@link #threadWaitBoundMs()} is not run and is recorded as Down for not having had a
-     * thread, so a pool whose threads are all stuck still shows in the probes. The returned future
-     * completes once the result, or the framework timeout result, has been recorded; it is already complete when
-     * the check is skipped during shutdown or answered from an event-driven result.
+     * Runs one health check for {@link #rerunAll()} on {@link #rerunExecutor} and records its result. A re-run
+     * queues every check at once, so here the check's framework timeout counts from when it starts running on a
+     * re-run thread, and time spent waiting for a free thread is not held against it. A check that has still not
+     * started after {@link #threadWaitBoundMs()} is not run and no result is recorded for it: a shortage of re-run
+     * threads says nothing about the dependency the check measures, so it must not change what the probes report.
+     * The returned future completes once the result, or the framework timeout result, has been recorded; it is
+     * already complete when the check is skipped during shutdown or answered from an event-driven result.
      *
      * @param healthCheck the check to run
-     * @return a future that completes when the check's result is recorded, and completes exceptionally only when
-     *         the result could not be recorded
+     * @return a future that completes when the check's result is recorded, and completes exceptionally when the
+     *         check got no re-run thread in time or its result could not be recorded
      */
     private CompletableFuture<Void> runSingleHealthCheckAsync(HealthCheck healthCheck) {
         String checkName = healthCheck.getName();
@@ -1286,7 +1301,7 @@ public class HealthStateManager {
         // Completes when the check starts, or exceptionally when it has waited longer than a healthy pool could
         // keep it waiting. Whichever happens first wins, so the check either runs or is recorded as not started.
         CompletableFuture<Void> started = new CompletableFuture<>();
-        executor.execute(() -> {
+        rerunExecutor.execute(() -> {
             if (!started.complete(null)) {
                 return; // already recorded as not having had a thread in time
             }
@@ -1304,7 +1319,7 @@ public class HealthStateManager {
             }
         });
         // Armed after the task is queued, so a rejected task leaves no timer behind. orTimeout's timer runs on the
-        // JDK's own delay thread, not on this pool, so it fires even when every pool thread is stuck, and it is
+        // JDK's own delay thread, not on a pool, so it fires even when every re-run thread is stuck, and it is
         // cancelled as soon as the check starts.
         long threadWaitBoundMs = threadWaitBoundMs();
         started.orTimeout(threadWaitBoundMs, TimeUnit.MILLISECONDS).whenComplete((ignored, waitTimeout) -> {
@@ -1314,9 +1329,14 @@ public class HealthStateManager {
         });
 
         // handle, not whenComplete: a timeout is a recorded result, so the returned future fails only when
-        // recording the result throws.
+        // recording the result throws, or when the check got no thread and nothing is recorded.
         return future
             .handle((result, throwable) -> {
+                if (throwable instanceof NoThreadInTimeException noThread) {
+                    Logger.warn(this, String.format("Health check not re-run: %s (%s)", checkName,
+                            noThread.getMessage()));
+                    throw noThread;
+                }
                 if (throwable != null) {
                     // Only log timeout warning on first occurrence or state change
                     boolean hasLoggedBefore = timeoutWarningLogged.getOrDefault(checkName, false);
@@ -1326,12 +1346,9 @@ public class HealthStateManager {
                     boolean wasWorking = previousResult != null && 
                         (previousResult.status() == HealthStatus.UP || previousResult.status() == HealthStatus.DEGRADED);
                     
-                    boolean noThread = throwable instanceof NoThreadInTimeException;
                     if (!hasLoggedBefore || wasWorking) {
-                        Logger.warn(this, noThread
-                                ? String.format("Health check did not start: %s (%s)", checkName, throwable.getMessage())
-                                : String.format("Health check timed out or failed: %s (timeout: %dms)",
-                                        checkName, timeoutMs));
+                        Logger.warn(this, String.format("Health check timed out or failed: %s (timeout: %dms)",
+                                checkName, timeoutMs));
                         timeoutWarningLogged.put(checkName, true);
                     }
                     
@@ -1339,11 +1356,9 @@ public class HealthStateManager {
                     HealthCheckResult timeoutResult = HealthCheckResult.builder()
                         .name(checkName)
                         .status(HealthStatus.DOWN)
-                        .message(noThread
-                                ? "Health check " + throwable.getMessage()
-                                : "Health check timed out after " + timeoutMs + "ms (" +
-                                        (throwable instanceof TimeoutException ? "framework timeout" : "execution error") + ")")
-                        .durationMs(noThread ? ((NoThreadInTimeException) throwable).waitedMs : timeoutMs)
+                        .message("Health check timed out after " + timeoutMs + "ms (" +
+                                (throwable instanceof TimeoutException ? "framework timeout" : "execution error") + ")")
+                        .durationMs(timeoutMs)
                         .lastChecked(Instant.now())
                         .build();
                     
@@ -1367,10 +1382,11 @@ public class HealthStateManager {
     }
     
     /**
-     * Returns how long a check may wait for a pool thread before it is recorded as Down for not having had one:
-     * the longest check timeout times the number of registered checks. That is the longest a pool whose checks
-     * finish within their timeouts could keep a check waiting, even with every other check queued ahead of it on a
-     * single thread, so only a pool whose threads are stuck reaches it.
+     * Returns how long a re-run check may wait for a re-run thread before the re-run gives up on it: the longest
+     * check timeout times the number of registered checks. That is the longest a pool whose checks finish within
+     * their timeouts could keep a check waiting, even with every other check queued ahead of it on a single thread,
+     * so only re-run threads held by checks that have not returned reach it. It ends the re-run, so the next
+     * request starts a new one rather than joining a run that cannot finish.
      *
      * @return the bound in milliseconds
      */
@@ -1379,14 +1395,12 @@ public class HealthStateManager {
     }
 
     /**
-     * Signals that a check waited longer than {@link #threadWaitBoundMs()} for a pool thread and was not run.
+     * Signals that a re-run check waited longer than {@link #threadWaitBoundMs()} for a re-run thread and was not
+     * run.
      */
     private static final class NoThreadInTimeException extends RuntimeException {
 
         private static final long serialVersionUID = 1L;
-
-        /** How long the check waited, in milliseconds. */
-        private final long waitedMs;
 
         /**
          * Creates the signal.
@@ -1395,7 +1409,6 @@ public class HealthStateManager {
          */
         NoThreadInTimeException(final long waitedMs) {
             super("did not get a health-check thread within " + waitedMs + "ms", null, false, false);
-            this.waitedMs = waitedMs;
         }
     }
 
