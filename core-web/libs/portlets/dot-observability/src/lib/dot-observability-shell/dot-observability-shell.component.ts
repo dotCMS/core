@@ -117,10 +117,7 @@ export class DotObservabilityShellComponent {
         });
     }
 
-    #announceFiveMinutes(
-        active: ReturnType<typeof this.store.loggingActive>,
-        serverNow: number
-    ): void {
+    #announceFiveMinutes(active: ObservabilityLoggingChange[], serverNow: number): void {
         const ids = new Set(active.map((change) => change.changeId));
         for (const id of [...this.#watching]) {
             if (!ids.has(id)) {
