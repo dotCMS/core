@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 /**
  * The bounded, in-memory store of the most recent {@link LogEntry log entries} for the Log viewer. It holds at most
@@ -20,7 +21,9 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <p>Readers see entries only up to {@link #publishedUpTo()}, the newest sequence number below which every entry has
  * either landed or gone. A writer that has taken a number but not yet stored its entry holds readers back for the few
- * instructions it takes to store it, so a reader following with a cursor never passes an entry that lands late.</p>
+ * instructions it takes to store it, so a reader following with a cursor never passes an entry that lands late. A
+ * number that stays unfilled for a second, as when an Error strikes between taking it and storing the entry, is
+ * passed, so one failed writer cannot stop the viewer. The rule lives entirely on the reader side.</p>
  */
 public class LogEntryBuffer {
 
@@ -32,6 +35,8 @@ public class LogEntryBuffer {
     private static final int DEFAULT_MAX_ENTRIES = 25_000;
     private static final int MIN_MAX_ENTRIES = 20_000;
     private static final int DEFAULT_MAX_MB = 48;
+    /** How long readers wait for an unfilled sequence number before passing it. */
+    private static final long ABANDON_AFTER_NANOS = 1_000_000_000L;
 
     private final int maxEntries;
     private final long maxBytes;
@@ -40,6 +45,12 @@ public class LogEntryBuffer {
     private final AtomicLong lastSeq = new AtomicLong();
     /** The highest sequence number known to be published; see {@link #publishedUpTo()}. */
     private final AtomicLong published = new AtomicLong();
+    /** The unfilled sequence number readers are waiting for, or 0. */
+    private final AtomicLong blockedSeq = new AtomicLong();
+    /** When readers first found {@link #blockedSeq} unfilled, from {@link #nanoClock}. */
+    private final AtomicLong blockedSinceNanos = new AtomicLong();
+    private final LongSupplier nanoClock;
+    private final long abandonAfterNanos;
     /** Entries with a lower sequence number than this have been evicted for the byte cap. */
     private final AtomicLong evictedBelow = new AtomicLong(1);
     private final AtomicLong estimatedBytes = new AtomicLong();
@@ -66,6 +77,21 @@ public class LogEntryBuffer {
      * @param maxBytes the most estimated memory held, in bytes; at least 1
      */
     public LogEntryBuffer(final int maxEntries, final long maxBytes) {
+        this(maxEntries, maxBytes, System::nanoTime, ABANDON_AFTER_NANOS);
+    }
+
+    /**
+     * Makes a buffer with the given caps and the clock readers use to pass a sequence number that is never filled.
+     *
+     * @param maxEntries the most entries held; at least 1
+     * @param maxBytes the most estimated memory held, in bytes; at least 1
+     * @param nanoClock a monotonic clock in nanoseconds
+     * @param abandonAfterNanos how long readers wait for an unfilled sequence number before passing it
+     */
+    LogEntryBuffer(final int maxEntries, final long maxBytes, final LongSupplier nanoClock,
+            final long abandonAfterNanos) {
+        this.nanoClock = nanoClock;
+        this.abandonAfterNanos = abandonAfterNanos;
         if (maxEntries < 1 || maxBytes < 1) {
             throw new IllegalArgumentException("Both caps of the log buffer must be at least 1");
         }
@@ -194,14 +220,15 @@ public class LogEntryBuffer {
 
     /**
      * Returns the newest sequence number below which every entry has landed in its slot or left the buffer, so a
-     * reader that returns entries up to it, and continues after it, never passes an entry still being stored.
+     * reader that returns entries up to it, and continues after it, never passes an entry still being stored. A number
+     * that has stayed unfilled for the grace period counts as gone.
      *
      * @return the published sequence number; 0 when nothing has been published
      */
     public long publishedUpTo() {
         final long last = lastSeq.get();
         long seq = Math.max(published.get(), firstCandidate(last) - 1);
-        while (seq < last && settled(seq + 1)) {
+        while (seq < last && (settled(seq + 1) || abandoned(seq + 1))) {
             seq++;
         }
         return published.accumulateAndGet(seq, Math::max);
@@ -220,6 +247,23 @@ public class LogEntryBuffer {
         }
         final LogEntry entry = slots.get(indexOf(seq));
         return entry != null && entry.seq() >= seq;
+    }
+
+    /**
+     * Tells whether readers have waited the grace period for an unfilled sequence number. The first reader to find a
+     * number unfilled starts the wait; readers that race on it at worst restart the wait.
+     *
+     * @param seq the unfilled sequence number
+     * @return {@code true} when readers may pass it
+     */
+    private boolean abandoned(final long seq) {
+        final long now = nanoClock.getAsLong();
+        if (blockedSeq.get() != seq) {
+            blockedSinceNanos.set(now);
+            blockedSeq.set(seq);
+            return false;
+        }
+        return now - blockedSinceNanos.get() >= abandonAfterNanos;
     }
 
     /**
