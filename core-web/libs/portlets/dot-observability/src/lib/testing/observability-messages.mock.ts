@@ -52,6 +52,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.audit.written': 'Written',
     'observability.audit.dropped': 'Dropped',
     'observability.audit.failed': 'Failed',
+    'observability.audit.count-not-reported': 'Not reported',
     'observability.audit.since': 'Counting since',
     'observability.audit.attention':
         'Some audit events were dropped or could not be written, so your monitoring system may be missing them.',
