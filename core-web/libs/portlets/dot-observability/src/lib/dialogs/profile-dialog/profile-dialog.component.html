@@ -172,6 +172,8 @@
                     <p class="m-0" data-testid="profile-dialog-unconfirmed">
                         {{ 'observability.logging.result.unconfirmed' | dm: [result.unconfirmed] }}
                     </p>
+                }
+                @if (result.canRecheck) {
                     <div>
                         <button
                             pButton
