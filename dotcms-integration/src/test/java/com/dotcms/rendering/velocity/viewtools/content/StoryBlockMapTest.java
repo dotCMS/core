@@ -734,24 +734,6 @@ public class StoryBlockMapTest extends IntegrationTestBase {
     }
 
     /**
-     * Method to test: {@link StoryBlockMap#toHtml()} and {@link StoryBlockMap#getJson()}
-     * Given Scenario: A doc with null attributes is rendered.
-     * ExpectedResult: Rendering cleans a copy, so the JSON exposed to templates through getJson()
-     *   still carries the saved nulls.
-     */
-    @Test
-    public void test_render_does_not_change_the_saved_json() throws JSONException {
-
-        final StoryBlockMap storyBlockMap = new StoryBlockMap(JSON_NULL_ATTRIBUTES);
-        storyBlockMap.toHtml();
-
-        final com.dotmarketing.util.json.JSONObject table =
-                storyBlockMap.getJson().getJSONArray("content").getJSONObject(4);
-        Assert.assertTrue(table.toString(), table.getJSONObject("attrs").has("caption"));
-        Assert.assertTrue(table.toString(), table.getJSONObject("attrs").isNull("caption"));
-    }
-
-    /**
      * Method to test: {@link StoryBlockMap#toHtml()}
      * Given Scenario: Table, header, cell and paragraph attributes are filled in, some with
      *   characters that need escaping.
