@@ -4,7 +4,8 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -18,6 +19,7 @@ import {
     ObservabilityHealthCheck
 } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
+import { userLocale } from '../../utils/user-locale';
 
 /**
  * The Health section: every check, switched-off ones included, in the order the server sent
@@ -42,7 +44,7 @@ import { ObservabilityStore } from '../../store/observability.store';
 export class DotObservabilityHealthComponent {
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
-    readonly #formatDate = inject(DotFormatDateService);
+    readonly #login = inject(LoginService);
 
     protected readonly filterText = signal('');
     protected readonly attentionOnly = signal(false);
@@ -68,9 +70,9 @@ export class DotObservabilityHealthComponent {
             );
     });
 
-    /** A duration in milliseconds, formatted for the admin UI locale ("1,500" in en-US). */
+    /** A duration in milliseconds, formatted in the signed-in user's language ("1,500" in en-US). */
     protected duration(durationMs: number): string {
-        return new Intl.NumberFormat(this.#formatDate.localeOptions?.locale?.code).format(
+        return new Intl.NumberFormat(userLocale(this.#login.currentUserLanguageId)).format(
             durationMs
         );
     }

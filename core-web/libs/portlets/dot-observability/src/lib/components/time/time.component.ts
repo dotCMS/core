@@ -9,8 +9,10 @@ import {
     signal
 } from '@angular/core';
 
-import { DotFormatDateService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { DotMessagePipe } from '@dotcms/ui';
+
+import { userLocale } from '../../utils/user-locale';
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
     ['year', 31_536_000],
@@ -27,7 +29,7 @@ const TICK_MS = 15_000;
 const EXACT_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'medium' };
 
 /**
- * A time shown relative to now ("5 minutes ago") in the admin UI locale, with the exact time on
+ * A time shown relative to now ("5 minutes ago") in the signed-in user's language, with the exact time on
  * hover and keyboard focus and for screen readers. "Never" when there is no time.
  */
 @Component({
@@ -48,7 +50,7 @@ const EXACT_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyl
 export class DotObservabilityTimeComponent {
     readonly value = input<string | null>(null);
 
-    readonly #formatDate = inject(DotFormatDateService);
+    readonly #login = inject(LoginService);
     readonly #now = signal(Date.now());
 
     constructor() {
@@ -89,7 +91,8 @@ export class DotObservabilityTimeComponent {
             : '';
     });
 
+    /** The signed-in user's locale, read when formatting because it is set once auth loads. */
     #locale(): string | undefined {
-        return this.#formatDate.localeOptions?.locale?.code;
+        return userLocale(this.#login.currentUserLanguageId);
     }
 }

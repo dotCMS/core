@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 
 import { Clipboard } from '@angular/cdk/clipboard';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
@@ -39,7 +39,6 @@ describe('DotObservabilityHealthComponent', () => {
         providers: [
             mockProvider(Clipboard),
             // as after a page reload: only the signed-in user's language is known
-            mockProvider(DotFormatDateService, { localeOptions: undefined }),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
