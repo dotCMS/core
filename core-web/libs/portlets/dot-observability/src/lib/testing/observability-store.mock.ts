@@ -60,6 +60,7 @@ export function createObservabilityStoreMock() {
         historyPage: signal(1),
         historyTotal: signal(0),
         historyAnswers: signal(0),
+        historyRequestedPage: signal(1),
         refresh: vi.fn(),
         loadHealth: vi.fn(),
         loadAudit: vi.fn(),
@@ -139,6 +140,7 @@ export function setLoadedHistory(
     store.history.set(entries);
     store.historyTotal.set(total);
     store.historyPage.set(page);
+    store.historyRequestedPage.set(page);
     store.historyStatus.set(ComponentStatus.LOADED);
     store.historyAnswers.update((answers) => answers + 1);
 }
