@@ -105,7 +105,9 @@ public class ESContentTool implements ViewTool {
 	 *         {@link ContentSearchResults} of {@link Contentlet}s
 	 * @throws DotSecurityException if the current {@link User} cannot run the search
 	 * @throws DotDataException if the search fails
-	 * @deprecated Use {@link #search(String)}. Removed once the migration to OpenSearch is over.
+	 * @deprecated Bridged so existing templates keep working in every migration phase,
+ *             Phase 3 included; it will be removed in a later, announced release.
+ *             Use {@link #search(String)} for new code.
 	 */
 	@Deprecated(forRemoval = true)
 	@SuppressWarnings("deprecation")
@@ -132,7 +134,9 @@ public class ESContentTool implements ViewTool {
 	 *         {@link ContentSearchResponse}
 	 * @throws DotSecurityException if the current {@link User} cannot run the search
 	 * @throws DotDataException if the search fails
-	 * @deprecated Use {@link #raw(String)}. Removed once the migration to OpenSearch is over.
+	 * @deprecated Bridged so existing templates keep working in every migration phase,
+ *             Phase 3 included; it will be removed in a later, announced release.
+ *             Use {@link #raw(String)} for new code.
 	 */
 	@Deprecated(forRemoval = true)
 	@SuppressWarnings("deprecation")

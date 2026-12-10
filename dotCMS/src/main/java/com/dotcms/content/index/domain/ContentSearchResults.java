@@ -106,6 +106,13 @@ public class ContentSearchResults<T> implements List<T>, Serializable {
         this.query = query;
     }
 
+    /**
+     * Returns the query as it was sent to the search engine: lowercased, except for the Lucene
+     * reserved words (AND, OR, NOT, TO). It does not include the permission filter, which is added
+     * later and is not kept here.
+     *
+     * @return the lowercased query
+     */
     public String getRewrittenQuery() {
         return rewrittenQuery;
     }
