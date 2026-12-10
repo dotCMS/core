@@ -183,10 +183,13 @@ export const LogViewerStore = signalStore(
                     maxEntries = answer.maxEntries;
                     const entries = [...store.entries(), ...answer.entries];
                     // Bound the list only when new entries arrive, so older pages the administrator just
-                    // loaded stay while nothing new comes in.
-                    const dropped = answer.entries.length
-                        ? Math.max(0, entries.length - maxEntries)
-                        : 0;
+                    // loaded stay while nothing new comes in, and not while an older page is loading, which
+                    // joins the list at its current first entry.
+                    const loadingOlder = older !== null && !older.closed;
+                    const dropped =
+                        answer.entries.length && !loadingOlder
+                            ? Math.max(0, entries.length - maxEntries)
+                            : 0;
                     patchState(store, {
                         ...bufferState(answer),
                         entries: dropped ? entries.slice(dropped) : entries,
