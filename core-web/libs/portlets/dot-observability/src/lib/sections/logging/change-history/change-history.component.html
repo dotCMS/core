@@ -38,9 +38,20 @@
         </p>
     } @else {
         @if (isError()) {
-            <p class="m-0 text-sm text-red-800" role="alert" data-testid="change-history-stale">
-                {{ 'observability.logging.history.stale' | dm }}
-            </p>
+            <div class="flex flex-wrap items-center gap-3">
+                <p class="m-0 text-sm text-red-800" role="alert" data-testid="change-history-stale">
+                    {{ 'observability.logging.history.stale' | dm }}
+                </p>
+                <button
+                    pButton
+                    type="button"
+                    [outlined]="true"
+                    size="small"
+                    (click)="store.loadHistory(store.historyPage())"
+                    data-testid="change-history-retry">
+                    {{ 'observability.logging.retry' | dm }}
+                </button>
+            </div>
         }
         <table class="w-full border-collapse text-left">
             <thead>
