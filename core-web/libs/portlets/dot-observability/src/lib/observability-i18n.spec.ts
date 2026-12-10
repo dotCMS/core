@@ -2,8 +2,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import {
+    OBSERVABILITY_CHANGE_RECORD_ACTIONS,
     OBSERVABILITY_CHECK_STATUSES,
     OBSERVABILITY_LOG_PROFILE_VOLUMES,
+    OBSERVABILITY_LOGGER_SOURCES,
     OBSERVABILITY_LOGGING_ERROR_CODES,
     OBSERVABILITY_SECTIONS
 } from './models/observability.models';
@@ -189,6 +191,39 @@ describe('observability message keys', () => {
             missingOrEmpty(
                 OBSERVABILITY_LOG_PROFILE_VOLUMES.map(
                     (volume: string) => `observability.logging.volume.${volume}`
+                )
+            )
+        ).toEqual([]);
+    });
+
+    it('should have a word for every logger level source', () => {
+        expect([...OBSERVABILITY_LOGGER_SOURCES].sort()).toEqual(
+            ['CONFIGURATION', 'INHERITED', 'PERSON', 'PROFILE'].sort()
+        );
+        expect(
+            missingOrEmpty(
+                OBSERVABILITY_LOGGER_SOURCES.map(
+                    (source: string) => `observability.logging.source.${source}`
+                )
+            )
+        ).toEqual([]);
+    });
+
+    it('should have a word for every action in the record of changes', () => {
+        expect([...OBSERVABILITY_CHANGE_RECORD_ACTIONS].sort()).toEqual(
+            [
+                'TURNED_ON',
+                'EXTENDED',
+                'TURNED_OFF',
+                'ENDED_BY_TIME',
+                'LEVEL_SET',
+                'LEVEL_REVERTED'
+            ].sort()
+        );
+        expect(
+            missingOrEmpty(
+                OBSERVABILITY_CHANGE_RECORD_ACTIONS.map(
+                    (action: string) => `observability.logging.history.action.${action}`
                 )
             )
         ).toEqual([]);

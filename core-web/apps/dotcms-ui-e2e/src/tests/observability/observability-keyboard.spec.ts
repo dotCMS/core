@@ -4,7 +4,7 @@ import { ensurePortletInMenu } from '@requests/menu';
 
 import { healthyResponse } from './helpers/health-responses';
 import { logEntries, logsResponse } from './helpers/log-responses';
-import { activeProfileChange, profiles } from './helpers/logging-responses';
+import { activeProfileChange, loggers, profiles } from './helpers/logging-responses';
 
 /** True when the element that has focus is inside the given element. */
 async function focusIsInside(locator: Locator): Promise<boolean> {
@@ -199,5 +199,89 @@ test.describe('Observability keyboard', () => {
 
         await expect(observability.logDetail).toHaveCount(0);
         await expect(observability.logRows.nth(1)).toBeFocused();
+    });
+
+    test('search loggers, open the level dialog and set a level with the keyboard alone @critical', async ({
+        page
+    }) => {
+        const observability = new ObservabilityPage(page);
+        const logging = await observability.mockLogging({
+            profiles: profiles(),
+            loggers: loggers()
+        });
+        await observability.goto('logging');
+
+        await observability.loggerSearch.focus();
+        await page.keyboard.type('com.dotcms.rendering');
+        await expect(observability.loggerRow('com.dotcms.rendering')).toBeVisible();
+        await observability.loggerSetLevel('com.dotcms.rendering').focus();
+        await page.keyboard.press('Enter');
+        await expect(observability.levelDialogSubmit).toBeVisible();
+        expect(await focusIsInside(page.getByRole('dialog'))).toBe(true);
+
+        await observability.levelOption('WARN').locator('input').focus();
+        await page.keyboard.press('Space');
+        await observability.levelDialogSubmit.focus();
+        await page.keyboard.press('Enter');
+
+        await expect(observability.levelNotice).toContainText('set to WARN');
+        expect(logging.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+    });
+
+    test('keep focus inside the level dialog and return it to the logger on Escape', async ({
+        page
+    }) => {
+        const observability = new ObservabilityPage(page);
+        await observability.mockLogging({ profiles: profiles(), loggers: loggers() });
+        await observability.goto('logging');
+        await observability.loggerSearch.fill('com.dotcms.rendering');
+
+        await observability.loggerSetLevel('com.dotcms.rendering').focus();
+        await page.keyboard.press('Enter');
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).toBeVisible();
+
+        for (let i = 0; i < 25; i++) {
+            await page.keyboard.press('Tab');
+            expect(await focusIsInside(dialog)).toBe(true);
+        }
+        await page.keyboard.press('Escape');
+
+        await expect(dialog).toHaveCount(0);
+        await expect(observability.loggerSetLevel('com.dotcms.rendering')).toBeFocused();
+    });
+
+    test('reach Undo from the keyboard after setting a level', async ({ page }) => {
+        const observability = new ObservabilityPage(page);
+        const logging = await observability.mockLogging({
+            profiles: profiles(),
+            loggers: loggers()
+        });
+        await observability.goto('logging');
+        await observability.loggerSearch.fill('com.dotcms.rendering');
+        await observability.loggerSetLevel('com.dotcms.rendering').click();
+        await observability.levelOption('WARN').click();
+        await observability.levelDialogSubmit.click();
+        await expect(observability.levelNoticeUndo).toBeVisible();
+
+        await observability.levelNoticeUndo.focus();
+        await page.keyboard.press('Enter');
+
+        await expect(observability.levelNotice).toContainText('back to its previous level');
+        expect(logging.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
+    });
+
+    test('give every control of the logger table, the level dialog and the record an accessible name', async ({
+        page
+    }) => {
+        const observability = new ObservabilityPage(page);
+        await observability.mockLogging({ profiles: profiles(), loggers: loggers() });
+        await observability.goto('logging');
+        await expect(observability.loggerRow('com.dotcms.rendering')).toBeVisible();
+        await expectNamedButtons(page);
+
+        await observability.loggerSetLevel('com.dotcms.rendering').click();
+        await expect(observability.levelDialogSubmit).toBeVisible();
+        await expectNamedButtons(page);
     });
 });

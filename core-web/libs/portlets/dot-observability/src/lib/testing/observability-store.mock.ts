@@ -5,7 +5,9 @@ import { signal } from '@angular/core';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import type {
+    ObservabilityChangeRecordEntry,
     ObservabilityHealth,
+    ObservabilityLoggerState,
     ObservabilityLoggingChange,
     ObservabilityLogProfile
 } from '../models/observability.models';
@@ -39,6 +41,18 @@ export function createObservabilityStoreMock() {
         loggingNoticeErrorChangeId: signal<string | null>(null),
         loggingTurningOff: signal<string[]>([]),
         loggingConflict: signal<ObservabilityLoggingChange | null>(null),
+        loggers: signal<ObservabilityLoggerState[]>([]),
+        loggersStatus: signal<string>(ComponentStatus.INIT),
+        loggersFilter: signal(''),
+        loggersPage: signal(1),
+        loggersPerPage: signal(50),
+        loggersTotal: signal(0),
+        levelNotice: signal<ObservabilityLoggingChange | null>(null),
+        history: signal<ObservabilityChangeRecordEntry[]>([]),
+        historyStatus: signal<string>(ComponentStatus.INIT),
+        historyPage: signal(1),
+        historyPerPage: signal(50),
+        historyTotal: signal(0),
         refresh: vi.fn(),
         loadHealth: vi.fn(),
         rerunHealth: vi.fn(),
@@ -48,7 +62,12 @@ export function createObservabilityStoreMock() {
         extendChange: vi.fn(),
         turnOffChange: vi.fn(),
         recheckConfirmations: vi.fn(),
-        clearLoggingResult: vi.fn()
+        clearLoggingResult: vi.fn(),
+        searchLoggers: vi.fn(),
+        setLevel: vi.fn(),
+        undoLevel: vi.fn(),
+        dismissLevelNotice: vi.fn(),
+        loadHistory: vi.fn()
     };
 }
 
@@ -77,4 +96,29 @@ export function setActiveChanges(
 ): void {
     store.loggingActive.set(changes);
     store.loggingActiveStatus.set(ComponentStatus.LOADED);
+}
+
+/** Puts the mock's logger search in the loaded state, on the given page of the given total. */
+export function setLoadedLoggers(
+    store: ObservabilityStoreMock,
+    loggers: ObservabilityLoggerState[],
+    { total = loggers.length, page = 1, filter = '' } = {}
+): void {
+    store.loggers.set(loggers);
+    store.loggersTotal.set(total);
+    store.loggersPage.set(page);
+    store.loggersFilter.set(filter);
+    store.loggersStatus.set(ComponentStatus.LOADED);
+}
+
+/** Puts the mock's record of changes in the loaded state, on the given page of the given total. */
+export function setLoadedHistory(
+    store: ObservabilityStoreMock,
+    entries: ObservabilityChangeRecordEntry[],
+    { total = entries.length, page = 1 } = {}
+): void {
+    store.history.set(entries);
+    store.historyTotal.set(total);
+    store.historyPage.set(page);
+    store.historyStatus.set(ComponentStatus.LOADED);
 }

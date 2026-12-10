@@ -5,10 +5,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { DotObservabilityService } from './dot-observability.service';
 
 import {
+    createChangeRecordEntry,
     createConfirmation,
     createDegradedHealth,
     createHealth,
     createIndexingProfile,
+    createLevelChange,
+    createLoggerState,
     createLoggingChange,
     createLogProfile
 } from '../testing/observability.mocks';
@@ -205,6 +208,91 @@ describe('DotObservabilityService', () => {
                 .flush({ entity, errors: [], messages: [] });
 
             expect(received).toEqual(entity);
+        });
+    });
+
+    describe('getLoggers', () => {
+        it('should GET the loggers matching part of a name, one page at a time', () => {
+            const entity = [createLoggerState()];
+            let received: unknown;
+
+            spectator.service
+                .getLoggers('content business', 2)
+                .subscribe((page: unknown) => (received = page));
+            spectator
+                .expectOne(
+                    `${LOGGING_URL}/loggers?filter=content%20business&page=2&per_page=50`,
+                    HttpMethod.GET
+                )
+                .flush({
+                    entity,
+                    errors: [],
+                    messages: [],
+                    pagination: { currentPage: 2, perPage: 50, totalEntries: 51 }
+                });
+
+            expect(received).toEqual({ items: entity, totalEntries: 51 });
+        });
+
+        it('should send an empty filter to list every logger', () => {
+            spectator.service.getLoggers('', 1).subscribe();
+
+            spectator
+                .expectOne(`${LOGGING_URL}/loggers?filter=&page=1&per_page=50`, HttpMethod.GET)
+                .flush({
+                    entity: [],
+                    pagination: { currentPage: 1, perPage: 50, totalEntries: 0 }
+                });
+        });
+    });
+
+    describe('setLevel', () => {
+        it('should POST a timed LEVEL change for a level more detailed than INFO', () => {
+            const entity = createLevelChange({ confirmation: createConfirmation() });
+            let received: unknown;
+
+            spectator.service
+                .setLevel('com.dotcms.content', 'DEBUG', 15)
+                .subscribe((change: unknown) => (received = change));
+            const req = spectator.expectOne(`${LOGGING_URL}/changes`, HttpMethod.POST);
+            req.flush({ entity, errors: [], messages: [] }, { status: 201, statusText: 'Created' });
+
+            expect(req.request.body).toEqual({
+                type: 'LEVEL',
+                name: 'com.dotcms.content',
+                level: 'DEBUG',
+                durationMinutes: 15
+            });
+            expect(received).toEqual(entity);
+        });
+
+        it('should send no duration for an untimed change', () => {
+            spectator.service.setLevel('com.dotcms.rendering', 'WARN', null).subscribe();
+            const req = spectator.expectOne(`${LOGGING_URL}/changes`, HttpMethod.POST);
+            req.flush({ entity: createLevelChange({ level: 'WARN', endsAt: null }) });
+
+            expect(req.request.body).toEqual({
+                type: 'LEVEL',
+                name: 'com.dotcms.rendering',
+                level: 'WARN'
+            });
+        });
+    });
+
+    describe('getHistory', () => {
+        it('should GET one page of the record of changes', () => {
+            const entity = [createChangeRecordEntry()];
+            let received: unknown;
+
+            spectator.service.getHistory(3).subscribe((page: unknown) => (received = page));
+            spectator.expectOne(`${LOGGING_URL}/history?page=3&per_page=50`, HttpMethod.GET).flush({
+                entity,
+                errors: [],
+                messages: [],
+                pagination: { currentPage: 3, perPage: 50, totalEntries: 137 }
+            });
+
+            expect(received).toEqual({ items: entity, totalEntries: 137 });
         });
     });
 });

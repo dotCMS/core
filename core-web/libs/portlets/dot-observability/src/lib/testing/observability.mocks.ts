@@ -1,7 +1,9 @@
 import type {
+    ObservabilityChangeRecordEntry,
     ObservabilityConfirmation,
     ObservabilityHealth,
     ObservabilityHealthCheck,
+    ObservabilityLoggerState,
     ObservabilityLoggingChange,
     ObservabilityLogProfile,
     ObservabilityNode,
@@ -225,6 +227,61 @@ export function createLoggingChange(
         endedBy: null,
         endedAt: null,
         confirmation: null,
+        ...overrides
+    };
+}
+
+/** A package set to DEBUG for 15 minutes by `dotcms.org.1`, from the logging contract example. */
+export function createLevelChange(
+    overrides: Partial<ObservabilityLoggingChange> = {}
+): ObservabilityLoggingChange {
+    return createLoggingChange({
+        changeId: 'c-lvl1',
+        type: 'LEVEL',
+        profileId: null,
+        names: ['com.dotcms.content'],
+        level: 'DEBUG',
+        createdAt: '2026-12-09T14:00:00Z',
+        endsAt: '2026-12-09T14:15:00Z',
+        latestAllowedEndsAt: '2026-12-09T18:00:00Z',
+        ...overrides
+    });
+}
+
+/** A logger with its own level from the logging configuration. */
+export function createLoggerState(
+    overrides: Partial<ObservabilityLoggerState> = {}
+): ObservabilityLoggerState {
+    return {
+        name: 'com.dotcms.rendering',
+        level: 'INFO',
+        ownLevel: 'INFO',
+        source: 'CONFIGURATION',
+        profileId: null,
+        changeId: null,
+        inheritedFrom: null,
+        protected: false,
+        ...overrides
+    };
+}
+
+/** The EXTENDED entry from the logging contract example. */
+export function createChangeRecordEntry(
+    overrides: Partial<ObservabilityChangeRecordEntry> = {}
+): ObservabilityChangeRecordEntry {
+    return {
+        id: 91,
+        changeId: 'c-7f3e',
+        action: 'EXTENDED',
+        type: 'PROFILE',
+        profileId: 'sign-in',
+        names: ['com.dotcms.auth', 'com.dotcms.cms.login', 'com.dotcms.rest.WebResource'],
+        level: 'DEBUG',
+        origin: 'PORTLET',
+        by: { userId: 'dotcms.org.2', name: 'Second Admin' },
+        at: '2026-12-09T14:20:00Z',
+        endsAt: '2026-12-09T15:30:00Z',
+        previousEndsAt: '2026-12-09T14:30:00Z',
         ...overrides
     };
 }

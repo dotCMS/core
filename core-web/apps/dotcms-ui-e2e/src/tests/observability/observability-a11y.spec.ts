@@ -4,7 +4,12 @@ import { expect, Page, test } from '@playwright/test';
 import { ensurePortletInMenu } from '@requests/menu';
 
 import { degradedResponse, emptyResponse, healthyResponse } from './helpers/health-responses';
-import { activeProfileChange, profiles } from './helpers/logging-responses';
+import {
+    activeProfileChange,
+    historyEntries,
+    loggers,
+    profiles
+} from './helpers/logging-responses';
 
 /**
  * axe with the WCAG 2.1 A and AA rules on every section in each of its states, with mocked
@@ -207,6 +212,112 @@ test.describe('Observability accessibility', () => {
             await observability.mockProfilesFailure(500);
             await observability.goto('logging');
             await expect(page.getByTestId('profile-list-error')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+    });
+
+    test.describe('logger levels', () => {
+        test('logger table has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), loggers: loggers() });
+            await observability.goto('logging');
+            await expect(observability.loggerRow('com.dotcms.security')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('logger table empty state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), loggers: [] });
+            await observability.goto('logging');
+            await expect(page.getByTestId('logger-table-empty')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('logger table error state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), failing: ['/loggers'] });
+            await observability.goto('logging');
+            await expect(page.getByTestId('logger-table-error')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('level dialog has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), loggers: loggers() });
+            await observability.goto('logging');
+            await observability.loggerSetLevel('com.dotcms.rendering').click();
+            await observability.levelOption('TRACE').click();
+            await expect(page.getByTestId('level-dialog-volume-note')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('level dialog with the until-restart note has no WCAG 2.1 AA violations', async ({
+            page
+        }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), loggers: loggers() });
+            await observability.goto('logging');
+            await observability.loggerSetLevel('com.dotcms.rendering').click();
+            await observability.levelOption('WARN').click();
+            await expect(page.getByTestId('level-dialog-until-restart')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('level confirmation has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), loggers: loggers() });
+            await observability.goto('logging');
+            await observability.loggerSetLevel('com.dotcms.rendering').click();
+            await observability.levelOption('ALL').click();
+            await observability.levelDialogSubmit.click();
+            await expect(observability.confirmDialog).toContainText('large volume of log lines');
+
+            await expectNoViolations(page);
+        });
+
+        test('Undo notice has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), loggers: loggers() });
+            await observability.goto('logging');
+            await observability.loggerSetLevel('com.dotcms.rendering').click();
+            await observability.levelOption('WARN').click();
+            await observability.levelDialogSubmit.click();
+            await expect(observability.levelNoticeUndo).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+    });
+
+    test.describe('record of changes', () => {
+        test('loaded state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), history: historyEntries() });
+            await observability.goto('logging');
+            await expect(observability.historyEntry(91)).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('empty state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), history: [] });
+            await observability.goto('logging');
+            await expect(page.getByTestId('change-history-empty')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('error state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockLogging({ profiles: profiles(), failing: ['/history'] });
+            await observability.goto('logging');
+            await expect(page.getByTestId('change-history-error')).toBeVisible();
 
             await expectNoViolations(page);
         });
