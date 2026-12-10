@@ -166,6 +166,14 @@ describe('DotObservabilityAuditComponent', () => {
             expect(count('dropped')).toContainText('0');
         });
 
+        it('should not say nothing was written when the written count was not reported', () => {
+            setLoadedAudit(store, createAvailableAudit({ written: null, dropped: 0, failed: 0 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('audit-empty'))).not.toExist();
+            expect(count('written')).toContainText('Not reported');
+        });
+
         it('should treat an availability it does not know as not reported', () => {
             setLoadedAudit(
                 store,
