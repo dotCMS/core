@@ -825,7 +825,13 @@ describe('withLogging', () => {
         });
 
         it('should add the change to the active changes, so the notice above the sections shows it', () => {
-            setUp({ setLevel: vi.fn().mockReturnValue(of(timed)) });
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
+                    .mockReturnValue(new Subject()),
+                setLevel: vi.fn().mockReturnValue(of(timed))
+            });
 
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
 
