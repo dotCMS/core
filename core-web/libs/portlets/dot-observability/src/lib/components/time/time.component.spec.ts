@@ -7,6 +7,7 @@ import {
 import { vi } from 'vitest';
 
 import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotObservabilityTimeComponent } from './time.component';
@@ -28,11 +29,13 @@ describe('DotObservabilityTimeComponent', () => {
         ]
     });
 
-    function render(value: string | null, locale = 'en-US'): void {
+    // As after a page reload: the date service has no locale, only the signed-in user's language
+    function render(value: string | null, languageId = 'en_US'): void {
         spectator = createComponent({
             detectChanges: false,
             providers: [
-                mockProvider(DotFormatDateService, { localeOptions: { locale: { code: locale } } })
+                mockProvider(DotFormatDateService, { localeOptions: undefined }),
+                mockProvider(LoginService, { currentUserLanguageId: languageId })
             ]
         });
         spectator.setInput('value', value);
@@ -80,11 +83,23 @@ describe('DotObservabilityTimeComponent', () => {
         expect(spectator.query(byTestId('time-relative'))).toHaveText('now');
     });
 
-    it('should use the admin UI locale', () => {
-        render(FIVE_MINUTES_AGO, 'es-ES');
+    it('should use the signed-in user\'s language', () => {
+        render(FIVE_MINUTES_AGO, 'es_ES');
 
         expect(spectator.query(byTestId('time-relative'))).toHaveText(
             new Intl.RelativeTimeFormat('es-ES', { numeric: 'auto' }).format(-5, 'minute')
+        );
+    });
+
+    it('should format in German for a German user after a reload', () => {
+        render(FIVE_MINUTES_AGO, 'de_DE');
+
+        expect(spectator.query(byTestId('time-relative'))).toHaveText(
+            new Intl.RelativeTimeFormat('de-DE', { numeric: 'auto' }).format(-5, 'minute')
+        );
+        expect(spectator.query(byTestId('time'))).toHaveAttribute(
+            'title',
+            new Intl.DateTimeFormat('de-DE', EXACT_FORMAT).format(new Date(FIVE_MINUTES_AGO))
         );
     });
 

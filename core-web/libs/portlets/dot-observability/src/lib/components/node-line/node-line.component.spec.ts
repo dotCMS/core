@@ -7,6 +7,7 @@ import {
 import { vi } from 'vitest';
 
 import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotObservabilityNodeLineComponent } from './node-line.component';
@@ -27,7 +28,8 @@ describe('DotObservabilityNodeLineComponent', () => {
         component: DotObservabilityNodeLineComponent,
         providers: [
             { provide: DotMessageService, useValue: new MockDotMessageService(messages) },
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } })
+            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' })
         ]
     });
 
