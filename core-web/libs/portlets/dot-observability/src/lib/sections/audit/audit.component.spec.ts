@@ -20,6 +20,8 @@ import {
 } from '../../testing/observability-store.mock';
 import { createAudit, createAvailableAudit } from '../../testing/observability.mocks';
 
+import type { ObservabilityAuditAvailability } from '../../models/observability.models';
+
 describe('DotObservabilityAuditComponent', () => {
     let spectator: Spectator<DotObservabilityAuditComponent>;
     let store: ObservabilityStoreMock;
@@ -145,6 +147,32 @@ describe('DotObservabilityAuditComponent', () => {
     describe('counts not reported', () => {
         it('should say the stream did not report its counts and show none', () => {
             setLoadedAudit(store, createAudit({ availability: 'NOT_REPORTED' }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('audit-not-reported'))).toHaveText(
+                'The audit stream did not report its counts.'
+            );
+            expect(count('written')).not.toExist();
+        });
+    });
+
+    describe('a count the stream did not report', () => {
+        it('should say the count was not reported rather than show it as 0', () => {
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: null }));
+            spectator.detectChanges();
+
+            expect(count('failed')).toContainText('Not reported');
+            expect(count('failed')).not.toContainText('0');
+            expect(count('dropped')).toContainText('0');
+        });
+
+        it('should treat an availability it does not know as not reported', () => {
+            setLoadedAudit(
+                store,
+                createAvailableAudit({
+                    availability: 'PAUSED' as unknown as ObservabilityAuditAvailability
+                })
+            );
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('audit-not-reported'))).toHaveText(

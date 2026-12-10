@@ -147,6 +147,45 @@ describe('withAudit', () => {
         });
     });
 
+    describe('a read that never answers', () => {
+        const READ_TIMEOUT_MS = 10_000;
+
+        it('should report an error after 10 seconds when the first load hangs', () => {
+            setUp(vi.fn().mockReturnValue(new Subject<ObservabilityAuditStream>()));
+
+            vi.advanceTimersByTime(READ_TIMEOUT_MS - 1);
+            expect(store.auditStatus()).toBe(ComponentStatus.LOADING);
+
+            vi.advanceTimersByTime(1);
+            expect(store.audit()).toBeNull();
+            expect(store.auditStatus()).toBe(ComponentStatus.ERROR);
+        });
+
+        it('should mark the counts stale after 10 seconds when a later load hangs', () => {
+            setUp(
+                vi
+                    .fn()
+                    .mockReturnValueOnce(of(createAvailableAudit()))
+                    .mockReturnValue(new Subject<ObservabilityAuditStream>())
+            );
+
+            store.loadAudit();
+            vi.advanceTimersByTime(READ_TIMEOUT_MS);
+
+            expect(store.audit()).toEqual(createAvailableAudit());
+            expect(store.auditStale()).toBe(true);
+        });
+
+        it('should read again on the next load once a hung read has ended', () => {
+            setUp(vi.fn().mockReturnValue(new Subject<ObservabilityAuditStream>()));
+
+            vi.advanceTimersByTime(READ_TIMEOUT_MS);
+            store.loadAudit();
+
+            expect(service.getAudit).toHaveBeenCalledTimes(2);
+        });
+    });
+
     describe('refresh', () => {
         it('should load the audit counts on the Overview, which shows their summary', () => {
             setUp(vi.fn().mockReturnValue(of(createAudit())));

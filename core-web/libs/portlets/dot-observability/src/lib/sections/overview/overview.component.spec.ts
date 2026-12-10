@@ -33,6 +33,8 @@ import {
     createSwitchedOffCheck
 } from '../../testing/observability.mocks';
 
+import type { ObservabilityAuditAvailability } from '../../models/observability.models';
+
 describe('DotObservabilityOverviewComponent', () => {
     let spectator: Spectator<DotObservabilityOverviewComponent>;
     let store: ObservabilityStoreMock;
@@ -276,6 +278,29 @@ describe('DotObservabilityOverviewComponent', () => {
 
             expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
                 'The audit stream is switched off on this node.'
+            );
+        });
+
+        it('should say the counts were not reported rather than show a missing one as 0', () => {
+            setLoadedAudit(store, createAvailableAudit({ dropped: null }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream did not report its counts.'
+            );
+        });
+
+        it('should treat an availability it does not know as not reported', () => {
+            setLoadedAudit(
+                store,
+                createAvailableAudit({
+                    availability: 'PAUSED' as unknown as ObservabilityAuditAvailability
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream did not report its counts.'
             );
         });
 
