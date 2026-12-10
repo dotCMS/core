@@ -157,9 +157,15 @@ export function withImportRuns() {
             return {
                 /**
                  * Shows a CSV import the import dialog just started on the status indicator until
-                 * its completion arrives.
+                 * its completion arrives, and remembers it. One already reported is left alone.
                  */
                 startImportRun: (jobId: string, fileName: string): void => {
+                    // Already reported, restored by the load read and settled before the dialog
+                    // handed over the id: a record now would show the outcome again after a reload.
+                    if (store.settledImportJobs().includes(jobId)) {
+                        return;
+                    }
+
                     // Remembered so its outcome survives a reload or a lost socket (#38378).
                     // Before tracking: a completion that arrived early settles the run inside
                     // `trackImportRun`, and only a record that exists by then is forgotten.

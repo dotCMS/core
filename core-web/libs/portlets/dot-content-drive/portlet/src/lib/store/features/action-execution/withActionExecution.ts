@@ -821,13 +821,21 @@ function withRunExecution() {
                  * A small job can finish, and its completion be pushed, before this answer arrives.
                  * That completion found nothing tracked and could not end the run, so it ends here.
                  * The restore on load may also have placed the job already; its report stands, and
-                 * replacing that entry would leave one report unending.
+                 * replacing that entry would leave one report unending. Either way an unreported
+                 * job is remembered, so its outcome survives a reload.
                  */
                 const onDuplicateAccepted = (
                     runId: string,
                     affectedFolders: string[],
                     response: DotFolderBulkDuplicateSubmitResponse | null
                 ): void => {
+                    // Remembered so its outcome survives a reload or a lost socket (#38378). Also
+                    // when the load read restored it first: that run is this page's, and only a
+                    // run already reported has nothing left to remember.
+                    if (response?.jobId && !store.settledDuplicateJobs().includes(response.jobId)) {
+                        rememberDriveRun(response.jobId, 'duplicate');
+                    }
+
                     if (!response?.jobId || isKnownDuplicate(response.jobId)) {
                         endRun(runId);
 
@@ -835,7 +843,6 @@ function withRunExecution() {
                     }
 
                     trackDuplicateJob(response.jobId, affectedFolders, runId);
-                    rememberDriveRun(response.jobId, 'duplicate');
                     applySubmittedCount(runId, response.submitted);
                 };
 
@@ -1736,7 +1743,8 @@ function withRunExecution() {
                     /**
                      * Remembers a batch this page submitted, so its completion can be told from
                      * another tab's, and reports it right away when that completion has already
-                     * arrived: a small batch can finish before the answer that accepted it.
+                     * arrived: a small batch can finish before the answer that accepted it. A
+                     * batch already reported is left alone, and its run ended.
                      *
                      * @param affectedFolders where the batch landed, as `//hostname/path` refs
                      */
@@ -1746,6 +1754,16 @@ function withRunExecution() {
                         runId?: string,
                         baseType?: string
                     ): void => {
+                        // Already reported: the load read restored it and its completion arrived
+                        // before the answer that accepted it. Tracked again, nothing would end it.
+                        if (store.settledUploadJobs().includes(jobId)) {
+                            if (runId) {
+                                endRun(runId);
+                            }
+
+                            return;
+                        }
+
                         trackUploadJob(jobId, affectedFolders, runId, baseType);
                         // Remembered so its outcome survives a reload or a lost socket (#38378).
                         rememberDriveRun(jobId, 'upload');

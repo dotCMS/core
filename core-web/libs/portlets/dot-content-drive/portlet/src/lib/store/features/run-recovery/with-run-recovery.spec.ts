@@ -192,6 +192,54 @@ describe('run recovery', () => {
             expect(records()).toEqual({});
         });
 
+        it('should record a duplicate the load read restored before its submission was answered', () => {
+            build();
+            store.restoreDuplicateRuns([{ id: 'job-dup', assetPaths: ['//demo/a/'] }]);
+
+            store.executeDuplicate('Duplicate', ['//demo/a/']);
+
+            expect(records()).toEqual({ 'job-dup': { type: 'duplicate' } });
+        });
+
+        it('should leave no record of an import the load read restored and settled before its run started', () => {
+            build();
+            store.restoreImportRuns([{ id: 'job-i', userId: 'u1', fileName: 'posts.csv' }]);
+            completions.next({ jobId: 'job-i', state: 'SUCCESS', cmd: 'publish', created: 1 });
+
+            store.startImportRun('job-i', 'posts.csv');
+
+            expect(store.actionExecutionResults()).toHaveLength(1);
+            expect(records()).toEqual({});
+        });
+
+        it('should neither track nor record an upload the load read restored and settled before its submission was answered', () => {
+            build();
+            store.restoreUploadRuns([{ id: 'job-u', fileCount: 1, baseType: 'FILEASSET' }]);
+            store.reportUploadCompleted('Upload', {
+                jobId: 'job-u',
+                state: 'SUCCESS',
+                total: 1,
+                processed: 1,
+                successCount: 1,
+                failedCount: 0,
+                skippedCount: 0,
+                results: []
+            });
+            const runId = store.startExternalRun({
+                operation: 'upload:job-u',
+                labelKey: 'content-drive.upload',
+                total: 1,
+                targets: []
+            });
+
+            store.trackUploadJob('job-u', ['//demo/a/'], runId, 'FILEASSET');
+
+            expect(store.actionExecutionResults()).toHaveLength(1);
+            expect(store.uploadJobs()).toEqual({});
+            expect(store.runs()).toEqual({});
+            expect(records()).toEqual({});
+        });
+
         it('should record nothing during Login As', () => {
             setDotStorageContext({ userId: 'u1', loginAs: true });
             build();
