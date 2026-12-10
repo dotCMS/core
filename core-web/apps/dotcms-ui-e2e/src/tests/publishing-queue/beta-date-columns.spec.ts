@@ -8,6 +8,7 @@ import {
 } from '@requests/bundles';
 import { deleteFolders } from '@requests/folders';
 import { ensurePortletInMenu } from '@requests/menu';
+import { getDefaultSite } from '@requests/sites';
 import { admin1 } from '@utils/credentials';
 import { generateBase64Credentials } from '@utils/generateBase64Credential';
 import { Portlet } from '@utils/portlets';
@@ -15,9 +16,6 @@ import { uniqueSuffix } from '@utils/utils';
 
 /** The Angular Publishing Queue's portlet id. */
 const PUBLISHING_QUEUE_PORTLET = 'publishing-queue-beta';
-
-/** The site the seeded folder lives on. */
-const SITE = 'demo.dotcms.com';
 
 /** The narrowest desktop width the spec promises full dates at (FR-010). */
 const VIEWPORT = { width: 1280, height: 800 };
@@ -32,15 +30,18 @@ test.describe('Publishing Queue (Beta) — date columns are never clipped', () =
     const bundleIds: string[] = [];
     let suffix: string;
     let folderPath: string | null = null;
+    /** The site the seeded folder lives on: the instance's default, since CI runs the empty starter. */
+    let siteName: string;
 
     test.beforeEach(async ({ request }) => {
         await ensurePortletInMenu(request, PUBLISHING_QUEUE_PORTLET);
 
         suffix = uniqueSuffix();
+        siteName = (await getDefaultSite(request)).hostname;
         // A folder, not content: a bundle may hold any asset, and a folder needs no workflow, so
         // the seed does not depend on how content publishing is configured on the server.
         folderPath = `/e2e-pq-dates-${suffix}`;
-        const assetId = await createFolderIdentifier(request, folderPath);
+        const assetId = await createFolderIdentifier(request, siteName, folderPath);
 
         // One unsent bundle (a New row) and one scheduled bundle (a sent row).
         bundleIds.push(await createBundleWithAssets(request, `e2e-dates-new-${suffix}`, [assetId]));
@@ -58,7 +59,7 @@ test.describe('Publishing Queue (Beta) — date columns are never clipped', () =
         }
 
         if (folderPath) {
-            await deleteFolders(request, SITE, [folderPath]);
+            await deleteFolders(request, siteName, [folderPath]);
             folderPath = null;
         }
     });
@@ -94,9 +95,16 @@ test.describe('Publishing Queue (Beta) — date columns are never clipped', () =
 /**
  * Creates a folder and answers its identifier, which is what a bundle stores for it (the shared
  * `createFolder` helper answers the inode).
+ *
+ * @param siteName the site's hostname, e.g. the instance's default site
+ * @param path the folder path, leading slash included
  */
-async function createFolderIdentifier(request: APIRequestContext, path: string): Promise<string> {
-    const response = await request.post(`/api/v1/folder/createfolders/${SITE}`, {
+async function createFolderIdentifier(
+    request: APIRequestContext,
+    siteName: string,
+    path: string
+): Promise<string> {
+    const response = await request.post(`/api/v1/folder/createfolders/${siteName}`, {
         data: [path],
         headers: {
             Authorization: generateBase64Credentials(admin1.username, admin1.password),
