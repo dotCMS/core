@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 import com.dotcms.cluster.bean.Server;
 import com.dotcms.cluster.business.ServerAPI;
 import com.dotmarketing.exception.DotDataException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Test;
 
 /**
@@ -78,5 +80,37 @@ public class NodeIdentityTest {
         when(serverAPI.getServer("a1b2c3d4")).thenThrow(new DotDataException("database unavailable"));
 
         assertEquals("a1b2c3d4", new NodeIdentity(serverAPI).name());
+    }
+
+    /**
+     * Given Scenario: reading the node's registry row fails once and then works again.
+     * Expected Result: the server id is the name until the next attempt, which is made no sooner
+     * than a minute later, so a failing registry is read at most once a minute; once the registry
+     * answers, its name is used and held, and the registry is not read again.
+     */
+    @Test
+    public void testName_WhenRegistryRecovers_ShouldUseItsNameAfterTheNextAttempt()
+            throws DotDataException {
+        final ServerAPI serverAPI = mock(ServerAPI.class);
+        when(serverAPI.readServerId()).thenReturn("a1b2c3d4");
+        when(serverAPI.getServer("a1b2c3d4"))
+                .thenThrow(new DotDataException("database unavailable"))
+                .thenReturn(Server.builder().withServerId("a1b2c3d4").withName("dotcms-node-1").build());
+        final AtomicLong nanos = new AtomicLong();
+        final NodeIdentity identity = new NodeIdentity(serverAPI, nanos::get);
+
+        assertEquals("a1b2c3d4", identity.name());
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(59));
+        assertEquals("a1b2c3d4", identity.name());
+        verify(serverAPI, times(1)).getServer("a1b2c3d4");
+
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(1));
+        assertEquals("dotcms-node-1", identity.name());
+        nanos.addAndGet(TimeUnit.MINUTES.toNanos(5));
+        assertEquals("dotcms-node-1", identity.name());
+        assertEquals("a1b2c3d4", identity.serverId());
+
+        verify(serverAPI, times(2)).getServer("a1b2c3d4");
+        verify(serverAPI, times(1)).readServerId();
     }
 }
