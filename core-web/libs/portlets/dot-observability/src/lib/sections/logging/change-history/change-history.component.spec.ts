@@ -6,6 +6,8 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
+import { provideRouter } from '@angular/router';
+
 import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
@@ -30,6 +32,7 @@ describe('DotObservabilityChangeHistoryComponent', () => {
         component: DotObservabilityChangeHistoryComponent,
         detectChanges: false,
         providers: [
+            provideRouter([]),
             mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
@@ -282,6 +285,106 @@ describe('DotObservabilityChangeHistoryComponent', () => {
 
             expect(spectator.query(byTestId('change-history-error'))).toHaveText(
                 'The record of changes could not be loaded.'
+            );
+        });
+    });
+
+    describe('view output (FR-050)', () => {
+        /** The link of an entry, as the address it opens. */
+        function viewOutput(id: number): { link: HTMLAnchorElement; url: URL } {
+            const link = inEntry(id, 'change-history-view-output') as HTMLAnchorElement;
+
+            return { link, url: new URL(link.href) };
+        }
+
+        beforeEach(() => {
+            // Newest first: a level change that ended, and a profile whose start is on a later page.
+            setLoadedHistory(store, [
+                createChangeRecordEntry({
+                    id: 103,
+                    changeId: 'c-lvl1',
+                    action: 'LEVEL_REVERTED',
+                    type: 'LEVEL',
+                    profileId: null,
+                    names: ['com.dotcms.content'],
+                    at: '2026-12-09T14:30:00Z',
+                    endsAt: null,
+                    previousEndsAt: null
+                }),
+                createChangeRecordEntry({
+                    id: 102,
+                    changeId: 'c-lvl2',
+                    action: 'LEVEL_SET',
+                    type: 'LEVEL',
+                    profileId: null,
+                    names: ['com.dotcms.rendering'],
+                    at: '2026-12-09T14:20:00Z',
+                    endsAt: '2026-12-09T15:20:00Z',
+                    previousEndsAt: null
+                }),
+                createChangeRecordEntry({
+                    id: 101,
+                    changeId: 'c-lvl1',
+                    action: 'LEVEL_SET',
+                    type: 'LEVEL',
+                    profileId: null,
+                    names: ['com.dotcms.content'],
+                    at: '2026-12-09T14:00:00Z',
+                    endsAt: '2026-12-09T14:15:00Z',
+                    previousEndsAt: null
+                }),
+                createChangeRecordEntry({
+                    id: 100,
+                    changeId: 'c-7f3e',
+                    action: 'ENDED_BY_TIME',
+                    origin: 'SYSTEM',
+                    by: null,
+                    at: '2026-12-09T13:30:00Z',
+                    endsAt: '2026-12-09T13:30:00Z',
+                    previousEndsAt: null
+                })
+            ]);
+            spectator.detectChanges();
+        });
+
+        it('should open the Log viewer on the change’s names, from its start to its end', () => {
+            for (const id of [101, 103]) {
+                const { link, url } = viewOutput(id);
+
+                expect(link).toHaveText('View output');
+                expect(url.pathname).toBe('/observability-beta/logs');
+                expect(url.searchParams.get('names')).toBe('com.dotcms.content');
+                expect(url.searchParams.get('from')).toBe('2026-12-09T14:00:00Z');
+                expect(url.searchParams.get('to')).toBe('2026-12-09T14:30:00Z');
+            }
+        });
+
+        it('should leave the end open for a change that has not ended', () => {
+            const { url } = viewOutput(102);
+
+            expect(url.searchParams.get('names')).toBe('com.dotcms.rendering');
+            expect(url.searchParams.get('from')).toBe('2026-12-09T14:20:00Z');
+            expect(url.searchParams.has('to')).toBe(false);
+        });
+
+        it('should leave the start open when the change began on another page', () => {
+            const { url } = viewOutput(100);
+
+            expect(url.searchParams.get('names')).toBe(
+                'com.dotcms.auth,com.dotcms.cms.login,com.dotcms.rest.WebResource'
+            );
+            expect(url.searchParams.has('from')).toBe(false);
+            expect(url.searchParams.get('to')).toBe('2026-12-09T13:30:00Z');
+        });
+
+        it('should name what the link shows, for assistive technology', () => {
+            expect(viewOutput(102).link).toHaveAttribute(
+                'aria-label',
+                'View output of com.dotcms.rendering'
+            );
+            expect(viewOutput(100).link).toHaveAttribute(
+                'aria-label',
+                'View output of Sign-in and authentication'
             );
         });
     });
