@@ -55,7 +55,7 @@ public class MetricsCacheCostTest {
             nanos.addAndGet(TimeUnit.SECONDS.toNanos(10));
             sampler.sample();
             final NodeMetrics metrics = new ObservabilityMetricsService(new MeterReader(registry), sampler,
-                    mock(HealthStateManager.class), true).read();
+                    mock(HealthStateManager.class), true, () -> -1L, null).read();
 
             verify(admin, never()).getCacheStatsList();
             final Metric hitRate = metrics.metrics().stream()

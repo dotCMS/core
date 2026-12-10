@@ -15,7 +15,9 @@ import com.dotcms.cdi.CDIUtils;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.service.HealthStateManager;
+import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.util.Config;
+import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
@@ -51,6 +53,7 @@ public class ObservabilityMetricsServiceTest {
     private static final String CONFIGURATION_MANAGED = "OBSERVABILITY_CONFIGURATION_MANAGED";
     /** The JVM-wide heap maximum the tests give the service, in bytes. */
     private static final long HEAP_MAX = 1000L;
+    private static final String MAIN_POOL = "jdbc/dotCMSPool";
     private static final Instant SEARCH_CHECKED = Instant.parse("2026-12-09T13:59:41Z");
 
     /** Unit, period and headline flag of every key, from data-model.md section 2.6. */
@@ -143,7 +146,8 @@ public class ObservabilityMetricsServiceTest {
         when(none.isResolvable()).thenReturn(false);
         when(container.select(MetricsSampler.class)).thenReturn(none);
         try (MockedStatic<CDI> current = mockStatic(CDI.class);
-                MockedStatic<CDIUtils> cdiUtils = mockStatic(CDIUtils.class)) {
+                MockedStatic<CDIUtils> cdiUtils = mockStatic(CDIUtils.class);
+                MockedStatic<DbConnectionFactory> db = mainPoolDataSource()) {
             current.when(CDI::current).thenReturn(container);
 
             assertLastMinuteFiguresNotReady(new ObservabilityMetricsService(new MeterReader(registry), health, true));
@@ -160,12 +164,22 @@ public class ObservabilityMetricsServiceTest {
     public void testMissingCdiContainerOnlyCostsTheLastMinuteFigures() {
         registerAllMeters();
         try (MockedStatic<CDI> current = mockStatic(CDI.class);
-                MockedStatic<CDIUtils> cdiUtils = mockStatic(CDIUtils.class)) {
+                MockedStatic<CDIUtils> cdiUtils = mockStatic(CDIUtils.class);
+                MockedStatic<DbConnectionFactory> db = mainPoolDataSource()) {
             current.when(CDI::current).thenThrow(new IllegalStateException("no CDI container"));
 
             assertLastMinuteFiguresNotReady(new ObservabilityMetricsService(new MeterReader(registry), health, true));
             cdiUtils.verifyNoInteractions();
         }
+    }
+
+    /** Makes the application's data source a Hikari pool named {@link #MAIN_POOL}. */
+    private static MockedStatic<DbConnectionFactory> mainPoolDataSource() {
+        final HikariDataSource dataSource = mock(HikariDataSource.class);
+        when(dataSource.getPoolName()).thenReturn(MAIN_POOL);
+        final MockedStatic<DbConnectionFactory> db = mockStatic(DbConnectionFactory.class);
+        db.when(DbConnectionFactory::getDataSource).thenReturn(dataSource);
+        return db;
     }
 
     private static void assertLastMinuteFiguresNotReady(final ObservabilityMetricsService service) {
@@ -214,8 +228,8 @@ public class ObservabilityMetricsServiceTest {
             assertEquals(key + " interval", Integer.valueOf(60), metrics.get(key).intervalSeconds());
         }
 
-        assertOk(metrics, "db.connections.active", 7.0);
-        assertOk(metrics, "db.connections.max", 20.0);
+        assertOk(metrics, "db.connections.active", 3.0);
+        assertOk(metrics, "db.connections.max", 10.0);
         assertOk(metrics, "db.connections.waiting", 0.0);
         assertOk(metrics, "http.requests.inProgress", 2.0);
         assertOk(metrics, "sessions.active", 5.0);
@@ -255,7 +269,7 @@ public class ObservabilityMetricsServiceTest {
         Gauge.builder("dotcms.database.hikari.connections.active", () -> Double.NaN)
                 .tags(Tags.of("pool", "unreadable")).register(registry);
 
-        final List<Metric> metrics = service(true).read().metrics();
+        final List<Metric> metrics = service(true, () -> HEAP_MAX, "unreadable").read().metrics();
 
         final Map<String, Metric> byKey = byKey(metrics);
         assertEquals(MetricState.NOT_REPORTED, byKey.get("db.connections.active").state());
@@ -266,6 +280,23 @@ public class ObservabilityMetricsServiceTest {
                 assertNull(metric.key() + " value", metric.value());
                 assertNull(metric.key() + " text", metric.text());
             }
+        }
+    }
+
+    /**
+     * Method to test: {@link ObservabilityMetricsService#read()}.
+     * Given scenario: the main pool's name cannot be found, while other pools report.
+     * Expected result: the three database figures are not reported, rather than other pools'
+     * connections and limits shown in their place.
+     */
+    @Test
+    public void testDatabaseFiguresAreNotReportedWithoutTheMainPool() {
+        registerAllMeters();
+
+        final Map<String, Metric> metrics = byKey(service(true, () -> HEAP_MAX, null).read());
+
+        for (final String key : List.of("db.connections.active", "db.connections.max", "db.connections.waiting")) {
+            assertEquals(key, MetricState.NOT_REPORTED, metrics.get(key).state());
         }
     }
 
@@ -454,20 +485,26 @@ public class ObservabilityMetricsServiceTest {
     }
 
     private ObservabilityMetricsService service(final boolean collectionEnabled, final LongSupplier heapMax) {
+        return service(collectionEnabled, heapMax, MAIN_POOL);
+    }
+
+    private ObservabilityMetricsService service(final boolean collectionEnabled, final LongSupplier heapMax,
+            final String mainPool) {
         return new ObservabilityMetricsService(new MeterReader(registry), sampler, health, collectionEnabled,
-                heapMax);
+                heapMax, mainPool);
     }
 
     /** Registers every meter the service reads, at the start values of the steady-load test. */
     private void registerAllMeters() {
         counters.forEach((name, value) -> Gauge.builder(name, value, AtomicLong::get).register(registry));
         gcPause = Timer.builder("jvm.gc.pause").tag("gc", "test").register(registry);
-        gauge("dotcms.database.hikari.connections.active", Tags.of("pool", "one"), 3.0);
-        gauge("dotcms.database.hikari.connections.active", Tags.of("pool", "two"), 4.0);
-        gauge("dotcms.database.hikari.config.max_pool_size", Tags.of("pool", "one"), 10.0);
-        gauge("dotcms.database.hikari.config.max_pool_size", Tags.of("pool", "two"), 10.0);
-        gauge("dotcms.database.hikari.threads.awaiting", Tags.of("pool", "one"), 0.0);
-        gauge("dotcms.database.hikari.threads.awaiting", Tags.of("pool", "two"), 0.0);
+        // the main pool, and another pool such as a disk cache's, which the figures leave out
+        gauge("dotcms.database.hikari.connections.active", Tags.of("pool", MAIN_POOL), 3.0);
+        gauge("dotcms.database.hikari.connections.active", Tags.of("pool", "disk-cache"), 4.0);
+        gauge("dotcms.database.hikari.config.max_pool_size", Tags.of("pool", MAIN_POOL), 10.0);
+        gauge("dotcms.database.hikari.config.max_pool_size", Tags.of("pool", "disk-cache"), 10.0);
+        gauge("dotcms.database.hikari.threads.awaiting", Tags.of("pool", MAIN_POOL), 0.0);
+        gauge("dotcms.database.hikari.threads.awaiting", Tags.of("pool", "disk-cache"), 1.0);
         gauge("dotcms.http.requests.active", Tags.empty(), 2.0);
         gauge("dotcms.tomcat.sessions.active", Tags.of("host", "localhost", "context", "/"), 5.0);
         gauge("jvm.memory.used", Tags.of("area", "heap", "id", "eden"), 100.0);
