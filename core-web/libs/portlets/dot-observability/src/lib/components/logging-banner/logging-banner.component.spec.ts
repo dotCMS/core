@@ -287,6 +287,29 @@ describe('DotObservabilityLoggingBannerComponent', () => {
             expect(rows()).toHaveLength(1);
         });
 
+        it('should show a refused turn-off even when no row is left', () => {
+            setActiveChanges(store, []);
+            store.loggingNoticeErrorKey.set('observability.logging.error.generic');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('logging-banner-error'))).toHaveText(
+                'The change could not be made. Try again.'
+            );
+        });
+
+        it('should disable the turn-off button of a row whose turn-off is waiting', () => {
+            setActiveChanges(store, [
+                createLoggingChange(),
+                createLoggingChange({ changeId: 'c-other' })
+            ]);
+            store.loggingTurningOff.set(['c-7f3e']);
+            spectator.detectChanges();
+
+            const buttons = spectator.queryAll(byTestId('logging-banner-turn-off'));
+            expect(buttons[0]).toBeDisabled();
+            expect(buttons[1]).not.toBeDisabled();
+        });
+
         it('should show no failure while there is none', () => {
             setActiveChanges(store, [createLoggingChange()]);
             spectator.detectChanges();
