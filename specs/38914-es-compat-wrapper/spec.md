@@ -155,8 +155,8 @@ row does not produce one warning per render.
 **Acceptance Scenarios**:
 
 1. **Given** a template that reads a member the wrapper does not serve, **When** the page renders,
-   **Then** the render completes and that expression renders empty, as Velocity does for any
-   unknown member.
+   **Then** the render completes and that expression renders as Velocity renders any unresolved
+   reference: the reference text itself, or nothing when written with `$!`.
 2. **Given** the same template rendered repeatedly, **When** the log is read, **Then** the warning
    names the member, and it is rate-limited instead of logged once per render.
 
@@ -171,7 +171,7 @@ row does not produce one warning per render.
   fields alone, on both engines and since before this change, so `$hit.sourceAsMap.title` never
   resolved. Field values come from the contentlets (`esSearch`, `search`).
 - **An aggregation whose shape is not captured** (range, filters, geo and pipeline aggregations):
-  not covered; the expression renders empty and the warning names it.
+  not covered; the expression renders as an unresolved reference and the warning names it.
 - **Values that exist only when the query asks for them** (`explanation` needs `explain`, `version`
   needs `version`, `innerHits` needs a nested or collapse query): when the query did not ask, they
   render as they did on Elasticsearch for the same query (empty or the engine's "not set" value).
@@ -286,7 +286,8 @@ row does not produce one warning per render.
 **What happens with members the wrapper does not serve**
 
 - **FR-014**: Reading a member the wrapper does not serve MUST NOT fail the render. The expression
-  renders empty and a rate-limited warning names the member read (once per member, template and
+  renders as Velocity renders any unresolved reference (the reference text itself, or nothing when
+  written with `$!`), and a rate-limited warning names the member read (once per member, template and
   line per interval, not once per render). The warning covers any neutral search result, so it
   also reports `$estool.search` / `raw` templates reading a member that does not exist.
 - **FR-015**: The warning MUST NOT include query text, query-string parameters, field values, or
