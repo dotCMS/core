@@ -79,7 +79,17 @@
     </div>
 } @else if (isError()) {
     <p-message severity="error" [closable]="false" data-testid="log-viewer-error">
-        {{ 'observability.logs.error' | dm }}
+        <div class="flex items-center gap-3">
+            <span>{{ 'observability.logs.error' | dm }}</span>
+            <button
+                pButton
+                type="button"
+                class="p-button-sm p-button-outlined"
+                (click)="store.retry()"
+                data-testid="log-viewer-retry">
+                {{ 'observability.logs.retry' | dm }}
+            </button>
+        </div>
     </p-message>
 } @else if (store.entries().length === 0) {
     <p class="m-0" data-testid="log-viewer-empty">{{ 'observability.logs.empty' | dm }}</p>

@@ -153,6 +153,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logs.download': 'Download',
     'observability.logs.loading': 'Loading log entries',
     'observability.logs.error': 'Log entries could not be loaded.',
+    'observability.logs.retry': 'Retry',
     'observability.logs.empty': 'No held entry matches the filters.',
     'observability.logs.filter.level': 'Minimum level',
     'observability.logs.filter.level.any': 'Any',
