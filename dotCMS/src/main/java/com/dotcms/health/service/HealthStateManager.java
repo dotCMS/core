@@ -23,9 +23,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -86,7 +87,7 @@ public class HealthStateManager {
      * Runs the checks of a re-run, apart from {@link #executor}, so that a re-run never delays the schedule, the
      * probes or the event callbacks. Platform threads, because some checks read the local disk.
      */
-    private final ExecutorService rerunExecutor;
+    private final ThreadPoolExecutor rerunExecutor;
     /** The re-run in flight, if any; empty when no re-run is running. */
     private final AtomicReference<CompletableFuture<Void>> rerunInFlight = new AtomicReference<>();
     
@@ -130,7 +131,9 @@ public class HealthStateManager {
             t.setPriority(Thread.NORM_PRIORITY - 1); // Lower priority than main threads
             return t;
         });
-        this.rerunExecutor = Executors.newFixedThreadPool(HealthCheckConfig.THREAD_POOL_SIZE, r -> {
+        // As Executors.newFixedThreadPool builds it, typed so that a starved check's task can be removed
+        this.rerunExecutor = new ThreadPoolExecutor(HealthCheckConfig.THREAD_POOL_SIZE,
+                HealthCheckConfig.THREAD_POOL_SIZE, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), r -> {
             Thread t = new Thread(r, "health-check-rerun-" + System.currentTimeMillis());
             t.setDaemon(true);
             t.setPriority(Thread.NORM_PRIORITY - 1);
@@ -1309,7 +1312,7 @@ public class HealthStateManager {
         // Completes when the check starts, or exceptionally when it has waited longer than a healthy pool could
         // keep it waiting. Whichever happens first wins, so the check either runs or is recorded as not started.
         CompletableFuture<Void> started = new CompletableFuture<>();
-        rerunExecutor.execute(() -> {
+        Runnable task = () -> {
             if (!started.complete(null)) {
                 return; // already recorded as not having had a thread in time
             }
@@ -1325,13 +1328,16 @@ public class HealthStateManager {
                 // As supplyAsync did: the error is recorded as a failed run rather than thrown on the pool thread
                 future.completeExceptionally(t);
             }
-        });
+        };
+        rerunExecutor.execute(task);
         // Armed after the task is queued, so a rejected task leaves no timer behind. orTimeout's timer runs on the
         // JDK's own delay thread, not on a pool, so it fires even when every re-run thread is stuck, and it is
         // cancelled as soon as the check starts.
         long threadWaitBoundMs = threadWaitBoundMs();
         started.orTimeout(threadWaitBoundMs, TimeUnit.MILLISECONDS).whenComplete((ignored, waitTimeout) -> {
             if (waitTimeout != null) {
+                // Take the task out of the queue, so a run whose threads are all held leaves nothing behind
+                rerunExecutor.remove(task);
                 future.completeExceptionally(new NoThreadInTimeException(threadWaitBoundMs));
             }
         });
