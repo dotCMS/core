@@ -2,6 +2,7 @@ import { Route } from '@angular/router';
 
 import { DotObservabilityShellComponent } from './dot-observability-shell/dot-observability-shell.component';
 import { DotObservabilityHealthComponent } from './sections/health/health.component';
+import { DotObservabilityLogViewerComponent } from './sections/log-viewer/log-viewer.component';
 import { DotObservabilityLoggingComponent } from './sections/logging/logging.component';
 import { DotObservabilityOverviewComponent } from './sections/overview/overview.component';
 
@@ -14,7 +15,8 @@ export const dotObservabilityRoutes: Route[] = [
             { path: '', redirectTo: 'overview', pathMatch: 'full' },
             { path: 'overview', component: DotObservabilityOverviewComponent },
             { path: 'health', component: DotObservabilityHealthComponent },
-            { path: 'logging', component: DotObservabilityLoggingComponent }
+            { path: 'logging', component: DotObservabilityLoggingComponent },
+            { path: 'logs', component: DotObservabilityLogViewerComponent }
         ]
     }
 ];

@@ -50,7 +50,7 @@ const messages = {
 
 /** The fixed order of FR-003. Only the sections built so far are shown. */
 const FIXED_ORDER = ['overview', 'health', 'metrics', 'logging', 'logs', 'audit'];
-const BUILT_SECTIONS = ['overview', 'health', 'logging'];
+const BUILT_SECTIONS = ['overview', 'health', 'logging', 'logs'];
 
 describe('DotObservabilityShellComponent', () => {
     let spectator: SpectatorRouting<DotObservabilityShellComponent>;
@@ -182,7 +182,7 @@ describe('DotObservabilityShellComponent', () => {
         });
 
         it('should not show sections that are not built yet', () => {
-            for (const id of ['metrics', 'logs', 'audit']) {
+            for (const id of ['metrics', 'audit']) {
                 expect(spectator.query(byTestId(`observability-tab-${id}`))).not.toExist();
             }
         });
