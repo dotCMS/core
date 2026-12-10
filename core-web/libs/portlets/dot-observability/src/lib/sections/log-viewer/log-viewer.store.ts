@@ -183,9 +183,14 @@ export const LogViewerStore = signalStore(
                     maxEntries = answer.maxEntries;
                     const entries = [...store.entries(), ...answer.entries];
                     // Bound the list only when new entries arrive, so older pages the administrator just
-                    // loaded stay while nothing new comes in, and not while an older page is loading, which
-                    // joins the list at its current first entry.
-                    const loadingOlder = older !== null && !older.closed;
+                    // loaded stay while nothing new comes in. While an older page is loading, which joins
+                    // the list at its current first entry, the list may grow by one page more; past that
+                    // the older request is given up, so one that never answers cannot grow the list.
+                    let loadingOlder = older !== null && !older.closed;
+                    if (loadingOlder && entries.length > maxEntries + LOG_VIEWER_PAGE_SIZE) {
+                        older?.unsubscribe();
+                        loadingOlder = false;
+                    }
                     const dropped =
                         answer.entries.length && !loadingOlder
                             ? Math.max(0, entries.length - maxEntries)
