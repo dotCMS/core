@@ -91,7 +91,8 @@ public interface LoggingChangeFactory {
 
     /**
      * Ends a change by time if it is still ACTIVE and its end time has passed, writing the single ENDED_BY_TIME
-     * record entry in the same transaction, under the advisory lock.
+     * record entry in the same transaction, under the advisory lock. The change gets a new version, so a node's
+     * confirmation counts only once it has applied the end.
      *
      * @param changeId the change id
      * @param serverId the node that saw the end

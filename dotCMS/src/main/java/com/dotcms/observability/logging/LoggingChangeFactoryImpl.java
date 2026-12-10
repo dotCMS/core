@@ -143,7 +143,8 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
         return wrap(() -> {
             lock();
             final Optional<LoggingChange> ended = new DotConnect().setSQL("""
-                    UPDATE logging_change SET status = 'ENDED_BY_TIME', ended_at = now(), modified_at = now()
+                    UPDATE logging_change SET status = 'ENDED_BY_TIME', ended_at = now(), modified_at = now(),
+                    version = nextval('logging_change_version_seq')
                     WHERE id = ? AND status = 'ACTIVE' AND ends_at IS NOT NULL AND ends_at <= now()
                     RETURNING id, kind, profile_id, logger_names, level, status, origin, created_by, created_by_name,
                     created_at, ends_at, ended_at, ended_by, ended_by_name, sequence, version""")

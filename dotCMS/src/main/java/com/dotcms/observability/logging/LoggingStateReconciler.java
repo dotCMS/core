@@ -199,11 +199,18 @@ public class LoggingStateReconciler {
         return changes.stream().filter(c -> !expired(c, now)).collect(Collectors.toUnmodifiableList());
     }
 
-    /** Ends the changes whose end time has passed, by this node's clock, without a database read. */
+    /**
+     * Ends the changes whose end time has passed by this node's clock. Each one is first read again by id, without
+     * reading the whole snapshot: a change that was extended while this node did not hear of it stays active with its
+     * new end time, and the timer is set again for that time. A change that cannot be read is ended.
+     */
     @CloseDBIfOpened
     private synchronized void expireLocally() {
         final Instant now = clock.instant();
-        active = live(active, now);
+        active = active.stream()
+                .map(c -> expired(c, now) ? stillLive(c.id(), now) : Optional.of(c))
+                .flatMap(Optional::stream)
+                .collect(Collectors.toUnmodifiableList());
         apply();
         expiryAt = null;
         scheduleExpiry(now);
