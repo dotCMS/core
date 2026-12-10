@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 import { Clipboard } from '@angular/cdk/clipboard';
 
 import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityHealthComponent } from './health.component';
@@ -37,7 +38,9 @@ describe('DotObservabilityHealthComponent', () => {
         detectChanges: false,
         providers: [
             mockProvider(Clipboard),
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
+            // as after a page reload: only the signed-in user's language is known
+            mockProvider(DotFormatDateService, { localeOptions: undefined }),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
     });
@@ -147,6 +150,17 @@ describe('DotObservabilityHealthComponent', () => {
             spectator.detectChanges();
 
             expect(within(row('cache'), 'health-check-duration')).toHaveText('1,500 ms');
+        });
+
+        it('should format the duration in German for a German user after a reload', () => {
+            spectator.inject(LoginService).currentUserLanguageId = 'de_DE';
+            setLoadedHealth(
+                store,
+                createHealth({ checks: [createHealthCheck({ name: 'cache', durationMs: 1500 })] })
+            );
+            spectator.detectChanges();
+
+            expect(within(row('cache'), 'health-check-duration')).toHaveText('1.500 ms');
         });
 
         it('should say "Never" for a check that has not run', () => {
