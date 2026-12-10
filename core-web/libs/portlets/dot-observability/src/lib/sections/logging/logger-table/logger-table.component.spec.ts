@@ -438,6 +438,29 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(document.activeElement).toBe(notice);
         });
 
+        it('should leave focus where it is when the notice ends after the person moved on', () => {
+            store.levelNotice.set(timed);
+            spectator.detectChanges();
+            spectator.focus(byTestId('level-notice-undo'));
+            spectator.click(byTestId('level-notice-undo'));
+            // The undo was refused with a generic error; the person goes on to search.
+            store.levelNoticeErrorKey.set('observability.logging.error.generic');
+            spectator.detectChanges();
+            const searchBox = spectator.query(byTestId('logger-table-search')) as HTMLElement;
+            spectator.focus(searchBox);
+
+            // A later read of the active changes finds that the change has ended.
+            store.levelNotice.set(
+                createLevelChange({
+                    state: 'ENDED_BY_TIME',
+                    confirmation: createConfirmation({ changeId: 'c-lvl1' })
+                })
+            );
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(searchBox);
+        });
+
         it('should not offer Undo twice while the undo is saved', () => {
             store.levelNotice.set(timed);
             store.loggingSaving.set(true);
