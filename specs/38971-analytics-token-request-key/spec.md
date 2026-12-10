@@ -9,7 +9,7 @@
 
 ### Provision Content Analytics without database credentials (P1)
 
-An operator configures the tenant's `DOT_ANALYTICS_TOKEN_REQUEST_KEY` in dotCMS and the matching key in CAEM. On a user-initiated Content Analytics app save, dotCMS requests and stores a bearer token without an admin username or password. The token works for existing analytics requests.
+An operator configures the tenant's `DOT_ANALYTICS_TOKEN_REQUEST_KEY` in dotCMS and the matching key in CAEM. Saving a Content Analytics app with no bearer token provisions one without admin credentials. If a token is already saved, only an explicit refresh request replaces it; ordinary edits leave it in place.
 
 ### Fail safely when the exchange fails (P1)
 
@@ -21,16 +21,16 @@ If the request key is unset, existing installations can still mint tokens throug
 
 ## Requirements
 
-- **FR-001**: With a configured request key, a user-initiated app save MUST send a server-side `POST {DOT_ANALYTICS_BASE_URL}/v1/token?clientId=<URL-encoded DOT_ANALYTICS_TENANT>` with `X-API-Key: <request key>` and no body. Use HTTPS in deployed environments. Missing tenant or CAEM URL MUST fail without sending credentials.
-- **FR-002**: On HTTP 200, dotCMS MUST verify that `tenant` matches the configured tenant and that `token` is nonblank before saving it as the existing hidden, encrypted bearer token. The save that persists the bearer token MUST NOT trigger another exchange.
+- **FR-001**: With a configured request key, dotCMS MUST exchange it on a user-initiated app save with no existing bearer token, or when an administrator explicitly requests a refresh. Refresh is a one-time action, not an app setting. Neither path requires an admin username or password. Ordinary saves with an existing token and system-originated saves, including the listener's own write-back, MUST NOT exchange the key.
+- **FR-002**: The exchange MUST send a server-side `POST {DOT_ANALYTICS_BASE_URL}/v1/token?clientId=<URL-encoded DOT_ANALYTICS_TENANT>` with `X-API-Key: <request key>` and no body. Use HTTPS in deployed environments. Missing tenant or CAEM URL MUST fail without sending credentials. On HTTP 200, verify the expected `tenant` and a nonblank `token` before saving it as the existing hidden, encrypted bearer token.
 - **FR-003**: If a configured key cannot be exchanged, dotCMS MUST preserve any existing bearer token, report an actionable error without credentials, and MUST NOT fall back to Basic auth. Legacy Basic auth is available only when the request key is unset.
-- **FR-004**: The request key MUST NOT appear in browser responses, app secrets, URLs, logs, or error messages. It MUST NOT be forwarded on redirects. ClickHouse credentials are not required for the API-key path.
+- **FR-004**: The request key MUST NOT appear in browser responses, app secrets, URLs, logs, or error messages. The exchange MUST disable redirects regardless of the global HTTP redirect setting and treat any redirect as a failed exchange.
 - **FR-005**: Operator docs MUST explain the environment settings, key provisioning, and when CAEM legacy Basic token minting can be disabled.
 
 ## Success Criteria
 
-- **SC-001**: Saving the app with a valid tenant key and no admin credentials returns a token that authenticates an analytics request. A single save does not loop.
-- **SC-002**: Rejected keys, mismatched tenant responses, and unavailable CAEM leave the saved bearer token unchanged and send no Basic request.
+- **SC-001**: Initial setup and explicit refresh each make one exchange without admin credentials. The issued token authenticates analytics requests. Token write-back and unrelated saves with an existing token make no exchange.
+- **SC-002**: Rejected keys, redirects, mismatched tenant responses, and unavailable CAEM leave the saved bearer token unchanged and send no Basic request. Redirect destinations receive no request.
 - **SC-003**: With no request key and legacy minting enabled on CAEM, the existing exchange still works. Disabling legacy minting after migration does not invalidate existing bearer tokens.
 
 ## Legacy Considerations
