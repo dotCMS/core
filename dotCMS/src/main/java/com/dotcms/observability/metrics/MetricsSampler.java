@@ -15,8 +15,9 @@ import javax.enterprise.context.ApplicationScoped;
 /**
  * Keeps the readings behind every "last minute" figure of the observability portlet (FR-012).
  *
- * <p>Every 5 seconds it reads each {@link SampledCounter} and keeps the last 13 samples, just over
- * one minute. A figure compares the live reading with the newest sample at least 60 seconds old,
+ * <p>Every 5 seconds it reads each {@link SampledCounter} and keeps just over one minute of
+ * samples: every sample newer than 60 seconds plus the newest older one, normally 13. A figure
+ * compares the live reading with the newest sample at least 60 seconds old,
  * and states the real interval (normally 60 to 65 seconds). A node up for less than a minute uses
  * its oldest sample if that is at least 5 seconds old, and states the shorter interval. Samples
  * live only in memory, so a restarted node shows "not enough data yet" until it has one.</p>
@@ -29,7 +30,7 @@ public class MetricsSampler {
     /** Seconds between two samples. */
     static final int SAMPLE_INTERVAL_SECONDS = 5;
 
-    /** Samples kept: one minute of history plus the one being replaced. */
+    /** Samples normally held: one minute of history plus the one being replaced. */
     static final int CAPACITY = 13;
 
     private static final long TARGET_AGE_NANOS = TimeUnit.SECONDS.toNanos(60);
@@ -94,22 +95,32 @@ public class MetricsSampler {
     }
 
     /**
-     * Reads every counter now and keeps the result, dropping the oldest sample beyond 13.
+     * Reads every counter now and keeps the result. The oldest sample is dropped only while the
+     * next one is itself at least 60 seconds old, so a sample old enough to be a full minute's
+     * baseline is always kept, even when a late tick leaves the samples unevenly spaced. With
+     * ticks on time this holds 13 samples.
      */
     public void sample() {
         final Sample sample = new Sample(nanoTime.getAsLong(), readAll());
         synchronized (samples) {
             samples.addLast(sample);
-            while (samples.size() > CAPACITY) {
+            while (samples.size() > 1 && sample.nanos() - secondOldest().nanos() >= TARGET_AGE_NANOS) {
                 samples.removeFirst();
             }
         }
     }
 
+    /** Returns the second oldest sample; the caller holds the lock and there are at least two. */
+    private Sample secondOldest() {
+        final Iterator<Sample> oldestFirst = samples.iterator();
+        oldestFirst.next();
+        return oldestFirst.next();
+    }
+
     /**
      * Returns how many samples are held.
      *
-     * @return the number of samples, at most 13
+     * @return the number of samples, normally 13
      */
     public int sampleCount() {
         synchronized (samples) {
