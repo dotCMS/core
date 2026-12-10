@@ -159,6 +159,37 @@ describe('withHealth', () => {
             expect(store.healthStale()).toBe(false);
         });
 
+        it('should not let a read that answers during the re-run replace the results on screen', () => {
+            const read = new Subject<ObservabilityHealth>();
+            const rerun = new Subject<ObservabilityHealth>();
+            setUp(
+                vi.fn().mockReturnValueOnce(of(createHealth())).mockReturnValue(read),
+                vi.fn().mockReturnValue(rerun)
+            );
+            const before = store.health();
+            const partial = createDegradedHealth();
+
+            store.rerunHealth();
+            store.loadHealth();
+            read.next(partial);
+            read.complete();
+
+            expect(store.healthRerunning()).toBe(true);
+            expect(store.health()).toEqual(before);
+        });
+
+        it('should show a first load that answers during the re-run when nothing is on screen', () => {
+            const read = new Subject<ObservabilityHealth>();
+            setUp(vi.fn().mockReturnValue(read), vi.fn().mockReturnValue(new Subject()));
+
+            store.rerunHealth();
+            read.next(createHealth());
+            read.complete();
+
+            expect(store.health()).toEqual(createHealth());
+            expect(store.healthStatus()).toBe(ComponentStatus.LOADED);
+        });
+
         it('should keep a first load that was in flight when a re-run failed', () => {
             const read = new Subject<ObservabilityHealth>();
             setUp(
