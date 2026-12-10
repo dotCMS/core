@@ -159,6 +159,7 @@ describe('withAudit', () => {
             vi.advanceTimersByTime(1);
             expect(store.audit()).toBeNull();
             expect(store.auditStatus()).toBe(ComponentStatus.ERROR);
+            expect(httpErrorManager.handle).not.toHaveBeenCalled();
         });
 
         it('should mark the counts stale after 10 seconds when a later load hangs', () => {
@@ -174,6 +175,7 @@ describe('withAudit', () => {
 
             expect(store.audit()).toEqual(createAvailableAudit());
             expect(store.auditStale()).toBe(true);
+            expect(httpErrorManager.handle).not.toHaveBeenCalled();
         });
 
         it('should read again on the next load once a hung read has ended', () => {
