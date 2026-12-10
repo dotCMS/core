@@ -23,7 +23,7 @@
                         {{ 'observability.logging.result.unconfirmed' | dm: [notice.unconfirmed] }}
                     </p>
                 }
-                @if (store.loggingErrorKey(); as errorKey) {
+                @if (store.levelNoticeErrorKey(); as errorKey) {
                     <p class="p-error m-0" role="alert" data-testid="level-notice-error">
                         {{ errorKey | dm }}
                     </p>
