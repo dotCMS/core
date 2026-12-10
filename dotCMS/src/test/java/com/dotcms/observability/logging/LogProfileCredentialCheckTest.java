@@ -136,7 +136,10 @@ public class LogProfileCredentialCheckTest {
         private static final String REVIEWED = "credential-check: reviewed -";
         private static final Pattern STATEMENT_START = Pattern.compile("\\.(debug|trace)\\s*\\(");
         private static final Pattern IDENTIFIER = Pattern.compile(
-                "\\b[A-Za-z_$]*(?i:password|passwd|secret|token)[A-Za-z0-9_$]*\\b|\\b[A-Za-z_$]*(?i:key)\\b");
+                "\\b[A-Za-z_$]*(?i:password|passwd|secret|token|payload)[A-Za-z0-9_$]*\\b"
+                        + "|\\b[A-Za-z_$]*(?i:keys?)\\b");
+        /** An event or message written whole, which carries its payload; reading one of its fields is not flagged. */
+        private static final Pattern WHOLE_EVENT = Pattern.compile("\\+\\s*(?:event\\w*|message)\\b(?!\\s*\\.)");
         private static final Pattern READS = Pattern.compile(
                 "getSession\\s*\\([^)]*\\)\\s*\\.\\s*getId\\s*\\(|\\bsession\\w*\\s*\\.\\s*getId\\s*\\("
                         + "|getRequestedSessionId\\s*\\(|getQueryString\\s*\\(|getCookies\\s*\\(");
@@ -162,6 +165,7 @@ public class LogProfileCredentialCheckTest {
                 final String raw = withoutComments.substring(start.start(), end);
                 final String code = blankStrings(raw);
                 final boolean flagged = IDENTIFIER.matcher(code).find() || READS.matcher(code).find()
+                        || WHOLE_EVENT.matcher(code).find()
                         || HEADER_READ.matcher(raw).find();
                 if (flagged && !reviewed(source, start.start(), end)) {
                     final int line = (int) source.substring(0, start.start()).chars().filter(c -> c == '\n').count() + 1;

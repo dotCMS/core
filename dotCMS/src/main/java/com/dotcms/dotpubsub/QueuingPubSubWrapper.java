@@ -103,7 +103,7 @@ public class QueuingPubSubWrapper implements DotPubSubProvider {
         // if the same event has already been published in the last 1.5 seconds, skip it
         if(recentEvents.getIfPresent(event.hashCode())!=null){
             skipped++;
-            Logger.debug(this.getClass(), ()->"Skipping:" + event);
+            Logger.debug(this.getClass(), ()->"Skipping:" + event.summary());
             return true;
         }
         sent++;

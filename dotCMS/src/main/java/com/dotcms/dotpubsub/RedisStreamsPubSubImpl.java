@@ -169,7 +169,7 @@ public class RedisStreamsPubSubImpl implements DotPubSubProvider {
 
                     for (DotPubSubEvent event : bodyEvents) {
                         if (testing) {
-                            Logger.debug(this.getClass(), () -> "server:" + serverId + " got message:" + event);
+                            Logger.debug(this.getClass(), () -> "server:" + serverId + " got message:" + event.summary());
                         }
 
                         final DotPubSubTopic pubSubTopic = topicMap.get(redisTopic);

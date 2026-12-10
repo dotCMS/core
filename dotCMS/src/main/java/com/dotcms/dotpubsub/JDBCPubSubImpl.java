@@ -242,7 +242,9 @@ public class JDBCPubSubImpl implements DotPubSubProvider {
                 String channelName = notification.getName();
                 String payload = notification.getParameter();
                 int processId = notification.getPID();
-                Logger.debug(this.getClass(), () -> "received event: " + processId + ", " + channelName + ", " + payload);
+                // credential-check: reviewed - writes the payload length only
+                Logger.debug(this.getClass(), () -> "received event: " + processId + ", " + channelName + ", "
+                        + (payload == null ? 0 : payload.length()) + " characters");
 
                 final DotPubSubEvent event = Try.of(() -> new DotPubSubEvent(payload)).onFailure(e -> Logger.warn(JDBCPubSubImpl.class, "event failed: " + processId + ", " + channelName + ", " + payload, e)).getOrNull();
                 if (event == null) {
@@ -314,7 +316,7 @@ public class JDBCPubSubImpl implements DotPubSubProvider {
         listener();
         final DotPubSubEvent eventOut = new DotPubSubEvent.Builder(eventIn).withOrigin(serverId).build();
 
-        Logger.debug(getClass(), () -> "sending  event:" + eventOut);
+        Logger.debug(getClass(), () -> "sending  event:" + eventOut.summary());
         try (final Connection conn = DbConnectionFactory.getDataSource().getConnection();
              final PreparedStatement statment = conn.prepareStatement(PG_NOTIFY_SQL)) {
 
