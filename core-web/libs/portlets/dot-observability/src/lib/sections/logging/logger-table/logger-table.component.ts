@@ -4,6 +4,7 @@ import {
     ChangeDetectionStrategy,
     Component,
     computed,
+    DOCUMENT,
     effect,
     ElementRef,
     inject,
@@ -54,6 +55,7 @@ export const LOGGER_SEARCH_DEBOUNCE_MS = 300;
 export class DotObservabilityLoggerTableComponent {
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
+    readonly #document = inject(DOCUMENT);
     readonly #search = new Subject<string>();
 
     /** The text in the search box, ahead of the debounced search. */
@@ -75,7 +77,13 @@ export class DotObservabilityLoggerTableComponent {
             const notice = this.notice();
             if (notice?.undone && notice.changeId === this.#undoing) {
                 this.#undoing = null;
-                this.noticeEl()?.nativeElement.focus();
+                // Only when focus is still on the notice or dropped to the page, never from where
+                // the person has moved on to, as after a refused Undo the change may end much later.
+                const element = this.noticeEl()?.nativeElement;
+                const active = this.#document.activeElement;
+                if (element && (active === this.#document.body || element.contains(active))) {
+                    element.focus();
+                }
             }
         });
 
