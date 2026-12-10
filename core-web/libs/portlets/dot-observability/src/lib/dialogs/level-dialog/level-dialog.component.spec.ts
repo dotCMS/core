@@ -191,6 +191,30 @@ describe('DotObservabilityLevelDialogComponent', () => {
             expect(submit()).not.toBeDisabled();
         });
 
+        it('should not call an empty custom duration invalid before it is filled in', () => {
+            pick('level-dialog-duration-custom');
+
+            expect(query('level-dialog-duration-error')).not.toExist();
+            expect(query('level-dialog-custom-minutes')).not.toHaveAttribute(
+                'aria-invalid',
+                'true'
+            );
+            expect(submit()).toHaveText('Set to DEBUG');
+            expect(submit()).toBeDisabled();
+        });
+
+        it('should explain an empty custom duration once the field is left', () => {
+            pick('level-dialog-duration-custom');
+            const field = query('level-dialog-custom-minutes') as HTMLElement;
+            spectator.focus(field);
+            spectator.blur(field);
+            spectator.detectChanges();
+
+            expect(query('level-dialog-duration-error')).toHaveText(
+                'Enter a whole number of minutes from 1 to 240.'
+            );
+        });
+
         for (const value of ['0', '241', '1.5', 'ten']) {
             it(`should refuse a custom duration of "${value}" with an explanation`, () => {
                 pick('level-dialog-duration-custom');
