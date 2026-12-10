@@ -114,6 +114,15 @@ export const LogViewerStore = signalStore(
             }
         }
 
+        /** Whether the node started capturing at another time than the entries held came from. */
+        function restarted(answer: LogEntries): boolean {
+            return (
+                capturingSince !== null &&
+                answer.capturingSince !== null &&
+                answer.capturingSince !== capturingSince
+            );
+        }
+
         function loadNewest(): void {
             request?.unsubscribe();
             request = fetch({ after: -1, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({
@@ -161,11 +170,7 @@ export const LogViewerStore = signalStore(
 
                         return;
                     }
-                    if (
-                        capturingSince !== null &&
-                        answer.capturingSince !== null &&
-                        answer.capturingSince !== capturingSince
-                    ) {
+                    if (restarted(answer)) {
                         // The node restarted and has already numbered past the cursor: the entries
                         // after it belong to another run, so start over from the newest page.
                         older?.unsubscribe();
@@ -177,7 +182,11 @@ export const LogViewerStore = signalStore(
                     cursor = answer.cursor;
                     maxEntries = answer.maxEntries;
                     const entries = [...store.entries(), ...answer.entries];
-                    const dropped = Math.max(0, entries.length - maxEntries);
+                    // Bound the list only when new entries arrive, so older pages the administrator just
+                    // loaded stay while nothing new comes in.
+                    const dropped = answer.entries.length
+                        ? Math.max(0, entries.length - maxEntries)
+                        : 0;
                     patchState(store, {
                         ...bufferState(answer),
                         entries: dropped ? entries.slice(dropped) : entries,
@@ -258,16 +267,30 @@ export const LogViewerStore = signalStore(
                     return;
                 }
                 older = fetch({ before: first.seq, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({
-                    next: (answer) =>
+                    next: (answer) => {
+                        if (restarted(answer)) {
+                            // The older entries belong to another run of the node: start over.
+                            patchState(store, { skipped: 0, missed: 0 });
+                            loadNewest();
+
+                            return;
+                        }
                         patchState(store, {
                             entries: [...answer.entries, ...store.entries()],
                             hasOlder: answer.skipped > 0
-                        }),
+                        });
+                    },
                     error: (error: HttpErrorResponse) => {
                         failed(error);
                         patchState(store, { stale: true });
                     }
                 });
+            },
+
+            /** Loads the newest page again after it could not be loaded. */
+            retry(): void {
+                patchState(store, { status: ComponentStatus.LOADING });
+                loadNewest();
             },
 
             pause(): void {

@@ -358,7 +358,11 @@ describe('LogViewerStore', () => {
             );
             store.setFilter(createLogViewerFilter());
             answers(
-                createLogEntries({ entries: createLogEntryRange(17_999, 2), cursor: 20_000, maxEntries: 4 }),
+                createLogEntries({
+                    entries: createLogEntryRange(17_999, 2),
+                    cursor: 20_000,
+                    maxEntries: 4
+                }),
                 createLogEntries({ entries: [], cursor: 20_000, maxEntries: 4 })
             );
             store.loadOlder();
@@ -381,8 +385,16 @@ describe('LogViewerStore', () => {
             );
             store.setFilter(createLogViewerFilter());
             answers(
-                createLogEntries({ entries: createLogEntryRange(17_999, 2), cursor: 20_000, maxEntries: 4 }),
-                createLogEntries({ entries: createLogEntryRange(20_001, 1), cursor: 20_001, maxEntries: 4 })
+                createLogEntries({
+                    entries: createLogEntryRange(17_999, 2),
+                    cursor: 20_000,
+                    maxEntries: 4
+                }),
+                createLogEntries({
+                    entries: createLogEntryRange(20_001, 1),
+                    cursor: 20_001,
+                    maxEntries: 4
+                })
             );
             store.loadOlder();
 
