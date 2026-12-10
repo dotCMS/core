@@ -310,6 +310,36 @@ describe('DotObservabilityChangeHistoryComponent', () => {
             expect(store.loadHistory).toHaveBeenCalledWith(3);
         });
 
+        it('should move focus to the section title when a retry from the out-of-date note succeeds', () => {
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 91 })]);
+            store.historyStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            spectator.focus(byTestId('change-history-retry'));
+            spectator.click(byTestId('change-history-retry'));
+
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 92 })]);
+            spectator.detectChanges();
+
+            const title = spectator.query(byTestId('change-history-title'));
+            expect(spectator.query(byTestId('change-history-retry'))).not.toExist();
+            expect(title).toHaveAttribute('tabindex', '-1');
+            expect(document.activeElement).toBe(title);
+        });
+
+        it('should move focus to the section title when a retry after nothing could be loaded succeeds', () => {
+            store.historyStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            spectator.focus(byTestId('change-history-retry'));
+            spectator.click(byTestId('change-history-retry'));
+            store.historyStatus.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 92 })]);
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(spectator.query(byTestId('change-history-title')));
+        });
+
         it('should keep the entries and note that they are not current when a later read fails', () => {
             setLoadedHistory(store, [createChangeRecordEntry({ id: 91 })]);
             store.historyStatus.set(ComponentStatus.ERROR);
