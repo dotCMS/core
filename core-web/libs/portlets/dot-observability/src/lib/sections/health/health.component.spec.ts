@@ -290,6 +290,35 @@ describe('DotObservabilityHealthComponent', () => {
             );
             expect(spectator.query(byTestId('health-rerun-button'))).toBeDisabled();
         });
+
+        it('should say on screen when the last re-run did not complete', () => {
+            setLoadedHealth(
+                store,
+                createHealth({
+                    checks: CHECKS,
+                    rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: false }
+                })
+            );
+            spectator.detectChanges();
+
+            expect(rows()).toHaveLength(4);
+            expect(spectator.query(byTestId('health-rerun-incomplete'))).toHaveText(
+                'Some checks were still running when the wait ran out. The results shown are the latest each check has.'
+            );
+        });
+
+        it('should show no re-run note when the last re-run completed', () => {
+            setLoadedHealth(
+                store,
+                createHealth({
+                    checks: CHECKS,
+                    rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: true }
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('health-rerun-incomplete'))).toBeNull();
+        });
     });
 
     describe('states', () => {

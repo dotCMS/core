@@ -44,6 +44,13 @@
     }
 
     @if (store.health(); as health) {
+        <!-- No role="status": the shell's live region already announces the outcome. -->
+        @if (health.rerun?.completed === false) {
+            <p class="m-0" data-testid="health-rerun-incomplete">
+                {{ 'observability.health.rerun.incomplete' | dm }}
+            </p>
+        }
+
         <dot-observability-node-line
             [node]="health.node"
             [updatedAt]="health.generatedAt"

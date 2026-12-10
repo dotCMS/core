@@ -24,6 +24,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.health.rerun': 'Re-run checks',
     'observability.health.rerun.progress':
         'Re-running the checks. The results below are from before.',
+    'observability.health.rerun.incomplete':
+        'Some checks were still running when the wait ran out. The results shown are the latest each check has.',
     'observability.health.filter': 'Filter checks by name',
     'observability.health.attention-only': 'Needs attention only',
     'observability.health.loading': 'Loading health checks',
