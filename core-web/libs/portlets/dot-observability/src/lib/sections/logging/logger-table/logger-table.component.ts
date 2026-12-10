@@ -64,6 +64,8 @@ export class DotObservabilityLoggerTableComponent {
     protected readonly dialogName = signal('');
     protected readonly dialogLevel = signal<string | null>(null);
     private readonly noticeEl = viewChild<ElementRef<HTMLElement>>('noticeEl');
+    private readonly previousButton = viewChild('previousButton', { read: ElementRef });
+    private readonly nextButton = viewChild('nextButton', { read: ElementRef });
     /** The change whose Undo was pressed here, so focus can move to the notice once it is done. */
     #undoing: string | null = null;
 
@@ -199,6 +201,16 @@ export class DotObservabilityLoggerTableComponent {
     }
 
     protected goToPage(page: number): void {
+        // The button pressed is disabled on the first or last page; focus moves to the other one.
+        const active = this.#document.activeElement;
+        const previous: HTMLElement | undefined = this.previousButton()?.nativeElement;
+        const next: HTMLElement | undefined = this.nextButton()?.nativeElement;
+        if (page >= this.pageCount() && active === next) {
+            previous?.focus();
+        } else if (page <= 1 && active === previous) {
+            next?.focus();
+        }
+
         this.store.searchLoggers({ filter: this.store.loggersFilter(), page });
     }
 
