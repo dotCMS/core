@@ -101,7 +101,7 @@ export class DotObservabilityChangeHistoryComponent {
 
     protected retry(): void {
         this.#retryFrom = this.store.historyAnswers();
-        this.store.loadHistory(this.store.historyPage());
+        this.store.loadHistory(this.store.historyRequestedPage());
     }
 
     protected readonly isLoading = computed(() => {

@@ -76,6 +76,8 @@ export interface LoggingState {
     historyTotal: number;
     /** How many reads of the record have been answered, loaded or failed. */
     historyAnswers: number;
+    /** The page last asked for; historyPage changes only once it loads, so Try again repeats this one. */
+    historyRequestedPage: number;
 }
 
 const initialState: LoggingState = {
@@ -106,7 +108,8 @@ const initialState: LoggingState = {
     historyStatus: ComponentStatus.INIT,
     historyPage: 1,
     historyTotal: 0,
-    historyAnswers: 0
+    historyAnswers: 0,
+    historyRequestedPage: 1
 };
 
 const GENERIC_ERROR_KEY = 'observability.logging.error.generic';
@@ -241,6 +244,7 @@ export function withLogging() {
             const loadHistory = rxMethod<number>(
                 pipe(
                     switchMap((page) => {
+                        patchState(store, { historyRequestedPage: page });
                         if (store.history().length === 0) {
                             patchState(store, { historyStatus: ComponentStatus.LOADING });
                         }
