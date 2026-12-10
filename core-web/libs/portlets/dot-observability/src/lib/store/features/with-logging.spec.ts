@@ -189,7 +189,10 @@ describe('withLogging', () => {
         });
 
         it('should drop a read that started before a write, and read again', () => {
-            const before = new Subject<{ changes: ObservabilityLoggingChange[]; generatedAt: string }>();
+            const before = new Subject<{
+                changes: ObservabilityLoggingChange[];
+                generatedAt: string;
+            }>();
             const change = createLoggingChange();
             setUp({
                 getActiveChanges: vi
@@ -284,7 +287,13 @@ describe('withLogging', () => {
     describe('turn on', () => {
         it('should POST the profile and duration, and hold the result with its confirmations', () => {
             const change = createLoggingChange({ confirmation: createConfirmation() });
-            setUp({ turnOnProfile: vi.fn().mockReturnValue(of(change)) });
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
+                    .mockReturnValue(of({ changes: [change], generatedAt: NOW.toISOString() })),
+                turnOnProfile: vi.fn().mockReturnValue(of(change))
+            });
 
             store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
 
@@ -384,7 +393,8 @@ describe('withLogging', () => {
             setUp({
                 getActiveChanges: vi
                     .fn()
-                    .mockReturnValue(of({ changes: [before], generatedAt: NOW.toISOString() })),
+                    .mockReturnValueOnce(of({ changes: [before], generatedAt: NOW.toISOString() }))
+                    .mockReturnValue(of({ changes: [after], generatedAt: NOW.toISOString() })),
                 extendChange: vi.fn().mockReturnValue(of(after))
             });
 
@@ -415,7 +425,8 @@ describe('withLogging', () => {
             setUp({
                 getActiveChanges: vi
                     .fn()
-                    .mockReturnValue(of({ changes: [active], generatedAt: NOW.toISOString() })),
+                    .mockReturnValueOnce(of({ changes: [active], generatedAt: NOW.toISOString() }))
+                    .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),
                 turnOffChange: vi.fn().mockReturnValue(of(ended))
             });
 
