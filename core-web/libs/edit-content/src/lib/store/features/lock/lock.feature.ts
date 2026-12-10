@@ -15,52 +15,14 @@ import { Signal, computed, effect, inject, untracked } from '@angular/core';
 
 import { switchMap, tap } from 'rxjs/operators';
 
-import {
-    DotContentletService,
-    DotHttpErrorManagerService,
-    DotMessageService
-} from '@dotcms/data-access';
-import {
-    ComponentStatus,
-    DotCMSContentlet,
-    DotContentletCanLock,
-    DotCurrentUser
-} from '@dotcms/dotcms-models';
+import { DotContentletService, DotHttpErrorManagerService } from '@dotcms/data-access';
+import { ComponentStatus, DotCMSContentlet, DotContentletCanLock } from '@dotcms/dotcms-models';
+import { GlobalStore } from '@dotcms/store';
 
-import { DotContentletState, LockedContentlet } from '../../../models/dot-edit-content.model';
+import { LockedContentlet } from '../../../models/dot-edit-content.model';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { escapeHtml, resolveLocker } from '../../../utils/functions.util';
-import { EditContentState } from '../../edit-content.store';
-
-/**
- * The user holding the lock on the content being edited, when that is someone other than the
- * current user and the lock applies: a locale being copied is a new translation, not locked
- * itself (#38655).
- *
- * @param contentlet The content on screen.
- * @param contentletState How the editor holds it (`copy` while translating).
- * @param currentUser The signed-in user.
- * @returns The locker, or null when no other user's lock applies.
- */
-function resolveOtherLocker(
-    contentlet: DotCMSContentlet | null,
-    contentletState: DotContentletState,
-    currentUser: DotCurrentUser | null
-): { userId: string; displayName: string } | null {
-    const locker = resolveLocker(contentlet);
-
-    if (
-        !contentlet?.locked ||
-        contentletState === 'copy' ||
-        !locker ||
-        !currentUser ||
-        currentUser.userId === locker.userId
-    ) {
-        return null;
-    }
-
-    return locker;
-}
+import { resolveLocker } from '../../../utils/functions.util';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * The current contentlet with the lock fields of a lock or unlock response. Only those fields
@@ -84,134 +46,144 @@ export function withLock() {
     return signalStoreFeature(
         {
             state: type<EditContentState>(),
-            // From withContent and withUI: the lock opens the sidebar once the content is loaded.
-            props: type<{ isLoaded: Signal<boolean> }>(),
-            methods: type<{ openSidebarTemporarily(): void }>()
+            // From withContent: the form is not editable while the content loads or saves.
+            props: type<{ isLoadingOrSaving: Signal<boolean> }>()
         },
 
-        withComputed((store, dotMessageService = inject(DotMessageService)) => ({
+        withComputed((store, globalStore = inject(GlobalStore)) => {
             /**
-             * Determines if the content is currently locked
-             *
-             * @returns boolean - True if content is locked and not in copy locale mode
+             * The user holding the lock, when that is someone other than the logged user
+             * (`GlobalStore`) and the lock applies: a locale being copied is a new translation,
+             * not locked itself (#38655). Null when no other user's lock applies.
              */
-            isContentLocked: computed((): boolean => {
+            const otherLocker = computed(() => {
                 const contentlet = store.contentlet();
-                const isCopyingLocale = store.initialContentletState() === 'copy';
+                const locker = resolveLocker(contentlet);
+                const loggedUser = globalStore.loggedUser();
 
-                return !!contentlet?.locked && !isCopyingLocale;
-            }),
-
-            /**
-             * Whether the current user may only read this content.
-             *
-             * Driven by the backend, not by a frontend permission guess: `_canlock` answers
-             * false and the EDITING action list is empty. That is the answer for a user with
-             * READ but no EDIT, and also for an EDIT user blocked by someone else's lock: the
-             * backend gives both the same response, and neither can save, so both get the
-             * disabled form. When someone else holds the lock, the sidebar's lock notice says
-             * why and the layout leaves out the no-permission message. New content and an
-             * unanswered `_canlock` (`null`) are never read-only.
-             *
-             * @returns boolean - True when the form must render disabled.
-             */
-            isReadOnly: computed(() => {
-                const contentlet = store.contentlet();
-
-                if (!contentlet?.inode || store.initialContentletState() === 'new') {
-                    return false;
-                }
-
-                if (store.canLock() !== false) {
-                    return false;
-                }
-
-                return !Object.values(store.currentContentActions()).some(
-                    (actions) => actions.length > 0
-                );
-            }),
-
-            /**
-             * Whether the user's edit permission on the current content is known, i.e. the
-             * backend has answered `_canlock` (`canLock` is `null` until then). New content has
-             * no lock to check, so it counts as settled. The layout keeps its loading screen
-             * until this is true, so the form is never rendered enabled and then flipped to
-             * read-only on a slow network (#38724 R4).
-             *
-             * @returns boolean - True when the form can be rendered in its final state.
-             */
-            isPermissionsSettled: computed(
-                () => !store.contentlet()?.identifier || store.canLock() !== null
-            ),
-
-            /**
-             * Determines if a lock/unlock request is currently in flight
-             *
-             * @returns boolean - True while the lock or unlock API call is pending
-             */
-            isLocking: computed(() => store.lockStatus() === ComponentStatus.LOADING),
-
-            /**
-             * The sidebar's lock notice, shown above the lock button when someone else holds the
-             * lock (#38655): "Content locked by <b>{name}.</b>", or "Content locked" when the
-             * locker's name is unknown. Whether the user may release the lock is not part of it;
-             * the release button's tooltip says so.
-             *
-             * @returns string | null - The localized notice (HTML), or null when the content is not
-             * locked, is a translation being copied, or is locked by the current user.
-             */
-            lockNoticeMessage: computed((): string | null => {
-                const locker = resolveOtherLocker(
-                    store.contentlet(),
-                    store.initialContentletState(),
-                    store.currentUser()
-                );
-
-                if (!locker) {
+                if (
+                    !contentlet?.locked ||
+                    store.editMode() === 'translate' ||
+                    !locker ||
+                    !loggedUser ||
+                    loggedUser.userId === locker.userId
+                ) {
                     return null;
                 }
 
-                // The message key already bolds {0} (`<b>{0}.</b>`) and the notice renders via
-                // [innerHTML], so escape the API-provided name before interpolating it. Without a
-                // name the template would read "Content locked by ." — say "Content locked".
-                const safeName = escapeHtml(locker.displayName);
+                return locker;
+            });
 
-                return safeName
-                    ? dotMessageService.get('edit.content.locked.by.user', safeName)
-                    : dotMessageService.get('message.content.locked');
-            }),
+            return {
+                /**
+                 * Determines if the content is currently locked
+                 *
+                 * @returns boolean - True if content is locked and not a translation being created
+                 */
+                isContentLocked: computed((): boolean => {
+                    const contentlet = store.contentlet();
+                    const isTranslating = store.editMode() === 'translate';
 
+                    return !!contentlet?.locked && !isTranslating;
+                }),
+
+                /**
+                 * Whether the current user may only read this content.
+                 *
+                 * Driven by the backend, not by a frontend permission guess: `_canlock` answers
+                 * false and the EDITING action list is empty. That is the answer for a user with
+                 * READ but no EDIT, and also for an EDIT user blocked by someone else's lock: the
+                 * backend gives both the same response, and neither can save, so both get the
+                 * disabled form. When someone else holds the lock, the sidebar's lock notice says
+                 * why and the layout leaves out the no-permission message. New content and an
+                 * unanswered `_canlock` (`null`) are never read-only.
+                 *
+                 * @returns boolean - True when the form must render disabled.
+                 */
+                isReadOnly: computed(() => {
+                    const contentlet = store.contentlet();
+
+                    if (!contentlet?.inode || store.editMode() === 'create') {
+                        return false;
+                    }
+
+                    if (store.canLock() !== false) {
+                        return false;
+                    }
+
+                    return !Object.values(store.actionsByScheme()).some(
+                        (actions) => actions.length > 0
+                    );
+                }),
+
+                /**
+                 * Whether the user's edit permission on the current content is known, i.e. the
+                 * backend has answered `_canlock` (`canLock` is `null` until then). New content has
+                 * no lock to check, so it counts as settled. The layout keeps its loading screen
+                 * until this is true, so the form is never rendered enabled and then flipped to
+                 * read-only on a slow network (#38724 R4).
+                 *
+                 * @returns boolean - True when the form can be rendered in its final state.
+                 */
+                isPermissionsSettled: computed(
+                    () => !store.contentlet()?.identifier || store.canLock() !== null
+                ),
+
+                /**
+                 * Determines if a lock/unlock request is currently in flight
+                 *
+                 * @returns boolean - True while the lock or unlock API call is pending
+                 */
+                isLocking: computed(() => store.lockStatus() === ComponentStatus.LOADING),
+
+                /**
+                 * Whether someone other than the current user holds the lock on the content being
+                 * edited. Ignores the lock while copying a locale (see {@link isContentLocked}): the
+                 * new translation is not locked itself. Gates the sidebar's lock notice, the
+                 * "Release Lock" button and the sidebar opening on its own (#38655).
+                 *
+                 * @returns boolean - True when another user's lock applies to this content.
+                 */
+                isLockedByAnotherUser: computed((): boolean => otherLocker() !== null),
+
+                /**
+                 * Display name of the user who locked the content, when that lock applies and is
+                 * someone else's (see {@link isLockedByAnotherUser}). Used in the release-lock
+                 * confirmation dialog and the sidebar's lock notice.
+                 *
+                 * @returns string | null - The locker's display name, or null when not applicable.
+                 */
+                lockedByName: computed((): string | null => otherLocker()?.displayName || null)
+            };
+        }),
+
+        withComputed((store) => ({
             /**
-             * Whether someone other than the current user holds the lock on the content being
-             * edited. Ignores the lock while copying a locale (see {@link isContentLocked}): the
-             * new translation is not locked itself. Gates the sidebar's lock notice, the
-             * "Release Lock" button and the sidebar opening on its own (#38655).
+             * The single permission model for the edit-content form: whether the fields that are
+             * not read-only on the content type may be edited right now. Every reader that
+             * decides whether a field may be edited (the form's enable/disable,
+             * `BaseWrapperField`) reads this instead of combining loading and permission flags on
+             * its own. True when the edit permission is known (`isPermissionsSettled`), the user
+             * has it (`isReadOnly` is false) and the content is not loading or saving
+             * (`isLoadingOrSaving`), since the response would overwrite any edit.
              *
-             * @returns boolean - True when another user's lock applies to this content.
+             * A lock or unlock (`isLocking`) and the workflow-actions refetch
+             * (`isLoadingActions`) are left out on purpose: they don't change field values, and
+             * counting them would disable and re-enable the whole form on every lock toggle,
+             * which makes async field CVAs re-emit and mark the form dirty (#35754). The lock
+             * button and the workflow buttons have their own guards.
+             *
+             * Viewing a historical version (`isViewingHistoricalVersion`) is not part of it yet:
+             * not every field has a disabled state, so disabling the form for it would leave some
+             * fields editable and others not. It will be added once they all do.
+             *
+             * @returns boolean - True when the form must be enabled.
              */
-            isLockedByAnotherUser: computed(
+            isFormEditable: computed(
                 (): boolean =>
-                    resolveOtherLocker(
-                        store.contentlet(),
-                        store.initialContentletState(),
-                        store.currentUser()
-                    ) !== null
-            ),
-
-            /**
-             * Display name of the user who locked the content, when that lock applies and is
-             * someone else's (see {@link isLockedByAnotherUser}). Used in the release-lock
-             * confirmation dialog.
-             *
-             * @returns string | null - The locker's display name, or null when not applicable.
-             */
-            lockedByName: computed(
-                (): string | null =>
-                    resolveOtherLocker(
-                        store.contentlet(),
-                        store.initialContentletState(),
-                        store.currentUser()
-                    )?.displayName || null
+                    store.isPermissionsSettled() &&
+                    !store.isReadOnly() &&
+                    !store.isLoadingOrSaving()
             )
         })),
 
@@ -373,22 +345,6 @@ export function withLock() {
                             store.checkCanLock();
                         }
                     });
-                });
-
-                /**
-                 * Content locked by someone else explains the lock in the sidebar (above the lock
-                 * button), so a sidebar the user keeps closed opens for that item, once the
-                 * release permission is known. Temporary and once per item: the saved preference
-                 * is untouched, and a sidebar the user then closes stays closed (#38655).
-                 */
-                effect(() => {
-                    if (
-                        store.isLoaded() &&
-                        store.canLock() !== null &&
-                        store.isLockedByAnotherUser()
-                    ) {
-                        untracked(() => store.openSidebarTemporarily());
-                    }
                 });
             }
         })

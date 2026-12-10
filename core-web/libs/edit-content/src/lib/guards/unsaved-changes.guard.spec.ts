@@ -44,18 +44,18 @@ describe('unsavedChangesGuard', () => {
 
     // Build a component stub mirroring the parts of
     // `DotEditContentLayoutComponent` the guard reaches into:
-    // `$store.workflowActionSuccess()` (post-save bypass),
+    // `$store.savedContentlet()` (post-save bypass),
     // `hasUnsavedChanges()`, `markFormPristine()`, and the component-scoped
     // `confirmationService` the guard uses to open the prompt.
     const buildComponent = (
         overrides: Partial<DotEditContentLayoutComponent> & {
-            workflowActionSuccess?: () => DotCMSContentlet | null;
+            savedContentlet?: () => DotCMSContentlet | null;
         } = {}
     ): Partial<DotEditContentLayoutComponent> => {
-        const { workflowActionSuccess = () => null, ...rest } = overrides;
+        const { savedContentlet = () => null, ...rest } = overrides;
 
         return {
-            $store: { workflowActionSuccess },
+            $store: { savedContentlet },
             confirmationService: spectator.component.confirmationService,
             markFormPristine: vi.fn(),
             ...rest
@@ -134,13 +134,13 @@ describe('unsavedChangesGuard', () => {
     // workflow feature programmatically navigates to the new inode. The form
     // is still dirty at the time `canDeactivate` runs (the post-save effect
     // marks it pristine asynchronously), so the guard must short-circuit on
-    // `workflowActionSuccess` to avoid prompting the user with a dialog
+    // `savedContentlet` to avoid prompting the user with a dialog
     // immediately after they clicked Save.
     it('should bypass the prompt for post-save navigations', () => {
         const confirmSpy = vi.spyOn(spectator.component.confirmationService, 'confirm');
         const component = buildComponent({
             hasUnsavedChanges: () => true,
-            workflowActionSuccess: () => ({ inode: 'new-inode' }) as DotCMSContentlet
+            savedContentlet: () => ({ inode: 'new-inode' }) as DotCMSContentlet
         });
 
         const result = runGuard(component);

@@ -1,6 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { signalStore, withState, patchState } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    type,
+    withComputed,
+    withState
+} from '@ngrx/signals';
 import {
     createServiceFactory,
     mockProvider,
@@ -12,6 +19,7 @@ import { afterEach, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { computed } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
@@ -32,7 +40,8 @@ import {
     DotCMSContentTypeLayoutRow,
     DotCMSWorkflowAction,
     DotCMSWorkflowStatus,
-    FeaturedFlags
+    FeaturedFlags,
+    RememberedTab
 } from '@dotcms/dotcms-models';
 import {
     DOT_SYSTEM_CONFIG_SERVICE_MOCK,
@@ -41,18 +50,18 @@ import {
 
 import { withContent } from './content.feature';
 
-import { RememberedTab } from '../../../models/dot-edit-content.model';
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { MOCK_WORKFLOW_DATA, MOCK_WORKFLOW_STATUS } from '../../../utils/edit-content.mock';
 import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import {
-    parseCurrentActions,
+    parseActionsByScheme,
     parseWorkflows,
     rememberWorkflowScheme
 } from '../../../utils/workflows.utils';
 import { initialRootState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /** Two schemes (System Workflow, Blogs), typed as the API returns them. */
 const TWO_SCHEME_ACTIONS: DotCMSContentletWorkflowActions[] = MOCK_WORKFLOW_DATA.map((data) => ({
@@ -60,6 +69,15 @@ const TWO_SCHEME_ACTIONS: DotCMSContentletWorkflowActions[] = MOCK_WORKFLOW_DATA
     action: { ...data.action, owner: undefined, metadata: undefined }
 }));
 const [SYSTEM_ACTIONS, BLOGS_ACTIONS] = TWO_SCHEME_ACTIONS;
+
+/** withUI's `isSidebarOpen`, which `isEditorReady` reads: the item's override, else the saved one. */
+const withSidebarOpen = () =>
+    signalStoreFeature(
+        { state: type<EditContentState>() },
+        withComputed(({ sidebarOpenOverride, isSidebarOpenSaved }) => ({
+            isSidebarOpen: computed(() => sidebarOpenOverride() ?? isSidebarOpenSaved())
+        }))
+    );
 
 describe('ContentFeature', () => {
     let spectator: SpectatorService<any>;
@@ -86,6 +104,7 @@ describe('ContentFeature', () => {
     const createStore = createServiceFactory({
         service: signalStore(
             withState({ ...initialRootState, ...initialRootState }),
+            withSidebarOpen(),
             withContent()
         ),
         mocks: [
@@ -164,16 +183,19 @@ describe('ContentFeature', () => {
             tick();
 
             const parsedSchemes = parseWorkflows(MOCK_SINGLE_WORKFLOW_ACTIONS);
-            expect(store.schemes()).toEqual(parsedSchemes);
-            expect(store.currentSchemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
+            expect(store.schemesById()).toEqual(parsedSchemes);
+            expect(store.schemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
+            // New content starts on the selected scheme's first step, with no task
+            expect(store.workflowStep()).toEqual(MOCK_SINGLE_WORKFLOW_ACTIONS[0].firstStep);
+            expect(store.workflowTask()).toBeNull();
         }));
 
         // #36883: this is the seeding point the reported bug takes — a single-scheme content
-        // type auto-selects its scheme here and seeds `currentContentActions` straight from the
+        // type auto-selects its scheme here and seeds `actionsByScheme` straight from the
         // default-actions payload. The missing `actionInputs` is fixed in
         // DotWorkflowsActionsService (which is mocked here), so this asserts the remaining half:
         // that the store's reshape carries the array through instead of dropping it.
-        it('should carry actionInputs through into currentContentActions for new content', fakeAsync(() => {
+        it('should carry actionInputs through into actionsByScheme for new content', fakeAsync(() => {
             const commentableActions = [
                 {
                     ...MOCK_SINGLE_WORKFLOW_ACTIONS[0],
@@ -191,8 +213,8 @@ describe('ContentFeature', () => {
             tick();
 
             const schemeId = commentableActions[0].scheme.id;
-            expect(store.currentSchemeId()).toBe(schemeId);
-            expect(store.currentContentActions()[schemeId][0].actionInputs).toEqual([
+            expect(store.schemeId()).toBe(schemeId);
+            expect(store.actionsByScheme()[schemeId][0].actionInputs).toEqual([
                 { id: 'commentable', body: {} }
             ]);
         }));
@@ -239,8 +261,8 @@ describe('ContentFeature', () => {
             // Verify all the expected values
             expect(store.contentlet()).toEqual(mockContentlet);
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
-            expect(store.currentContentActions()).toEqual(parseCurrentActions(expectedActions));
-            expect(store.schemes()).toEqual(parseWorkflows(MOCK_SINGLE_WORKFLOW_ACTIONS));
+            expect(store.actionsByScheme()).toEqual(parseActionsByScheme(expectedActions));
+            expect(store.schemesById()).toEqual(parseWorkflows(MOCK_SINGLE_WORKFLOW_ACTIONS));
         }));
 
         it('should return isLoaded as true when state is LOADED', fakeAsync(() => {
@@ -255,7 +277,7 @@ describe('ContentFeature', () => {
             expect(store.isLoaded()).toBe(true);
         }));
 
-        it('should return hasError as true when error exists', fakeAsync(() => {
+        it('should set the error state when the content type fails to load', fakeAsync(() => {
             const mockError = new HttpErrorResponse({ status: 404 });
             workflowActionService.getDefaultActions.mockReturnValue(
                 of(MOCK_SINGLE_WORKFLOW_ACTIONS)
@@ -267,10 +289,10 @@ describe('ContentFeature', () => {
             store.initializeNewContent('testContentType');
             tick();
 
-            expect(store.hasError()).toBe(true);
+            expect(store.contentStatus()).toBe(ComponentStatus.ERROR);
         }));
 
-        it('should return isEnabledNewContentEditor based on content type metadata', fakeAsync(() => {
+        it('should return isContentEditor2Enabled based on content type metadata', fakeAsync(() => {
             // Test when feature flag is false
             const contentTypeWithoutEditor = {
                 ...CONTENT_TYPE_MOCK,
@@ -289,7 +311,7 @@ describe('ContentFeature', () => {
             store.initializeNewContent('testContentType');
             tick();
 
-            expect(store.isEnabledNewContentEditor()).toBe(false);
+            expect(store.isContentEditor2Enabled()).toBe(false);
 
             // Test when feature flag is true
             const contentTypeWithEditor = {
@@ -307,49 +329,49 @@ describe('ContentFeature', () => {
             store.initializeNewContent('testContentType');
             tick();
 
-            expect(store.isEnabledNewContentEditor()).toBe(true);
+            expect(store.isContentEditor2Enabled()).toBe(true);
         }));
     });
 
-    describe('isFullyLoaded', () => {
+    describe('isEditorReady', () => {
         it('should stay false while the lock permission of an existing content is unknown', () => {
             patchState(store, {
-                state: ComponentStatus.LOADED,
+                contentStatus: ComponentStatus.LOADED,
                 contentlet: { inode: 'inode-1', identifier: 'id-1' } as DotCMSContentlet,
-                uiState: { ...store.uiState(), isSidebarOpen: false },
+                isSidebarOpenSaved: false,
                 canLock: null
             });
 
-            expect(store.isFullyLoaded()).toBe(false);
+            expect(store.isEditorReady()).toBe(false);
 
             patchState(store, { canLock: true });
 
-            expect(store.isFullyLoaded()).toBe(true);
+            expect(store.isEditorReady()).toBe(true);
         });
     });
 
     // A sidebar opened only for this item (content locked by someone else) loads its sections,
     // so the editor waits for them as it does for a sidebar the user keeps open (#38655).
-    describe('isFullyLoaded with the sidebar open only for this item', () => {
+    describe('isEditorReady with the sidebar open only for this item', () => {
         it('should wait for reference pages and activities', () => {
             patchState(store, {
-                state: ComponentStatus.LOADED,
+                contentStatus: ComponentStatus.LOADED,
                 contentlet: { inode: 'inode-1', identifier: 'id-1' } as DotCMSContentlet,
-                uiState: { ...store.uiState(), isSidebarOpen: false },
+                isSidebarOpenSaved: false,
                 sidebarOpenOverride: true,
                 canLock: false,
                 information: { status: ComponentStatus.LOADING, error: null, relatedContent: '0' },
                 activitiesStatus: { status: ComponentStatus.LOADING, error: null }
             });
 
-            expect(store.isFullyLoaded()).toBe(false);
+            expect(store.isEditorReady()).toBe(false);
 
             patchState(store, {
                 information: { status: ComponentStatus.LOADED, error: null, relatedContent: '0' },
                 activitiesStatus: { status: ComponentStatus.LOADED, error: null }
             });
 
-            expect(store.isFullyLoaded()).toBe(true);
+            expect(store.isEditorReady()).toBe(true);
         });
     });
 
@@ -376,6 +398,16 @@ describe('ContentFeature', () => {
             expect(store.sidebarOpenOverride()).toBe(null);
         }));
 
+        // New content is not a translation being created.
+        it('should reset translationMode left by a translation', fakeAsync(() => {
+            patchState(store, { translationMode: 'manual' });
+
+            store.initializeNewContent('testContentType');
+            tick();
+
+            expect(store.translationMode()).toBeNull();
+        }));
+
         it('should initialize new content successfully', fakeAsync(() => {
             store.initializeNewContent('testContentType');
             tick();
@@ -390,9 +422,9 @@ describe('ContentFeature', () => {
             const parsedSchemes = parseWorkflows(MOCK_SINGLE_WORKFLOW_ACTIONS);
 
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
-            expect(store.state()).toBe(ComponentStatus.LOADED);
-            expect(store.schemes()).toEqual(parsedSchemes);
-            expect(store.currentSchemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
+            expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
+            expect(store.schemesById()).toEqual(parsedSchemes);
+            expect(store.schemeId()).toBe(MOCK_SINGLE_WORKFLOW_ACTIONS[0].scheme.id);
         }));
 
         // Developer review 2026-12-01 (AC-011): a remembered scheme is pre-selected.
@@ -410,9 +442,9 @@ describe('ContentFeature', () => {
                 store.initializeNewContent('testContentType');
                 tick();
 
-                expect(store.currentSchemeId()).toBe(BLOGS_ACTIONS.scheme.id);
-                expect(store.currentContentActions()).toEqual(
-                    parseCurrentActions([BLOGS_ACTIONS.action])
+                expect(store.schemeId()).toBe(BLOGS_ACTIONS.scheme.id);
+                expect(store.actionsByScheme()).toEqual(
+                    parseActionsByScheme([BLOGS_ACTIONS.action])
                 );
             }));
 
@@ -420,8 +452,8 @@ describe('ContentFeature', () => {
                 store.initializeNewContent('testContentType');
                 tick();
 
-                expect(store.currentSchemeId()).toBeNull();
-                expect(store.currentContentActions()).toEqual({});
+                expect(store.schemeId()).toBeNull();
+                expect(store.actionsByScheme()).toEqual({});
             }));
         });
 
@@ -445,7 +477,7 @@ describe('ContentFeature', () => {
             store.initializeNewContent('testContentType');
 
             expect(store.hiddenFields()).toEqual({});
-            expect(store.state()).toBe(ComponentStatus.LOADING);
+            expect(store.contentStatus()).toBe(ComponentStatus.LOADING);
 
             tick();
         }));
@@ -459,10 +491,7 @@ describe('ContentFeature', () => {
             store.initializeNewContent('testContentType');
             tick();
 
-            expect(store.state()).toBe(ComponentStatus.ERROR);
-            expect(store.error()).toBe(
-                'edit.content.sidebar.information.error.initializing.content'
-            );
+            expect(store.contentStatus()).toBe(ComponentStatus.ERROR);
         }));
     });
 
@@ -486,14 +515,24 @@ describe('ContentFeature', () => {
             workflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
         });
 
+        // Loaded content is saved, so it is not a translation being created.
+        it('should reset translationMode left by a translation', fakeAsync(() => {
+            patchState(store, { translationMode: 'populate' });
+
+            store.initializeExistingContent({ inode: '123' });
+            tick();
+
+            expect(store.translationMode()).toBeNull();
+        }));
+
         it('should initialize existing content successfully', fakeAsync(() => {
             store.initializeExistingContent({ inode: '123' });
             tick();
 
             expect(store.contentlet()).toEqual(mockContentlet);
             expect(store.contentType()).toEqual(CONTENT_TYPE_MOCK);
-            expect(store.currentContentActions()).toEqual(parseCurrentActions(mockActions));
-            expect(store.state()).toBe(ComponentStatus.LOADED);
+            expect(store.actionsByScheme()).toEqual(parseActionsByScheme(mockActions));
+            expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
             // The assigned schemes come with the content type: no extra request (#38648).
             expect(workflowService.getSchemaContentType).not.toHaveBeenCalled();
         }));
@@ -570,7 +609,7 @@ describe('ContentFeature', () => {
             store.initializeExistingContent({ inode: '123' });
             tick();
 
-            expect(store.state()).toBe(ComponentStatus.ERROR);
+            expect(store.contentStatus()).toBe(ComponentStatus.ERROR);
             expect(store.canLock()).toBe(true);
         }));
 
@@ -581,7 +620,7 @@ describe('ContentFeature', () => {
             store.initializeExistingContent({ inode: '123' });
 
             expect(store.hiddenFields()).toEqual({});
-            expect(store.state()).toBe(ComponentStatus.LOADING);
+            expect(store.contentStatus()).toBe(ComponentStatus.LOADING);
 
             tick();
         }));
@@ -603,10 +642,7 @@ describe('ContentFeature', () => {
 
             store.initializeExistingContent({ inode: '123' });
             tick();
-            expect(store.state()).toBe(ComponentStatus.ERROR);
-            expect(store.error()).toBe(
-                'edit.content.sidebar.information.error.initializing.content'
-            );
+            expect(store.contentStatus()).toBe(ComponentStatus.ERROR);
 
             expect(router.navigate).toHaveBeenCalledWith(['/c/content']);
         }));
@@ -621,7 +657,7 @@ describe('ContentFeature', () => {
             );
         }));
 
-        it('should set initialContentletState to reset when no scheme or step', fakeAsync(() => {
+        it('should load content with no scheme or step as edit with no workflow step', fakeAsync(() => {
             const mockContentlet = {
                 inode: '123',
                 contentType: 'testContentType',
@@ -645,7 +681,8 @@ describe('ContentFeature', () => {
             store.initializeExistingContent({ inode: '123' });
             tick();
 
-            expect(store.initialContentletState()).toBe('reset');
+            expect(store.editMode()).toBe('edit');
+            expect(store.hasWorkflowStep()).toBe(false);
         }));
 
         // Developer review 2026-12-01 (AC-011): only content not in a step uses the remembered scheme.
@@ -671,9 +708,10 @@ describe('ContentFeature', () => {
                 store.initializeExistingContent({ inode: '123' });
                 tick();
 
-                expect(store.initialContentletState()).toBe('reset');
-                expect(store.currentSchemeId()).toBe(BLOGS_ACTIONS.scheme.id);
-                expect(store.currentStep()).toEqual(BLOGS_ACTIONS.firstStep);
+                expect(store.editMode()).toBe('edit');
+                expect(store.hasWorkflowStep()).toBe(false);
+                expect(store.schemeId()).toBe(BLOGS_ACTIONS.scheme.id);
+                expect(store.workflowStep()).toEqual(BLOGS_ACTIONS.firstStep);
             }));
 
             it('should keep the scheme of content already in a workflow step', fakeAsync(() => {
@@ -684,8 +722,9 @@ describe('ContentFeature', () => {
                 store.initializeExistingContent({ inode: '123' });
                 tick();
 
-                expect(store.initialContentletState()).toBe('existing');
-                expect(store.currentSchemeId()).toBe(SYSTEM_ACTIONS.scheme.id);
+                expect(store.editMode()).toBe('edit');
+                expect(store.hasWorkflowStep()).toBe(true);
+                expect(store.schemeId()).toBe(SYSTEM_ACTIONS.scheme.id);
             }));
         });
     });
@@ -731,7 +770,7 @@ describe('ContentFeature', () => {
             patchState(store, {
                 contentlet: null,
                 activeTab: 0,
-                uiState: { ...store.uiState(), lastTab }
+                lastTab
             });
 
         beforeEach(() => {
@@ -751,7 +790,7 @@ describe('ContentFeature', () => {
             loadItem('first-blog');
 
             expect(store.activeTab()).toBe(3);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'first-blog',
                 title: 'Extra',
                 index: 3
@@ -764,7 +803,7 @@ describe('ContentFeature', () => {
             loadItem('first-blog');
 
             expect(store.activeTab()).toBe(2);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'first-blog',
                 title: 'Advanced',
                 index: 2
@@ -777,7 +816,7 @@ describe('ContentFeature', () => {
             loadItem('second-blog');
 
             expect(store.activeTab()).toBe(0);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'second-blog',
                 title: 'Content',
                 index: 0
@@ -789,11 +828,11 @@ describe('ContentFeature', () => {
             loadItem('item-a');
             expect(store.activeTab()).toBe(3);
 
-            reopenWith(store.uiState().lastTab);
+            reopenWith(store.lastTab());
             loadItem('item-b');
             expect(store.activeTab()).toBe(0);
 
-            reopenWith(store.uiState().lastTab);
+            reopenWith(store.lastTab());
             loadItem('item-a');
 
             expect(store.activeTab()).toBe(0);
@@ -805,7 +844,7 @@ describe('ContentFeature', () => {
             loadItem('first-blog', THREE_TABS_TYPE);
 
             expect(store.activeTab()).toBe(0);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'first-blog',
                 title: 'Content',
                 index: 0
@@ -819,7 +858,7 @@ describe('ContentFeature', () => {
             loadItem('first-blog');
 
             expect(store.activeTab()).toBe(2);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'first-blog',
                 title: 'Advanced',
                 index: 2
@@ -831,13 +870,13 @@ describe('ContentFeature', () => {
             patchState(store, {
                 contentlet: { inode: 'saved', identifier: 'new-item' } as DotCMSContentlet,
                 activeTab: 1,
-                uiState: { ...store.uiState(), lastTab: null }
+                lastTab: null
             });
 
             loadItem('new-item');
 
             expect(store.activeTab()).toBe(1);
-            expect(store.uiState().lastTab).toEqual({
+            expect(store.lastTab()).toEqual({
                 identifier: 'new-item',
                 title: 'SEO',
                 index: 1
@@ -853,11 +892,11 @@ describe('ContentFeature', () => {
             tick();
 
             expect(store.activeTab()).toBe(0);
-            expect(store.uiState().lastTab).toBe(null);
+            expect(store.lastTab()).toBe(null);
         }));
     });
 
-    describe('disableNewContentEditor', () => {
+    describe('disableContentEditor2', () => {
         const mockContentlet = {
             inode: '123',
             stInode: 'st-123',
@@ -905,7 +944,7 @@ describe('ContentFeature', () => {
             contentTypeService.updateContentType.mockReturnValue(of(contentType));
 
             // Act
-            store.disableNewContentEditor();
+            store.disableContentEditor2();
             tick();
 
             // Assert
@@ -947,7 +986,7 @@ describe('ContentFeature - with a navigation override', () => {
     };
 
     const createStore = createServiceFactory({
-        service: signalStore(withState({ ...initialRootState }), withContent()),
+        service: signalStore(withState({ ...initialRootState }), withSidebarOpen(), withContent()),
         mocks: [
             DotContentTypeService,
             DotEditContentService,
@@ -995,7 +1034,7 @@ describe('ContentFeature - with a navigation override', () => {
         it('lets the override reopen the content, with what the editor was opened with', fakeAsync(() => {
             override.switchToLegacyEditor.mockReturnValue(true);
 
-            store.disableNewContentEditor();
+            store.disableContentEditor2();
             tick();
 
             expect(override.switchToLegacyEditor).toHaveBeenCalledWith(OPENED, contentlet, 'Blog');
@@ -1005,7 +1044,7 @@ describe('ContentFeature - with a navigation override', () => {
         it("navigates as main does when the override declines (another opener's editor)", fakeAsync(() => {
             override.switchToLegacyEditor.mockReturnValue(false);
 
-            store.disableNewContentEditor();
+            store.disableContentEditor2();
             tick();
 
             expect(router.navigate).toHaveBeenCalledWith([`/c/content/`, '123']);
@@ -1015,7 +1054,7 @@ describe('ContentFeature - with a navigation override', () => {
             override.switchToLegacyEditor.mockReturnValue(true);
             patchState(store, { contentlet: null });
 
-            store.disableNewContentEditor();
+            store.disableContentEditor2();
             tick();
 
             expect(override.switchToLegacyEditor).toHaveBeenCalledWith(OPENED, null, 'Blog');

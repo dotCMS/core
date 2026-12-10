@@ -20,12 +20,22 @@ export interface DotWorkflowActionParams {
 }
 
 /**
- * Type for the internal contentlet state.
- *
- * @export
- * @type {DotContentletState}
+ * What the content in the editor is, independent of any request status:
+ * - `create`: new content, not saved yet.
+ * - `translate`: a new translation, not saved yet, created from another locale; populated or
+ *   empty per `TranslationMode`.
+ * - `edit`: saved content. Whether it is in a workflow step is `hasWorkflowStep`.
  */
-export type DotContentletState = 'new' | 'existing' | 'reset' | 'copy';
+export type EditMode = 'create' | 'translate' | 'edit';
+
+/**
+ * How the translation being created was started, as the author picked it:
+ * - `populate`: prefilled from the version in the locale we came from.
+ * - `manual`: started empty.
+ *
+ * `null` unless a translation is being created (`editMode` is `'translate'`).
+ */
+export type TranslationMode = 'populate' | 'manual' | null;
 
 /**
  * What the workflow area of the sidebar Actions tab shows (#38648). The store resolves it in
@@ -34,19 +44,12 @@ export type DotContentletState = 'new' | 'existing' | 'reset' | 'copy';
  * - `loading`: the editor or the content's lock permission is still loading (a skeleton).
  * - `ok`: a current scheme with actions (the workflow action buttons).
  * - `none`: read-only content, a historical version, or no content type (nothing).
- * - `assign-denied`: the type has no scheme and assigning one came back 403.
- * - `assign`: the type has no scheme; the user can assign some.
+ * - `no-scheme`: the content type has no workflow scheme assigned (a message; users who can open
+ *   the Workflows portlet get a link to it).
  * - `select`: no current scheme and two or more usable ones; the user picks one.
  * - `no-actions`: schemes are assigned but none offers an action in this state.
  */
-export type WorkflowSelectionState =
-    | 'loading'
-    | 'ok'
-    | 'none'
-    | 'assign-denied'
-    | 'assign'
-    | 'select'
-    | 'no-actions';
+export type WorkflowAreaStatus = 'loading' | 'ok' | 'none' | 'no-scheme' | 'select' | 'no-actions';
 
 /**
  * A contentlet as the lock and unlock endpoints return it. They add `lockedOn`, which the shared
@@ -56,45 +59,14 @@ export type WorkflowSelectionState =
 export type LockedContentlet = DotCMSContentlet & { lockedOn?: string | number };
 
 export interface DotWorkflowState extends DotCMSWorkflowStatus {
-    contentState: DotContentletState;
     resetAction?: DotCMSWorkflowAction;
 }
 
-/**
- * UIState interface
- *
- * @export
- * @interface UIState
- */
+/** The locales the sidebar's locale selector lists: every one, the translated ones or the pending ones. */
 export type LocaleTab = 'all' | 'translated' | 'pending';
 
-/**
- * The tab a contentlet was last shown on, kept in sessionStorage so reopening that same
- * contentlet opens on it (#38858). Only one contentlet is remembered: opening any other one
- * replaces it.
- */
-export interface RememberedTab {
-    /** Identifier of the contentlet the tab belongs to. */
-    identifier: string;
-    /**
-     * Title of the tab (its Tab Divider field's name, or "Content" for the first tab). It is the
-     * stable key: tabs carry no field id, and an index alone would point at another tab once the
-     * content type's tabs are reordered.
-     */
-    title: string;
-    /** Position of the tab when it was remembered; tells apart two tabs with the same title. */
-    index: number;
-}
-
-export interface UIState {
-    view: 'form' | 'compare';
-    /** The tab to reopen the last shown contentlet on; `null` when there is none. */
-    lastTab: RememberedTab | null;
-    isSidebarOpen: boolean;
-    activeSidebarTab: number;
-    isBetaMessageVisible: boolean;
-    localeSelectorTab: LocaleTab;
-}
+/** What the editor's main area shows: the form, or two versions compared side by side. */
+export type EditContentView = 'form' | 'compare';
 
 /**
  * Interface representing an activity in the content sidebar

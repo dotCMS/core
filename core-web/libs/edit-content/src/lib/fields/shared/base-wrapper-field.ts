@@ -163,12 +163,13 @@ export abstract class BaseWrapperField<
     );
 
     /**
-     * Whether the current user has no permission to edit this content (`readOnlyReason` is
-     * 'no-permission'). Use it for UI that should disappear for a read-only user but stay put
-     * while a save runs, so it doesn't flicker (#38724 R4). False outside the editor.
+     * Whether the current user has no permission to edit this content (the store's
+     * `isReadOnly`). Use it for UI that should disappear for a read-only user but stay put while
+     * a save runs, so it doesn't flicker (#38724 R4). False while `_canlock` is unanswered
+     * (`isReadOnly` is false until then) and outside the editor.
      */
     protected readonly $hasNoPermission = computed(
-        () => this.editContentStore?.readOnlyReason?.() === 'no-permission'
+        (): boolean => this.editContentStore?.isReadOnly?.() ?? false
     );
 
     get isDisabled(): boolean {

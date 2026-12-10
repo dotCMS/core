@@ -9,6 +9,7 @@ import { expect, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -30,6 +31,7 @@ import {
     DotWorkflowService
 } from '@dotcms/data-access';
 import {
+    DotCurrentUser,
     DotCMSContentlet,
     DotCMSContentType,
     DotCMSWorkflowAction,
@@ -168,6 +170,8 @@ describe('DotEditContentFormComponent: edits survive Lock / Unlock (#38858)', ()
             mockProvider(DotWizardService),
             mockProvider(DotVersionableService),
             mockProvider(GlobalStore, {
+                // The editor reads the logged user from here (lock owner, workflow permissions).
+                loggedUser: signal({ userId: '123' } as DotCurrentUser),
                 loadCurrentSite: vi.fn(),
                 siteDetails: vi.fn().mockReturnValue(null),
                 addNewBreadcrumb: vi.fn()

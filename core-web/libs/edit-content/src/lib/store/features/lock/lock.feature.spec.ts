@@ -12,50 +12,49 @@ import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 
-import {
-    DotContentletService,
-    DotHttpErrorManagerService,
-    DotMessageService
-} from '@dotcms/data-access';
+import { DotContentletService, DotHttpErrorManagerService } from '@dotcms/data-access';
 import {
     ComponentStatus,
     DotCMSContentlet,
     DotContentletCanLock,
     DotCurrentUser
 } from '@dotcms/dotcms-models';
+import { GlobalStore } from '@dotcms/store';
 
 import { withLock } from './lock.feature';
 
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { initialRootState } from '../../edit-content.store';
-import { withUI } from '../ui/ui.feature';
 
 describe('LockFeature', () => {
     let spectator: SpectatorService<any>;
     let store: any;
     let dotContentletService: SpyObject<DotContentletService>;
     let dotHttpErrorManagerService: SpyObject<DotHttpErrorManagerService>;
-    let dotMessageService: SpyObject<DotMessageService>;
     const host = { reportLockChanged: vi.fn() };
+    // The logged user comes from the app's GlobalStore.
+    const loggedUser = signal<DotCurrentUser | null>(null);
+    const setLoggedUser = (userId: string) => loggedUser.set({ userId } as DotCurrentUser);
 
     const withTest = () =>
         signalStoreFeature(
             withState({
                 ...initialRootState
             }),
-            // The content feature's `isLoaded`, which the lock feature waits for.
+            // The content feature's `isLoadingOrSaving`, which the lock feature reads.
             withComputed((store) => ({
-                isLoaded: computed(() => store.state() === ComponentStatus.LOADED)
+                isLoadingOrSaving: computed(
+                    () =>
+                        store.contentStatus() === ComponentStatus.LOADING ||
+                        store.contentStatus() === ComponentStatus.SAVING
+                )
             })),
             withMethods((store) => ({
                 updateContent: (contentlet: DotCMSContentlet) => {
                     patchState(store, { contentlet });
-                },
-                updateCurrentUser: (currentUser: DotCurrentUser) => {
-                    patchState(store, { currentUser });
                 },
                 updateCanLock: (canLock: boolean) => {
                     patchState(store, { canLock });
@@ -64,28 +63,21 @@ describe('LockFeature', () => {
         );
 
     const createStore = createServiceFactory({
-        service: signalStore(withTest(), withUI(), withLock()),
-        mocks: [DotContentletService, DotHttpErrorManagerService, DotMessageService],
-        providers: [{ provide: EDIT_CONTENT_HOST, useValue: host }]
+        service: signalStore(withTest(), withLock()),
+        mocks: [DotContentletService, DotHttpErrorManagerService],
+        providers: [
+            { provide: EDIT_CONTENT_HOST, useValue: host },
+            { provide: GlobalStore, useValue: { loggedUser } }
+        ]
     });
 
     beforeEach(() => {
         host.reportLockChanged.mockClear();
+        loggedUser.set(null);
         spectator = createStore();
         store = spectator.service;
         dotContentletService = spectator.inject(DotContentletService);
         dotHttpErrorManagerService = spectator.inject(DotHttpErrorManagerService);
-        dotMessageService = spectator.inject(DotMessageService);
-
-        dotMessageService.get.mockImplementation((key, ...args) => {
-            if (key === 'edit.content.locked.by.you') return 'You';
-            if (key === 'edit.content.locked.by.user') return `Content is locked by ${args[0]}`;
-            if (key === 'edit.content.locked.no.permission')
-                return "You don't have permissions to unlock this content.";
-            if (key === 'message.content.locked') return 'Content locked';
-
-            return key;
-        });
     });
 
     describe('computed properties', () => {
@@ -118,9 +110,9 @@ describe('LockFeature', () => {
             expect(store.isContentLocked()).toBe(false);
         });
 
-        it('should return no lock notice when locked by current user', () => {
+        it('should not apply the lock when locked by the current user', () => {
             // Set current user
-            store.updateCurrentUser({ userId: '123' });
+            setLoggedUser('123');
 
             // Update with content locked by current user
             store.updateContent({
@@ -130,12 +122,12 @@ describe('LockFeature', () => {
 
             store.updateCanLock(true);
 
-            expect(store.lockNoticeMessage()).toBe(null);
+            expect(store.isLockedByAnotherUser()).toBe(false);
         });
 
-        it('should name the locker in the lock notice when the user cannot release the lock', () => {
+        it('should name the locker when the user cannot release the lock', () => {
             // Set current user
-            store.updateCurrentUser({ userId: '456' });
+            setLoggedUser('456');
 
             // Update with content locked by another user
             store.updateContent({
@@ -145,12 +137,12 @@ describe('LockFeature', () => {
 
             // The no-permission explanation is the release button's tooltip now (#38655): the
             // notice names the locker only.
-            expect(store.lockNoticeMessage()).toBe('Content is locked by John Doe');
+            expect(store.lockedByName()).toBe('John Doe');
         });
 
-        it('should name the locker in the lock notice when locked by other user', () => {
+        it('should name the locker when locked by another user', () => {
             // Set current user
-            store.updateCurrentUser({ userId: '456' });
+            setLoggedUser('456');
             // When user has permission to unlock
             store.updateCanLock(true);
 
@@ -160,11 +152,11 @@ describe('LockFeature', () => {
                 lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' }
             });
 
-            expect(store.lockNoticeMessage()).toBe('Content is locked by John Doe');
+            expect(store.lockedByName()).toBe('John Doe');
         });
 
-        it('should say the content is locked when firstName and lastName are both missing', () => {
-            store.updateCurrentUser({ userId: '456' });
+        it('should have no locker name when firstName and lastName are both missing', () => {
+            setLoggedUser('456');
             store.updateCanLock(true);
 
             store.updateContent({
@@ -172,12 +164,13 @@ describe('LockFeature', () => {
                 lockedBy: { userId: '123', firstName: null, lastName: null }
             });
 
-            // No display name: "Content locked", never a misleading "Content locked by .".
-            expect(store.lockNoticeMessage()).toBe('Content locked');
+            // No display name: the sidebar says "Content locked", never "Content locked by .".
+            expect(store.isLockedByAnotherUser()).toBe(true);
+            expect(store.lockedByName()).toBe(null);
         });
 
         it('should handle missing lastName gracefully', () => {
-            store.updateCurrentUser({ userId: '456' });
+            setLoggedUser('456');
             store.updateCanLock(true);
 
             store.updateContent({
@@ -185,11 +178,11 @@ describe('LockFeature', () => {
                 lockedBy: { userId: '123', firstName: 'John', lastName: null }
             });
 
-            expect(store.lockNoticeMessage()).toBe('Content is locked by John');
+            expect(store.lockedByName()).toBe('John');
         });
 
         it('should handle missing firstName gracefully', () => {
-            store.updateCurrentUser({ userId: '456' });
+            setLoggedUser('456');
             store.updateCanLock(true);
 
             store.updateContent({
@@ -197,11 +190,11 @@ describe('LockFeature', () => {
                 lockedBy: { userId: '123', firstName: null, lastName: 'Doe' }
             });
 
-            expect(store.lockNoticeMessage()).toBe('Content is locked by Doe');
+            expect(store.lockedByName()).toBe('Doe');
         });
 
         it('should use lockedByName when lockedBy is a string (Page content type)', () => {
-            store.updateCurrentUser({ userId: '456' });
+            setLoggedUser('456');
             store.updateCanLock(true);
 
             store.updateContent({
@@ -210,11 +203,11 @@ describe('LockFeature', () => {
                 lockedByName: 'Adrian Marquez'
             } as unknown as DotCMSContentlet);
 
-            expect(store.lockNoticeMessage()).toBe('Content is locked by Adrian Marquez');
+            expect(store.lockedByName()).toBe('Adrian Marquez');
         });
 
-        it('should return null when lockedBy is a string matching the current user (Page locked by self)', () => {
-            store.updateCurrentUser({ userId: '123' });
+        it('should not apply the lock when lockedBy is a string matching the current user (Page locked by self)', () => {
+            setLoggedUser('123');
             store.updateCanLock(true);
 
             store.updateContent({
@@ -223,11 +216,11 @@ describe('LockFeature', () => {
                 lockedByName: 'Adrian Marquez'
             } as unknown as DotCMSContentlet);
 
-            expect(store.lockNoticeMessage()).toBe(null);
+            expect(store.isLockedByAnotherUser()).toBe(false);
         });
 
-        it('should say the content is locked when lockedBy is a string and lockedByName is missing', () => {
-            store.updateCurrentUser({ userId: '456' });
+        it('should have no locker name when lockedBy is a string and lockedByName is missing', () => {
+            setLoggedUser('456');
             store.updateCanLock(true);
 
             store.updateContent({
@@ -236,12 +229,13 @@ describe('LockFeature', () => {
             } as unknown as DotCMSContentlet);
 
             // PageViewStrategy.getLockedByUserName can return null on DotSecurityException —
-            // without a name, say "Content locked" instead of rendering "Content locked by .".
-            expect(store.lockNoticeMessage()).toBe('Content locked');
+            // without a name, the sidebar says "Content locked" instead of "Content locked by .".
+            expect(store.isLockedByAnotherUser()).toBe(true);
+            expect(store.lockedByName()).toBe(null);
         });
 
-        it('should say the content is locked when lockedBy is a string and lockedByName is blank/whitespace', () => {
-            store.updateCurrentUser({ userId: '456' });
+        it('should have no locker name when lockedBy is a string and lockedByName is blank/whitespace', () => {
+            setLoggedUser('456');
             store.updateCanLock(true);
 
             store.updateContent({
@@ -250,11 +244,12 @@ describe('LockFeature', () => {
                 lockedByName: '   '
             } as unknown as DotCMSContentlet);
 
-            expect(store.lockNoticeMessage()).toBe('Content locked');
+            expect(store.isLockedByAnotherUser()).toBe(true);
+            expect(store.lockedByName()).toBe(null);
         });
 
         it('should name the locker when lockedBy is a string and user cannot unlock', () => {
-            store.updateCurrentUser({ userId: '456' });
+            setLoggedUser('456');
             // canLock stays false (default)
 
             store.updateContent({
@@ -263,11 +258,11 @@ describe('LockFeature', () => {
                 lockedByName: 'Adrian Marquez'
             } as unknown as DotCMSContentlet);
 
-            expect(store.lockNoticeMessage()).toBe('Content is locked by Adrian Marquez');
+            expect(store.lockedByName()).toBe('Adrian Marquez');
         });
 
-        it('should say the content is locked when the user cannot unlock and the locker has no display name', () => {
-            store.updateCurrentUser({ userId: '456' });
+        it('should have no locker name when the user cannot unlock and the locker has no display name', () => {
+            setLoggedUser('456');
             // canLock stays false (default)
 
             store.updateContent({
@@ -275,31 +270,32 @@ describe('LockFeature', () => {
                 lockedBy: '123'
             } as unknown as DotCMSContentlet);
 
-            expect(store.lockNoticeMessage()).toBe('Content locked');
+            expect(store.isLockedByAnotherUser()).toBe(true);
+            expect(store.lockedByName()).toBe(null);
         });
 
-        it('should return empty message when content is not locked', () => {
+        it('should not apply a lock when the content is not locked', () => {
             store.updateCanLock(true);
             store.updateContent({ locked: false });
-            expect(store.lockNoticeMessage()).toBe(null);
+            expect(store.isLockedByAnotherUser()).toBe(false);
         });
 
         // A translation copied from a locked source is not locked itself (isContentLocked).
-        it('should return no notice while copying a locale from content locked by another user', () => {
-            store.updateCurrentUser({ userId: '456' });
+        it('should not apply the lock while copying a locale from content locked by another user', () => {
+            setLoggedUser('456');
             store.updateCanLock(true);
             store.updateContent({
                 locked: true,
                 lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' }
             });
-            patchState(store, { initialContentletState: 'copy' });
+            patchState(store, { editMode: 'translate' });
 
-            expect(store.lockNoticeMessage()).toBe(null);
+            expect(store.isLockedByAnotherUser()).toBe(false);
         });
 
         describe('isLockedByAnotherUser', () => {
             it('should be true when locked by a different user', () => {
-                store.updateCurrentUser({ userId: '456' });
+                setLoggedUser('456');
                 store.updateContent({
                     locked: true,
                     lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
@@ -309,7 +305,7 @@ describe('LockFeature', () => {
             });
 
             it('should be false when locked by the current user', () => {
-                store.updateCurrentUser({ userId: '123' });
+                setLoggedUser('123');
                 store.updateContent({
                     locked: true,
                     lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
@@ -318,8 +314,30 @@ describe('LockFeature', () => {
                 expect(store.isLockedByAnotherUser()).toBe(false);
             });
 
+            // Unknown owner: never treat the user's own lock as someone else's (that would open
+            // the sidebar for it), so no logged user means no other user's lock applies.
+            it('should be false while the logged user is not known', () => {
+                store.updateContent({
+                    locked: true,
+                    lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
+                });
+
+                expect(store.isLockedByAnotherUser()).toBe(false);
+            });
+
+            it('should react when the logged user arrives after the content', () => {
+                store.updateContent({
+                    locked: true,
+                    lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
+                });
+                setLoggedUser('456');
+
+                expect(store.isLockedByAnotherUser()).toBe(true);
+                expect(store.lockedByName()).toBe('Anna García');
+            });
+
             it('should be false when content is not locked', () => {
-                store.updateCurrentUser({ userId: '456' });
+                setLoggedUser('456');
                 store.updateContent({ locked: false });
 
                 expect(store.isLockedByAnotherUser()).toBe(false);
@@ -328,12 +346,12 @@ describe('LockFeature', () => {
             // The new translation is not locked itself, so the lock notice, the "Release Lock"
             // label and the sidebar opening all leave it alone (#38655).
             it('should be false while copying a locale from content another user locked', () => {
-                store.updateCurrentUser({ userId: '456' });
+                setLoggedUser('456');
                 store.updateContent({
                     locked: true,
                     lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
                 });
-                patchState(store, { initialContentletState: 'copy' });
+                patchState(store, { editMode: 'translate' });
 
                 expect(store.isLockedByAnotherUser()).toBe(false);
             });
@@ -348,12 +366,13 @@ describe('LockFeature', () => {
                 dotContentletService.canLock.mockReturnValue(
                     of({ canLock: false, locked: false } as DotContentletCanLock)
                 );
-                store.updateCurrentUser({ userId: '456' });
+                setLoggedUser('456');
                 patchState(store, {
                     contentlet: { inode: 'inode-1', locked: false } as DotCMSContentlet,
-                    initialContentletState: 'existing',
+                    editMode: 'edit',
+                    hasWorkflowStep: true,
                     canLock: false,
-                    currentContentActions: {}
+                    actionsByScheme: {}
                 });
             };
 
@@ -372,7 +391,7 @@ describe('LockFeature', () => {
 
             it('should be false when the user has workflow actions to run', () => {
                 readOnlyState();
-                patchState(store, { currentContentActions: { scheme: [ACTION] } as any });
+                patchState(store, { actionsByScheme: { scheme: [ACTION] } as any });
 
                 expect(store.isReadOnly()).toBe(false);
             });
@@ -393,7 +412,7 @@ describe('LockFeature', () => {
 
             it('should be false for new content', () => {
                 readOnlyState();
-                patchState(store, { initialContentletState: 'new' });
+                patchState(store, { editMode: 'create' });
 
                 expect(store.isReadOnly()).toBe(false);
             });
@@ -423,9 +442,90 @@ describe('LockFeature', () => {
             });
         });
 
+        describe('isFormEditable', () => {
+            /**
+             * A saved item whose `_canlock` answer is `canLock` (null = not answered yet), with
+             * workflow actions unless `hasActions` is false, and the content in `contentStatus`.
+             */
+            const setScenario = ({
+                contentStatus = ComponentStatus.LOADED,
+                canLock = true as boolean | null,
+                hasActions = true
+            } = {}) => {
+                // The onInit hook re-checks `_canlock` on every contentlet change; never answers
+                // here so the patched `canLock` is the one the computeds see.
+                dotContentletService.canLock.mockReturnValue(new Subject<DotContentletCanLock>());
+                patchState(store, {
+                    contentlet: {
+                        inode: 'inode-1',
+                        identifier: 'id-1',
+                        locked: false
+                    } as DotCMSContentlet,
+                    editMode: 'edit',
+                    hasWorkflowStep: true,
+                    contentStatus,
+                    canLock,
+                    actionsByScheme: hasActions
+                        ? ({ scheme: [{ id: 'publish', name: 'Publish' }] } as any)
+                        : {}
+                });
+            };
+
+            it.each([
+                ComponentStatus.LOADED,
+                ComponentStatus.INIT,
+                ComponentStatus.ERROR,
+                ComponentStatus.IDLE
+            ])('should be true when the user may edit and the content is %s', (state) => {
+                setScenario({ contentStatus: state });
+
+                expect(store.isFormEditable()).toBe(true);
+            });
+
+            it.each([ComponentStatus.LOADING, ComponentStatus.SAVING])(
+                'should be false while the content is %s',
+                (state) => {
+                    setScenario({ contentStatus: state });
+
+                    expect(store.isFormEditable()).toBe(false);
+                }
+            );
+
+            it('should be false while the edit permission is pending', () => {
+                setScenario({ canLock: null });
+
+                expect(store.isPermissionsSettled()).toBe(false);
+                expect(store.isFormEditable()).toBe(false);
+            });
+
+            it('should be false for a read-only user', () => {
+                setScenario({ canLock: false, hasActions: false });
+
+                expect(store.isReadOnly()).toBe(true);
+                expect(store.isFormEditable()).toBe(false);
+            });
+
+            // #35754: toggling the lock must not disable and re-enable the whole form.
+            it('should stay true while a lock or unlock request is in flight', () => {
+                setScenario();
+                patchState(store, { lockStatus: ComponentStatus.LOADING });
+
+                expect(store.isLocking()).toBe(true);
+                expect(store.isFormEditable()).toBe(true);
+            });
+
+            it('should come back after a failed save (SAVING -> LOADED)', () => {
+                setScenario({ contentStatus: ComponentStatus.SAVING });
+                expect(store.isFormEditable()).toBe(false);
+
+                patchState(store, { contentStatus: ComponentStatus.LOADED });
+                expect(store.isFormEditable()).toBe(true);
+            });
+        });
+
         describe('lockedByName', () => {
             it('should return the locker name when locked by another user', () => {
-                store.updateCurrentUser({ userId: '456' });
+                setLoggedUser('456');
                 store.updateContent({
                     locked: true,
                     lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
@@ -435,7 +535,7 @@ describe('LockFeature', () => {
             });
 
             it('should return null when locked by the current user', () => {
-                store.updateCurrentUser({ userId: '123' });
+                setLoggedUser('123');
                 store.updateContent({
                     locked: true,
                     lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
@@ -445,12 +545,12 @@ describe('LockFeature', () => {
             });
 
             it('should return null while copying a locale from content another user locked', () => {
-                store.updateCurrentUser({ userId: '456' });
+                setLoggedUser('456');
                 store.updateContent({
                     locked: true,
                     lockedBy: { userId: '123', firstName: 'Anna', lastName: 'García' }
                 });
-                patchState(store, { initialContentletState: 'copy' });
+                patchState(store, { editMode: 'translate' });
 
                 expect(store.lockedByName()).toBeNull();
             });
@@ -756,67 +856,5 @@ describe('LockFeature', () => {
             expect(dotContentletService.canLock).toHaveBeenCalledWith('123');
             expect(store.canLock()).toBe(true);
         }));
-
-        // The lock notice is in the sidebar, so a sidebar the author keeps closed opens for an
-        // item someone else locked, once the release permission is known. The store does it
-        // itself; no component has to relay it (#38655).
-        describe('opening the sidebar for content another user locked', () => {
-            const lockedByJohn = {
-                inode: 'inode-1',
-                locked: true,
-                lockedBy: { userId: '123', firstName: 'John', lastName: 'Doe' }
-            } as unknown as DotCMSContentlet;
-
-            /** Content locked by John, seen by user 456, with the sidebar saved closed. */
-            const openLockedContent = (state: ComponentStatus = ComponentStatus.LOADED) => {
-                dotContentletService.canLock.mockReturnValue(
-                    of({ canLock: false, locked: true } as DotContentletCanLock)
-                );
-                store.updateCurrentUser({ userId: '456' });
-                patchState(store, {
-                    state,
-                    uiState: { ...store.uiState(), isSidebarOpen: false }
-                });
-                store.updateContent(lockedByJohn);
-            };
-
-            it('opens it for this item once the release permission is known', () => {
-                openLockedContent();
-                spectator.flushEffects();
-
-                expect(store.canLock()).toBe(false);
-                expect(store.isSidebarOpen()).toBe(true);
-                expect(store.uiState().isSidebarOpen).toBe(false);
-            });
-
-            it('waits for the release permission', () => {
-                dotContentletService.canLock.mockReturnValue(new Subject<DotContentletCanLock>());
-                store.updateCurrentUser({ userId: '456' });
-                patchState(store, {
-                    state: ComponentStatus.LOADED,
-                    uiState: { ...store.uiState(), isSidebarOpen: false }
-                });
-                store.updateContent(lockedByJohn);
-                spectator.flushEffects();
-
-                expect(store.canLock()).toBe(null);
-                expect(store.isSidebarOpen()).toBe(false);
-            });
-
-            it('waits until the content has loaded', () => {
-                openLockedContent(ComponentStatus.LOADING);
-                spectator.flushEffects();
-
-                expect(store.isSidebarOpen()).toBe(false);
-            });
-
-            it('leaves it closed while copying a locale', () => {
-                patchState(store, { initialContentletState: 'copy' });
-                openLockedContent();
-                spectator.flushEffects();
-
-                expect(store.isSidebarOpen()).toBe(false);
-            });
-        });
     });
 });

@@ -4,7 +4,7 @@ import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { forkJoin, of, pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, inject } from '@angular/core';
+import { Signal, computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { switchMap } from 'rxjs/operators';
@@ -17,71 +17,44 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import {
-    ComponentStatus,
-    DotCMSBaseTypesContentTypes,
-    DotContentletDepth,
-    FeaturedFlags
-} from '@dotcms/dotcms-models';
+import { ComponentStatus, DotContentletDepth, FeaturedFlags } from '@dotcms/dotcms-models';
 
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
-import {
-    getContentletStateFromStatus,
-    getRememberedWorkflowScheme,
-    parseCurrentActions,
-    parseWorkflowsWithDefault
-} from '../../../utils/workflows.utils';
-import { EditContentState } from '../../edit-content.store';
+import { transformFormDataFn } from '../../../utils/functions.util';
+import { getRememberedWorkflowScheme } from '../../../utils/workflows.utils';
+import { EditContentState } from '../../edit-content.store.model';
 import { resolveTabOnLoad } from '../ui/remembered-tab';
+import { toWorkflowSlice } from '../workflow/workflow.updaters';
 
 export function withContent() {
     return signalStoreFeature(
-        { state: type<EditContentState>() },
+        {
+            state: type<EditContentState>(),
+            // From withUI: whether the sidebar is open for this item, saved or temporarily.
+            props: type<{ isSidebarOpen: Signal<boolean> }>()
+        },
         withComputed((store) => ({
             /**
-             * Computed property that determines if the content is new.
-             * Content is considered new when there is no contentlet in the store.
-             *
-             * @returns {boolean} True if content is new, false otherwise
+             * Whether the content is not saved yet (`editMode` is `create`). Read from the
+             * mode, not from `contentStatus`, which only holds request progress.
              */
-            isNew: computed(() => store.initialContentletState() === 'new'),
+            isNew: computed(() => store.editMode() === 'create'),
 
             /**
              * Computed property that determines if the store's status is equal to ComponentStatus.LOADED.
              *
              * @returns {boolean} - Returns true if the store's status is LOADED, otherwise false.
              */
-            isLoaded: computed(() => store.state() === ComponentStatus.LOADED),
+            isLoaded: computed(() => store.contentStatus() === ComponentStatus.LOADED),
 
             /**
-             * A computed property that checks if an error exists in the store.
-             *
-             * @returns {boolean} True if there is an error in the store, false otherwise.
+             * Whether the content type opts in to this editor: its metadata has the
+             * `CONTENT_EDITOR2_ENABLED` flag set to `true`. Lives here because it reads the
+             * content type's metadata, which is content state.
              */
-            hasError: computed(() => !!store.error()),
-
-            /**
-             * Computed property that determines if the current content type is an HTML Page.
-             * Single source of truth shared by the form and sidebar components.
-             *
-             * @returns {boolean} True when the content type's base type is HTMLPAGE.
-             */
-            isPage: computed(
-                () => store.contentType()?.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE
-            ),
-
-            /**
-             * Computed property that determines if the new content editor feature is enabled.
-             *
-             * This function retrieves the content type from the store, accesses its metadata,
-             * and checks whether the content editor feature flag is set to true.
-             *
-             * @returns {boolean} True if the new content editor feature is enabled, false otherwise.
-             */
-            isEnabledNewContentEditor: computed(() => {
+            isContentEditor2Enabled: computed(() => {
                 const contentType = store.contentType();
                 const metadata = contentType?.metadata;
 
@@ -89,37 +62,36 @@ export function withContent() {
             }),
 
             /**
-             * A computed property that checks if the store is in a loading or saving state.
-             *
-             * @returns {boolean} True if the store's status is either LOADING or SAVING, false otherwise.
+             * Whether the content is loading or saving (`contentStatus` is LOADING or SAVING). Not
+             * `isEditorReady`'s opposite: it ignores the lock permission and the sidebar.
              */
-            isLoading: computed(
+            isLoadingOrSaving: computed(
                 () =>
-                    store.state() === ComponentStatus.LOADING ||
-                    store.state() === ComponentStatus.SAVING
+                    store.contentStatus() === ComponentStatus.LOADING ||
+                    store.contentStatus() === ComponentStatus.SAVING
             ),
 
             /**
              * Computed property that determines if the store's status is equal to ComponentStatus.SAVING.
              */
-            isSaving: computed(() => store.state() === ComponentStatus.SAVING),
+            isSaving: computed(() => store.contentStatus() === ComponentStatus.SAVING),
 
             /**
              * True while new content is being fetched but the previously loaded
              * content is still in the store (an in-place reload — e.g. navigating
-             * the related-content breadcrumb). `initializeExistingContent` sets the
-             * state to LOADING without clearing `contentType`/`contentlet`, so the
+             * the related-content breadcrumb). `initializeExistingContent` sets
+             * `contentStatus` to LOADING without clearing `contentType`/`contentlet`, so the
              * layout can keep the old data on screen behind a non-destructive
              * loading overlay (stale-while-revalidate) instead of collapsing the
              * whole editor to a blank screen. False on the very first load, when
              * there is no prior content to show.
              */
             isReloading: computed(
-                () => store.state() === ComponentStatus.LOADING && !!store.contentType()
+                () => store.contentStatus() === ComponentStatus.LOADING && !!store.contentType()
             ),
 
             /**
-             * True when BOTH sides of the editor are ready: the content (left) is
+             * Whether the whole editor is ready to show: the content (left) is
              * LOADED and the sidebar's initial data (right — reference pages and
              * activities) has settled. Used to hold the initial loading state until
              * the whole screen is populated, instead of revealing the form while the
@@ -131,12 +103,12 @@ export function withContent() {
              * load for existing content). ERROR counts as settled so a failed sidebar
              * request never hangs the editor behind the loader.
              */
-            isFullyLoaded: computed(() => {
-                if (store.state() !== ComponentStatus.LOADED) {
+            isEditorReady: computed(() => {
+                if (store.contentStatus() !== ComponentStatus.LOADED) {
                     return false;
                 }
 
-                // An existing content is not fully loaded until the backend has said whether
+                // An existing content is not ready until the backend has said whether
                 // the user may edit it: showing the form earlier renders it enabled and flips
                 // it to read-only when `_canlock` answers (#38724 R4). New content has no lock.
                 if (store.contentlet()?.identifier && store.canLock() === null) {
@@ -145,12 +117,7 @@ export function withContent() {
 
                 // A sidebar opened only for this item (content locked by someone else) loads its
                 // sections too, so it is waited for like a saved-open one (#38655).
-                const isSidebarOpen = resolveSidebarOpen(
-                    store.sidebarOpenOverride(),
-                    store.uiState().isSidebarOpen
-                );
-
-                if (!isSidebarOpen || !store.contentlet()?.identifier) {
+                if (!store.isSidebarOpen() || !store.contentlet()?.identifier) {
                     return true;
                 }
 
@@ -181,7 +148,7 @@ export function withContent() {
                  * Initializes the state for creating new content of a specified type.
                  * This method orchestrates the following operations:
                  *
-                 * 1. Sets the component state to loading
+                 * 1. Sets `contentStatus` to LOADING
                  * 2. Makes parallel API calls to:
                  *    - Fetch the complete content type definition
                  *    - Retrieve all available workflow schemes and their default actions
@@ -192,13 +159,13 @@ export function withContent() {
                  *
                  * @param {string} contentType - The identifier of the content type to initialize
                  * @returns {Observable} An observable that completes when all initialization data is loaded and processed
-                 * @throws Will set error state and display error message if initialization fails
+                 * @throws Will set `contentStatus` to ERROR and display an error message if initialization fails
                  */
                 initializeNewContent: rxMethod<string>(
                     pipe(
                         switchMap((contentType) => {
                             patchState(store, {
-                                state: ComponentStatus.LOADING,
+                                contentStatus: ComponentStatus.LOADING,
                                 hiddenFields: {}
                             });
 
@@ -209,18 +176,6 @@ export function withContent() {
                             }).pipe(
                                 tapResponse({
                                     next: ({ contentType, schemes }) => {
-                                        const {
-                                            schemes: parsedSchemes,
-                                            defaultSchemeId,
-                                            defaultScheme
-                                        } = parseWorkflowsWithDefault(
-                                            schemes,
-                                            getRememberedWorkflowScheme(contentType.id)
-                                        );
-                                        const parsedCurrentActions = parseCurrentActions(
-                                            defaultScheme?.actions ?? []
-                                        );
-
                                         const titleString = `${dotMessageService.get('New')} ${contentType.variable}`;
 
                                         // The host decides whether these apply: the full-screen
@@ -234,12 +189,13 @@ export function withContent() {
 
                                         patchState(store, {
                                             contentType,
-                                            schemes: parsedSchemes,
-                                            currentSchemeId: defaultSchemeId,
-                                            currentContentActions: parsedCurrentActions,
-                                            state: ComponentStatus.LOADED,
-                                            initialContentletState: 'new',
-                                            error: null,
+                                            ...toWorkflowSlice(
+                                                schemes,
+                                                getRememberedWorkflowScheme(contentType.id)
+                                            ),
+                                            contentStatus: ComponentStatus.LOADED,
+                                            editMode: 'create',
+                                            translationMode: null,
                                             hiddenFields: {},
                                             // New content has no lock: a sidebar opened only for
                                             // the previous item goes back to the saved preference.
@@ -247,13 +203,12 @@ export function withContent() {
                                             // New content opens on the first tab and has no
                                             // identifier to remember a tab for (#38858).
                                             activeTab: 0,
-                                            uiState: { ...store.uiState(), lastTab: null }
+                                            lastTab: null
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
                                         patchState(store, {
-                                            state: ComponentStatus.ERROR,
-                                            error: 'edit.content.sidebar.information.error.initializing.content'
+                                            contentStatus: ComponentStatus.ERROR
                                         });
                                         dotHttpErrorManagerService.handle(error);
                                     }
@@ -285,7 +240,7 @@ export function withContent() {
                     pipe(
                         switchMap(({ inode, depth }) => {
                             patchState(store, {
-                                state: ComponentStatus.LOADING,
+                                contentStatus: ComponentStatus.LOADING,
                                 hiddenFields: {},
                                 // The full-screen editor now reuses its component across
                                 // content navigations, so the store persists. Clear the
@@ -297,11 +252,11 @@ export function withContent() {
                                 // new data loads (stale-while-revalidate).
                                 //
                                 // Reference pages + activities are reset to LOADING so that,
-                                // during an in-place reload, `isFullyLoaded` stays false until
+                                // during an in-place reload, `isEditorReady` stays false until
                                 // they are re-fetched for the new content (the store-level
                                 // effects in `withInformation`/`withActivities` refire when the
                                 // contentlet swaps). Without this, their stale LOADED status
-                                // from the previous content would make `isFullyLoaded` briefly
+                                // from the previous content would make `isEditorReady` briefly
                                 // true and drop the reload overlay before they actually reloaded.
                                 information: {
                                     status: ComponentStatus.LOADING,
@@ -341,7 +296,7 @@ export function withContent() {
                                             inode
                                         ),
                                         // Allowed actions for this inode
-                                        currentContentActions: workflowActionService.getByInode(
+                                        actionsByScheme: workflowActionService.getByInode(
                                             inode,
                                             DotRenderMode.EDITING
                                         ),
@@ -356,44 +311,11 @@ export function withContent() {
                                 tapResponse({
                                     next: ({
                                         contentType,
-                                        currentContentActions,
+                                        actionsByScheme,
                                         schemes,
                                         contentlet,
                                         workflowStatus
                                     }) => {
-                                        const { step, task, scheme } = workflowStatus;
-                                        // Content already in a step keeps its scheme; otherwise the
-                                        // scheme remembered for the type is pre-selected.
-                                        const {
-                                            schemes: parsedSchemes,
-                                            defaultSchemeId,
-                                            defaultScheme
-                                        } = parseWorkflowsWithDefault(
-                                            schemes,
-                                            scheme
-                                                ? null
-                                                : getRememberedWorkflowScheme(contentType.id)
-                                        );
-                                        const isOnlyScheme =
-                                            Object.keys(parsedSchemes).length === 1;
-                                        // Parse the actions as an object with the schemeId as the key
-                                        const parsedCurrentActions =
-                                            parseCurrentActions(currentContentActions);
-
-                                        // The only scheme, otherwise the one from the workflow status
-                                        // or the remembered one
-                                        const currentSchemeId =
-                                            defaultSchemeId ?? (scheme?.id || null);
-                                        // A remembered scheme starts on its first step, as picking it does
-                                        const currentStep =
-                                            !isOnlyScheme && defaultScheme
-                                                ? defaultScheme.firstStep
-                                                : step;
-
-                                        // No scheme or no step: the content is in 'reset' state
-                                        const initialContentletState =
-                                            getContentletStateFromStatus(workflowStatus);
-
                                         const titleString = `${contentlet.title}`;
 
                                         // The host decides whether these apply: the full-screen
@@ -421,17 +343,24 @@ export function withContent() {
                                             transformFormDataFn(contentType),
                                             contentlet.identifier,
                                             isSameItem ? store.activeTab() : null,
-                                            store.uiState().lastTab
+                                            store.lastTab()
+                                        );
+
+                                        const workflowSlice = toWorkflowSlice(
+                                            schemes,
+                                            getRememberedWorkflowScheme(contentType.id),
+                                            actionsByScheme,
+                                            workflowStatus
                                         );
 
                                         patchState(store, {
                                             ...(isSameItem ? {} : { sidebarOpenOverride: null }),
                                             activeTab,
-                                            uiState: { ...store.uiState(), lastTab },
+                                            lastTab,
                                             contentType,
-                                            currentSchemeId,
-                                            schemes: parsedSchemes,
-                                            currentContentActions: parsedCurrentActions,
+                                            // Content already in a step keeps its scheme; otherwise
+                                            // the scheme remembered for the type is pre-selected.
+                                            ...workflowSlice,
                                             contentlet,
                                             // Unknown until this content's own `_canlock`
                                             // answers (the lock feature re-checks when the
@@ -443,17 +372,17 @@ export function withContent() {
                                             // which is never re-checked, so its answer must
                                             // stay or the loader never settles.
                                             canLock: null,
-                                            state: ComponentStatus.LOADED,
-                                            currentStep,
-                                            lastTask: task,
-                                            initialContentletState,
+                                            contentStatus: ComponentStatus.LOADED,
+                                            // Saved; `hasWorkflowStep` (in the workflow slice)
+                                            // tells whether it is in a step or reset.
+                                            editMode: 'edit',
+                                            translationMode: null,
                                             hiddenFields: {}
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
                                         patchState(store, {
-                                            state: ComponentStatus.ERROR,
-                                            error: 'edit.content.sidebar.information.error.initializing.content'
+                                            contentStatus: ComponentStatus.ERROR
                                         });
                                         dotHttpErrorManagerService.handle(error);
 
@@ -475,13 +404,13 @@ export function withContent() {
                 ),
 
                 /**
-                 * Disables the new content editor for the current content type by updating the CONTENT_EDITOR2_ENABLED flag to false in the content type's metadata.
+                 * Turns this editor off for the content type by setting its CONTENT_EDITOR2_ENABLED metadata flag to false.
                  *
                  * This method retrieves the current contentlet from the store, constructs the appropriate payload, and calls the content type update API.
                  * On success, it redirects the user to the legacy edit content page for the content type with the configuration panel open.
                  * On error, it displays an error message using the DotHttpErrorManagerService.
                  */
-                disableNewContentEditor: rxMethod<void>(
+                disableContentEditor2: rxMethod<void>(
                     pipe(
                         switchMap(() => {
                             // Access the contentlet from the store and its id before calling the API

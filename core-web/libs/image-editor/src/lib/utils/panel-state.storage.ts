@@ -3,11 +3,9 @@ import { IMAGE_EDITOR_PANEL_STATE_KEY } from '../image-editor.constants';
 /**
  * Persistence for the image-editor side-panel accordion's expanded sections.
  *
- * Mirrors the Edit Content sidebar pattern (`getStoredUIState` /
- * `saveStoreUIState` in `libs/edit-content/.../functions.util.ts`): a guarded
- * read that falls back to a sane default and a guarded write, both wrapped so a
- * blocked or corrupt storage entry can never break the editor. We use
- * `localStorage` (Edit Content uses `sessionStorage`) so the user's last layout
+ * A guarded read that falls back to a sane default and a guarded write, both
+ * wrapped so a blocked or corrupt storage entry can never break the editor. We
+ * use `localStorage` (Edit Content uses `sessionStorage`) so the user's last layout
  * survives across browser sessions — they get the panels back the way they left
  * them, even after closing the tab.
  *

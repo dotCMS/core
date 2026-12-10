@@ -23,14 +23,11 @@ import {
     DotCMSResponse,
     DotCMSContentlet
 } from '@dotcms/dotcms-models';
-import { createFakeLanguage } from '@dotcms/utils-testing';
 
 import {
     withHistory,
     DEFAULT_VERSIONS_PER_PAGE,
-    DEFAULT_PUSH_PUBLISH_HISTORY_PER_PAGE,
-    DEFAULT_LOCALE_ISO_KEY,
-    HISTORY_SIDEBAR_TAB_INDEX
+    DEFAULT_PUSH_PUBLISH_HISTORY_PER_PAGE
 } from './history.feature';
 
 import {
@@ -693,7 +690,7 @@ describe('HistoryFeature', () => {
                 patchState(store, {
                     compareContentlet: previousCompareContent,
                     historicalVersionInode: 'previous-compare-inode',
-                    uiState: { ...store.uiState(), view: 'compare' }
+                    view: 'compare'
                 });
             });
 
@@ -714,7 +711,7 @@ describe('HistoryFeature', () => {
                 expect(dotContentletService.getContentletByInode).toHaveBeenCalledWith(
                     'clicked-inode'
                 );
-                expect(store.uiState().view).toBe('compare');
+                expect(store.view()).toBe('compare');
                 expect(store.compareContentlet()).toEqual(clickedContent);
                 // The current-version side stays fixed (no full-viewport navigation)
                 expect(store.contentlet()).toEqual(mockContentlet);
@@ -739,7 +736,7 @@ describe('HistoryFeature', () => {
                     item: { ...mockContentletVersion, working: true }
                 });
 
-                expect(store.uiState().view).toBe('form');
+                expect(store.view()).toBe('form');
                 expect(store.compareContentlet()).toBeNull();
                 expect(store.historicalVersionInode()).toBeNull();
             });
@@ -747,7 +744,7 @@ describe('HistoryFeature', () => {
             it('should keep loading versions full-viewport when not in compare view', fakeAsync(() => {
                 patchState(store, {
                     compareContentlet: null,
-                    uiState: { ...store.uiState(), view: 'form' }
+                    view: 'form'
                 });
                 const clickedContent = { ...mockContentlet, inode: 'clicked-inode' };
                 dotContentletService.getContentletByInode.mockReturnValue(of(clickedContent));
@@ -758,7 +755,7 @@ describe('HistoryFeature', () => {
                 });
                 tick();
 
-                expect(store.uiState().view).toBe('form');
+                expect(store.view()).toBe('form');
                 expect(store.contentlet()).toEqual(clickedContent);
                 expect(store.isViewingHistoricalVersion()).toBe(true);
             }));
@@ -1100,50 +1097,6 @@ describe('HistoryFeature', () => {
             expect(store.isViewingHistoricalVersion()).toBe(false);
         }));
 
-        it('should exit compare view when leaving the History sidebar tab', fakeAsync(() => {
-            spectator.flushEffects();
-            tick();
-
-            patchState(store, {
-                compareContentlet: { ...mockContentlet, inode: 'compare-inode' },
-                historicalVersionInode: 'compare-inode',
-                uiState: {
-                    ...store.uiState(),
-                    view: 'compare',
-                    activeSidebarTab: HISTORY_SIDEBAR_TAB_INDEX
-                }
-            });
-            spectator.flushEffects();
-
-            patchState(store, {
-                uiState: { ...store.uiState(), activeSidebarTab: 0 }
-            });
-            spectator.flushEffects();
-
-            expect(store.uiState().view).toBe('form');
-            expect(store.compareContentlet()).toBeNull();
-            expect(store.historicalVersionInode()).toBeNull();
-        }));
-
-        it('should keep compare view while switching within the History sidebar tab', fakeAsync(() => {
-            spectator.flushEffects();
-            tick();
-
-            const compareContent = { ...mockContentlet, inode: 'compare-inode' };
-            patchState(store, {
-                compareContentlet: compareContent,
-                uiState: {
-                    ...store.uiState(),
-                    view: 'compare',
-                    activeSidebarTab: HISTORY_SIDEBAR_TAB_INDEX
-                }
-            });
-            spectator.flushEffects();
-
-            expect(store.uiState().view).toBe('compare');
-            expect(store.compareContentlet()).toEqual(compareContent);
-        }));
-
         it('should keep compare and historical state when only the version inode changes', fakeAsync(() => {
             spectator.flushEffects();
             tick();
@@ -1247,7 +1200,7 @@ describe('HistoryFeature', () => {
                 historicalVersionInode: 'compare-inode',
                 originalContentlet: mockContentlet,
                 isViewingHistoricalVersion: false,
-                uiState: { ...store.uiState(), view: 'compare' }
+                view: 'compare'
             });
             spectator.flushEffects();
             tick();
@@ -1271,7 +1224,7 @@ describe('HistoryFeature', () => {
             // What `initializeExistingContent` does: empties the lists to INIT and flips
             // state to LOADING while KEEPING the outgoing contentlet on screen.
             patchState(store, {
-                state: ComponentStatus.LOADING,
+                contentStatus: ComponentStatus.LOADING,
                 versions: [],
                 versionsPagination: null,
                 versionsStatus: { status: ComponentStatus.INIT, error: null },
@@ -1292,7 +1245,7 @@ describe('HistoryFeature', () => {
                 identifier: 'incoming-identifier',
                 inode: 'incoming-inode'
             };
-            patchState(store, { contentlet: incoming, state: ComponentStatus.LOADED });
+            patchState(store, { contentlet: incoming, contentStatus: ComponentStatus.LOADED });
             spectator.flushEffects();
             tick();
 
@@ -1332,7 +1285,7 @@ describe('HistoryFeature', () => {
             // the inode mismatch reads as a new live version and fires a request for the
             // identifier we are leaving.
             patchState(store, {
-                state: ComponentStatus.LOADING,
+                contentStatus: ComponentStatus.LOADING,
                 versions: [],
                 versionsPagination: null,
                 versionsStatus: { status: ComponentStatus.INIT, error: null },
@@ -1356,7 +1309,7 @@ describe('HistoryFeature', () => {
                 identifier: 'incoming-identifier',
                 inode: 'incoming-inode'
             };
-            patchState(store, { contentlet: incoming, state: ComponentStatus.LOADED });
+            patchState(store, { contentlet: incoming, contentStatus: ComponentStatus.LOADED });
             spectator.flushEffects();
             tick();
 
@@ -1427,7 +1380,7 @@ describe('HistoryFeature', () => {
                 compareContentlet: { ...mockContentlet, inode: 'compare-inode' },
                 historicalVersionInode: 'compare-inode',
                 originalContentlet: mockContentlet,
-                uiState: { ...store.uiState(), view: 'compare' }
+                view: 'compare'
             });
             spectator.flushEffects();
             tick();
@@ -1818,7 +1771,7 @@ describe('HistoryFeature', () => {
             tick();
 
             expect(store.compareContentlet()).toEqual(compareContent);
-            expect(store.uiState().view).toBe('compare');
+            expect(store.view()).toBe('compare');
             expect(store.isViewingHistoricalVersion()).toBe(false);
         }));
 
@@ -1843,13 +1796,13 @@ describe('HistoryFeature', () => {
 
             patchState(store, {
                 compareContentlet: compareContent,
-                uiState: { ...store.uiState(), view: 'compare' }
+                view: 'compare'
             });
 
             store.exitCompareView();
 
             expect(store.compareContentlet()).toBeNull();
-            expect(store.uiState().view).toBe('form');
+            expect(store.view()).toBe('form');
         });
     });
 
@@ -1902,7 +1855,7 @@ describe('HistoryFeature', () => {
             const currentCompare = { ...mockContentlet, inode: 'current-compare-inode' };
             patchState(store, {
                 compareContentlet: currentCompare,
-                uiState: { ...store.uiState(), view: 'compare' }
+                view: 'compare'
             });
 
             dotContentletService.getContentletByInode.mockReturnValue(
@@ -1917,78 +1870,7 @@ describe('HistoryFeature', () => {
 
             expect(store.loadingVersionInode()).toBeNull();
             expect(store.compareContentlet()).toEqual(currentCompare);
-            expect(store.uiState().view).toBe('compare');
+            expect(store.view()).toBe('compare');
         }));
-    });
-
-    describe('compareData', () => {
-        const compareContent = { ...mockContentlet, inode: 'compare-inode', title: 'Compare' };
-
-        beforeEach(() => {
-            patchState(store, { compareContentlet: compareContent });
-        });
-
-        it('should build the language key from languageCode and countryCode for a non-default locale', () => {
-            patchState(store, {
-                currentLocale: createFakeLanguage({
-                    id: 2,
-                    language: 'Spanish',
-                    languageCode: 'es',
-                    countryCode: 'ES'
-                })
-            });
-
-            expect(store.compareData()).toEqual({
-                inode: 'compare-inode',
-                identifier: mockContentlet.identifier,
-                language: 'es-es'
-            });
-        });
-
-        it('should use only the languageCode when the locale has no country code', () => {
-            patchState(store, {
-                currentLocale: createFakeLanguage({
-                    id: 3,
-                    language: 'Italian',
-                    languageCode: 'it',
-                    countryCode: ''
-                })
-            });
-
-            expect(store.compareData().language).toBe('it');
-        });
-
-        it('should normalize a mixed-case isoCode to lowercase when present', () => {
-            patchState(store, {
-                currentLocale: createFakeLanguage({
-                    id: 2,
-                    language: 'Spanish',
-                    languageCode: 'es',
-                    countryCode: 'ES',
-                    isoCode: 'ES-es'
-                })
-            });
-
-            expect(store.compareData().language).toBe('es-es');
-        });
-
-        it('should fall back to the default locale key when there is no current locale', () => {
-            patchState(store, { currentLocale: null });
-
-            expect(store.compareData().language).toBe(DEFAULT_LOCALE_ISO_KEY);
-        });
-
-        it('should keep resolving en-us for the default en-US locale (regression)', () => {
-            patchState(store, {
-                currentLocale: createFakeLanguage({
-                    id: 1,
-                    language: 'English',
-                    languageCode: 'en',
-                    countryCode: 'US'
-                })
-            });
-
-            expect(store.compareData().language).toBe('en-us');
-        });
     });
 });

@@ -13,6 +13,7 @@
 | [ANGULAR_STANDARDS.md](./ANGULAR_STANDARDS.md) | **Start here.** Components, templates, signals, change detection, reactive forms, icons, reuse, state and error handling, build commands |
 | [COMPONENT_ARCHITECTURE.md](./COMPONENT_ARCHITECTURE.md) | Component structure, file layout, data flow, parent-child communication |
 | [STATE_MANAGEMENT.md](./STATE_MANAGEMENT.md) | NgRx Signal Store, `rxMethod`, `patchState` — **prefer over manual state** |
+| [STORE_NAMING.md](./STORE_NAMING.md) | Naming store state keys, computeds, methods, updaters and types; the checklist for renaming store members |
 | [STYLING_STANDARDS.md](./STYLING_STANDARDS.md) | Tailwind CSS, PrimeNG theme, BEM (when needed), SCSS variables — **and form markup**: the global `.form` / `.field` system, labels, hints and errors, `dotFieldRequired`, naming a field for assistive technology |
 | [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md) | Strict types, inference, `unknown`, `as const`, `#` private |
 | [TESTING_FRONTEND.md](./TESTING_FRONTEND.md) | Writing tests: Spectator, Vitest, `byTestId`, `setInput`, `data-testid` |
@@ -36,6 +37,7 @@ These hold across every doc here — if you see a violation, it is a defect rega
 - **Change detection**: `OnPush` is the Angular v22 default — never set `changeDetection` on a new component; leave existing `Eager` components alone — ANGULAR_STANDARDS
 - **Components**: three separate files (`.ts` / `.html` / `.scss`); reuse `libs/ui` then PrimeNG before creating a new one — ANGULAR_STANDARDS, COMPONENT_ARCHITECTURE
 - **State**: NgRx Signal Store for feature state; avoid manual signal soup — STATE_MANAGEMENT, COMPONENT_ARCHITECTURE
+- **Store naming**: `<request>Status` + derived `is*ing`, booleans `is/has/can`, methods start with a verb, no `current`/`get` prefixes — STORE_NAMING
 - **Testing**: Vitest + `@openng/spectator`, `byTestId`, `setInput` — TESTING_FRONTEND, TESTING_REVIEW_RULES, ANGULAR_STANDARDS
 - **TypeScript**: strict, no `any`, `as const`, `#` private — TYPESCRIPT_STANDARDS
 - **Commands**: `pnpm nx …` — Nx is not installed globally and the package manager is pnpm — ANGULAR_STANDARDS

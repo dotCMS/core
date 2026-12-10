@@ -26,14 +26,14 @@ import { unsavedChangesConfirmation } from '../utils/unsaved-changes-confirmatio
  * Post-save navigations (e.g. publish creates a new inode and the workflow
  * flow programmatically navigates to it) bypass the prompt: the user's
  * changes were just committed, so there is nothing to discard. We detect
- * this via `workflowActionSuccess`, which the workflow feature sets before
+ * this via `savedContentlet`, which the workflow feature sets before
  * triggering the navigation and the post-save effect clears immediately
  * after.
  */
 export const unsavedChangesGuard: CanDeactivateFn<DotEditContentLayoutComponent> = (component) => {
     const dotMessageService = inject(DotMessageService);
 
-    if (component.$store.workflowActionSuccess()) {
+    if (component.$store.savedContentlet()) {
         return true;
     }
 

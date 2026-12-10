@@ -2,7 +2,8 @@ import {
     DEFAULT_PALETTE_SORT,
     DotCMSContentType,
     DotPaletteSortOption,
-    DotPaletteViewMode
+    DotPaletteViewMode,
+    RememberedTab
 } from '@dotcms/dotcms-models';
 import { asArrayOf, Check, isPlainObject, oneOf } from '@dotcms/utils';
 
@@ -121,6 +122,28 @@ const asFavoriteContentType: Check<DotCMSContentType> = (raw) =>
         : undefined;
 
 /**
+ * Accepts a remembered Edit Content tab: a non-empty string `identifier`, a string `title` and a
+ * non-negative whole `index`. Anything else is forgotten, so no contentlet reopens on a broken
+ * tab.
+ */
+const asRememberedTab: Check<RememberedTab> = (raw) => {
+    if (!isPlainObject(raw)) {
+        return undefined;
+    }
+
+    const { identifier, title, index } = raw;
+
+    return typeof identifier === 'string' &&
+        identifier.length > 0 &&
+        typeof title === 'string' &&
+        typeof index === 'number' &&
+        Number.isInteger(index) &&
+        index >= 0
+        ? { identifier, title, index }
+        : undefined;
+};
+
+/**
  * Every value core-web keeps in browser storage. To store a new value, add an entry here and
  * read it with `dotStorage`, `injectStored` or `withStoredState`. A value that is no longer
  * declared is deleted from users' browsers on the next app load.
@@ -135,5 +158,29 @@ export const DOT_STORAGE = defineDotStorage({
             /** The content types the user marked as favorites. */
             favorites: preference<DotCMSContentType[]>([], asArrayOf(asFavoriteContentType))
         }
+    },
+    /**
+     * The Edit Content editor's UI. Kept in sessionStorage, so it lives only as long as the tab,
+     * as it always has.
+     */
+    editContent: {
+        /** Whether the editor's sidebar is open. */
+        sidebarOpen: preference(true, { area: 'session' }),
+        /** The tab the last shown contentlet was on, reopened with that contentlet (#38858). */
+        lastTab: preference<RememberedTab | null>(
+            null,
+            (raw) => (raw === null ? null : asRememberedTab(raw)),
+            { area: 'session' }
+        ),
+        /** The index of the sidebar tab shown. */
+        sidebarTab: preference(0, { area: 'session' }),
+        /** The locale selector's filter: every locale, the translated ones or the pending ones. */
+        localeSelectorTab: preference<'all' | 'translated' | 'pending'>(
+            'all',
+            oneOf('all', 'translated', 'pending'),
+            { area: 'session' }
+        ),
+        /** Whether the beta message above the editor is shown; the user can dismiss it. */
+        betaMessageVisible: preference(true, { area: 'session' })
     }
 });

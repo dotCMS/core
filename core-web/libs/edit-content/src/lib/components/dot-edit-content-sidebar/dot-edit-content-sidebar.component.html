@@ -1,6 +1,6 @@
 @let contentlet = $store.contentlet();
 @let contentType = $store.contentType();
-@let activeIndex = $store.activeSidebarTab();
+@let activeIndex = $activeSidebarTab();
 @let isNew = $store.isNew();
 
 <!-- Information Component -->
@@ -101,7 +101,7 @@
                                 <dot-edit-content-sidebar-notice
                                     icon="lock"
                                     data-testId="sidebar-lock-notice">
-                                    <span [innerHTML]="$store.lockNoticeMessage()"></span>
+                                    <span [innerHTML]="$lockNoticeMessage()"></span>
                                 </dot-edit-content-sidebar-notice>
                             }
                             <!-- A disabled button sends no mouse events, so the tooltip that
@@ -142,11 +142,11 @@
 
                     <!-- Workflow area: the action buttons, a placeholder while the editor or the
                          lock permission loads, nothing for read-only content, or the selector when
-                         there is no action yet (assign schemes to the type, pick one, or "no
+                         there is no action yet (the type has no scheme, pick one, or "no
                          actions"; #38648). The bottom border + padding separate it from the
                          collapsible sections. -->
-                    @let workflowState = $store.workflowSelectionState();
-                    @switch (workflowState) {
+                    @let workflowAreaStatus = $store.workflowAreaStatus();
+                    @switch (workflowAreaStatus) {
                         @case ('ok') {
                             <!-- While an action saves, the lock changes or the actions reload,
                                  neither the buttons nor the scheme switch can be used. -->
@@ -156,20 +156,20 @@
                                 $store.isLoadingActions();
                             <!-- With 2+ schemes on new or reset content, the author can switch
                                  the current one, as the old pencil allowed (#38648). -->
-                            @if ($store.canSwitchWorkflow()) {
+                            @if ($store.canSwitchScheme()) {
                                 <dot-edit-content-sidebar-workflow-selector
                                     class="pb-3"
-                                    state="select"
-                                    [selectOptions]="$store.workflowSelectOptions()"
-                                    [selectedSchemeId]="$store.currentSchemeId()"
+                                    status="select"
+                                    [schemeOptions]="$store.schemeOptions()"
+                                    [schemeId]="$store.schemeId()"
                                     [disabled]="isWorkflowBusy"
-                                    (schemeSelected)="$store.setSelectedWorkflow($event)"
+                                    (schemeSelected)="$store.selectScheme($event)"
                                     data-testId="sidebar-workflow-switch" />
                             }
                             <dot-workflow-actions
                                 class="border-b border-surface-200 pb-4"
                                 data-testId="sidebar-workflow-actions"
-                                [actions]="$store.getActions()"
+                                [actions]="$store.schemeActions()"
                                 [stacked]="true"
                                 [loading]="$store.isSaving()"
                                 [disabled]="isWorkflowBusy"
@@ -186,17 +186,9 @@
                         @default {
                             <dot-edit-content-sidebar-workflow-selector
                                 class="border-b border-surface-200 pb-4"
-                                [state]="workflowState"
-                                [contentTypeName]="$store.contentType()?.name ?? ''"
-                                [assignOptions]="$store.workflowAssign.options()"
-                                [assignOptionsLoading]="$store.isLoadingWorkflowAssignOptions()"
-                                [assigning]="$store.isAssigningWorkflow()"
-                                [selectOptions]="$store.workflowSelectOptions()"
-                                [canAccessWorkflowSchemes]="$store.canAccessWorkflowSchemes()"
-                                [assignRejected]="$store.isWorkflowAssignRejected()"
-                                (schemeSelected)="$store.setSelectedWorkflow($event)"
-                                (assign)="$store.assignWorkflowsToContentType($event)"
-                                (assignOptionsRequested)="$store.loadWorkflowSchemeOptions()"
+                                [status]="workflowAreaStatus"
+                                [schemeOptions]="$store.schemeOptions()"
+                                (schemeSelected)="$store.selectScheme($event)"
                                 data-testId="sidebar-workflow-selector" />
                         }
                     }
@@ -217,7 +209,7 @@
 
                     <!-- The Workflow section shows once a scheme is current; without it, Locales is
                          the last section and drops the bottom border instead. -->
-                    @let showWorkflowSection = !!$store.currentSchemeId();
+                    @let showWorkflowSection = !!$store.schemeId();
                     <dot-edit-content-sidebar-section
                         key="actions.locales"
                         [title]="'edit.content.sidebar.locales' | dm"
@@ -230,9 +222,9 @@
                                 [defaultLocale]="defaultLocale"
                                 [currentLocale]="currentLocale"
                                 [isLoading]="$store.isLoadingLocales()"
-                                [activeTab]="$store.localeSelectorTab()"
+                                [activeTab]="$localeSelectorTab()"
                                 (switchLocale)="$store.switchLocale($event)"
-                                (tabChange)="$store.setLocaleSelectorTab($event)"
+                                (tabChange)="$localeSelectorTab.set($event)"
                                 data-testId="locales-selector" />
                         }
                     </dot-edit-content-sidebar-section>
@@ -246,7 +238,6 @@
                             [title]="'edit.content.sidebar.workflow.title' | dm"
                             class="[&_.dot-section]:border-b-0">
                             <dot-edit-content-sidebar-workflow
-                                [resetWorkflowAction]="$store.getResetWorkflowAction()"
                                 (onResetWorkflow)="fireResetWorkflowAction($event)"
                                 [workflow]="$workflow()"
                                 data-testId="workflow" />
@@ -275,7 +266,7 @@
             <p-tabpanel [value]="2" class="flex h-full min-h-0 flex-col">
                 <!-- Activities section -->
                 <dot-edit-content-sidebar-activities
-                    [initialContentletState]="$initialContentletState()"
+                    [isNew]="isNew"
                     [activities]="$activities()"
                     [status]="$activitiesStatus()"
                     [isActive]="activeIndex === 2"

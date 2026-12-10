@@ -12,7 +12,7 @@ import { Mock, MockInstance, expect, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { NgZone } from '@angular/core';
+import { NgZone, signal } from '@angular/core';
 import { fakeAsync, flush, tick } from '@angular/core/testing';
 import { FormControl, ValidatorFn, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -38,6 +38,7 @@ import {
     DotWorkflowService
 } from '@dotcms/data-access';
 import {
+    DotCurrentUser,
     ComponentStatus,
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
@@ -58,6 +59,7 @@ import {
     mockMatchMedia
 } from '@dotcms/utils-testing';
 
+import { DotEditContentCommandBarActionsComponent } from './components/dot-edit-content-command-bar-actions/dot-edit-content-command-bar-actions.component';
 import { DotEditContentFormComponent } from './dot-edit-content-form.component';
 
 import { DotHostFolderFieldComponent } from '../../fields/dot-edit-content-host-folder-field/components/host-folder-field/host-folder-field.component';
@@ -135,6 +137,8 @@ describe('DotFormComponent', () => {
             mockProvider(DotMessageService),
             mockProvider(DotVersionableService),
             mockProvider(GlobalStore, {
+                // The editor reads the logged user from here (lock owner, workflow permissions).
+                loggedUser: signal({ userId: '123' } as DotCurrentUser),
                 loadCurrentSite: vi.fn(),
                 siteDetails: vi.fn().mockReturnValue(null),
                 addNewBreadcrumb: vi.fn()
@@ -703,7 +707,7 @@ describe('DotFormComponent', () => {
                 );
                 // A fresh contentlet object, as a real response is: re-initializing with the same
                 // reference doesn't re-run the `_canlock` check, so edit permission would stay
-                // pending and the form disabled (`readOnlyReason` 'permissions-pending').
+                // pending and the form disabled (`isPermissionsSettled` false).
                 dotEditContentService.getContentById.mockReturnValue(
                     of({ ...MOCK_CONTENTLET_1_OR_2_TABS })
                 );
@@ -1082,6 +1086,11 @@ describe('DotFormComponent', () => {
                 const previewButton = spectator.query(byTestId('preview-button'));
                 expect(previewButton).toBeFalsy();
             });
+
+            it('should pass isPage false to the command bar when the content type is not a page', () => {
+                const commandBar = spectator.query(DotEditContentCommandBarActionsComponent);
+                expect(commandBar?.isPage()).toBe(false);
+            });
         });
 
         describe('HTML Page', () => {
@@ -1094,7 +1103,10 @@ describe('DotFormComponent', () => {
                 windowOpenSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 
                 dotContentTypeService.getContentTypeWithRender.mockReturnValue(
-                    of(MOCK_CONTENTTYPE_2_TABS)
+                    of({
+                        ...MOCK_CONTENTTYPE_2_TABS,
+                        baseType: DotCMSBaseTypesContentTypes.HTMLPAGE
+                    })
                 );
                 dotEditContentService.getContentById.mockReturnValue(of(pageContentlet));
                 workflowActionsService.getByInode.mockReturnValue(
@@ -1118,6 +1130,11 @@ describe('DotFormComponent', () => {
             it('should render the preview button for an HTML page', () => {
                 const previewButton = spectator.query(byTestId('preview-button'));
                 expect(previewButton).toBeTruthy();
+            });
+
+            it('should pass isPage true to the command bar for an HTML page content type', () => {
+                const commandBar = spectator.query(DotEditContentCommandBarActionsComponent);
+                expect(commandBar?.isPage()).toBe(true);
             });
 
             it('should use generatePageEditUrl when showPreview runs for an HTML page', () => {
@@ -1522,28 +1539,28 @@ describe('DotFormComponent', () => {
             });
 
             it('should disable every field while saving', () => {
-                patchState(unprotected(store), { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.SAVING });
                 spectator.detectChanges();
 
                 expectEditableState(false);
             });
 
             it('should re-enable every non-read-only field after LOADED -> SAVING -> LOADED', () => {
-                patchState(unprotected(store), { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.SAVING });
                 spectator.detectChanges();
-                patchState(unprotected(store), { state: ComponentStatus.LOADED });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.LOADED });
                 spectator.detectChanges();
 
                 expectEditableState(true);
             });
 
             it('should re-enable every non-read-only field even when the group status is stale', () => {
-                patchState(unprotected(store), { state: ComponentStatus.SAVING });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.SAVING });
                 spectator.detectChanges();
                 forceStaleGroupStatus();
                 expect(component.form.disabled).toBe(false);
 
-                patchState(unprotected(store), { state: ComponentStatus.LOADED });
+                patchState(unprotected(store), { contentStatus: ComponentStatus.LOADED });
                 spectator.detectChanges();
 
                 expectEditableState(true);
@@ -1570,7 +1587,6 @@ describe('DotFormComponent', () => {
                 response$.error(new HttpErrorResponse({ status: 500 }));
                 spectator.detectChanges();
 
-                expect(store.error()).toBe('Error firing workflow action');
                 expect(messageService.clear).toHaveBeenCalled();
                 expect(store.isFormEditable()).toBe(true);
                 expectEditableState(true);
@@ -2157,7 +2173,7 @@ describe('DotFormComponent', () => {
                 spectator.detectChanges();
 
                 expect(store.activeTab()).toBe(1);
-                expect(store.uiState().lastTab).toEqual({
+                expect(store.lastTab()).toEqual({
                     identifier: MOCK_CONTENTLET_1_OR_2_TABS.identifier,
                     title: 'New Tab',
                     index: 1
@@ -3442,8 +3458,8 @@ describe('DotFormComponent', () => {
             spectator.detectChanges();
         });
 
-        it('should toggle $shouldRenderFields false then back to true when isManualTranslation is true', fakeAsync(() => {
-            patchState(store, { initialContentletState: 'copy', isManualTranslation: true });
+        it('should toggle $shouldRenderFields false then back to true when translationMode is manual', fakeAsync(() => {
+            patchState(store, { editMode: 'translate', translationMode: 'manual' });
             spectator.detectChanges();
 
             expect(component.$shouldRenderFields()).toBe(false);
@@ -3453,8 +3469,8 @@ describe('DotFormComponent', () => {
             expect(component.$shouldRenderFields()).toBe(true);
         }));
 
-        it('should toggle $shouldRenderFields false then back to true when isManualTranslation is false (populate)', fakeAsync(() => {
-            patchState(store, { initialContentletState: 'copy', isManualTranslation: false });
+        it('should toggle $shouldRenderFields false then back to true when translationMode is populate', fakeAsync(() => {
+            patchState(store, { editMode: 'translate', translationMode: 'populate' });
             spectator.detectChanges();
 
             expect(component.$shouldRenderFields()).toBe(false);

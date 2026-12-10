@@ -1773,7 +1773,6 @@ export const WORKFLOW_MOCKS: Record<'EXISTING' | 'NEW' | 'RESET', DotWorkflowSta
             title: '6b102831-e96e-459f-aa41-b5b451f8b8e1',
             webasset: '6b102831-e96e-459f-aa41-b5b451f8b8e1'
         },
-        contentState: 'existing',
         resetAction: {
             actionInputs: [],
             assignable: false,
@@ -1840,7 +1839,6 @@ export const WORKFLOW_MOCKS: Record<'EXISTING' | 'NEW' | 'RESET', DotWorkflowSta
             schemeId: '2a4e1d2e-5342-4b46-be3d-80d3a2d9c0dd'
         },
         task: null,
-        contentState: 'new',
         resetAction: null
     },
     RESET: {
@@ -1884,7 +1882,6 @@ export const WORKFLOW_MOCKS: Record<'EXISTING' | 'NEW' | 'RESET', DotWorkflowSta
             title: '74968ffd-7692-47d5-bd3a-44eeb5fbe551',
             webasset: '74968ffd-7692-47d5-bd3a-44eeb5fbe551'
         },
-        contentState: 'reset',
         resetAction: null
     }
 };

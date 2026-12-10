@@ -12,7 +12,6 @@ import {
     FLATTENED_FIELD_TYPES,
     UNCASTED_FIELD_TYPES
 } from '../../models/dot-edit-content-field.constant';
-import { EditContentQueryParams } from '../../store/edit-content.store';
 import {
     castSingleSelectableValue,
     getSingleSelectableFieldOptions,
@@ -35,14 +34,15 @@ export type ResolvedContentlet = DotCMSContentlet | null | undefined;
  *
  * @param {Object} contentlet - The contentlet object.
  * @param {Object} field - The field object.
- * @param {EditContentQueryParams} queryParams - Optional query params from the URL.
+ * @param {string | null} folderPath - Optional path that pre-fills the Host or Folder field of new content.
+ * @param {boolean} isTranslatingManually - Whether the form is being re-initialised for a manual translation.
  * @returns {*} The resolved value for the field.
  */
 export type FnResolutionValue<T> = (
     contentlet: ResolvedContentlet,
     field: DotCMSContentTypeField,
-    queryParams?: EditContentQueryParams,
-    isManualTranslation?: boolean
+    folderPath?: string | null,
+    isTranslatingManually?: boolean
 ) => T;
 
 /**
@@ -56,8 +56,8 @@ export type FnResolutionValue<T> = (
 export type FnResolutionValueFor<K extends DotCMSFieldType, T> = (
     contentlet: ResolvedContentlet,
     field: FieldOf<K>,
-    queryParams?: EditContentQueryParams,
-    isManualTranslation?: boolean
+    folderPath?: string | null,
+    isTranslatingManually?: boolean
 ) => T;
 
 /**
@@ -77,13 +77,13 @@ const emptyResolutionFn: FnResolutionValue<string> = () => '';
 const defaultResolutionFn: FnResolutionValue<string> = (
     contentlet,
     field,
-    _queryParams,
-    isManualTranslation
+    _folderPath,
+    isTranslatingManually
 ) => {
     if (contentlet) {
         return contentlet[field.variable] ?? field.defaultValue;
     }
-    return isManualTranslation ? null : field.defaultValue;
+    return isTranslatingManually ? null : field.defaultValue;
 };
 
 /**
@@ -111,14 +111,14 @@ const defaultResolutionFn: FnResolutionValue<string> = (
 const selectionResolutionFn: FnResolutionValue<string | null> = (
     contentlet,
     field,
-    _queryParams,
-    isManualTranslation
+    _folderPath,
+    isTranslatingManually
 ) => {
     if (contentlet) {
         return contentlet[field.variable] ?? null;
     }
 
-    return isManualTranslation ? null : field.defaultValue;
+    return isTranslatingManually ? null : field.defaultValue;
 };
 
 /**
@@ -136,12 +136,12 @@ const selectionResolutionFn: FnResolutionValue<string | null> = (
 const keyValueResolutionFn: FnResolutionValue<string> = (
     contentlet,
     field,
-    queryParams,
-    isManualTranslation
+    folderPath,
+    isTranslatingManually
 ) =>
     (contentlet &&
         orderedKeyValueText(contentlet as unknown as Record<string, unknown>, field.variable)) ||
-    defaultResolutionFn(contentlet, field, queryParams, isManualTranslation);
+    defaultResolutionFn(contentlet, field, folderPath, isTranslatingManually);
 
 /**
  * A function that provides a default resolution value for a contentlet field.
@@ -153,11 +153,11 @@ const keyValueResolutionFn: FnResolutionValue<string> = (
 const textFieldResolutionFn: FnResolutionValue<string> = (
     contentlet,
     field,
-    _queryParams,
-    isManualTranslation
+    _folderPath,
+    isTranslatingManually
 ) => {
     if (!contentlet) {
-        return isManualTranslation ? null : field.defaultValue;
+        return isTranslatingManually ? null : field.defaultValue;
     }
 
     const value = contentlet[field.variable] ?? field.defaultValue;
@@ -183,11 +183,11 @@ const textFieldResolutionFn: FnResolutionValue<string> = (
  * @param field - The field object containing the default value
  * @returns The resolved host folder path or the field's default value
  */
-// isManualTranslation not needed: null contentlet already falls back to queryParams / field.defaultValue.
-const hostFolderResolutionFn: FnResolutionValue<string> = (contentlet, field, queryParams) => {
-    // For new content, prefer folderPath from query params over field default
+// isTranslatingManually not needed: null contentlet already falls back to folderPath / field.defaultValue.
+const hostFolderResolutionFn: FnResolutionValue<string> = (contentlet, field, folderPath) => {
+    // For new content, prefer the folderPath from the host identity over field default
     if (!contentlet?.hostName || !contentlet?.url) {
-        return queryParams?.folderPath || field?.defaultValue || '';
+        return folderPath || field?.defaultValue || '';
     }
 
     const { hostName, url, baseType } = contentlet;
@@ -234,18 +234,18 @@ const hostFolderResolutionFn: FnResolutionValue<string> = (contentlet, field, qu
 const categoryResolutionFn: FnResolutionValue<string[] | string> = (
     contentlet,
     field,
-    _queryParams,
-    isManualTranslation
+    _folderPath,
+    isTranslatingManually
 ) => {
     const values = contentlet?.[field.variable];
 
     if (Array.isArray(values)) {
-        // isManualTranslation is not checked here: manual translation always passes
+        // isTranslatingManually is not checked here: manual translation always passes
         // contentlet=null, so the array branch is never reached in that path.
         return values.map((item) => Object.keys(item)[0]);
     }
 
-    return isManualTranslation ? [] : (field.defaultValue ?? []);
+    return isTranslatingManually ? [] : (field.defaultValue ?? []);
 };
 
 /**
@@ -303,11 +303,11 @@ const relationshipResolutionFn: FnResolutionValue<string> = (contentlet, field) 
 const blockEditorResolutionFn: FnResolutionValue<string | Record<string, unknown>> = (
     contentlet,
     field,
-    _queryParams,
-    isManualTranslation
+    _folderPath,
+    isTranslatingManually
 ) => {
     if (!contentlet) {
-        return isManualTranslation ? null : field.defaultValue;
+        return isTranslatingManually ? null : field.defaultValue;
     }
 
     const value = contentlet[field.variable] ?? field.defaultValue;
@@ -326,10 +326,10 @@ const blockEditorResolutionFn: FnResolutionValue<string | Record<string, unknown
 const selectResolutionFn: FnResolutionValue<string> = (
     contentlet,
     field,
-    _queryParams,
-    isManualTranslation
+    _folderPath,
+    isTranslatingManually
 ) => {
-    if (!contentlet && isManualTranslation) return null;
+    if (!contentlet && isTranslatingManually) return null;
 
     const value = contentlet
         ? (contentlet[field.variable] ?? field.defaultValue)
@@ -410,8 +410,8 @@ export const resolutionValue: {
  *
  * @param contentlet The contentlet being edited, or null during manual translation.
  * @param field The field whose control is being populated.
- * @param queryParams Query params from the URL, used to seed a field on a new contentlet.
- * @param isManualTranslation Whether the form is being re-initialised for a manual translation.
+ * @param folderPath Path that pre-fills the Host or Folder field of a new contentlet.
+ * @param isTranslatingManually Whether the form is being re-initialised for a manual translation.
  * @returns The value for the form control, or null when there is none.
  */
 const castResolvedValue = (value: unknown, field: DotCMSContentTypeField): unknown => {
@@ -438,8 +438,8 @@ const castResolvedValue = (value: unknown, field: DotCMSContentTypeField): unkno
 export const resolveFieldValue = (
     contentlet: DotCMSContentlet | null,
     field: DotCMSContentTypeField,
-    queryParams?: EditContentQueryParams,
-    isManualTranslation = false
+    folderPath?: string | null,
+    isTranslatingManually = false
 ): unknown => {
     // The map is keyed by the discriminant, so the lookup yields the union of every entry's
     // signature and TypeScript cannot correlate it with `field` on its own. The assertion is
@@ -456,7 +456,7 @@ export const resolveFieldValue = (
         return null;
     }
 
-    const value = resolve(contentlet, field, queryParams, isManualTranslation);
+    const value = resolve(contentlet, field, folderPath, isTranslatingManually);
 
     return castResolvedValue(value, field) ?? null;
 };

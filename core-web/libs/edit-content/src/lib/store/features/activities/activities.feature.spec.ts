@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { patchState, signalStore, withState } from '@ngrx/signals';
+import { patchState, signalStore, withComputed, withState } from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { computed } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 
 import { MessageService } from 'primeng/api';
@@ -47,7 +48,14 @@ describe('Activities Feature Store', () => {
     };
 
     const createStore = createServiceFactory({
-        service: signalStore(withState(initialRootState), withActivities()),
+        service: signalStore(
+            withState(initialRootState),
+            // withUI's `isSidebarOpen`, which the feature reads: the item's override, else the saved one.
+            withComputed(({ sidebarOpenOverride, isSidebarOpenSaved }) => ({
+                isSidebarOpen: computed(() => sidebarOpenOverride() ?? isSidebarOpenSaved())
+            })),
+            withActivities()
+        ),
         mocks: [
             DotEditContentService,
             DotHttpErrorManagerService,
@@ -302,7 +310,7 @@ describe('Activities Feature Store', () => {
         it('should not load activities when the sidebar is closed', fakeAsync(() => {
             patchState(store, {
                 contentlet: mockContentlet,
-                uiState: { ...store.uiState(), isSidebarOpen: false }
+                isSidebarOpenSaved: false
             });
             spectator.flushEffects();
             tick();
@@ -314,7 +322,7 @@ describe('Activities Feature Store', () => {
         it('should load activities when the sidebar is open only for this item', fakeAsync(() => {
             patchState(store, {
                 contentlet: mockContentlet,
-                uiState: { ...store.uiState(), isSidebarOpen: false },
+                isSidebarOpenSaved: false,
                 sidebarOpenOverride: true
             });
             spectator.flushEffects();
@@ -331,16 +339,17 @@ describe('Activities Feature Store', () => {
             expect(dotEditContentService.getActivities).not.toHaveBeenCalled();
         }));
 
-        it('should not reload activities on unrelated uiState changes', fakeAsync(() => {
+        it('should not reload activities on UI changes that leave the sidebar open', fakeAsync(() => {
             patchState(store, { contentlet: mockContentlet });
             spectator.flushEffects();
             tick();
             dotEditContentService.getActivities.mockClear();
 
-            // Every uiState writer replaces the slice wholesale, so the effect must
-            // depend on the isSidebarOpen leaf rather than the object.
+            // An override that matches the saved preference leaves the isSidebarOpen
+            // computed unchanged, so the effect must not run again.
             patchState(store, {
-                uiState: { ...store.uiState(), activeSidebarTab: 2, view: 'form' }
+                view: 'compare',
+                sidebarOpenOverride: true
             });
             spectator.flushEffects();
             tick();

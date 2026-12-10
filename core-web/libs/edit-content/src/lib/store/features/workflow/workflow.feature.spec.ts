@@ -1,16 +1,26 @@
-import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    type,
+    withComputed,
+    withMethods,
+    withState
+} from '@ngrx/signals';
 import { createServiceFactory, SpectatorService, SpyObject } from '@openng/spectator/vitest';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, expect, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { computed } from '@angular/core';
 import { fakeAsync, flush, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { MessageService } from 'primeng/api';
 
 import {
+    DOT_STORAGE,
     DotContentTypeService,
     DotHttpErrorManagerService,
     DotMessageService,
@@ -18,7 +28,8 @@ import {
     DotSystemConfigService,
     DotWorkflowActionsFireService,
     DotWorkflowsActionsService,
-    DotWorkflowService
+    DotWorkflowService,
+    dotStorage
 } from '@dotcms/data-access';
 import {
     ComponentStatus,
@@ -32,7 +43,7 @@ import { GlobalStore } from '@dotcms/store';
 
 import { withWorkflow } from './workflow.feature';
 
-import { CurrentContentActionsWithScheme } from '../../../models/dot-edit-content-field.type';
+import { ActionsByScheme } from '../../../models/dot-edit-content-field.type';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import {
@@ -41,18 +52,32 @@ import {
     MOCK_WORKFLOW_DATA,
     MOCK_WORKFLOW_STATUS
 } from '../../../utils/edit-content.mock';
-import { getStoredUIState, transformFormDataFn } from '../../../utils/functions.util';
+import { transformFormDataFn } from '../../../utils/functions.util';
 import { CONTENT_TYPE_MOCK, TAB_DIVIDER_MOCK, TAB_SINGLE_ROW_MOCK } from '../../../utils/mocks';
 import {
     getRememberedWorkflowScheme,
-    parseCurrentActions,
+    parseActionsByScheme,
     WORKFLOW_SCHEME_STORAGE_KEY
 } from '../../../utils/workflows.utils';
-import { EditContentState, initialRootState } from '../../edit-content.store';
+import { initialRootState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 import { withContent } from '../content/content.feature';
 import { resolveTabOnLoad } from '../ui/remembered-tab';
 
 type DeleteFlags = { hasDeleteActionlet?: boolean; hasDestroyActionlet?: boolean };
+
+/**
+ * What withUI gives the features below it: `isSidebarOpen` for the content feature, and `tabs`,
+ * which the workflow feature reads to remember the tab a save leaves shown.
+ */
+const withUIStandIn = () =>
+    signalStoreFeature(
+        { state: type<EditContentState>() },
+        withComputed(({ contentType, sidebarOpenOverride, isSidebarOpenSaved }) => ({
+            isSidebarOpen: computed(() => sidebarOpenOverride() ?? isSidebarOpenSaved()),
+            tabs: computed(() => transformFormDataFn(contentType()))
+        }))
+    );
 
 /**
  * The workflow feature over the editor's root state (one scheme preloaded) and the content
@@ -63,7 +88,7 @@ const TestStore = signalStore(
     { protectedState: false },
     withState<EditContentState>({
         ...initialRootState,
-        schemes: {
+        schemesById: {
             [MOCK_WORKFLOW_DATA[0].scheme.id]: {
                 scheme: MOCK_WORKFLOW_DATA[0].scheme,
                 actions: [MOCK_WORKFLOW_DATA[0].action],
@@ -71,14 +96,15 @@ const TestStore = signalStore(
             }
         }
     }),
+    withUIStandIn(),
     withContent(),
     withWorkflow(),
     withMethods((store) => ({
         updateContent: (content: DotCMSContentlet) => {
             patchState(store, { contentlet: content });
         },
-        setCurrentContentActions: (currentContentActions: CurrentContentActionsWithScheme) => {
-            patchState(store, { currentContentActions });
+        setCurrentContentActions: (actionsByScheme: ActionsByScheme) => {
+            patchState(store, { actionsByScheme });
         },
         setContentType: (contentType: DotCMSContentType) => {
             patchState(store, { contentType });
@@ -198,42 +224,58 @@ describe('WorkflowFeature', () => {
             // the editor itself must stop treating the content as new / a copy / reset once it
             // is in a workflow step; otherwise the scheme switch stays on screen.
             describe('content state after the action', () => {
-                const fireOn = (initialContentletState: 'new' | 'copy' | 'reset') => {
+                /** Fires an action on content that is new, a translation or reset (no step). */
+                const fireOn = (content: 'create' | 'translate' | 'reset') => {
                     const savedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
                     dotEditContentService.getContentById.mockReturnValue(of(savedContentlet));
                     workflowActionsFireService.fireTo.mockReturnValue(of(savedContentlet));
-                    patchState(store, { initialContentletState });
+                    patchState(store, {
+                        editMode: content === 'reset' ? 'edit' : content,
+                        hasWorkflowStep: false
+                    });
 
                     store.fireWorkflowAction(mockOptions);
                     tick();
                     flush();
                 };
 
-                it('should be existing for new content now in a workflow step', fakeAsync(() => {
+                it('should be edit in a workflow step for new content now in a step', fakeAsync(() => {
                     dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
 
-                    fireOn('new');
+                    fireOn('create');
 
-                    expect(store.initialContentletState()).toBe('existing');
+                    expect(store.editMode()).toBe('edit');
+                    expect(store.hasWorkflowStep()).toBe(true);
                 }));
 
-                it('should be existing for a translation copy now in a workflow step', fakeAsync(() => {
+                it('should be edit in a workflow step for a translation now in a step', fakeAsync(() => {
                     dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
 
-                    fireOn('copy');
+                    fireOn('translate');
 
-                    expect(store.initialContentletState()).toBe('existing');
+                    expect(store.editMode()).toBe('edit');
+                    expect(store.hasWorkflowStep()).toBe(true);
                 }));
 
-                it('should be existing for reset content now in a workflow step', fakeAsync(() => {
+                it('should no longer be a translation being created once saved', fakeAsync(() => {
+                    dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
+                    patchState(store, { translationMode: 'manual' });
+
+                    fireOn('translate');
+
+                    expect(store.translationMode()).toBeNull();
+                }));
+
+                it('should be edit in a workflow step for reset content now in a step', fakeAsync(() => {
                     dotWorkflowService.getWorkflowStatus.mockReturnValue(of(MOCK_WORKFLOW_STATUS));
 
                     fireOn('reset');
 
-                    expect(store.initialContentletState()).toBe('existing');
+                    expect(store.editMode()).toBe('edit');
+                    expect(store.hasWorkflowStep()).toBe(true);
                 }));
 
-                it('should be reset when the content is still in no workflow step', fakeAsync(() => {
+                it('should have no workflow step when the content is still in none', fakeAsync(() => {
                     // The API answers `null` scheme and step for content outside any workflow;
                     // the model types them as always present.
                     const statusWithoutStep = {
@@ -243,9 +285,10 @@ describe('WorkflowFeature', () => {
                     } as unknown as DotCMSWorkflowStatus;
                     dotWorkflowService.getWorkflowStatus.mockReturnValue(of(statusWithoutStep));
 
-                    fireOn('new');
+                    fireOn('create');
 
-                    expect(store.initialContentletState()).toBe('reset');
+                    expect(store.editMode()).toBe('edit');
+                    expect(store.hasWorkflowStep()).toBe(false);
                 }));
             });
 
@@ -263,10 +306,10 @@ describe('WorkflowFeature', () => {
                 tick();
                 flush();
 
-                expect(store.state()).toBe(ComponentStatus.LOADED);
+                expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
                 expect(store.contentlet()).toEqual(updatedContentlet);
-                expect(store.currentContentActions()).toEqual(
-                    parseCurrentActions(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
+                expect(store.actionsByScheme()).toEqual(
+                    parseActionsByScheme(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
                 );
 
                 expect(mockHost.goToSavedContent).toHaveBeenCalled();
@@ -308,23 +351,23 @@ describe('WorkflowFeature', () => {
                         contentType: THREE_TABS_TYPE,
                         contentlet: null,
                         activeTab: 2,
-                        uiState: { ...store.uiState(), lastTab: null }
+                        lastTab: null
                     });
                 });
 
                 afterEach(() => sessionStorage.clear());
 
                 it('should remember the tab under the saved identifier before navigating', fakeAsync(() => {
-                    let storedAtNavigation: ReturnType<typeof getStoredUIState>['lastTab'] = null;
+                    let storedAtNavigation: unknown = null;
                     mockHost.goToSavedContent.mockImplementationOnce(() => {
-                        storedAtNavigation = getStoredUIState().lastTab;
+                        storedAtNavigation = dotStorage.get(DOT_STORAGE.editContent.lastTab);
                     });
 
                     store.fireWorkflowAction(mockOptions);
                     tick();
                     flush();
 
-                    expect(store.uiState().lastTab).toEqual(advancedTab);
+                    expect(store.lastTab()).toEqual(advancedTab);
                     // What the store the navigation builds reads when it starts.
                     expect(storedAtNavigation).toEqual(advancedTab);
                 }));
@@ -334,7 +377,7 @@ describe('WorkflowFeature', () => {
                     tick();
                     flush();
 
-                    const { lastTab } = getStoredUIState();
+                    const lastTab = dotStorage.get(DOT_STORAGE.editContent.lastTab);
                     const tabs = transformFormDataFn(THREE_TABS_TYPE);
 
                     expect(resolveTabOnLoad(tabs, 'new-identifier', null, lastTab).activeTab).toBe(
@@ -354,8 +397,7 @@ describe('WorkflowFeature', () => {
                 store.fireWorkflowAction(mockOptions);
                 tick();
 
-                expect(store.state()).toBe(ComponentStatus.LOADED);
-                expect(store.error()).toBe('Error firing workflow action');
+                expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
             }));
 
             // #38858 defect 4: the "processing" spinner toast must not outlive a failed save.
@@ -364,14 +406,13 @@ describe('WorkflowFeature', () => {
                 workflowActionsFireService.fireTo.mockReturnValue(response$);
 
                 store.fireWorkflowAction(mockOptions);
-                expect(store.state()).toBe(ComponentStatus.SAVING);
+                expect(store.contentStatus()).toBe(ComponentStatus.SAVING);
                 messageService.clear.mockClear();
 
                 response$.error(new HttpErrorResponse({ status: 500 }));
 
                 expect(messageService.clear).toHaveBeenCalled();
-                expect(store.state()).toBe(ComponentStatus.LOADED);
-                expect(store.error()).toBe('Error firing workflow action');
+                expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
             });
 
             // #38858 QA-4.2: a save that gets no answer (blocked, offline, aborted, timed out)
@@ -399,8 +440,7 @@ describe('WorkflowFeature', () => {
                     expect(messageService.add).toHaveBeenLastCalledWith(
                         expect.objectContaining(unreachableToast)
                     );
-                    expect(store.state()).toBe(ComponentStatus.LOADED);
-                    expect(store.error()).toBe('Error firing workflow action');
+                    expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
                 });
 
                 it('should show an error when a delete gets no answer from the server', () => {
@@ -489,8 +529,8 @@ describe('WorkflowFeature', () => {
                             spectator.inject(DotHttpErrorManagerService).handle
                         ).not.toHaveBeenCalled();
                         // Editable again; the author's edits stay in the form.
-                        expect(store.state()).toBe(ComponentStatus.LOADED);
-                        expect(store.workflowActionSuccess()).toBeNull();
+                        expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
+                        expect(store.savedContentlet()).toBeNull();
                     }
                 );
 
@@ -540,7 +580,10 @@ describe('WorkflowFeature', () => {
                 tick();
                 flush();
 
-                expect(store.getCurrentStep()).toBeNull();
+                expect(store.workflowStep()).toBeNull();
+                // A reset leaves every step, even when the status still names one.
+                expect(store.editMode()).toBe('edit');
+                expect(store.hasWorkflowStep()).toBe(false);
                 expect(messageService.add).toHaveBeenCalledWith(
                     expect.objectContaining({
                         detail: 'Success Message',
@@ -587,8 +630,8 @@ describe('WorkflowFeature', () => {
                         expect(dotEditContentService.getContentById).not.toHaveBeenCalled();
                         expect(workflowActionService.getByInode).not.toHaveBeenCalled();
                         expect(dotWorkflowService.getWorkflowStatus).not.toHaveBeenCalled();
-                        expect(store.state()).toBe(ComponentStatus.LOADED);
-                        expect(store.workflowActionSuccess()).toEqual(deletedContentlet);
+                        expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
+                        expect(store.savedContentlet()).toEqual(deletedContentlet);
                         expect(messageService.add).toHaveBeenCalledWith(
                             expect.objectContaining({ severity: 'success' })
                         );
@@ -606,7 +649,6 @@ describe('WorkflowFeature', () => {
                     expect(
                         spectator.inject(DotHttpErrorManagerService).handle
                     ).toHaveBeenCalledWith(mockError);
-                    expect(store.error()).toBe('Error firing workflow action');
                     expect(mockHost.leaveDeletedContent).not.toHaveBeenCalled();
                 }));
 
@@ -621,7 +663,7 @@ describe('WorkflowFeature', () => {
                     response$.error(new HttpErrorResponse({ status: 500 }));
 
                     expect(messageService.clear).toHaveBeenCalled();
-                    expect(store.state()).toBe(ComponentStatus.LOADED);
+                    expect(store.contentStatus()).toBe(ComponentStatus.LOADED);
                 });
 
                 it('should keep the reload path for actions that do not delete the content', fakeAsync(() => {
@@ -642,11 +684,12 @@ describe('WorkflowFeature', () => {
             });
         });
 
-        describe('setSelectedWorkflow', () => {
+        describe('selectScheme', () => {
             it('should set selected workflow', () => {
                 const newSchemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
-                store.setSelectedWorkflow(newSchemeId);
-                expect(store.currentSchemeId()).toBe(newSchemeId);
+                store.selectScheme(newSchemeId);
+                expect(store.schemeId()).toBe(newSchemeId);
+                expect(store.workflowStep()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
             });
 
             // Developer review 2026-12-01 (AC-011): the pick is remembered per content type.
@@ -657,13 +700,13 @@ describe('WorkflowFeature', () => {
                     const schemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
                     store.setContentType(CONTENT_TYPE_MOCK);
 
-                    store.setSelectedWorkflow(schemeId);
+                    store.selectScheme(schemeId);
 
                     expect(getRememberedWorkflowScheme(CONTENT_TYPE_MOCK.id)).toBe(schemeId);
                 });
 
                 it('should remember nothing without a content type', () => {
-                    store.setSelectedWorkflow(MOCK_WORKFLOW_DATA[0].scheme.id);
+                    store.selectScheme(MOCK_WORKFLOW_DATA[0].scheme.id);
 
                     expect(localStorage.getItem(WORKFLOW_SCHEME_STORAGE_KEY)).toBeNull();
                 });
@@ -672,54 +715,6 @@ describe('WorkflowFeature', () => {
     });
 
     describe('computed properties', () => {
-        // Options of the single select shown when 2+ schemes are usable (#38648).
-        describe('workflowSelectOptions', () => {
-            // Developer, 2026-12-01 (bug 2): the same order as the assign multiselect, which the
-            // backend sends sorted by name; the actions endpoint sends them in its own order.
-            it('should list the schemes by name', () => {
-                const [data] = MOCK_WORKFLOW_DATA;
-                const entry = (id: string, name: string) => ({
-                    scheme: { ...data.scheme, id, name },
-                    actions: [],
-                    firstStep: data.firstStep
-                });
-                patchState(store, {
-                    schemes: {
-                        system: entry('system', 'System Workflow'),
-                        blogs: entry('blogs', 'Blogs'),
-                        reload: entry('reload', 'Reload Test Workflow')
-                    }
-                });
-
-                expect(store.workflowSelectOptions()).toEqual([
-                    { value: 'blogs', label: 'Blogs' },
-                    { value: 'reload', label: 'Reload Test Workflow' },
-                    { value: 'system', label: 'System Workflow' }
-                ]);
-            });
-
-            it('should list the schemes of the parsed actions as value and label', () => {
-                expect(store.workflowSelectOptions()).toEqual([
-                    {
-                        value: MOCK_WORKFLOW_DATA[0].scheme.id,
-                        label: MOCK_WORKFLOW_DATA[0].scheme.name
-                    }
-                ]);
-            });
-        });
-
-        describe('getScheme', () => {
-            it('should return undefined when no scheme is selected', () => {
-                expect(store.getScheme()).toBeUndefined();
-            });
-
-            it('should return the correct scheme when one is selected', () => {
-                const schemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
-                store.setSelectedWorkflow(schemeId);
-                expect(store.getScheme()).toEqual(MOCK_WORKFLOW_DATA[0].scheme);
-            });
-        });
-
         describe('fireWorkflowAction', () => {
             const mockOptions = {
                 inode: '123',
@@ -744,17 +739,8 @@ describe('WorkflowFeature', () => {
             }));
         });
 
-        describe('getCurrentStep', () => {
-            it('should return first step for new content with selected workflow', () => {
-                // Set up a new content scenario by selecting a workflow
-                const schemeId = MOCK_WORKFLOW_DATA[0].scheme.id;
-                store.setSelectedWorkflow(schemeId);
-
-                expect(store.getCurrentStep()).toEqual(MOCK_WORKFLOW_DATA[0].firstStep);
-            });
-
-            it('should return current step for existing content', fakeAsync(() => {
-                // Mock a workflow action that would update the current step
+        describe('workflow status after an action', () => {
+            it('should keep the step and the task from the status the action refetched', fakeAsync(() => {
                 const updatedContentlet = { ...MOCK_CONTENTLET_1_TAB, inode: '456' };
                 dotEditContentService.getContentById.mockReturnValue(of(updatedContentlet));
                 workflowActionsFireService.fireTo.mockReturnValue(of(updatedContentlet));
@@ -767,7 +753,9 @@ describe('WorkflowFeature', () => {
                 });
                 tick();
 
-                expect(store.getCurrentStep()).toBeDefined();
+                expect(store.workflowStep()).toEqual(MOCK_WORKFLOW_STATUS.step);
+                // The Assignee follows the action instead of keeping the one loaded with the content
+                expect(store.workflowTask()).toEqual(MOCK_WORKFLOW_STATUS.task);
             }));
         });
     });
@@ -786,20 +774,19 @@ describe('WorkflowFeature', () => {
 
                 spectator.flushEffects();
 
-                // Verify the effect called updateCurrentContentActions
+                // Verify the effect called loadActions
                 expect(workflowActionService.getByInode).toHaveBeenCalledWith(
                     updatedContentlet.inode,
                     'EDITING'
                 );
 
                 // Verify the state was updated with the new actions
-                expect(store.currentContentActions()).toEqual(
-                    parseCurrentActions(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
+                expect(store.actionsByScheme()).toEqual(
+                    parseActionsByScheme(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
                 );
 
                 // The actions re-fetch should settle into a non-loading state
-                expect(store.actionsStatus().status).toBe(ComponentStatus.LOADED);
-                expect(store.isLoadingActions()).toBe(false);
+                expect(store.actionsStatus()).toBe(ComponentStatus.LOADED);
             }));
 
             it('should flag the actions as loading while they are being re-fetched', fakeAsync(() => {
@@ -811,8 +798,7 @@ describe('WorkflowFeature', () => {
 
                 spectator.flushEffects();
 
-                expect(store.actionsStatus().status).toBe(ComponentStatus.LOADING);
-                expect(store.isLoadingActions()).toBe(true);
+                expect(store.actionsStatus()).toBe(ComponentStatus.LOADING);
             }));
 
             it('should clear the loading flag when the actions re-fetch fails', fakeAsync(() => {
@@ -827,8 +813,7 @@ describe('WorkflowFeature', () => {
                 tick();
 
                 // A failed re-fetch must not leave the workflow actions disabled forever
-                expect(store.actionsStatus().status).toBe(ComponentStatus.ERROR);
-                expect(store.isLoadingActions()).toBe(false);
+                expect(store.actionsStatus()).toBe(ComponentStatus.ERROR);
             }));
 
             it('should not update workflow actions when contentlet has no inode', fakeAsync(() => {

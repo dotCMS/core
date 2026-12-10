@@ -31,25 +31,16 @@ import {
     DotBinaryOptionSelectorComponent
 } from '@dotcms/ui';
 
-import { DotContentletState } from '../../../models/dot-edit-content.model';
+import { TranslationMode } from '../../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import {
     prepareContentletForCopy,
     sortLocalesTranslatedFirst
 } from '../../../utils/functions.util';
-import {
-    getRememberedWorkflowScheme,
-    parseCurrentActions,
-    parseWorkflowsWithDefault
-} from '../../../utils/workflows.utils';
-import { EditContentState } from '../../edit-content.store';
-
-/**
- * Editor states with no saved version in the language on screen: new content, or a new translation
- * copied from another language. The URL keeps naming that language as pending.
- */
-const UNSAVED_CONTENT_STATES: readonly DotContentletState[] = ['new', 'copy'];
+import { getRememberedWorkflowScheme } from '../../../utils/workflows.utils';
+import { EditContentState } from '../../edit-content.store.model';
+import { toWorkflowSlice } from '../workflow/workflow.updaters';
 
 export function withLocales() {
     return signalStoreFeature(
@@ -67,7 +58,8 @@ export function withLocales() {
                 () => store.localesStatus().status === ComponentStatus.LOADING
             ),
 
-            isCopyingLocale: computed(() => store.initialContentletState() === 'copy')
+            /** Whether a new translation is being created from another locale (not saved yet). */
+            isTranslating: computed(() => store.editMode() === 'translate')
         })),
         withMethods(
             (
@@ -211,7 +203,7 @@ export function withLocales() {
                                     .pipe(
                                         tapResponse({
                                             next: (contentlet) => {
-                                                patchState(store, { isManualTranslation: false });
+                                                patchState(store, { translationMode: null });
 
                                                 // The host reloads the editor: a route change in
                                                 // full-screen (guard handles the dirty check) or an
@@ -291,14 +283,12 @@ export function withLocales() {
                                             if (!value) {
                                                 host.reportUrlLanguage?.(
                                                     currentLocale.id,
-                                                    UNSAVED_CONTENT_STATES.includes(
-                                                        store.initialContentletState()
-                                                    )
+                                                    store.editMode() !== 'edit'
                                                 );
                                             }
                                         }),
                                         filter((value) => value),
-                                        switchMap((copyType) => {
+                                        switchMap((copyType: Exclude<TranslationMode, null>) => {
                                             return workflowActionService
                                                 .getDefaultActions(store.contentType()?.variable)
                                                 .pipe(map((schemes) => ({ copyType, schemes })));
@@ -306,19 +296,6 @@ export function withLocales() {
                                     )
                                     .subscribe(({ copyType, schemes }) => {
                                         const contentTypeId = store.contentType()?.id;
-                                        const {
-                                            schemes: parsedSchemes,
-                                            defaultSchemeId,
-                                            defaultScheme
-                                        } = parseWorkflowsWithDefault(
-                                            schemes,
-                                            contentTypeId
-                                                ? getRememberedWorkflowScheme(contentTypeId)
-                                                : null
-                                        );
-                                        const parsedCurrentActions = parseCurrentActions(
-                                            defaultScheme?.actions ?? []
-                                        );
                                         // Remember the version we came from: the new translation has
                                         // no inode yet, so related-content navigation uses this as
                                         // the trail origin (see openRelated in the relationship field).
@@ -326,15 +303,15 @@ export function withLocales() {
                                             store.contentlet()?.inode ?? null;
                                         patchState(store, {
                                             currentLocale: locale,
-                                            schemes: parsedSchemes,
-                                            currentSchemeId: defaultSchemeId,
-                                            currentContentActions: parsedCurrentActions,
-                                            currentStep: null,
-                                            lastTask: null,
-                                            state: ComponentStatus.LOADED,
-                                            initialContentletState: 'copy',
-                                            isManualTranslation: copyType === 'manual',
-                                            error: null,
+                                            ...toWorkflowSlice(
+                                                schemes,
+                                                contentTypeId
+                                                    ? getRememberedWorkflowScheme(contentTypeId)
+                                                    : null
+                                            ),
+                                            contentStatus: ComponentStatus.LOADED,
+                                            editMode: 'translate',
+                                            translationMode: copyType,
                                             // A new translation starts on the first tab (#38858).
                                             activeTab: 0,
                                             translationSourceInode,
@@ -373,7 +350,7 @@ export function withLocales() {
                     const contentType = store.contentType();
 
                     untracked(() => {
-                        if (store.initialContentletState() !== 'copy') {
+                        if (store.editMode() !== 'translate') {
                             if (contentlet) {
                                 store.loadContentLocales(contentlet);
                             } else if (contentType) {

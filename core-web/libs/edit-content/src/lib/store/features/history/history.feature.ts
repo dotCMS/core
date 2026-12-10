@@ -1,17 +1,10 @@
 import { tapResponse } from '@ngrx/operators';
-import {
-    patchState,
-    signalStoreFeature,
-    type,
-    withMethods,
-    withHooks,
-    withComputed
-} from '@ngrx/signals';
+import { patchState, signalStoreFeature, type, withMethods, withHooks } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { of, pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { inject, effect, untracked, computed } from '@angular/core';
+import { inject, effect, untracked } from '@angular/core';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
 
@@ -33,7 +26,7 @@ import {
 } from '../../../models/dot-edit-content.model';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
-import { EditContentState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /**
  * Default number of items per page for versions pagination. Need 40 so scroll works correctly in large viewports.
@@ -46,14 +39,9 @@ export const DEFAULT_VERSIONS_PER_PAGE = 40;
 export const DEFAULT_PUSH_PUBLISH_HISTORY_PER_PAGE = 40;
 
 /**
- * Version-map key of the system default locale, used as compare fallback
- * before the current locale is loaded.
- */
-export const DEFAULT_LOCALE_ISO_KEY = 'en-us';
-
-/**
  * Index of the History tab in the sidebar tab list. A compare session only
- * makes sense while this tab is active — leaving it exits compare view.
+ * makes sense while this tab is active — leaving it exits compare view (the sidebar does it when
+ * the user picks another tab).
  */
 export const HISTORY_SIDEBAR_TAB_INDEX = 1;
 
@@ -63,30 +51,6 @@ export const HISTORY_SIDEBAR_TAB_INDEX = 1;
 export function withHistory() {
     return signalStoreFeature(
         { state: type<EditContentState>() },
-        withComputed((store) => ({
-            compareData: computed(() => {
-                // Derive the version-map key from the currently selected locale so the
-                // "current" side of the diff reflects the active locale, not the default one.
-                // Matches backend Language.getIsoCode(): lowercase `languageCode-countryCode`
-                // (or just `languageCode` when there is no country code).
-                const compareContentlet = store.compareContentlet();
-                const locale = store.currentLocale();
-                const language = locale
-                    ? (
-                          locale.isoCode ||
-                          (locale.countryCode
-                              ? `${locale.languageCode}-${locale.countryCode}`
-                              : locale.languageCode)
-                      ).toLowerCase()
-                    : DEFAULT_LOCALE_ISO_KEY;
-
-                return {
-                    inode: compareContentlet?.inode,
-                    identifier: compareContentlet?.identifier,
-                    language
-                };
-            })
-        })),
         withMethods(
             (
                 store,
@@ -257,10 +221,7 @@ export function withHistory() {
                                     next: (versionContent) => {
                                         const currentContentlet = store.contentlet();
                                         patchState(store, {
-                                            uiState: {
-                                                ...store.uiState(),
-                                                view: 'form'
-                                            },
+                                            view: 'form',
                                             // Store original contentlet if not already stored
                                             originalContentlet: store.isViewingHistoricalVersion()
                                                 ? store.originalContentlet()
@@ -319,7 +280,7 @@ export function withHistory() {
                         ...(originalContentlet
                             ? { contentlet: originalContentlet, originalContentlet: null }
                             : {}),
-                        uiState: { ...store.uiState(), view: 'form' }
+                        view: 'form'
                     });
                 };
 
@@ -333,10 +294,7 @@ export function withHistory() {
                                         const currentContentlet = store.contentlet();
                                         patchState(store, {
                                             compareContentlet: versionContent,
-                                            uiState: {
-                                                ...store.uiState(),
-                                                view: 'compare'
-                                            },
+                                            view: 'compare',
                                             // Store original contentlet if not already stored
                                             originalContentlet: store.isViewingHistoricalVersion()
                                                 ? store.originalContentlet()
@@ -384,10 +342,7 @@ export function withHistory() {
                                 // Only show loading on initial load (page 1)
                                 if (page === 1) {
                                     patchState(store, {
-                                        uiState: {
-                                            ...store.uiState(),
-                                            view: 'form'
-                                        },
+                                        view: 'form',
                                         versionsStatus: {
                                             status: ComponentStatus.LOADING,
                                             error: null
@@ -431,10 +386,7 @@ export function withHistory() {
                                                 }
 
                                                 patchState(store, {
-                                                    uiState: {
-                                                        ...store.uiState(),
-                                                        view: 'form'
-                                                    },
+                                                    view: 'form',
                                                     versions: newVersions, // All accumulated items for display
                                                     versionsPagination:
                                                         response.pagination as DotPagination,
@@ -696,7 +648,7 @@ export function withHistory() {
                     handleHistoryAction: (action: DotHistoryTimelineItemAction) => {
                         switch (action.type) {
                             case DotHistoryTimelineItemActionType.VIEW: {
-                                const isCompareView = store.uiState().view === 'compare';
+                                const isCompareView = store.view() === 'compare';
 
                                 if (isCompareView) {
                                     if (action.item.working) {
@@ -815,7 +767,7 @@ export function withHistory() {
                     // keeping the OUTGOING contentlet on screen (stale-while-revalidate),
                     // so acting on the cleared flag mid-reload would fetch the identifier
                     // we are leaving. Waiting for LOADING to clear is safe: the reload
-                    // patches `contentlet` and `state: LOADED` together while the statuses
+                    // patches `contentlet` and `contentStatus: LOADED` together while the statuses
                     // are still INIT, so this fires on that same pass.
                     //
                     // INVARIANT this depends on — do not break it: nothing writes INIT
@@ -826,11 +778,11 @@ export function withHistory() {
                     // cannot re-trigger them. A loader that reset to INIT on completion or
                     // error would turn this into a fetch loop.
                     //
-                    // Nor can the cleared-list fetch be deferred forever: `state: LOADING`
+                    // Nor can the cleared-list fetch be deferred forever: `contentStatus: LOADING`
                     // is written only by the two initialize methods, there is no retry that
                     // re-enters it, and the failure path navigates away from the editor
                     // (content.feature.ts) — which tears down this store.
-                    const isReloading = store.state() === ComponentStatus.LOADING;
+                    const isReloading = store.contentStatus() === ComponentStatus.LOADING;
                     const versionsCleared =
                         !isReloading && store.versionsStatus().status === ComponentStatus.INIT;
                     const pushPublishCleared =
@@ -856,7 +808,7 @@ export function withHistory() {
                         // Also skipped mid-reload, for the same reason the cleared-list
                         // checks are: `initializeExistingContent` resets
                         // `isViewingHistoricalVersion` to false in the SAME patch that flips
-                        // state to LOADING, while keeping the outgoing contentlet on screen.
+                        // `contentStatus` to LOADING, while keeping the outgoing contentlet on screen.
                         // If that contentlet was a historical version, its inode differs from
                         // the live baseline and this would read as a new live version —
                         // firing a request for the identifier we are leaving. The incoming
@@ -914,30 +866,6 @@ export function withHistory() {
                         // never the live one.
                         if (!isReloading && !isViewingHistoricalVersion) {
                             loadedLiveInode = contentlet.inode;
-                        }
-                    });
-                });
-
-                /**
-                 * Effect that exits compare view when the user leaves the History
-                 * sidebar tab — a compare session belongs to that tab's context.
-                 */
-                let previousSidebarTab: number | null = null;
-
-                effect(() => {
-                    const activeSidebarTab = store.uiState().activeSidebarTab;
-
-                    untracked(() => {
-                        const tabChanged =
-                            previousSidebarTab !== null && activeSidebarTab !== previousSidebarTab;
-                        previousSidebarTab = activeSidebarTab;
-
-                        if (
-                            tabChanged &&
-                            activeSidebarTab !== HISTORY_SIDEBAR_TAB_INDEX &&
-                            store.uiState().view === 'compare'
-                        ) {
-                            store.exitCompareView();
                         }
                     });
                 });

@@ -153,6 +153,8 @@ export class ItemStateService {
 
 **Prefer:** `signalStore` + `withState` + `withMethods` (and `rxMethod` for HTTP).
 
+**Naming:** how to name state keys, computeds, methods, updaters and types is in [STORE_NAMING.md](./STORE_NAMING.md).
+
 ## Store patterns
 
 ### Immutable updates with `patchState`
@@ -286,6 +288,7 @@ it('shows loading then books when query is entered', () => {
 ## Resources
 
 - [NgRx Signal Store](https://ngrx.io/guide/signals)
+- [STORE_NAMING.md](./STORE_NAMING.md) — Naming state, computeds, methods and types
 - [ANGULAR_STANDARDS.md](./ANGULAR_STANDARDS.md)
 - [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md)
 - [TESTING_FRONTEND.md](./TESTING_FRONTEND.md)

@@ -7,7 +7,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { TabsModule } from 'primeng/tabs';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DOT_STORAGE, DotMessageService, injectStored } from '@dotcms/data-access';
 import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
 import { DotMessagePipe, DotWorkflowActionsComponent } from '@dotcms/ui';
 
@@ -25,6 +25,7 @@ import {
     DotWorkflowState
 } from '../../models/dot-edit-content.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { HISTORY_SIDEBAR_TAB_INDEX } from '../../store/features/history/history.feature';
 import { escapeHtml } from '../../utils/functions.util';
 
 /**
@@ -70,6 +71,15 @@ export class DotEditContentSidebarComponent {
     readonly #confirmationService = inject(ConfirmationService);
     readonly #dotMessageService = inject(DotMessageService);
 
+    /** The sidebar tab the user last picked, kept in sessionStorage. */
+    readonly #sidebarTab = injectStored(DOT_STORAGE.editContent.sidebarTab);
+    /** The sidebar tab shown: the first one for new content, otherwise the one last picked. */
+    protected readonly $activeSidebarTab = computed(() =>
+        this.$store.isNew() ? 0 : this.#sidebarTab()
+    );
+    /** The locale selector's tab, kept in sessionStorage. */
+    protected readonly $localeSelectorTab = injectStored(DOT_STORAGE.editContent.localeSelectorTab);
+
     /** Identifier of the contentlet shown; undefined for new content. */
     readonly $identifier = computed(() => this.$store.contentlet()?.identifier);
     /** The form's current values, as the store holds them. */
@@ -79,7 +89,6 @@ export class DotEditContentSidebarComponent {
 
     // Activities
     readonly $activities = this.$store.activities;
-    readonly $initialContentletState = this.$store.initialContentletState;
     readonly $activitiesStatus = computed(() => this.$store.activitiesStatus().status);
 
     // History properties
@@ -93,14 +102,28 @@ export class DotEditContentSidebarComponent {
     );
 
     /**
+     * The lock notice, shown above the lock button while someone else holds the lock (#38655):
+     * "Content locked by <b>{name}.</b>", or "Content locked" when the locker's name is unknown,
+     * never "Content locked by .". The key already bolds {0} and the notice renders via
+     * [innerHTML], so the API-provided name is escaped first. Whether the user may release the
+     * lock is not part of it: the release button's tooltip says so.
+     */
+    readonly $lockNoticeMessage = computed(() => {
+        const safeName = escapeHtml(this.$store.lockedByName() ?? '');
+
+        return safeName
+            ? this.#dotMessageService.get('edit.content.locked.by.user', safeName)
+            : this.#dotMessageService.get('message.content.locked');
+    });
+
+    /**
      * Computed property that returns the workflow state of the content.
      */
     readonly $workflow = computed<DotWorkflowState>(() => ({
-        scheme: this.$store.getScheme(),
-        step: this.$store.getCurrentStep(),
-        task: this.$store.lastTask(),
-        contentState: this.$store.initialContentletState(),
-        resetAction: this.$store.getResetWorkflowAction()
+        scheme: this.$store.schemesById()[this.$store.schemeId() ?? '']?.scheme,
+        step: this.$store.workflowStep(),
+        task: this.$store.workflowTask(),
+        resetAction: this.$store.resetAction()
     }));
 
     /**
@@ -181,15 +204,23 @@ export class DotEditContentSidebarComponent {
     }
 
     /**
-     * Handles the active index change event from the sidebar tabs.
-     * @param value - The index of the active tab
+     * Shows the tab the user picked and saves it. Leaving the History tab ends a compare
+     * session, which belongs to that tab.
+     *
+     * @param value - The index of the picked tab
      */
-    onActiveIndexChange(value: number | string) {
-        const numberValue = Number(value);
-        if (isNaN(numberValue)) {
+    onActiveIndexChange(value: number | string): void {
+        const index = Number(value);
+
+        if (isNaN(index)) {
             return;
         }
-        this.$store.setActiveSidebarTab(numberValue);
+
+        this.#sidebarTab.set(index);
+
+        if (index !== HISTORY_SIDEBAR_TAB_INDEX && this.$store.view() === 'compare') {
+            this.$store.exitCompareView();
+        }
     }
 
     /**

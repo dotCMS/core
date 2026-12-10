@@ -257,10 +257,10 @@ describe('LocalesFeature', () => {
             } as DotCMSContentlet;
 
             expect(store.currentLocale()).toEqual(MOCK_LANGUAGES[2]);
-            expect(store.initialContentletState()).toEqual('copy');
+            expect(store.editMode()).toEqual('translate');
             expect(store.contentlet()).toEqual(expectedContentlet);
-            expect(store.lastTask()).toEqual(null);
-            expect(store.isManualTranslation()).toBe(false);
+            expect(store.workflowTask()).toEqual(null);
+            expect(store.translationMode()).toBe('populate');
         }));
 
         // The schemes assigned to the type come with the content type, so a translation copy
@@ -274,7 +274,7 @@ describe('LocalesFeature', () => {
             store.switchLocale(MOCK_LANGUAGES[2]);
             tick();
 
-            expect(store.initialContentletState()).toEqual('copy');
+            expect(store.editMode()).toEqual('translate');
             expect(
                 spectator.inject(DotWorkflowService).getSchemaContentType
             ).not.toHaveBeenCalled();
@@ -300,8 +300,8 @@ describe('LocalesFeature', () => {
             store.switchLocale(MOCK_LANGUAGES[2]);
             tick();
 
-            expect(store.initialContentletState()).toEqual('copy');
-            expect(store.currentSchemeId()).toBe(blogsId);
+            expect(store.editMode()).toEqual('translate');
+            expect(store.schemeId()).toBe(blogsId);
         }));
 
         // #38858 defect 6: a new translation starts on the first tab, whichever tab was shown.
@@ -336,7 +336,7 @@ describe('LocalesFeature', () => {
             expect(dialogService.open).toHaveBeenCalledTimes(1);
 
             expect(store.contentlet()).toEqual(null);
-            expect(store.isManualTranslation()).toBe(true);
+            expect(store.translationMode()).toBe('manual');
         }));
 
         // The URL names the new translation's language as soon as the author confirms, so a
@@ -376,7 +376,8 @@ describe('LocalesFeature', () => {
                 spectator.flushEffects();
                 // An existing, saved version is on screen.
                 patchState(store as unknown as WritableStateSource<object>, {
-                    initialContentletState: 'existing'
+                    editMode: 'edit',
+                    hasWorkflowStep: true
                 });
                 const shownLocale = store.currentLocale();
                 const shownContentlet = store.contentlet();
@@ -389,7 +390,7 @@ describe('LocalesFeature', () => {
                 // Nothing else moves: the editor stays on the version it shows.
                 expect(store.currentLocale()).toEqual(shownLocale);
                 expect(store.contentlet()).toEqual(shownContentlet);
-                expect(store.initialContentletState()).toEqual('existing');
+                expect(store.editMode()).toEqual('edit');
                 expect(workflowActionService.getDefaultActions).not.toHaveBeenCalled();
             }));
 
@@ -430,7 +431,7 @@ describe('LocalesFeature', () => {
 
                 spectator.flushEffects();
                 patchState(store as unknown as WritableStateSource<object>, {
-                    initialContentletState: 'new'
+                    editMode: 'create'
                 });
                 const shownLocale = store.currentLocale();
                 store.switchLocale(MOCK_LANGUAGES[2]);
@@ -457,7 +458,7 @@ describe('LocalesFeature', () => {
                     }).not.toThrow();
 
                     expect(store.currentLocale()).toEqual(MOCK_LANGUAGES[2]);
-                    expect(store.isManualTranslation()).toBe(true);
+                    expect(store.translationMode()).toBe('manual');
                 } finally {
                     mockHost.reportUrlLanguage = reportUrlLanguage;
                 }
@@ -474,7 +475,7 @@ describe('LocalesFeature', () => {
             }));
         });
 
-        it('should reset isManualTranslation to false when switching to a translated locale', fakeAsync(() => {
+        it('should reset translationMode to null when switching to a translated locale', fakeAsync(() => {
             vi.spyOn(dialogService, 'open').mockReturnValue({
                 onClose: of('manual')
             } as DynamicDialogRef);
@@ -483,12 +484,12 @@ describe('LocalesFeature', () => {
             store.switchLocale(MOCK_LANGUAGES[2]);
             tick();
 
-            expect(store.isManualTranslation()).toBe(true);
+            expect(store.translationMode()).toBe('manual');
 
             store.switchLocale(MOCK_LANGUAGES[1]);
             tick();
 
-            expect(store.isManualTranslation()).toBe(false);
+            expect(store.translationMode()).toBeNull();
         }));
     });
 });

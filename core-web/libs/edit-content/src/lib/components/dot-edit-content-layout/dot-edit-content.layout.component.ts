@@ -19,13 +19,15 @@ import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { ToastModule } from 'primeng/toast';
 
 import {
+    DOT_STORAGE,
     DotContentletService,
     DotLanguagesService,
     DotMessageService,
     DotVersionableService,
     DotWorkflowActionsFireService,
     DotWorkflowsActionsService,
-    DotWorkflowService
+    DotWorkflowService,
+    injectStored
 } from '@dotcms/data-access';
 import { ComponentStatus, DotCMSWorkflowAction, DotContentletDepths } from '@dotcms/dotcms-models';
 import { DotCollapseBreadcrumbComponent, DotMessagePipe } from '@dotcms/ui';
@@ -109,6 +111,11 @@ export class DotEditContentLayoutComponent {
      */
     readonly $store = inject(DotEditContentStore);
 
+    /** Whether the beta message shows; the user can dismiss it. Kept in sessionStorage. */
+    protected readonly $isBetaMessageVisible = injectStored(
+        DOT_STORAGE.editContent.betaMessageVisible
+    );
+
     /**
      * The PrimeNG `ConfirmationService` provided at this component's level.
      * Exposed as a public field so the unsaved-changes route guard — which
@@ -140,7 +147,7 @@ export class DotEditContentLayoutComponent {
      * sidebar's data have finished loading — so navigating related content never
      * reveals the new content while the sidebar is still loading (the "two
      * loading timings" problem). Armed when a reload starts (`isReloading`) and
-     * disarmed only once everything has settled (`isFullyLoaded`). Only affects
+     * disarmed only once everything has settled (`isEditorReady`). Only affects
      * in-place reloads; the initial load is unchanged.
      */
     readonly #reloadWait = signal(false);
@@ -249,14 +256,14 @@ export class DotEditContentLayoutComponent {
 
         // Hold the in-place reload overlay until BOTH the new content and the
         // sidebar's data have loaded. Arm when a reload starts (`isReloading`), and
-        // disarm only once everything has settled (`isFullyLoaded`) — the window in
+        // disarm only once everything has settled (`isEditorReady`) — the window in
         // between (content loaded, sidebar still loading) keeps the overlay up so
         // the new content is not revealed before the sidebar. Only the in-place
         // reload path arms this; the initial load never sets `isReloading`.
         effect(() => {
             if (this.$store.isReloading()) {
                 untracked(() => this.#reloadWait.set(true));
-            } else if (this.$store.isFullyLoaded()) {
+            } else if (this.$store.isEditorReady()) {
                 untracked(() => this.#reloadWait.set(false));
             }
         });
@@ -272,7 +279,7 @@ export class DotEditContentLayoutComponent {
         // guard does not re-prompt, and clear the signal so the same contentlet
         // can trigger another save event.
         effect(() => {
-            const success = this.$store.workflowActionSuccess();
+            const success = this.$store.savedContentlet();
             if (!success) {
                 return;
             }
@@ -286,7 +293,7 @@ export class DotEditContentLayoutComponent {
                 // source of truth), the dialog forwards it to whoever opened it.
                 this.#host.reportSaved(success);
 
-                this.$store.clearWorkflowActionSuccess();
+                this.$store.clearSavedContentlet();
             });
         });
     }
@@ -420,13 +427,13 @@ export class DotEditContentLayoutComponent {
     confirmClose(onProceed: () => void): void {
         // While the content is still loading/saving the form is disabled, so the user cannot have
         // edited anything — close without prompting. (Load-time writes from async field CVAs never
-        // make the form dirty: the store adopts them as the baseline.) Gated on `isLoading()` — NOT `isFullyLoaded()`,
+        // make the form dirty: the store adopts them as the baseline.) Gated on `isLoadingOrSaving()` — NOT `isEditorReady()`,
         // which also waits on the sidebar and would leave a window where the form is visible and
         // editable but the guard is still bypassed, discarding a real edit silently.
         if (
             !this.hasUnsavedChanges() ||
-            this.$store.workflowActionSuccess() ||
-            this.$store.isLoading()
+            this.$store.savedContentlet() ||
+            this.$store.isLoadingOrSaving()
         ) {
             onProceed();
 
@@ -484,10 +491,9 @@ export class DotEditContentLayoutComponent {
      *
      * @param message - The type of message to close
      */
-    closeMessage(message: 'betaMessage') {
+    closeMessage(message: 'betaMessage'): void {
         if (message === 'betaMessage') {
-            // We need to store this in the store to persist the state
-            this.$store.toggleBetaMessage();
+            this.$isBetaMessageVisible.set(false);
         }
     }
 }

@@ -172,4 +172,55 @@ describe('dot-storage registry', () => {
             ).toBeUndefined();
         });
     });
+
+    describe('DOT_STORAGE.editContent', () => {
+        const { sidebarOpen, lastTab, sidebarTab, localeSelectorTab, betaMessageVisible } =
+            DOT_STORAGE.editContent;
+
+        it('keeps every entry as a per-user preference in sessionStorage', () => {
+            for (const entry of [
+                sidebarOpen,
+                lastTab,
+                sidebarTab,
+                localeSelectorTab,
+                betaMessageVisible
+            ]) {
+                expect(entry.path.startsWith('editContent.')).toBe(true);
+                expect(entry.kind).toBe('preference');
+                expect(entry.area).toBe('session');
+                expect(entry.scope).toBe('user');
+            }
+        });
+
+        it('defaults to an open sidebar on its first tab, every locale and the beta message shown', () => {
+            expect(sidebarOpen.defaultValue).toBe(true);
+            expect(sidebarTab.defaultValue).toBe(0);
+            expect(localeSelectorTab.defaultValue).toBe('all');
+            expect(betaMessageVisible.defaultValue).toBe(true);
+            expect(lastTab.defaultValue).toBeNull();
+        });
+
+        it('accepts only the three locale selector tabs', () => {
+            expect(localeSelectorTab.check('pending')).toBe('pending');
+            expect(localeSelectorTab.check('other')).toBeUndefined();
+        });
+
+        it('accepts a remembered tab with an identifier, a title and a whole index, or none', () => {
+            const value = { identifier: 'abc', title: 'Content', index: 2 };
+
+            expect(lastTab.check(value)).toEqual(value);
+            expect(lastTab.check(null)).toBeNull();
+        });
+
+        it.each([
+            ['an empty identifier', { identifier: '', title: 'Content', index: 0 }],
+            ['no title', { identifier: 'abc', index: 0 }],
+            ['a negative index', { identifier: 'abc', title: 'Content', index: -1 }],
+            ['a fractional index', { identifier: 'abc', title: 'Content', index: 1.5 }],
+            ['a text index', { identifier: 'abc', title: 'Content', index: '1' }],
+            ['not an object', 'Content']
+        ])('rejects a remembered tab with %s', (_label, value) => {
+            expect(lastTab.check(value)).toBeUndefined();
+        });
+    });
 });

@@ -3,7 +3,8 @@ import { createServiceFactory, SpectatorService } from '@openng/spectator/vitest
 
 import { withFieldVisibility } from './field-visibility.feature';
 
-import { EditContentState, initialRootState } from '../../edit-content.store';
+import { initialRootState } from '../../edit-content.store';
+import { EditContentState } from '../../edit-content.store.model';
 
 /** The feature over the editor's full root state, as the real store composes it. */
 const TestStore = signalStore(withState<EditContentState>(initialRootState), withFieldVisibility());

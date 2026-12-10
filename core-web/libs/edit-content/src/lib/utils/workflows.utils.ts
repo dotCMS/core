@@ -1,6 +1,6 @@
 import { DotCMSWorkflow, DotCMSWorkflowAction, WorkflowStep } from '@dotcms/dotcms-models';
 
-import { CurrentContentActionsWithScheme } from '../models/dot-edit-content-field.type';
+import { ActionsByScheme } from '../models/dot-edit-content-field.type';
 
 /**
  * Parses an array of workflow data and returns a new object with key-value pairs.
@@ -40,7 +40,7 @@ export const parseWorkflows = (
 export const WORKFLOW_SCHEMES_PORTLET_ID = 'workflow-schemes';
 
 /** A content type's workflow schemes keyed by scheme id, as the editor state holds them. */
-export type ParsedWorkflowSchemes = Record<
+export type SchemesById = Record<
     string,
     {
         scheme: DotCMSWorkflow;
@@ -63,7 +63,7 @@ export const parseWorkflowsWithDefault = (
     data: Parameters<typeof parseWorkflows>[0],
     preferredSchemeId: string | null = null
 ) => {
-    const schemes: ParsedWorkflowSchemes = parseWorkflows(data);
+    const schemes: SchemesById = parseWorkflows(data);
     const schemeIds = Object.keys(schemes);
     const preferred =
         preferredSchemeId && schemeIds.includes(preferredSchemeId) ? preferredSchemeId : null;
@@ -75,20 +75,6 @@ export const parseWorkflowsWithDefault = (
         defaultScheme: defaultSchemeId ? schemes[defaultSchemeId] : null
     };
 };
-
-/**
- * The state of saved content from its workflow status: `existing` when it is on a scheme and a
- * step, otherwise `reset` (outside any workflow step). Used when saved content loads and when an
- * action has just saved it, so both read it the same way.
- *
- * @param status The content's workflow status; the API answers `null` scheme and step for content
- * outside any workflow.
- * @returns `'existing'` or `'reset'`.
- */
-export const getContentletStateFromStatus = (status: {
-    scheme?: DotCMSWorkflow | null;
-    step?: WorkflowStep | null;
-}): 'existing' | 'reset' => (status.scheme && status.step ? 'existing' : 'reset');
 
 /**
  * The localStorage key holding the scheme picked per content type, as `{ [contentTypeId]: schemeId }`.
@@ -154,11 +140,9 @@ export const rememberWorkflowScheme = (contentTypeId: string, schemeId: string):
  * Parses current workflow actions into a map of scheme ID to actions
  *
  * @param actions Array of workflow actions
- * @returns CurrentContentActionsWithScheme - Record of scheme IDs mapped to their corresponding actions
+ * @returns ActionsByScheme - Record of scheme IDs mapped to their corresponding actions
  */
-export const parseCurrentActions = (
-    actions: DotCMSWorkflowAction[]
-): CurrentContentActionsWithScheme => {
+export const parseActionsByScheme = (actions: DotCMSWorkflowAction[]): ActionsByScheme => {
     if (!Array.isArray(actions)) {
         return {};
     }
@@ -173,5 +157,5 @@ export const parseCurrentActions = (
         acc[schemeId].push(action);
 
         return acc;
-    }, {} as CurrentContentActionsWithScheme);
+    }, {} as ActionsByScheme);
 };
