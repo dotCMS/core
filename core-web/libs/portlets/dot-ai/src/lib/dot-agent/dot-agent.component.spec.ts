@@ -4,7 +4,6 @@ import {
     mockProvider,
     Spectator
 } from '@openng/spectator/vitest';
-import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { MarkdownModule } from 'ngx-markdown';
 import { vi } from 'vitest';
@@ -12,108 +11,19 @@ import { vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 
-import type { ExecutionContext, SandboxFactory, SandboxResult } from '@dotcms/ai/browser';
 import { DotMessageService } from '@dotcms/data-access';
 
 import { DotAgentComponent } from './dot-agent.component';
 import { DOT_AGENT_MODEL_FACTORY, DOT_AGENT_PLATFORM } from './dot-agent.model';
-
-/** One part of a model stream, as `MockLanguageModelV4.doStream` must return it. */
-type StreamPart =
-    Awaited<ReturnType<MockLanguageModelV4['doStream']>>['stream'] extends ReadableStream<infer T>
-        ? T
-        : never;
-
-const usage = {
-    inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
-    outputTokens: { total: 1, text: 1, reasoning: undefined }
-};
-
-const finish = (unified: 'stop' | 'tool-calls') => ({
-    type: 'finish' as const,
-    finishReason: { unified, raw: unified },
-    usage
-});
-
-/** A model call that asks for one tool. */
-const toolCallStep = (id: string, toolName: 'search' | 'execute', code: string) => [
-    { type: 'stream-start', warnings: [] },
-    { type: 'tool-call', toolCallId: id, toolName, input: JSON.stringify({ code }) },
-    finish('tool-calls')
-];
-
-/** The last model call of a run: the answer. */
-const ANSWER_STEP = [
-    { type: 'stream-start', warnings: [] },
-    { type: 'text-start', id: 'text-1' },
-    { type: 'text-delta', id: 'text-1', delta: 'There are ' },
-    { type: 'text-delta', id: 'text-1', delta: '**2** tags.' },
-    { type: 'text-end', id: 'text-1' },
-    finish('stop')
-];
-
-/** The instance's `/api/openapi.json`: one endpoint the whitelist keeps, one it drops. */
-const LIVE_SPEC = {
-    openapi: '3.0.1',
-    paths: {
-        '/api/v2/tags': {
-            get: { summary: 'List tags', responses: {} },
-            post: { summary: 'Create tags', responses: {} }
-        },
-        '/api/v1/apps': { get: { summary: 'List apps', responses: {} } }
-    },
-    components: { schemas: {} }
-};
-
-const WRITE_CODE =
-    "try { await api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'agent-test' }] }); " +
-    "return 'created'; } catch (e) { return e.message; }";
-
-/**
- * The realm's real `AsyncFunction`. Looked up at run time: the test build downlevels `async`
- * syntax for zone.js, so an `async` arrow written here would hand back plain `Function`.
- */
-const AsyncFunction = new Function('return (async function () {}).constructor')() as new (
-    ...args: string[]
-) => (...args: unknown[]) => Promise<unknown>;
-
-/**
- * Runs the model's code in the test's own realm, with the `api` and `spec` the runtime hands a
- * sandbox. jsdom has no `Worker`, so the screen's Web Worker sandbox cannot run here.
- */
-const inlineSandbox: SandboxFactory = (config) => ({
-    async execute<T>(code: string, context: ExecutionContext): Promise<SandboxResult<T>> {
-        try {
-            const value = await new AsyncFunction('api', 'spec', code)(
-                context.adapters['api'],
-                context.variables?.['spec']
-            );
-
-            return { success: true, value: value as T, logs: [], executionTime: 0 };
-        } catch (error) {
-            const { name, message, code } = error as {
-                name: string;
-                message: string;
-                code?: string;
-            };
-
-            return { success: false, error: { name, message, code }, logs: [], executionTime: 0 };
-        }
-    },
-    getConfig: () => config ?? { timeout: 0 },
-    configure: () => undefined,
-    dispose: () => undefined
-});
-
-const json = (body: unknown) =>
-    new Response(JSON.stringify(body), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
-    });
-
-const streamOf = (chunks: unknown[]) => ({
-    stream: simulateReadableStream<StreamPart>({ chunks: chunks as StreamPart[] })
-});
+import {
+    ANSWER_STEP,
+    DotCMSCall,
+    dotCMSFetch,
+    inlineSandbox,
+    streamOf,
+    toolCallStep,
+    WRITE_CODE
+} from './testing/dot-agent.mock';
 
 describe('DotAgentComponent', () => {
     let spectator: Spectator<DotAgentComponent>;
@@ -168,26 +78,10 @@ describe('DotAgentComponent', () => {
         vi.restoreAllMocks();
     });
 
-    /**
-     * Answers the page's own requests: the live spec, the instance context the runtime loads
-     * before each run, and the tags endpoint. Returns every `METHOD path` asked for.
-     */
+    /** Answers the page's own requests from memory. Returns every request it was asked. */
     const stubDotCMS = () => {
-        const calls: { method: string; path: string; init: RequestInit }[] = [];
-        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init = {}) => {
-            const path = new URL(String(input), location.origin).pathname;
-            calls.push({ method: init.method ?? 'GET', path, init });
-
-            if (path === '/api/openapi.json') {
-                return json(LIVE_SPEC);
-            }
-
-            if (path === '/api/v2/tags') {
-                return json({ entity: [{ label: 'news' }, { label: 'sports' }] });
-            }
-
-            return json({ entity: [] });
-        });
+        const calls: DotCMSCall[] = [];
+        vi.spyOn(globalThis, 'fetch').mockImplementation(dotCMSFetch(calls));
 
         return calls;
     };
@@ -228,14 +122,36 @@ describe('DotAgentComponent', () => {
         await spectator.fixture.whenStable();
         spectator.detectChanges();
 
-        expect(spectator.query(byTestId('dot-agent-empty'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-empty'))).toHaveText('dot-agent.empty.title');
+        expect(spectator.query(byTestId('dot-agent-empty'))).toHaveText('dot-agent.empty.sub');
         expect(spectator.query(byTestId('dot-agent-model'))).toHaveText('gpt-4o');
+    });
+
+    it('should say models are loading until they arrive', () => {
+        expect(spectator.query(byTestId('dot-agent-models-loading'))).toHaveText(
+            'dot-agent.models.loading'
+        );
+
+        flushModels([{ id: 'gpt-4o', type: 'chat' }]);
+
+        expect(spectator.query(byTestId('dot-agent-models-loading'))).toBeFalsy();
+    });
+
+    it('should label the composer from language keys', () => {
+        flushModels([{ id: 'gpt-4o', type: 'chat' }]);
+
+        const textarea = spectator.query(byTestId('ai-prompt-input'));
+        expect(textarea).toHaveAttribute('placeholder', 'dot-agent.input.placeholder');
+        expect(textarea).toHaveAttribute('aria-label', 'dot-agent.input.aria');
+        expect(spectator.query(byTestId('dot-agent-send'))).toHaveText('dot-agent.send');
     });
 
     it('should ask to configure dotAI when the site has no chat model', () => {
         flushModels([{ id: 'dall-e-3', type: 'image' }]);
 
-        expect(spectator.query(byTestId('dot-agent-no-models'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-no-models'))).toHaveText(
+            'dot-agent.no-models.title'
+        );
         expect(spectator.query(byTestId('dot-agent-empty'))).toBeFalsy();
     });
 
@@ -248,7 +164,9 @@ describe('DotAgentComponent', () => {
         );
         spectator.detectChanges();
 
-        expect(spectator.query(byTestId('dot-agent-models-error'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-models-error'))).toHaveText(
+            'dot-agent.models-error.title'
+        );
     });
 
     it('should search the live spec, then execute a read through the session', async () => {
@@ -279,9 +197,9 @@ describe('DotAgentComponent', () => {
         const rows = spectator.queryAll(byTestId('dot-agent-tool'));
         // Each row reads "<icon> <tool> <state>".
         expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-            'check search Done',
-            'check search Done',
-            'check execute Done'
+            'check search dot-agent.tool.done',
+            'check search dot-agent.tool.done',
+            'check execute dot-agent.tool.done'
         ]);
 
         // The spec is the instance's own, read once for the screen and filtered by the whitelist.
@@ -333,7 +251,12 @@ describe('DotAgentComponent', () => {
     it('should ask before a write and show the method and path', async () => {
         await startWrite();
 
-        expect(spectator.query(byTestId('dot-agent-approval'))).toHaveText('POST /api/v2/tags');
+        expect(spectator.query(byTestId('dot-agent-approval-request'))).toHaveText(
+            'POST /api/v2/tags'
+        );
+        expect(spectator.query(byTestId('dot-agent-approval'))).toHaveText(
+            'dot-agent.approval.intro'
+        );
         expect(spectator.query(byTestId('dot-agent-thinking'))).toBeFalsy();
 
         // Settle the prompt so the run ends here rather than in teardown.
@@ -404,7 +327,9 @@ describe('DotAgentComponent', () => {
         type('Tell me everything');
         clickButton('dot-agent-send');
 
-        await eventually(() => expect(spectator.query(byTestId('dot-agent-stop'))).toBeTruthy());
+        await eventually(() =>
+            expect(spectator.query(byTestId('dot-agent-stop'))).toHaveText('dot-agent.stop')
+        );
 
         // Aborting rejects promises the SDK marks handled with a native `await`. In this test
         // environment the SDK is not downlevelled, so that `await` lands after zone.js checks
@@ -416,7 +341,7 @@ describe('DotAgentComponent', () => {
         await eventually(() => expect(spectator.query(byTestId('dot-agent-send'))).toBeTruthy());
         expect(aborted).toBe(true);
         expect(spectator.query(byTestId('dot-agent-text'))).toHaveText('Working');
-        expect(spectator.query(byTestId('dot-agent-stopped'))).toBeTruthy();
+        expect(spectator.query(byTestId('dot-agent-stopped'))).toHaveText('dot-agent.stopped');
         expect(spectator.query(byTestId('dot-agent-error'))).toBeFalsy();
         expect(
             consoleError.mock.calls.every((args) =>

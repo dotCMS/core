@@ -4,6 +4,12 @@
  */
 export const AI_API_ENDPOINT = '/api/v1/ai';
 
+/**
+ * The OpenAI-compatible inference family: models, chat completions, embeddings and images in
+ * the OpenAI wire format, on the page's own origin and the session cookie.
+ */
+export const AI_INFERENCE_ENDPOINT = '/api/inference/v1';
+
 /** Workflow action used to publish a generated image as a dotAsset. */
 export const API_ENDPOINT_FOR_PUBLISH = '/api/v1/workflow/actions/default/fire/PUBLISH';
 

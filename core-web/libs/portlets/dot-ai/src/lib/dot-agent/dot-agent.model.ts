@@ -4,11 +4,10 @@ import { DOCUMENT } from '@angular/common';
 import { inject, InjectionToken } from '@angular/core';
 
 import type { RuntimePlatform } from '@dotcms/ai/browser';
+import type { AgentMessage } from '@dotcms/ai-ui';
+import { AI_INFERENCE_ENDPOINT } from '@dotcms/data-access';
 
-import type { LanguageModel } from 'ai';
-
-/** The OpenAI-compatible inference family the agent talks to, on the page's own origin. */
-export const DOT_AI_INFERENCE_PATH = '/api/inference/v1';
+import type { LanguageModel, UIMessage } from 'ai';
 
 /** Builds the language model for a model id from `GET /api/inference/v1/models`. */
 export type DotAgentModelFactory = (modelId: string) => LanguageModel;
@@ -31,7 +30,7 @@ export const DOT_AGENT_MODEL_FACTORY = new InjectionToken<DotAgentModelFactory>(
             const origin = inject(DOCUMENT).location.origin;
             const provider = createOpenAICompatible({
                 name: 'dotcms',
-                baseURL: `${origin}${DOT_AI_INFERENCE_PATH}`
+                baseURL: `${origin}${AI_INFERENCE_ENDPOINT}`
             });
 
             return (modelId: string) => provider(modelId);
@@ -47,3 +46,22 @@ export const DOT_AGENT_PLATFORM = new InjectionToken<Partial<RuntimePlatform>>(
     'DOT_AGENT_PLATFORM',
     { providedIn: 'root', factory: () => ({}) }
 );
+
+/** A request the model's code wants to make that waits for the user's Allow or Deny. */
+export interface DotAgentApproval {
+    id: number;
+    method: string;
+    path: string;
+}
+
+/** A message part as the template draws it: markdown text, or one row per tool call. */
+export type DotAgentViewPart =
+    | { kind: 'text'; key: string; text: string }
+    | { kind: 'tool'; key: string; row: AgentMessage };
+
+/** A chat message as the template draws it. */
+export interface DotAgentViewMessage {
+    id: string;
+    role: UIMessage['role'];
+    parts: DotAgentViewPart[];
+}
