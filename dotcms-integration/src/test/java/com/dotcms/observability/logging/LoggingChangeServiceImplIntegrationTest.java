@@ -12,6 +12,7 @@ import com.dotcms.datagen.TestUserUtils;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.db.HibernateUtil;
+import com.dotmarketing.util.Config;
 import com.liferay.portal.model.User;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -371,5 +372,36 @@ public class LoggingChangeServiceImplIntegrationTest {
 
         assertTrue(debugEnabled(name));
         assertTrue(activeOnThisNode(changeId));
+    }
+
+    /**
+     * Given: a caller that opens its own transaction around a level change, and a ten second confirmation window.
+     * When:  the change is written.
+     * Then:  the call returns well before the window ends, and reports the nodes as not yet confirmed, because no
+     *        node can apply the change before the caller commits.
+     */
+    @Test
+    public void writeInCallersTransaction_returnsWithoutWaitingForConfirmations() throws Exception {
+        final String name = PKG + ".callerwait";
+        final String previousWait = Config.getStringProperty(ConfirmationCollector.WAIT_SECONDS, "2");
+        Config.setProperty(ConfirmationCollector.WAIT_SECONDS, "10");
+        final LoggingChangeResult result;
+        final long elapsedMillis;
+        HibernateUtil.startTransaction();
+        try {
+            final long start = System.nanoTime();
+            result = service().setLevel(List.of(name), "DEBUG", Optional.of(5), ChangeOrigin.PORTLET, admin);
+            elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            HibernateUtil.closeAndCommitTransaction();
+        } finally {
+            DbConnectionFactory.closeSilently();
+            Config.setProperty(ConfirmationCollector.WAIT_SECONDS, previousWait);
+        }
+        created(result.change().id());
+
+        assertTrue("took " + elapsedMillis + " ms", elapsedMillis < 5_000);
+        final Confirmation confirmation = result.confirmation().orElseThrow();
+        assertFalse(confirmation.complete());
+        assertEquals(0, confirmation.confirmed());
     }
 }
