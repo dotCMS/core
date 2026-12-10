@@ -68,7 +68,7 @@ export function withHealth() {
             return {
                 /**
                  * Reads the node's health. A call while a read is in flight is ignored, and an
-                 * answer to a read that a re-run overtook is dropped.
+                 * answer or failure of a read that a re-run overtook is dropped.
                  */
                 loadHealth: rxMethod<void>(
                     pipe(
@@ -84,6 +84,10 @@ export function withHealth() {
                                     },
                                     error: (error: HttpErrorResponse) => {
                                         reportUnauthorized(error);
+                                        if (generation !== rerunGeneration) {
+                                            return;
+                                        }
+
                                         patchState(
                                             store,
                                             store.health()
