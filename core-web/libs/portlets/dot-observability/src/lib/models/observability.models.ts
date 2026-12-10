@@ -190,3 +190,83 @@ export function checkLabel(translate: (key: string) => string, name: string): st
 
     return label && label !== key ? label : name;
 }
+
+/** Where a logger's level comes from, as the logger search reports it (FR-028). */
+export const OBSERVABILITY_LOGGER_SOURCES = [
+    'CONFIGURATION',
+    'PROFILE',
+    'PERSON',
+    'INHERITED'
+] as const;
+
+export type ObservabilityLoggerSource = (typeof OBSERVABILITY_LOGGER_SOURCES)[number];
+
+/** The levels a logger can be set to, least detailed first. */
+export const OBSERVABILITY_LOGGER_LEVELS = [
+    'OFF',
+    'FATAL',
+    'ERROR',
+    'WARN',
+    'INFO',
+    'DEBUG',
+    'TRACE',
+    'ALL'
+] as const;
+
+export type ObservabilityLoggerLevel = (typeof OBSERVABILITY_LOGGER_LEVELS)[number];
+
+/** The name the logger-level API uses for the root logger. */
+export const OBSERVABILITY_ROOT_LOGGER = 'ROOT';
+
+/** One logger from `GET /logging/loggers`. */
+export interface ObservabilityLoggerState {
+    name: string;
+    level: string;
+    /** Null when the level is inherited. */
+    ownLevel: string | null;
+    source: ObservabilityLoggerSource;
+    /** The profile that holds the logger, when the source is PROFILE. */
+    profileId: string | null;
+    changeId: string | null;
+    /** The logger the level is inherited from, when the source is INHERITED. */
+    inheritedFrom: string | null;
+    /** True for the loggers of the security, admin and activity lines, which cannot be changed. */
+    protected: boolean;
+}
+
+/** Every action the record of changes holds. */
+export const OBSERVABILITY_CHANGE_RECORD_ACTIONS = [
+    'TURNED_ON',
+    'EXTENDED',
+    'TURNED_OFF',
+    'ENDED_BY_TIME',
+    'LEVEL_SET',
+    'LEVEL_REVERTED'
+] as const;
+
+export type ObservabilityChangeRecordAction = (typeof OBSERVABILITY_CHANGE_RECORD_ACTIONS)[number];
+
+/** One entry of `GET /logging/history`. */
+export interface ObservabilityChangeRecordEntry {
+    id: number;
+    changeId: string;
+    action: ObservabilityChangeRecordAction;
+    type: 'PROFILE' | 'LEVEL';
+    profileId: string | null;
+    names: string[];
+    level: string;
+    origin: 'PORTLET' | 'API' | 'SYSTEM';
+    /** Null when a profile ended by itself. */
+    by: ObservabilityUserRef | null;
+    at: string;
+    /** Null for a change that lasts until restart, and for entries that end a change. */
+    endsAt: string | null;
+    /** The end time before an extension; only on EXTENDED. */
+    previousEndsAt: string | null;
+}
+
+/** One page of a paged list, with the total across every page. */
+export interface ObservabilityPage<T> {
+    items: T[];
+    totalEntries: number;
+}

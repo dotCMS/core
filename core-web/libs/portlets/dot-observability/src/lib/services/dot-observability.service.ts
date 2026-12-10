@@ -9,13 +9,29 @@ import { DotCMSResponse } from '@dotcms/dotcms-models';
 
 import {
     ObservabilityActiveChanges,
+    ObservabilityChangeRecordEntry,
     ObservabilityHealth,
+    ObservabilityLoggerState,
     ObservabilityLoggingChange,
-    ObservabilityLogProfile
+    ObservabilityLogProfile,
+    ObservabilityPage
 } from '../models/observability.models';
 
 const HEALTH_URL = '/api/v1/observability/health';
 const LOGGING_URL = '/api/v1/observability/logging';
+/** The page size of the logger search and the record of changes. */
+export const OBSERVABILITY_PAGE_SIZE = 50;
+
+type PagedResponse<T> = DotCMSResponse<T[]> & {
+    pagination?: { totalEntries: number } | null;
+};
+
+/** The items of a paged answer with its total; the item count when the answer has no paging. */
+function toPage<T>(response: PagedResponse<T>): ObservabilityPage<T> {
+    const items = response.entity ?? [];
+
+    return { items, totalEntries: response.pagination?.totalEntries ?? items.length };
+}
 
 /** Calls `/api/v1/observability/*`. Errors reach the caller unchanged. */
 @Injectable({ providedIn: 'root' })
@@ -95,6 +111,46 @@ export class DotObservabilityService {
         return this.#http
             .delete<DotCMSResponse<ObservabilityLoggingChange>>(this.#changeUrl(changeId))
             .pipe(map((response) => response.entity));
+    }
+
+    /** Lists one page of the loggers whose name contains the filter; an empty filter lists all. */
+    getLoggers(
+        filter: string,
+        page: number
+    ): Observable<ObservabilityPage<ObservabilityLoggerState>> {
+        return this.#http
+            .get<PagedResponse<ObservabilityLoggerState>>(`${LOGGING_URL}/loggers`, {
+                params: { filter, page, per_page: OBSERVABILITY_PAGE_SIZE }
+            })
+            .pipe(map(toPage));
+    }
+
+    /**
+     * Sets a logger's level for every node. A duration is sent only for a timed change; a level
+     * of INFO or less detailed has none and lasts until restart.
+     */
+    setLevel(
+        name: string,
+        level: string,
+        durationMinutes: number | null
+    ): Observable<ObservabilityLoggingChange> {
+        const body =
+            durationMinutes === null
+                ? { type: 'LEVEL', name, level }
+                : { type: 'LEVEL', name, level, durationMinutes };
+
+        return this.#http
+            .post<DotCMSResponse<ObservabilityLoggingChange>>(`${LOGGING_URL}/changes`, body)
+            .pipe(map((response) => response.entity));
+    }
+
+    /** Reads one page of the record of changes of the last 30 days, newest first. */
+    getHistory(page: number): Observable<ObservabilityPage<ObservabilityChangeRecordEntry>> {
+        return this.#http
+            .get<PagedResponse<ObservabilityChangeRecordEntry>>(`${LOGGING_URL}/history`, {
+                params: { page, per_page: OBSERVABILITY_PAGE_SIZE }
+            })
+            .pipe(map(toPage));
     }
 
     #changeUrl(changeId: string): string {

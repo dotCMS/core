@@ -192,6 +192,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logging.loggers.column.logger': 'Logger',
     'observability.logging.loggers.column.level': 'Level',
     'observability.logging.loggers.column.source': 'Source',
+    'observability.logging.loggers.column.action': 'Action',
     'observability.logging.loggers.inherited-from': 'from {0}',
     'observability.logging.loggers.held-by-profile':
         'Held by the {0} profile. A level you set takes precedence, and the profile will not change it back.',

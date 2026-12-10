@@ -4,17 +4,24 @@ import { ButtonModule } from 'primeng/button';
 
 import { DotMessagePipe } from '@dotcms/ui';
 
+import { DotObservabilityChangeHistoryComponent } from './change-history/change-history.component';
+import { DotObservabilityLoggerTableComponent } from './logger-table/logger-table.component';
 import { DotObservabilityProfileListComponent } from './profile-list/profile-list.component';
 
 import { DotObservabilityTimeComponent } from '../../components/time/time.component';
 import { ObservabilityStore } from '../../store/observability.store';
 
-/** The Logging section: the log profiles. The active changes show in the notice above the sections. */
+/**
+ * The Logging section: the log profiles, the logger levels and the record of changes. The active
+ * changes show in the notice above the sections.
+ */
 @Component({
     selector: 'dot-observability-logging',
     imports: [
         ButtonModule,
         DotMessagePipe,
+        DotObservabilityChangeHistoryComponent,
+        DotObservabilityLoggerTableComponent,
         DotObservabilityProfileListComponent,
         DotObservabilityTimeComponent
     ],
@@ -38,6 +45,8 @@ import { ObservabilityStore } from '../../store/observability.store';
                 </p>
             }
             <dot-observability-profile-list />
+            <dot-observability-logger-table />
+            <dot-observability-change-history />
         </div>
     `
 })
