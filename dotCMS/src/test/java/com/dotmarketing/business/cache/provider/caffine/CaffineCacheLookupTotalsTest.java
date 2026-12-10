@@ -71,6 +71,25 @@ public class CaffineCacheLookupTotalsTest {
     }
 
     /**
+     * Method to test: {@link CaffineCache#getLookupTotals()} after a flush, on one thread.
+     * Given scenario: a value is put in a new region and read once, and the region is then flushed.
+     * Expected result: the hit total is still exactly one greater than before, because the flush
+     * removes the region but not the lookups it counted.
+     */
+    @Test
+    public void testHitIsKeptAfterItsRegionIsFlushed() {
+        final CaffineCache cache = new CaffineCache();
+        final String group = "observability-flush-once-" + UUID.randomUUID();
+        final CacheLookupTotals before = cache.getLookupTotals().orElseThrow();
+
+        cache.put(group, "present", "value");
+        cache.get(group, "present");
+        cache.remove(group);
+
+        assertEquals(1, cache.getLookupTotals().orElseThrow().hits() - before.hits());
+    }
+
+    /**
      * Method to test: {@link CaffineCache#getLookupTotals()} while regions are being flushed.
      * Given scenario: one thread keeps filling, reading and flushing a region while this thread
      * reads the totals for two seconds.
