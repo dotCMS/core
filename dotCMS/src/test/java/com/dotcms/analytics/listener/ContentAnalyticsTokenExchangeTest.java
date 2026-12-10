@@ -26,9 +26,11 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static com.dotcms.rest.api.v1.analytics.content.util.ContentAnalyticsUtil.BEARER_TOKEN_KEY;
@@ -62,6 +64,10 @@ class ContentAnalyticsTokenExchangeTest {
     private static final String REDIRECT_ROUTE = "/redirected";
     private static final int TEMPORARY_REDIRECT = 307;
 
+    private static final String LEGACY_USER = "fixture-user";
+
+    // Generate credentials per test for the loopback CAEM stub only.
+    private final String legacyPassword = UUID.randomUUID().toString();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final SystemMessageEventUtil notifications = mock(SystemMessageEventUtil.class);
     private HttpServer caem;
@@ -157,8 +163,8 @@ class ContentAnalyticsTokenExchangeTest {
         keyStatus = status;
         saveAsAdmin(Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING),
                 REFRESH, secret("true", Type.BOOL),
-                "adminUser", secret("admin", Type.STRING),
-                "adminPassword", secret("password", Type.STRING)));
+                "adminUser", secret(LEGACY_USER, Type.STRING),
+                "adminPassword", secret(legacyPassword, Type.STRING)));
 
         assertEquals(List.of(keyRequest()), requests);
         assertEquals(SAVED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
@@ -169,11 +175,13 @@ class ContentAnalyticsTokenExchangeTest {
     @Test
     void unsetKeyKeepsLegacyExchange() {
         config.when(() -> Config.getStringProperty(KEY_ENV, "")).thenReturn("");
-        saveAsAdmin(Map.of("adminUser", secret("admin", Type.STRING),
-                "adminPassword", secret("password", Type.STRING)));
+        saveAsAdmin(Map.of("adminUser", secret(LEGACY_USER, Type.STRING),
+                "adminPassword", secret(legacyPassword, Type.STRING)));
 
+        final String expectedAuth = "Basic " + Base64.getEncoder().encodeToString(
+                (LEGACY_USER + ":" + legacyPassword).getBytes(StandardCharsets.UTF_8));
         assertEquals(List.of(new Request("POST", URI.create(BASIC_ROUTE + "?clientId=" + TENANT),
-                null, "Basic YWRtaW46cGFzc3dvcmQ=")), requests);
+                null, expectedAuth)), requests);
         assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
     }
 
