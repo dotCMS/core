@@ -9,6 +9,15 @@ import { DotObservabilityTimeComponent } from '../time/time.component';
 const MEBIBYTE = 1024 ** 2;
 const GIBIBYTE = 1024 ** 3;
 
+/** Icon per named state. Each has its own shape, so colour is never the only cue. */
+const STATE_ICONS: Record<string, string> = {
+    GREEN: 'check_circle',
+    YELLOW: 'warning',
+    RED: 'cancel',
+    REACHABLE: 'check_circle',
+    UNREACHABLE: 'cancel'
+};
+
 /**
  * One figure: its readable name, its value with the unit in the admin UI locale, and the period
  * it covers. A figure without a value says why in words instead of showing 0.
@@ -21,7 +30,19 @@ const GIBIBYTE = 1024 ** 3;
         <div class="flex flex-col gap-1">
             <span class="text-sm text-gray-700" data-testid="metric-label">{{ label() }}</span>
             @if (shown(); as shown) {
-                <span class="text-xl font-semibold" data-testid="metric-value">{{ shown }}</span>
+                <span class="inline-flex items-center gap-1">
+                    @if (stateIcon(); as icon) {
+                        <span
+                            class="material-symbols-outlined text-xl leading-none"
+                            aria-hidden="true"
+                            data-testid="metric-state-icon">
+                            {{ icon }}
+                        </span>
+                    }
+                    <span class="text-xl font-semibold" data-testid="metric-value">
+                        {{ shown }}
+                    </span>
+                </span>
             } @else {
                 <span class="text-xl" data-testid="metric-state">{{ missing() }}</span>
             }
@@ -84,6 +105,13 @@ export class DotObservabilityMetricValueComponent {
         return this.#messages.get(`observability.metric.unit.${unit}`, formatted);
     });
 
+    /** The icon for a named state the portlet has words for, otherwise null. */
+    protected readonly stateIcon = computed(() => {
+        const { state, unit, text } = this.metric();
+
+        return state === 'OK' && unit === 'STATE' && text ? (STATE_ICONS[text] ?? null) : null;
+    });
+
     /** Why there is no value; a figure that says OK but has none counts as not reported. */
     protected readonly missing = computed(() => {
         const state = this.metric().state;
@@ -96,8 +124,8 @@ export class DotObservabilityMetricValueComponent {
     /** Memory in megabytes below a gibibyte and in gigabytes from there, counted in 1024s. */
     #bytes(bytes: number): string {
         return bytes >= GIBIBYTE
-            ? `${this.#number(bytes / GIBIBYTE)} GB`
-            : `${this.#number(bytes / MEBIBYTE)} MB`;
+            ? this.#messages.get('observability.metric.bytes.GB', this.#number(bytes / GIBIBYTE))
+            : this.#messages.get('observability.metric.bytes.MB', this.#number(bytes / MEBIBYTE));
     }
 
     #number(value: number): string {

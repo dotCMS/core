@@ -108,7 +108,13 @@
                 </p>
             }
 
-            @if (headlineMetrics().length > 0) {
+            @if (headlineMetrics().length === 0) {
+                @if (metrics.collection !== 'SWITCHED_OFF') {
+                    <p class="m-0" data-testid="overview-metrics-empty">
+                        {{ 'observability.overview.metrics.empty' | dm }}
+                    </p>
+                }
+            } @else {
                 <ul
                     class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 p-0">
                     @for (metric of headlineMetrics(); track metric.key) {
