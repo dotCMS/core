@@ -1,5 +1,6 @@
 package com.dotcms.observability.logging;
 
+import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.cluster.bean.Server;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.observability.cluster.RunningNodes;
@@ -17,6 +18,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.enterprise.context.ApplicationScoped;
 import javax.inject.Inject;
 
@@ -122,8 +124,10 @@ public class LoggingStateReconciler {
 
     /**
      * Re-reads the store and applies it. Never throws: when the store cannot be read, the last snapshot is kept, its
-     * end times still apply, and one WARN line is logged per outage.
+     * end times still apply, and one WARN line is logged per outage. It runs on scheduler, event and timer threads, so
+     * it closes the thread's database connection when it returns.
      */
+    @CloseDBIfOpened
     public synchronized void reconcile() {
         final Instant now = clock.instant();
         refreshRunningNodes();
@@ -175,10 +179,14 @@ public class LoggingStateReconciler {
         return List.copyOf(kept);
     }
 
+    /**
+     * Tells whether every node that may still be running started after the change was made. A node whose heartbeat
+     * is stale counts as possibly running, so a long pause on the node that made the change does not end it.
+     */
     private boolean noRunningNodeStartedBefore(final Instant createdAt) {
         final List<Server> running = runningNodes.list();
-        return !running.isEmpty()
-                && running.stream().noneMatch(s -> Instant.ofEpochMilli(s.getStartupTime()).isBefore(createdAt));
+        return !running.isEmpty() && Stream.concat(running.stream(), runningNodes.stale().stream())
+                .noneMatch(s -> Instant.ofEpochMilli(s.getStartupTime()).isBefore(createdAt));
     }
 
     private static boolean expired(final LoggingChange change, final Instant now) {
@@ -190,6 +198,7 @@ public class LoggingStateReconciler {
     }
 
     /** Ends the changes whose end time has passed, by this node's clock, without a database read. */
+    @CloseDBIfOpened
     private synchronized void expireLocally() {
         final Instant now = clock.instant();
         active = live(active, now);
