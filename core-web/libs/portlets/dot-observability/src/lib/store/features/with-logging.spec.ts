@@ -1297,6 +1297,31 @@ describe('withLogging', () => {
             expect(store.historyStatus()).toBe(ComponentStatus.LOADING);
         });
 
+        it('should keep the page asked for when reading it fails, so it can be read again', () => {
+            const firstPage = [createChangeRecordEntry({ id: 1 })];
+            const secondPage = [createChangeRecordEntry({ id: 2 })];
+            setUp({
+                getHistory: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ items: firstPage, totalEntries: 120 }))
+                    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+                    .mockReturnValue(of({ items: secondPage, totalEntries: 120 }))
+            });
+            store.loadHistory(1);
+
+            store.loadHistory(2);
+
+            expect(store.history()).toEqual(firstPage);
+            expect(store.historyPage()).toBe(1);
+            expect(store.historyRequestedPage()).toBe(2);
+
+            store.loadHistory(store.historyRequestedPage());
+
+            expect(service.getHistory).toHaveBeenLastCalledWith(2);
+            expect(store.history()).toEqual(secondPage);
+            expect(store.historyPage()).toBe(2);
+        });
+
         it('should count each answered read, whether it loaded or failed', () => {
             setUp({
                 getHistory: vi

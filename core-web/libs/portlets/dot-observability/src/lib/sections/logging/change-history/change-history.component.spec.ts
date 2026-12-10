@@ -315,6 +315,7 @@ describe('DotObservabilityChangeHistoryComponent', () => {
 
         it('should offer to read the same page again when nothing could be loaded', () => {
             store.historyPage.set(3);
+            store.historyRequestedPage.set(3);
             store.historyStatus.set(ComponentStatus.ERROR);
             spectator.detectChanges();
             store.loadHistory.mockClear();
@@ -362,6 +363,33 @@ describe('DotObservabilityChangeHistoryComponent', () => {
             setLoadedHistory(store, [createChangeRecordEntry({ id: 92 })]);
             spectator.detectChanges();
 
+            expect(document.activeElement).toBe(spectator.query(byTestId('change-history-title')));
+        });
+
+        it('should read the page asked for again after a page change failed, then move focus', () => {
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 91 })], { total: 120, page: 1 });
+            // Next was pressed and the second page could not be read.
+            store.historyRequestedPage.set(2);
+            store.historyStatus.set(ComponentStatus.ERROR);
+            store.historyAnswers.update((answers) => answers + 1);
+            spectator.detectChanges();
+            store.loadHistory.mockClear();
+
+            expect(spectator.query(byTestId('change-history-page'))).toContainText('Page 1');
+
+            spectator.focus(byTestId('change-history-retry'));
+            spectator.click(byTestId('change-history-retry'));
+
+            expect(store.loadHistory).toHaveBeenCalledWith(2);
+
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 92 })], {
+                total: 120,
+                page: 2
+            });
+            spectator.detectChanges();
+
+            expect(entry(92)).toExist();
+            expect(spectator.query(byTestId('change-history-page'))).toContainText('Page 2');
             expect(document.activeElement).toBe(spectator.query(byTestId('change-history-title')));
         });
 
