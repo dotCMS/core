@@ -9,7 +9,7 @@ import {
     takeLayoutsFromRole,
     TestRole
 } from '@requests/roles';
-import { createUser, deleteUser, TestUser } from '@requests/users';
+import { createUser, deleteUser, testPassword, TestUser } from '@requests/users';
 import { uniqueSuffix } from '@utils/utils';
 
 /**
@@ -25,7 +25,7 @@ test.describe('Observability access', () => {
 
     test.beforeEach(async ({ request }) => {
         const suffix = uniqueSuffix();
-        password = `E2e-Obs-${suffix}-Aa1!`;
+        password = testPassword();
         role = await createRole(request, `E2EObservability${suffix}`, { canEditLayouts: true });
         layoutId = await createLayoutWithPortlets(request, `E2E Observability ${suffix}`, [
             'observability-beta'

@@ -20,7 +20,7 @@ const headers = () => ({
  * lowercase letter, a digit and a special character). A test that signs in as the user reads it
  * back from the created user, or passes its own to {@link createUser}.
  */
-const testPassword = () => `E2e-Pass-${Date.now()}x`;
+export const testPassword = () => `E2e-Pass-${Date.now()}x`;
 
 /**
  * Creates a back-end user through the REST API.
