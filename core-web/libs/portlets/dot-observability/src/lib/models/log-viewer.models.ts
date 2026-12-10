@@ -40,6 +40,8 @@ export interface LogEntries {
     matched: number;
     skipped: number;
     missed: number;
+    /** True when the cursor sent was beyond every entry held, as after a restart: start again. */
+    reset: boolean;
     cursor: number;
     earliestTimestamp: number | null;
     heldEntries: number;

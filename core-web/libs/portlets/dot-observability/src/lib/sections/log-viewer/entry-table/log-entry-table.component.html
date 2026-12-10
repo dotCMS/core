@@ -43,7 +43,7 @@
                     role="row"
                     [attr.aria-rowindex]="row.index + 2"
                     [attr.data-row-index]="row.index"
-                    [attr.tabindex]="row.index === activeIndex() ? 0 : -1"
+                    [attr.tabindex]="row.index === tabIndex() ? 0 : -1"
                     [style.top.px]="row.index * rowHeight"
                     [style.height.px]="rowHeight"
                     data-testid="log-entry-row"
