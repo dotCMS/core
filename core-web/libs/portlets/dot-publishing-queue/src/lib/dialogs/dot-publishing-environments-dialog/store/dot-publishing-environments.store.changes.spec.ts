@@ -329,6 +329,31 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
             );
         });
 
+        it('keeps the typed token of an unsaved endpoint edited with the token left empty', () => {
+            const created = store.addEndpoint('env-prod', NEW_ENDPOINT);
+            store.updateEndpoint('env-prod', created, { ...NEW_ENDPOINT, port: '8080', token: null });
+
+            store.save();
+
+            expect(service.createEndpoint).toHaveBeenCalledWith(
+                'env-prod',
+                expect.objectContaining({ port: '8080', token: 'token-c' })
+            );
+        });
+
+        it('keeps a replacement token typed earlier when the endpoint is edited again with the token left empty', () => {
+            store.updateEndpoint('env-prod', 'ep-a', { ...endpointValues('ep-a'), token: 'fresh' });
+            store.updateEndpoint('env-prod', 'ep-a', { ...endpointValues('ep-a'), port: '8080' });
+
+            store.save();
+
+            expect(service.updateEndpoint).toHaveBeenCalledWith(
+                'ep-a',
+                'env-prod',
+                expect.objectContaining({ port: '8080', token: 'fresh' })
+            );
+        });
+
         it('reports the save and leaves nothing pending when every change succeeds', () => {
             store.addEnvironment(NEW_ENVIRONMENT);
             store.setEndpointEnabled('env-prod', 'ep-a', false);

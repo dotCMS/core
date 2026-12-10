@@ -911,14 +911,19 @@ export const DotPublishingEnvironmentsStore = signalStore(
             },
 
             /**
-             * Changes an endpoint in the working copy. A `null` token keeps the stored one.
+             * Changes an endpoint in the working copy. A `null` token keeps the token it holds:
+             * one typed earlier and not saved yet, or else the stored one.
              *
              * @param environmentId the environment
              * @param id            the endpoint id
              * @param values        its new values
              */
             updateEndpoint(environmentId: string, id: string, values: DotEndpointValues): void {
-                updateWorkingEndpoint(environmentId, id, (ep) => ({ ...ep, ...values }));
+                updateWorkingEndpoint(environmentId, id, (ep) => ({
+                    ...ep,
+                    ...values,
+                    token: values.token ?? ep.token
+                }));
             },
 
             /**
