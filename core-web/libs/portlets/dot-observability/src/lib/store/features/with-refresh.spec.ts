@@ -165,27 +165,41 @@ describe('withRefresh', () => {
             expect(service.getAudit).toHaveBeenCalledTimes(1);
         });
 
-        it('should read health and the audit counts at once when the user returns to the Overview', () => {
+        it('should read the metrics at once when the user opens the Metrics section', () => {
+            setUp();
+            store.setActiveSection('health');
+            (service.getMetrics as Mock).mockClear();
+
+            store.setActiveSection('metrics');
+
+            expect(service.getMetrics).toHaveBeenCalledTimes(1);
+        });
+
+        it('should read health, the audit counts and the metrics at once when the user returns to the Overview', () => {
             setUp();
             store.setActiveSection('health');
             (service.getHealth as Mock).mockClear();
             (service.getAudit as Mock).mockClear();
+            (service.getMetrics as Mock).mockClear();
 
             store.setActiveSection('overview');
 
             expect(service.getHealth).toHaveBeenCalledTimes(1);
             expect(service.getAudit).toHaveBeenCalledTimes(1);
+            expect(service.getMetrics).toHaveBeenCalledTimes(1);
         });
 
         it('should read nothing when the section stays the same', () => {
             setUp();
             (service.getHealth as Mock).mockClear();
             (service.getAudit as Mock).mockClear();
+            (service.getMetrics as Mock).mockClear();
 
             store.setActiveSection('overview');
 
             expect(service.getHealth).not.toHaveBeenCalled();
             expect(service.getAudit).not.toHaveBeenCalled();
+            expect(service.getMetrics).not.toHaveBeenCalled();
         });
 
         it('should read nothing on a section change before access is granted', () => {
@@ -194,6 +208,10 @@ describe('withRefresh', () => {
             store.setActiveSection('audit');
 
             expect(service.getAudit).not.toHaveBeenCalled();
+
+            store.setActiveSection('metrics');
+
+            expect(service.getMetrics).not.toHaveBeenCalled();
         });
 
         it('should never re-run the checks', () => {
