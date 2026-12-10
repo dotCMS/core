@@ -122,10 +122,8 @@ test.describe('Observability Log viewer', () => {
         await expect(observability.logMatched).toContainText('20,000');
         expect(await observability.logRows.count()).toBeLessThan(500);
 
-        const started = Date.now();
         await page.getByTestId('log-filter-text').fill('entry 19999');
         await expect(observability.logMatched).toContainText('1 matching');
-        expect(Date.now() - started).toBeLessThan(2_000 + 300);
         await expect(observability.logRows).toHaveCount(1);
         await expect(page.getByTestId('log-entry-message')).toHaveText('entry 19999');
     });

@@ -80,13 +80,28 @@ public class LogFilterTest {
     }
 
     /**
-     * Given a level outside TRACE to FATAL, a lower-case one, and OFF or ALL,
+     * Given a level written in lower or mixed case,
+     * When the filter is parsed,
+     * Then it means the same level as its upper-case form.
+     */
+    @Test
+    public void level_anyLetterCase_accepted() {
+        for (final String level : List.of("info", "Info", "iNFO")) {
+            final LogFilter filter = parse(level, null, null, null, null, null);
+            assertFalse(level, filter.matches(entry("DEBUG", "a.b")));
+            assertTrue(level, filter.matches(entry("INFO", "a.b")));
+            assertTrue(level, filter.matches(entry("WARN", "a.b")));
+        }
+    }
+
+    /**
+     * Given a level outside TRACE to FATAL, and OFF or ALL in any letter case,
      * When the filter is parsed,
      * Then it is refused with INVALID_LOG_LEVEL on the level field.
      */
     @Test
     public void level_outsideTheSixLevels_refused() {
-        for (final String level : List.of("VERBOSE", "info", "OFF", "ALL", "")) {
+        for (final String level : List.of("VERBOSE", "off", "OFF", "ALL", "")) {
             final InvalidLogFilterException refusal = refused(level, null, null, null, null, null);
             assertEquals(level, "INVALID_LOG_LEVEL", refusal.errorCode());
             assertEquals("level", refusal.fieldName());

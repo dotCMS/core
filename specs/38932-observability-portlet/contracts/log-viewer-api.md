@@ -16,7 +16,7 @@
 
 | Parameter | Meaning | Validation |
 |---|---|---|
-| `level` | Minimum level; matches entries at that level or more serious | TRACE, DEBUG, INFO, WARN, ERROR or FATAL |
+| `level` | Minimum level; matches entries at that level or more serious | TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in any letter case |
 | `logger` | One or more parts of a name, comma-separated; a logger matches when its name contains any of them | At most 50 terms, each at most 300 characters |
 | `names` | One or more scoped names, comma-separated; a logger matches when it is the name or lies below it after `.` or `$` | At most 200 names, each at most 300 characters of `[A-Za-z0-9_.$]` |
 | `text` | Literal text matched without regard to case in the message or the stack trace | At most 500 characters |
@@ -24,6 +24,19 @@
 
 A logger matches the name filter when it matches any `logger` term or any `names` entry. All set filters combine
 (FR-048). Invalid input answers 400 with the error shape in `contracts/logging-api.md`.
+
+Invalid input answers 400 with one of these error codes, naming the parameter in `fieldName`:
+
+| Error code | Parameter | When |
+|---|---|---|
+| `INVALID_LOG_LEVEL` | `level` | Not one of the six levels (OFF, ALL and empty included) |
+| `INVALID_LOGGER_FILTER` | `logger` | More than 50 terms, or a term longer than 300 characters |
+| `INVALID_NAMES_FILTER` | `names` | More than 200 names, a name longer than 300 characters, or a character outside `[A-Za-z0-9_.$]` |
+| `INVALID_TEXT_FILTER` | `text` | Longer than 500 characters |
+| `INVALID_RANGE` | `from` or `to` | Not an ISO-8601 instant, or `from` later than `to` |
+| `INVALID_LOG_PAGING` | `after`, `before` or `limit` | Not a whole number, `limit` below 1 or above the buffer size |
+| `INVALID_TIME_ZONE` | `tz` | Not a known IANA zone id |
+| `INVALID_NODES` | `nodes` | Not `this` or `all`; `all` is refused until the every-node view is available |
 
 ## Endpoints
 
