@@ -30,13 +30,13 @@ and `DOT_ANALYTICS_TOKEN_REQUEST_KEY` to the matching tenant provisioning key. I
 server-side from your secret store. CAEM must support `/v1/token` and have that key configured
 for the tenant. Plain HTTP is accepted only on loopback for local development.
 
-Save the Content Analytics app to obtain its initial bearer token. To replace a saved token,
-check **Refresh analytics token** and save. The request key is not stored in the app. Site Auth
-for browser event submission is separate and unchanged.
+In the Content Analytics app, set the **Tag ID**, then click **Generate Read Token**. The button
+saves the app and requests a token only if the site has no saved, inherited, or fallback token.
+Ordinary saves do not request a token. dotCMS stores the token encrypted; the request key stays
+in the server environment. Tag ID is the existing Site Auth value used by the tracking SDK.
 
-Existing Basic-auth setups continue to work when the request key is unset. Once all callers
-use keys, disable Basic token minting on CAEM with `ANALYTICS_LEGACY_TOKEN_BASIC_AUTH_ENABLED=false`.
-This does not invalidate existing bearer tokens.
+CAEM can still mint tokens with Basic auth for older dotCMS versions. Once those callers migrate,
+set `ANALYTICS_LEGACY_TOKEN_BASIC_AUTH_ENABLED=false` on CAEM. Existing bearer tokens remain valid.
 
 ## Legacy delegation switch
 

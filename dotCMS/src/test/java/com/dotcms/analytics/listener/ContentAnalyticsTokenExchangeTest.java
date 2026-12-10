@@ -1,6 +1,8 @@
 package com.dotcms.analytics.listener;
 
 import com.dotcms.api.system.event.message.SystemMessageEventUtil;
+import com.dotcms.api.system.event.message.builder.SystemMessage;
+import com.dotcms.http.CircuitBreakerUrl;
 import com.dotcms.rest.api.v1.analytics.content.util.ContentAnalyticsUtil;
 import com.dotcms.security.apps.AppSecretSavedEvent;
 import com.dotcms.security.apps.AppSecrets;
@@ -10,27 +12,29 @@ import com.dotcms.security.apps.Type;
 import com.dotcms.util.network.IPUtils;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.portlets.contentlet.business.HostAPI;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.Logger;
 import com.liferay.portal.model.User;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.Base64;
+import io.vavr.Tuple2;
+
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static com.dotcms.rest.api.v1.analytics.content.util.ContentAnalyticsUtil.BEARER_TOKEN_KEY;
@@ -38,13 +42,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,18 +62,13 @@ class ContentAnalyticsTokenExchangeTest {
     private static final String SYSTEM_ID = "system";
     private static final String KEY_ENV = "DOT_ANALYTICS_TOKEN_REQUEST_KEY";
     private static final String REQUEST_KEY = "provisioning-test-key-00000000000000";
-    private static final String REFRESH = "refreshBearerToken";
+    private static final String GENERATE = "generateReadToken";
     private static final String SAVED_TOKEN = "existing-token";
     private static final String ISSUED_TOKEN = "issued-token";
     private static final String KEY_ROUTE = "/v1/token";
-    private static final String BASIC_ROUTE = "/v1/admin/token";
-    private static final String REDIRECT_ROUTE = "/redirected";
-    private static final int TEMPORARY_REDIRECT = 307;
+    private static final String APP_KEY = ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY;
+    private static final int UNAUTHORIZED = 401;
 
-    private static final String LEGACY_USER = "fixture-user";
-
-    // Generate credentials per test for the loopback CAEM stub only.
-    private final String legacyPassword = UUID.randomUUID().toString();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final SystemMessageEventUtil notifications = mock(SystemMessageEventUtil.class);
     private HttpServer caem;
@@ -76,6 +77,7 @@ class ContentAnalyticsTokenExchangeTest {
     private MockedStatic<SystemMessageEventUtil> messages;
     private ContentAnalyticsAppListener listener;
     private AppSecrets saved;
+    private AppSecrets inherited;
     private volatile int keyStatus = 200;
 
     @BeforeEach
@@ -98,16 +100,33 @@ class ContentAnalyticsTokenExchangeTest {
         final User system = mock(User.class);
         when(system.getUserId()).thenReturn(SYSTEM_ID);
         when(hosts.find(SITE, system, false)).thenReturn(host);
-        when(apps.getSecrets(eq(ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY), anyBoolean(),
-                eq(host), eq(system))).thenAnswer(call -> Optional.ofNullable(saved));
+        when(apps.getSecrets(APP_KEY, false, host, system)).thenAnswer(call -> Optional.ofNullable(saved));
+        when(apps.getSecrets(APP_KEY, true, host, system)).thenAnswer(call -> Optional.ofNullable(
+                saved != null && saved.getSecrets().containsKey(BEARER_TOKEN_KEY) ? saved :
+                        inherited == null ? saved : inherited));
         doAnswer(call -> {
-            saved = call.getArgument(0);
+            final Tuple2<String, Secret> entry = call.getArgument(1);
+            final Map<String, Secret> updated = new HashMap<>(saved.getSecrets());
+            updated.put(entry._1, entry._2);
+            saved = appSecrets(updated);
             return null;
-        }).when(apps).saveSecrets(any(AppSecrets.class), eq(host), eq(system));
+        }).when(apps).saveSecret(eq(APP_KEY), any(), eq(host), eq(system));
+        doAnswer(call -> {
+            final Set<String> removed = call.getArgument(1);
+            final Map<String, Secret> updated = new HashMap<>(saved.getSecrets());
+            removed.forEach(updated::remove);
+            saved = appSecrets(updated);
+            return null;
+        }).when(apps).deleteSecret(eq(APP_KEY), any(), eq(host), eq(system));
 
+        final UserAPI users = mock(UserAPI.class);
+        final User admin = mock(User.class);
+        when(admin.isAdmin()).thenReturn(true);
+        when(users.loadUserById(ADMIN_ID, system, false)).thenReturn(admin);
         locator = mockStatic(APILocator.class);
         locator.when(APILocator::systemUser).thenReturn(system);
         locator.when(APILocator::getAppsAPI).thenReturn(apps);
+        locator.when(APILocator::getUserAPI).thenReturn(users);
         messages = mockStatic(SystemMessageEventUtil.class);
         messages.when(SystemMessageEventUtil::getInstance).thenReturn(notifications);
         listener = new ContentAnalyticsAppListener(hosts);
@@ -131,8 +150,12 @@ class ContentAnalyticsTokenExchangeTest {
     }
 
     @Test
-    void initialSaveMintsWithKeyOnly() {
+    void onlyExplicitGenerateCreatesToken() {
         saveAsAdmin(Map.of());
+        notifySave(appSecrets(Map.of(GENERATE, secret("true", Type.BOOL))), SYSTEM_ID);
+        assertTrue(requests.isEmpty());
+
+        generate(Map.of());
 
         assertEquals(List.of(keyRequest()), requests);
         assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
@@ -142,47 +165,51 @@ class ContentAnalyticsTokenExchangeTest {
     }
 
     @Test
-    void refreshDoesNotRepeatOnWriteBackOrOrdinarySave() {
-        notifySave(appSecrets(Map.of()), SYSTEM_ID);
-        saveAsAdmin(Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING)));
+    void effectiveTokenPreventsNewExchange() {
+        final Map<String, Secret> existing = Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING));
+        generate(existing);
+        assertEquals(SAVED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
         assertTrue(requests.isEmpty());
 
-        saveAsAdmin(Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING),
-                REFRESH, secret("true", Type.BOOL)));
-        assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
-        assertRefreshOff();
-        notifySave(saved, SYSTEM_ID);
-        notifySave(saved, ADMIN_ID);
+        inherited = appSecrets(existing);
+        generate(Map.of());
+        assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
+        assertTrue(requests.isEmpty());
 
-        assertEquals(List.of(keyRequest()), requests);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {401, TEMPORARY_REDIRECT})
-    void failedRefreshKeepsTokenWithoutFallback(final int status) {
-        keyStatus = status;
-        saveAsAdmin(Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING),
-                REFRESH, secret("true", Type.BOOL),
-                "adminUser", secret(LEGACY_USER, Type.STRING),
-                "adminPassword", secret(legacyPassword, Type.STRING)));
-
-        assertEquals(List.of(keyRequest()), requests);
-        assertEquals(SAVED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
-        assertRefreshOff();
-        verify(notifications).pushMessage(any(), anyList());
+        inherited = null;
+        config.when(() -> Config.getStringProperty("DOT_ANALYTICS_BEARER_TOKEN", ""))
+                .thenReturn(SAVED_TOKEN);
+        generate(Map.of());
+        assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
+        assertTrue(requests.isEmpty());
     }
 
     @Test
-    void unsetKeyKeepsLegacyExchange() {
+    void missingKeyIsReportedWithoutACall() {
         config.when(() -> Config.getStringProperty(KEY_ENV, "")).thenReturn("");
-        saveAsAdmin(Map.of("adminUser", secret(LEGACY_USER, Type.STRING),
-                "adminPassword", secret(legacyPassword, Type.STRING)));
+        generate(Map.of());
 
-        final String expectedAuth = "Basic " + Base64.getEncoder().encodeToString(
-                (LEGACY_USER + ":" + legacyPassword).getBytes(StandardCharsets.UTF_8));
-        assertEquals(List.of(new Request("POST", URI.create(BASIC_ROUTE + "?clientId=" + TENANT),
-                null, expectedAuth)), requests);
-        assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
+        assertTrue(requests.isEmpty());
+        verify(notifications).pushMessage(argThat((SystemMessage message) ->
+                message.getMessage().toString().contains(KEY_ENV)), anyList());
+    }
+
+    @Test
+    void failedExchangeDoesNotLogTheBody() {
+        keyStatus = UNAUTHORIZED;
+        try (final MockedStatic<Logger> logs = mockStatic(Logger.class, CALLS_REAL_METHODS)) {
+            generate(Map.of());
+            assertEquals(List.of(keyRequest()), requests);
+            assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
+            verify(notifications).pushMessage(any(), anyList());
+            logs.verify(() -> Logger.warn(any(CircuitBreakerUrl.class), contains(REQUEST_KEY)), never());
+        }
+    }
+
+    private void generate(final Map<String, Secret> values) {
+        final Map<String, Secret> action = new HashMap<>(values);
+        action.put(GENERATE, secret("true", Type.BOOL));
+        saveAsAdmin(action);
     }
 
     private void saveAsAdmin(final Map<String, Secret> values) {
@@ -196,11 +223,6 @@ class ContentAnalyticsTokenExchangeTest {
         when(event.getUserId()).thenReturn(userId);
         when(event.getAppSecrets()).thenReturn(secrets);
         listener.notify(event);
-    }
-
-    private void assertRefreshOff() {
-        final Secret refresh = saved.getSecrets().get(REFRESH);
-        assertFalse(refresh != null && refresh.getBoolean());
     }
 
     private static AppSecrets appSecrets(final Map<String, Secret> values) {
@@ -225,15 +247,9 @@ class ContentAnalyticsTokenExchangeTest {
                     exchange.getRequestHeaders().getFirst("X-API-Key"),
                     exchange.getRequestHeaders().getFirst("Authorization")));
             final int status = KEY_ROUTE.equals(uri.getPath()) ? keyStatus : 200;
-            if (status == TEMPORARY_REDIRECT) {
-                exchange.getResponseHeaders().set("Location", REDIRECT_ROUTE);
-                exchange.sendResponseHeaders(status, -1);
-                return;
-            }
-
             final byte[] body = (status == 200
                     ? "{\"tenant\":\"" + TENANT + "\",\"token\":\"" + ISSUED_TOKEN + "\"}"
-                    : "{}").getBytes(StandardCharsets.UTF_8);
+                    : REQUEST_KEY).getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(status, body.length);
             exchange.getResponseBody().write(body);
