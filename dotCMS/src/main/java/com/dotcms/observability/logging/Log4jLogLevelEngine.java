@@ -229,7 +229,8 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
      * <p>
      * The edits reach the loggers through one {@code updateLoggers()} call at the end, made even when a later edit
      * fails. If that call fails too, the edits stay pending and the next call pushes them, although they are
-     * already recorded as applied.
+     * already recorded as applied. When both an edit and that call fail, the edit's failure is thrown with the
+     * call's failure attached as suppressed.
      *
      * @return {@code true} when anything was changed or pushed, in which case the loggers were updated once
      */
@@ -237,6 +238,7 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
         final Map<String, Level> desired = new HashMap<>();
         layers().forEach((name, stack) -> desired.put(name, stack.get(0).level));
         boolean pushed = false;
+        RuntimeException failure = null;
         try {
             for (final Map.Entry<String, Level> entry : desired.entrySet()) {
                 if (entry.getValue() != applied.get(entry.getKey())) {
@@ -252,11 +254,22 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
                     applied.remove(name);
                 }
             }
+        } catch (final RuntimeException e) {
+            failure = e;
+            throw e;
         } finally {
             if (needsUpdate) {
-                context.updateLoggers();
-                needsUpdate = false;
-                pushed = true;
+                try {
+                    context.updateLoggers();
+                    needsUpdate = false;
+                    pushed = true;
+                } catch (final RuntimeException e) {
+                    // A failed edit stays the reported error; the failed push is attached to it and stays pending.
+                    if (failure == null) {
+                        throw e;
+                    }
+                    failure.addSuppressed(e);
+                }
             }
         }
         return pushed;
