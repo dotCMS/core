@@ -1,4 +1,9 @@
-import { byTestId, createComponentFactory, mockProvider, Spectator } from '@openng/spectator/vitest';
+import {
+    byTestId,
+    createComponentFactory,
+    mockProvider,
+    Spectator
+} from '@openng/spectator/vitest';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 
