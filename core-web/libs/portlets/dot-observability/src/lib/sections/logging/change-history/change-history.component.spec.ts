@@ -299,6 +299,17 @@ describe('DotObservabilityChangeHistoryComponent', () => {
             expect(store.loadHistory).toHaveBeenCalledWith(3);
         });
 
+        it('should offer to read the same page again when a later read fails', () => {
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 91 })], { total: 60, page: 3 });
+            store.historyStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            store.loadHistory.mockClear();
+
+            spectator.click(byTestId('change-history-retry'));
+
+            expect(store.loadHistory).toHaveBeenCalledWith(3);
+        });
+
         it('should keep the entries and note that they are not current when a later read fails', () => {
             setLoadedHistory(store, [createChangeRecordEntry({ id: 91 })]);
             store.historyStatus.set(ComponentStatus.ERROR);
