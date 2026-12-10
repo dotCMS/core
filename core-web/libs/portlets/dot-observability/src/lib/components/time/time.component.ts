@@ -66,7 +66,12 @@ export class DotObservabilityTimeComponent {
             return '';
         }
 
-        const seconds = Math.round((new Date(value).getTime() - this.#now()) / 1000);
+        // The ticking signal only makes the label age; the time is measured against the clock
+        // as it is now, because the signal can be up to one tick old when a new time arrives.
+        // A time ahead of the browser clock, from a newer answer or a slightly faster server
+        // clock, is shown as now rather than in the future.
+        this.#now();
+        const seconds = Math.min(0, Math.round((new Date(value).getTime() - Date.now()) / 1000));
         const [unit, size] =
             UNITS.find(([, unitSeconds]) => Math.abs(seconds) >= unitSeconds) ?? UNITS[5];
 
