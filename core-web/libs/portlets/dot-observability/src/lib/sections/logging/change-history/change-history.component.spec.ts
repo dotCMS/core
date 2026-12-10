@@ -287,6 +287,29 @@ describe('DotObservabilityChangeHistoryComponent', () => {
                 'The record of changes could not be loaded.'
             );
         });
+
+        it('should offer to read the same page again when nothing could be loaded', () => {
+            store.historyPage.set(3);
+            store.historyStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            store.loadHistory.mockClear();
+
+            spectator.click(byTestId('change-history-retry'));
+
+            expect(store.loadHistory).toHaveBeenCalledWith(3);
+        });
+
+        it('should keep the entries and note that they are not current when a later read fails', () => {
+            setLoadedHistory(store, [createChangeRecordEntry({ id: 91 })]);
+            store.historyStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('change-history-entry-91'))).toExist();
+            expect(spectator.query(byTestId('change-history-stale'))).toHaveText(
+                'The record of changes could not be read again. It shows the last answer.'
+            );
+            expect(spectator.query(byTestId('change-history-error'))).not.toExist();
+        });
     });
 
     describe('view output (FR-050)', () => {
