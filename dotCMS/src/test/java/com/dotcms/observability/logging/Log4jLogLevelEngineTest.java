@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import com.dotcms.observability.logging.TestChanges.MutableClock;
 import com.dotcms.observability.logging.TestLog4j.CapturingAppender;
@@ -58,6 +59,30 @@ public class Log4jLogLevelEngineTest {
 
     private Level levelOf(final String loggerName) {
         return context.getLogger(loggerName).getLevel();
+    }
+
+    /**
+     * Given: an existing class logger, and a profile at DEBUG whose first push to the loggers fails.
+     * When:  the same changes are reconciled again.
+     * Then:  the level is pushed then, although the engine had already recorded it as applied.
+     */
+    @Test
+    public void failedPushToTheLoggers_isRetriedOnTheNextReconcile() {
+        context.getLogger("pkg.a.A");
+        engine.reconcile(List.of());
+        context.failNextUpdate = true;
+        final List<LoggingChange> changes = List.of(profile("p1", 1, t, plus30(t), "pkg"));
+        try {
+            engine.reconcile(changes);
+            fail("the failed push should be reported");
+        } catch (final IllegalStateException expected) {
+            // the reconciler records this as the node's last error
+        }
+        assertFalse(context.getLogger("pkg.a.A").isDebugEnabled());
+
+        engine.reconcile(changes);
+
+        assertTrue(context.getLogger("pkg.a.A").isDebugEnabled());
     }
 
     /**

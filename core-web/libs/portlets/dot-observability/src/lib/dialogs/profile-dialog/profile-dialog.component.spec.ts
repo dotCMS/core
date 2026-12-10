@@ -263,6 +263,24 @@ describe('DotObservabilityProfileDialogComponent', () => {
             });
         });
 
+        it('should not send the same change again once it has succeeded', () => {
+            store.loggingLastChange.set(
+                createLoggingChange({ confirmation: createConfirmation() })
+            );
+            spectator.detectChanges();
+
+            expect(submit()).toBeDisabled();
+        });
+
+        it('should name the profile in an unknown-profile refusal', () => {
+            store.loggingErrorKey.set('observability.error.UNKNOWN_PROFILE');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('profile-dialog-error'), { root: true })).toHaveText(
+                'There is no log profile with the id sign-in.'
+            );
+        });
+
         it('should not send while a change is being saved', () => {
             store.loggingSaving.set(true);
             spectator.detectChanges();
@@ -482,6 +500,20 @@ describe('DotObservabilityProfileDialogComponent', () => {
                 spectator.query(byTestId('profile-dialog-extend-beyond-cap'), { root: true })
             ).not.toExist();
             expect(submit()).not.toBeDisabled();
+        });
+
+        it('should name the latest allowed end time in a refusal past the cap', () => {
+            store.loggingErrorKey.set('observability.error.END_TIME_BEYOND_MAXIMUM');
+            spectator.detectChanges();
+
+            const cap =
+                spectator
+                    .query(byTestId('profile-dialog-extend-cap'), { root: true })
+                    ?.querySelector('time')?.textContent ?? '';
+            expect(cap).not.toBe('');
+            expect(spectator.query(byTestId('profile-dialog-error'), { root: true })).toHaveText(
+                `The new end time would be later than ${cap.trim()}, four hours after the change was first turned on.`
+            );
         });
 
         it('should extend the change by the chosen minutes', () => {

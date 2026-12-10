@@ -161,10 +161,10 @@ public class LoggingStateReconcilerTest {
     /**
      * Given: a reconciled change ending in 10 minutes.
      * When:  the one-shot timer the reconcile scheduled at that end time fires.
-     * Then:  the change is no longer applied or served as active, and no database read was made.
+     * Then:  the change is no longer applied or served as active, and the snapshot was not read again.
      */
     @Test
-    public void expiryTimer_endsTheChangeLocally_withoutADatabaseRead() throws Exception {
+    public void expiryTimer_endsTheChangeLocally_withoutReadingTheSnapshot() throws Exception {
         store.put(profile("p1", 1, START, START.plus(Duration.ofMinutes(10)), "pkg.a"));
         store.put(profile("p2", 2, START, START.plus(Duration.ofMinutes(50)), "pkg.b"));
         final LoggingStateReconciler node = reconciler("self", engine);
@@ -182,6 +182,34 @@ public class LoggingStateReconcilerTest {
         verify(store, times(1)).readSnapshot();
         assertEquals(List.of("p2"), lastAppliedIds(engine));
         assertEquals(List.of("p2"), ids(node.activeChanges()));
+    }
+
+    /**
+     * Given: a reconciled change ending in 10 minutes, extended by 30 minutes in the store without this node hearing of
+     *        it.
+     * When:  the timer scheduled at the old end time fires.
+     * Then:  the change stays applied and active with its new end time, and the timer is armed for that time.
+     */
+    @Test
+    public void expiryTimer_changeExtendedWithoutThisNodeHearing_staysActiveAndRearms() throws Exception {
+        store.put(profile("p1", 1, START, START.plus(Duration.ofMinutes(10)), "pkg.a"));
+        final LoggingStateReconciler node = reconciler("self", engine);
+        node.reconcile();
+        final ArgumentCaptor<Runnable> timer = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler, atLeastOnce()).schedule(timer.capture(), anyLong(), any(TimeUnit.class));
+        final LoggingChange extended = profile("p1", 2, START, START.plus(Duration.ofMinutes(40)), "pkg.a");
+        store.put(extended);
+
+        clock.advance(Duration.ofMinutes(10));
+        timer.getValue().run();
+
+        assertEquals(List.of("p1"), ids(node.activeChanges()));
+        assertEquals(extended.endsAt(), node.activeChanges().get(0).endsAt());
+        assertEquals(List.of("p1"), lastAppliedIds(engine));
+        final ArgumentCaptor<Long> delay = ArgumentCaptor.forClass(Long.class);
+        final ArgumentCaptor<TimeUnit> unit = ArgumentCaptor.forClass(TimeUnit.class);
+        verify(scheduler, atLeastOnce()).schedule(any(Runnable.class), delay.capture(), unit.capture());
+        assertEquals(Duration.ofMinutes(30).toMillis(), unit.getValue().toMillis(delay.getValue()));
     }
 
     /**
