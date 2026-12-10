@@ -93,10 +93,16 @@ export class DotLogEntryTableComponent {
             .map((entry, offset) => ({ entry, index: this.first() + offset }));
     });
 
+    /** Index of the active entry; -1 when it has left the list. */
+    readonly #activeIndex = computed(() => {
+        const seq = this.#activeSeq();
+
+        return seq === null ? 0 : this.entries().findIndex((entry) => entry.seq === seq);
+    });
+
     /** The row in the tab order: the active entry's when it is rendered, else the first rendered. */
     protected readonly tabIndex = computed(() => {
-        const seq = this.#activeSeq();
-        const active = seq === null ? 0 : this.entries().findIndex((entry) => entry.seq === seq);
+        const active = this.#activeIndex();
         const rows = this.visible();
         if (!rows.length) {
             return -1;

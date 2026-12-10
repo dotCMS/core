@@ -96,6 +96,8 @@ export const LogViewerStore = signalStore(
 
         let cursor: number | null = null;
         let maxEntries = LOG_VIEWER_PAGE_SIZE;
+        /** When the node started capturing; a new value means it restarted. */
+        let capturingSince: number | null = null;
         let request: Subscription | null = null;
         let older: Subscription | null = null;
         let timer: ReturnType<typeof setInterval> | null = null;
@@ -118,6 +120,7 @@ export const LogViewerStore = signalStore(
                 next: (answer) => {
                     cursor = answer.cursor;
                     maxEntries = answer.maxEntries;
+                    capturingSince = answer.capturingSince;
                     patchState(store, {
                         ...bufferState(answer),
                         entries: answer.entries,
@@ -141,18 +144,35 @@ export const LogViewerStore = signalStore(
             request?.unsubscribe();
             request = fetch({ after: cursor, limit }).subscribe({
                 next: (answer) => {
-                    cursor = answer.cursor;
-                    maxEntries = answer.maxEntries;
                     if (answer.reset) {
                         // The node numbered its entries from 1 again (a restart): start over.
+                        cursor = answer.cursor;
+                        maxEntries = answer.maxEntries;
+                        capturingSince = answer.capturingSince;
                         patchState(store, {
                             ...bufferState(answer),
                             entries: answer.entries,
-                            hasOlder: answer.skipped > 0
+                            hasOlder: answer.skipped > 0,
+                            skipped: answer.skipped,
+                            missed: 0
                         });
 
                         return;
                     }
+                    if (
+                        capturingSince !== null &&
+                        answer.capturingSince !== null &&
+                        answer.capturingSince !== capturingSince
+                    ) {
+                        // The node restarted and has already numbered past the cursor: the entries
+                        // after it belong to another run, so start over from the newest page.
+                        patchState(store, { skipped: 0, missed: 0 });
+                        loadNewest();
+
+                        return;
+                    }
+                    cursor = answer.cursor;
+                    maxEntries = answer.maxEntries;
                     const entries = [...store.entries(), ...answer.entries];
                     const dropped = Math.max(0, entries.length - maxEntries);
                     patchState(store, {
