@@ -328,6 +328,11 @@ export interface DotFolderBulkDeleteCompletedEvent extends Partial<
 export interface DotFolderDeleteActiveRun {
     id: string;
     state: DotJobState;
+    /**
+     * Who submitted the run. Absent if it recorded none. Every author's runs mark folders busy;
+     * this tells the submitter's own apart, which only they are sent the completion of.
+     */
+    userId?: string;
     /** The folders this run was submitted to delete. Empty if the run recorded none. */
     paths: string[];
 }

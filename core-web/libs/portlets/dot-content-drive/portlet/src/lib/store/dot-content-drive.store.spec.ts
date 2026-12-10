@@ -4,7 +4,7 @@ import {
     mockProvider,
     SpyObject
 } from '@openng/spectator/vitest';
-import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { Mock, Mocked, beforeEach, describe, expect, vi } from 'vitest';
 
 import { Location } from '@angular/common';
@@ -1755,6 +1755,8 @@ describe('DotContentDriveStore - runs in progress on load', () => {
     let activeDeletes$: Observable<DotFolderDeleteActiveRun[]>;
     /** Empty unless a test needs imports to restore (#37896), so the other tests are unaffected. */
     let activeImports$: Observable<{ id: string; userId?: string; fileName?: string }[]>;
+    /** The socket's connection state; a drop and return is a reconnect. */
+    let socketStatus$: BehaviorSubject<'connecting' | 'reconnecting' | 'connected' | 'closed'>;
     /** Never answers: these tests are about which runs are read, not what they answer. */
     const readJobStatus = vi.fn(() => new Subject<DotJobStatusAnswer<unknown>>());
 
@@ -1818,6 +1820,11 @@ describe('DotContentDriveStore - runs in progress on load', () => {
             mockProvider(DotHttpErrorManagerService),
             // The recovery reads the status of a recorded run the active reads did not return.
             mockProvider(DotJobQueueService, { readJobStatus }),
+            // No pushed events; the connection state drives the reconnect recovery.
+            mockProvider(DotEventsSocket, {
+                on: vi.fn(() => new Subject()),
+                status$: () => socketStatus$.asObservable()
+            }),
             // The store subscribes to Location (popstate re-hydration); capture the handler here.
             mockProvider(Location, {
                 subscribe: vi.fn().mockReturnValue({ unsubscribe: vi.fn() })
@@ -1847,6 +1854,9 @@ describe('DotContentDriveStore - runs in progress on load', () => {
         localStorage.clear();
         setDotStorageContext({ userId: 'me', loginAs: false });
         readJobStatus.mockClear();
+        socketStatus$ = new BehaviorSubject<'connecting' | 'reconnecting' | 'connected' | 'closed'>(
+            'connected'
+        );
         currentUser$ = of({ userId: 'me', admin: false } as DotCurrentUser);
         activeDeletes$ = of([{ id: 'delete-1', state: 'RUNNING', paths: ['//demo.com/gone/'] }]);
         activeImports$ = of([]);
@@ -1862,6 +1872,26 @@ describe('DotContentDriveStore - runs in progress on load', () => {
 
         expect(readJobStatus).toHaveBeenCalledTimes(1);
         expect(readJobStatus).toHaveBeenCalledWith('import-finished');
+    });
+
+    it("should read, after a reconnect, the author's own deletes the load restored and no one else's", () => {
+        activeDeletes$ = of([
+            { id: 'delete-mine', state: 'RUNNING', userId: 'me', paths: ['//demo.com/a/'] },
+            {
+                id: 'delete-theirs',
+                state: 'RUNNING',
+                userId: 'someone-else',
+                paths: ['//demo.com/b/']
+            }
+        ]);
+        build();
+        readJobStatus.mockClear();
+
+        socketStatus$.next('reconnecting');
+        socketStatus$.next('connected');
+
+        expect(readJobStatus).toHaveBeenCalledWith('delete-mine');
+        expect(readJobStatus).not.toHaveBeenCalledWith('delete-theirs');
     });
 
     it('should recover the outcomes of an author allowed to use Login As who is not using it', () => {

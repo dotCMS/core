@@ -525,6 +525,26 @@ describe('run recovery', () => {
             expect(readJobStatus).toHaveBeenCalledWith('job-u');
         });
 
+        it("should read this author's deletes the load read restored without a record", () => {
+            build();
+            store.trackRestoredDeletes(['job-x']);
+
+            reconnect();
+
+            expect(readJobStatus).toHaveBeenCalledTimes(1);
+            expect(readJobStatus).toHaveBeenCalledWith('job-x');
+        });
+
+        it('should not read a restored delete already reported', () => {
+            build();
+            store.trackRestoredDeletes(['job-x']);
+            store.reportFolderDeleteCompleted('Delete', { jobId: 'job-x', state: 'SUCCESS' });
+
+            reconnect();
+
+            expect(readJobStatus).not.toHaveBeenCalled();
+        });
+
         it('should end, with no outcome, every tracked run the server no longer knows', () => {
             build();
             const uploadRun = store.startExternalRun({

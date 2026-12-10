@@ -23,6 +23,7 @@ export const toFolderDeleteActiveRun = (
 ): DotFolderDeleteActiveRun => ({
     id: job.id,
     state: job.state,
+    userId: job.parameters?.userId,
     paths: (job.parameters?.paths ?? [])
         .map((entry) => entry?.path)
         .filter((path): path is string => !!path)

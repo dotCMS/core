@@ -8,7 +8,7 @@ import {
     toFolderDeleteCompletedEvent
 } from './dot-folder-bulk-delete.job-mappers';
 
-type Parameters = { paths?: { path?: string }[] };
+type Parameters = { userId?: string; paths?: { path?: string }[] };
 
 const job = (overrides: Partial<DotJob<Parameters>> = {}): DotJob<Parameters> => ({
     id: 'job-1',
@@ -24,6 +24,14 @@ describe('folder delete job mappers', () => {
             state: 'SUCCESS',
             paths: ['//site/a/', '//site/b/']
         });
+    });
+
+    it("should carry who submitted the run, so the Drive can tell its author's own", () => {
+        expect(
+            toFolderDeleteActiveRun(
+                job({ parameters: { userId: 'u1', paths: [{ path: '//site/a/' }] } })
+            )
+        ).toEqual({ id: 'job-1', state: 'SUCCESS', userId: 'u1', paths: ['//site/a/'] });
     });
 
     it('should map a finished job to the completion event the Drive reads', () => {

@@ -1057,6 +1057,9 @@ export const DotContentDriveStore = signalStore(
                         const isAuthors = (run: { userId?: string }) =>
                             !!userId && run.userId === userId;
 
+                        // Deletes are marked for every author already; only the author's own are
+                        // read again after a reconnect.
+                        store.trackRestoredDeletes(deletes.filter(isAuthors).map((run) => run.id));
                         store.restoreDuplicateRuns(duplicates.filter(isAuthors));
                         store.restoreUploadRuns(uploads.filter(isAuthors));
                         // CSV imports (#37896) come back the same way: only the author's.

@@ -1,4 +1,12 @@
-import { signalStoreFeature, type, watchState, withHooks, withMethods } from '@ngrx/signals';
+import {
+    patchState,
+    signalStoreFeature,
+    type,
+    watchState,
+    withHooks,
+    withMethods,
+    withState
+} from '@ngrx/signals';
 import { from } from 'rxjs';
 
 import { DestroyRef, inject } from '@angular/core';
@@ -106,6 +114,14 @@ export function withRunRecovery() {
             state: type<RunTrackingState>(),
             methods: type<RunTrackingMethods>()
         },
+        withState<{
+            /**
+             * This author's folder deletes the load read found running, by job id. They mark
+             * folders busy like any other author's, but only the author is sent their completion,
+             * so a reconnect reads their status. Those started in another browser have no record.
+             */
+            restoredDeleteJobs: string[];
+        }>({ restoredDeleteJobs: [] }),
         withMethods((store) => {
             const jobQueueService = inject(DotJobQueueService);
             const dotMessageService = inject(DotMessageService);
@@ -284,9 +300,15 @@ export function withRunRecovery() {
 
             /** Every run this page tracks, by job id, with the kind of run each is. */
             const trackedRuns = (): { jobId: string; type: DotDriveRunType }[] => {
+                const restoredDeletes = Object.fromEntries(
+                    store
+                        .restoredDeleteJobs()
+                        .filter((jobId) => !store.settledFolderDeleteJobs().includes(jobId))
+                        .map((jobId) => [jobId, true])
+                );
                 const tracking: Record<DotDriveRunType, Record<string, unknown>> = {
                     upload: store.uploadJobs(),
-                    delete: store.folderDeleteJobs(),
+                    delete: { ...restoredDeletes, ...store.folderDeleteJobs() },
                     duplicate: store.duplicateJobs(),
                     import: store.importJobs()
                 };
@@ -297,6 +319,15 @@ export function withRunRecovery() {
             };
 
             return {
+                /**
+                 * Keeps this author's folder deletes the load read found running, so a reconnect
+                 * reads their status. Only the author's own: another author's job answers 404 here,
+                 * which would end their run on this page.
+                 */
+                trackRestoredDeletes(jobIds: string[]): void {
+                    patchState(store, { restoredDeleteJobs: jobIds });
+                },
+
                 /**
                  * After the socket comes back from a drop: reads the status of every run this
                  * page tracks and every remembered one, once each. Records are skipped during
