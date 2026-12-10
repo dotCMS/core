@@ -4,7 +4,7 @@ import { signal } from '@angular/core';
 
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
-import type { ObservabilityHealth } from '../models/observability.models';
+import type { ObservabilityAuditStream, ObservabilityHealth } from '../models/observability.models';
 
 /**
  * A stand-in for `ObservabilityStore` in section specs: writable signals for the state the
@@ -19,9 +19,14 @@ export function createObservabilityStoreMock() {
         healthLastGoodAt: signal<number | null>(null),
         healthRerunning: signal(false),
         healthRerunIncomplete: signal(false),
+        audit: signal<ObservabilityAuditStream | null>(null),
+        auditStatus: signal<string>(ComponentStatus.LOADING),
+        auditStale: signal(false),
+        auditLastGoodAt: signal<number | null>(null),
         activeSection: signal('overview'),
         refresh: vi.fn(),
         loadHealth: vi.fn(),
+        loadAudit: vi.fn(),
         rerunHealth: vi.fn()
     };
 }
@@ -33,4 +38,14 @@ export function setLoadedHealth(store: ObservabilityStoreMock, health: Observabi
     store.health.set(health);
     store.healthStatus.set(ComponentStatus.LOADED);
     store.healthStale.set(false);
+}
+
+/** Puts the mock's audit area in the loaded state with the given answer. */
+export function setLoadedAudit(
+    store: ObservabilityStoreMock,
+    audit: ObservabilityAuditStream
+): void {
+    store.audit.set(audit);
+    store.auditStatus.set(ComponentStatus.LOADED);
+    store.auditStale.set(false);
 }

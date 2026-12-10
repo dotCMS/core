@@ -7,7 +7,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { DotCurrentUserService, DotHttpErrorManagerService } from '@dotcms/data-access';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
-import { createDegradedHealth, createHealth } from '../../testing/observability.mocks';
+import { createAudit, createDegradedHealth, createHealth } from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
 /**
@@ -45,7 +45,8 @@ describe('withRefresh', () => {
                 }),
                 mockProvider(DotObservabilityService, {
                     getHealth,
-                    rerunHealth: vi.fn().mockReturnValue(of(createHealth()))
+                    rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
+                    getAudit: vi.fn().mockReturnValue(of(createAudit()))
                 })
             ]
         });

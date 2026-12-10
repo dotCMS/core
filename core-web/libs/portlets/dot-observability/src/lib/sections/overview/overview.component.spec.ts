@@ -19,9 +19,12 @@ import { createObservabilityMessageService } from '../../testing/observability-m
 import {
     createObservabilityStoreMock,
     ObservabilityStoreMock,
+    setLoadedAudit,
     setLoadedHealth
 } from '../../testing/observability-store.mock';
 import {
+    createAudit,
+    createAvailableAudit,
     createDegradedHealth,
     createDegradedSearchCheck,
     createHealth,
@@ -211,6 +214,107 @@ describe('DotObservabilityOverviewComponent', () => {
 
             expect(spectator.query(byTestId('overview-health-summary'))).toExist();
             expect(spectator.query(byTestId('overview-health'))).toContainText(
+                'This data is out of date'
+            );
+        });
+    });
+
+    describe('audit card', () => {
+        beforeEach(() => {
+            setLoadedHealth(store, createHealth());
+        });
+
+        it('should have its own title', () => {
+            setLoadedAudit(store, createAudit());
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit'))).toContainText('Audit stream');
+        });
+
+        it('should say the audit stream is not available in this version', () => {
+            setLoadedAudit(store, createAudit());
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream is not available in this version.'
+            );
+        });
+
+        it('should summarise the counts in one line', () => {
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                '18,342 written, 0 dropped, 0 failed'
+            );
+            expect(spectator.query(byTestId('overview-audit-attention'))).not.toExist();
+        });
+
+        it('should draw attention to a non-zero dropped or failed count', () => {
+            setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 3 }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                '18,342 written, 0 dropped, 3 failed'
+            );
+            expect(spectator.query(byTestId('overview-audit-attention'))).toHaveText(
+                'Some audit events were dropped or could not be written, so your monitoring system may be missing them.'
+            );
+        });
+
+        it('should say the stream is switched off', () => {
+            setLoadedAudit(
+                store,
+                createAvailableAudit({
+                    availability: 'SWITCHED_OFF',
+                    written: 0,
+                    dropped: 0,
+                    failed: 0
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream is switched off on this node.'
+            );
+        });
+
+        it('should say the stream did not report its counts', () => {
+            setLoadedAudit(store, createAudit({ availability: 'NOT_REPORTED' }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-summary'))).toHaveText(
+                'The audit stream did not report its counts.'
+            );
+        });
+
+        it('should show its own loading state before the first answer', () => {
+            store.audit.set(null);
+            store.auditStatus.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-loading'))).toExist();
+            expect(spectator.query(byTestId('overview-health-summary'))).toExist();
+        });
+
+        it('should show its own error state without hiding the health card', () => {
+            store.audit.set(null);
+            store.auditStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit-error'))).toHaveText(
+                'The audit stream could not be loaded.'
+            );
+            expect(spectator.query(byTestId('overview-health-summary'))).toExist();
+        });
+
+        it('should say the counts are out of date after a failed refresh', () => {
+            setLoadedAudit(store, createAvailableAudit());
+            store.auditStale.set(true);
+            store.auditLastGoodAt.set(new Date('2026-12-09T14:00:00Z').getTime());
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-audit'))).toContainText(
                 'This data is out of date'
             );
         });

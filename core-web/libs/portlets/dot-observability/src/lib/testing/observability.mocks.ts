@@ -1,4 +1,5 @@
 import type {
+    ObservabilityAuditStream,
     ObservabilityHealth,
     ObservabilityHealthCheck,
     ObservabilityNode,
@@ -123,6 +124,36 @@ export function createDegradedHealth(
             createHealthCheck({ name: 'database' }),
             createSwitchedOffCheck()
         ],
+        ...overrides
+    });
+}
+
+/** The audit counts before the audit stream ships, from the contract example. */
+export function createAudit(
+    overrides: Partial<ObservabilityAuditStream> = {}
+): ObservabilityAuditStream {
+    return {
+        node: createNode(),
+        generatedAt: '2026-12-09T14:00:00Z',
+        availability: 'NOT_IN_THIS_VERSION',
+        written: null,
+        dropped: null,
+        failed: null,
+        since: null,
+        ...overrides
+    };
+}
+
+/** The available audit counts from the contract example: three events failed to be written. */
+export function createAvailableAudit(
+    overrides: Partial<ObservabilityAuditStream> = {}
+): ObservabilityAuditStream {
+    return createAudit({
+        availability: 'AVAILABLE',
+        written: 18342,
+        dropped: 0,
+        failed: 3,
+        since: '2026-12-09T08:00:00Z',
         ...overrides
     });
 }
