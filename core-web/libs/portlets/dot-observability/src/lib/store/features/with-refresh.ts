@@ -30,7 +30,11 @@ export function withRefresh() {
     return signalStoreFeature(
         {
             props: type<{ canLoad: Signal<boolean> }>(),
-            methods: type<{ loadHealth: () => void; loadAudit: () => void }>()
+            methods: type<{
+                loadHealth: () => void;
+                loadAudit: () => void;
+                loadActiveChanges: () => void;
+            }>()
         },
         withState<{ activeSection: ObservabilitySectionId }>({ activeSection: 'overview' }),
         withMethods((store) => {
@@ -40,6 +44,8 @@ export function withRefresh() {
                     return;
                 }
 
+                // The notice above the sections shows the active changes on every section.
+                store.loadActiveChanges();
                 if (HEALTH_SECTIONS.includes(store.activeSection())) {
                     store.loadHealth();
                 }

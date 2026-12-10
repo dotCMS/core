@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -11,13 +11,16 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { DotObservabilityCopyNameComponent } from '../../components/copy-name/copy-name.component';
 import { DotObservabilityNodeLineComponent } from '../../components/node-line/node-line.component';
 import { DotObservabilityStatusTagComponent } from '../../components/status-tag/status-tag.component';
+import { DotObservabilityProfileDialogComponent } from '../../dialogs/profile-dialog/profile-dialog.component';
 import { auditNeedsAttention, checkLabel, needsAttention } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
+import { changeLabel } from '../../utils/logging-text';
 import { userNumberFormat } from '../../utils/user-number-format';
 
 /**
  * The Overview: one card per area. The health card states the node's overall status in words,
- * how many checks need attention, and lists only those checks with their message. The audit
+ * how many checks need attention, and lists only those checks with their message. The logging
+ * card counts the changes in effect, names their areas, and turns a profile on. The audit
  * card sums up the audit stream in one line and draws attention to dropped or failed events.
  */
 @Component({
@@ -28,6 +31,7 @@ import { userNumberFormat } from '../../utils/user-number-format';
         DotMessagePipe,
         DotObservabilityCopyNameComponent,
         DotObservabilityNodeLineComponent,
+        DotObservabilityProfileDialogComponent,
         DotObservabilityStatusTagComponent
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -92,6 +96,15 @@ export class DotObservabilityOverviewComponent {
         (this.store.health()?.checks ?? []).filter(needsAttention).map((check) => ({
             ...check,
             label: checkLabel((key) => this.#messages.get(key), check.name)
+        }))
+    );
+
+    protected readonly profileDialogOpen = signal(false);
+
+    protected readonly loggingAreas = computed(() =>
+        this.store.loggingActive().map((change) => ({
+            id: change.changeId,
+            label: changeLabel(this.#messages, change)
         }))
     );
 }
