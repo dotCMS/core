@@ -188,6 +188,36 @@ describe('withLogging', () => {
             expect(store.loggingActiveStale()).toBe(false);
         });
 
+        it('should drop a read that started before a write, and read again', () => {
+            const before = new Subject<{ changes: ObservabilityLoggingChange[]; generatedAt: string }>();
+            const change = createLoggingChange();
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
+                    .mockReturnValueOnce(before)
+                    .mockReturnValue(of({ changes: [change], generatedAt: NOW.toISOString() })),
+                turnOnProfile: vi.fn().mockReturnValue(of(change))
+            });
+
+            store.loadActiveChanges();
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+            before.next({ changes: [], generatedAt: NOW.toISOString() });
+            before.complete();
+
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(3);
+            expect(store.loggingActive()).toEqual([change]);
+        });
+
+        it('should read the active changes again after a write', () => {
+            const change = createLoggingChange();
+            setUp({ turnOnProfile: vi.fn().mockReturnValue(of(change)) });
+
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(2);
+        });
+
         it('should send an expired session to the shared handler', () => {
             const expired = new HttpErrorResponse({ status: 401 });
             setUp({ getActiveChanges: vi.fn().mockReturnValue(throwError(() => expired)) });
@@ -418,6 +448,44 @@ describe('withLogging', () => {
         });
     });
 
+    describe('turn off from the notice', () => {
+        it('should send a turn-off for each row, even while another one waits', () => {
+            setUp({ turnOffChange: vi.fn().mockReturnValue(new Subject()) });
+
+            store.turnOffChange('c-1');
+            store.turnOffChange('c-2');
+
+            expect(service.turnOffChange).toHaveBeenCalledWith('c-1');
+            expect(service.turnOffChange).toHaveBeenCalledWith('c-2');
+        });
+
+        it('should hold a refused turn-off for the notice to show', () => {
+            setUp({
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+
+            store.turnOffChange('c-1');
+
+            expect(store.loggingNoticeErrorKey()).toBe('observability.logging.error.generic');
+        });
+
+        it('should clear a refusal shown in the notice when a new turn-off starts', () => {
+            setUp({
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+                    .mockReturnValue(new Subject())
+            });
+
+            store.turnOffChange('c-1');
+            store.turnOffChange('c-1');
+
+            expect(store.loggingNoticeErrorKey()).toBeNull();
+        });
+    });
+
     describe('recheck confirmations', () => {
         it('should read the change again and update its confirmations', () => {
             const partial = createLoggingChange({
@@ -447,6 +515,18 @@ describe('withLogging', () => {
 
             expect(service.getChange).toHaveBeenCalledWith('c-7f3e');
             expect(store.loggingLastChange()?.confirmation).toEqual(createConfirmation());
+        });
+
+        it('should say so when the recheck fails', () => {
+            setUp({
+                getChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+
+            store.recheckConfirmations('c-7f3e');
+
+            expect(store.loggingErrorKey()).toBe('observability.logging.error.generic');
         });
 
         it('should never read a change by itself on refresh', () => {

@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
@@ -393,6 +394,31 @@ public class LoggingStateReconcilerTest {
                 server("three", START.plusSeconds(120))));
         node.reconcile();
         assertEquals(ChangeStatus.ENDED_BY_RESTART, store.changes.get("w").status());
+    }
+
+    /**
+     * Given: a change whose end time has passed in the snapshot just read, extended by another node before this node
+     *        ends it, so ending it by time finds nothing to end.
+     * When:  the node reconciles.
+     * Then:  the change stays active with its new end time, on screen and in the engine.
+     */
+    @Test
+    public void expiredChange_extendedMeanwhile_staysActive() throws Exception {
+        store.put(level("x", 1, "DEBUG", START.minus(Duration.ofMinutes(31)), Optional.of(START.minusSeconds(1)),
+                "pkg.a"));
+        final LoggingChange extended = level("x", 1, "DEBUG", START.minus(Duration.ofMinutes(31)),
+                Optional.of(START.plus(Duration.ofMinutes(30))), "pkg.a");
+        doAnswer(invocation -> {
+            store.put(extended);
+            return false;
+        }).when(store).endByTime(eq("x"), any());
+        final LoggingStateReconciler node = reconciler("self", engine);
+
+        node.reconcile();
+
+        assertEquals(List.of("x"), ids(node.activeChanges()));
+        assertEquals(extended.endsAt(), node.activeChanges().get(0).endsAt());
+        assertEquals(List.of("x"), lastAppliedIds(engine));
     }
 
     /**
