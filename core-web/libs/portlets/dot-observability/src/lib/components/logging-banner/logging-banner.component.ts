@@ -15,8 +15,9 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
 /**
  * The notice above the sections: one row per active logging change with its area, who made it,
  * the time remaining on the server clock (or "Until restart") and a turn-off button. Turning off
- * someone else's change asks first, through the shell's confirm dialog. The countdown is never
- * in a live region; the shell announces only turning on, turning off and five minutes left.
+ * someone else's change, or one whose creator is not recorded, asks first, through the shell's
+ * confirm dialog. The countdown is never in a live region; the shell announces only turning on,
+ * turning off and five minutes left.
  */
 @Component({
     selector: 'dot-observability-logging-banner',
@@ -81,7 +82,8 @@ export class DotObservabilityLoggingBannerComponent {
     });
 
     protected turnOff(change: ObservabilityLoggingChange, label: string): void {
-        if (!change.createdBy || change.createdBy.userId === this.store.currentUserId()) {
+        const createdBy = change.createdBy;
+        if (createdBy && createdBy.userId === this.store.currentUserId()) {
             this.store.turnOffChange(change.changeId);
 
             return;
@@ -94,12 +96,19 @@ export class DotObservabilityLoggingBannerComponent {
 
         this.#confirmation.confirm({
             header: this.#messages.get('observability.logging.confirm.turn-off.header'),
-            message: this.#messages.get(
-                'observability.logging.confirm.turn-off.message',
-                change.createdBy.name ?? change.createdBy.userId,
-                label,
-                when
-            ),
+            // A change with no recorded creator may be someone else's, so it asks too.
+            message: createdBy
+                ? this.#messages.get(
+                      'observability.logging.confirm.turn-off.message',
+                      createdBy.name ?? createdBy.userId,
+                      label,
+                      when
+                  )
+                : this.#messages.get(
+                      'observability.logging.confirm.turn-off.message.unknown',
+                      label,
+                      when
+                  ),
             acceptLabel: this.#messages.get('observability.logging.confirm.turn-off.accept'),
             rejectLabel: this.#messages.get('observability.logging.confirm.cancel'),
             accept: () => this.store.turnOffChange(change.changeId)
