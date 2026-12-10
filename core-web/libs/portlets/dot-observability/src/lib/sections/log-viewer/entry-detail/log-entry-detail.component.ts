@@ -1,5 +1,5 @@
 import {
-    afterNextRender,
+    afterRenderEffect,
     ChangeDetectionStrategy,
     Component,
     ElementRef,
@@ -17,7 +17,7 @@ import { formatLogTime, isoTime } from '../log-time';
 
 /**
  * One entry in full: every line of the message and the whole stack trace, as text. It takes focus
- * when it opens, so Escape closes it straight away; the close button closes it too, and the section
+ * when it opens and when another entry is shown in it, so Escape closes it straight away; the close button closes it too, and the section
  * gives focus back to the entry's row.
  */
 @Component({
@@ -92,6 +92,10 @@ export class DotLogEntryDetailComponent {
     protected readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
 
     constructor() {
-        afterNextRender(() => this.panel().nativeElement.focus());
+        // On opening and whenever another entry is shown in it, so Escape always reaches it.
+        afterRenderEffect(() => {
+            this.entry();
+            this.panel().nativeElement.focus();
+        });
     }
 }
