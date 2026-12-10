@@ -141,12 +141,28 @@ export class DotObservabilityProfileDialogComponent {
             : this.#messages.get(`${prefix}.minutes`, `${minutes}`);
     });
 
+    /** The change can be sent when it is complete, nothing is being saved, and it has not already succeeded. */
     protected readonly canSubmit = computed(
         () =>
             this.minutes() !== null &&
             !this.store.loggingSaving() &&
+            !this.store.loggingLastChange() &&
             (this.extending() ? !this.beyondCap() : !!this.selectedProfileId())
     );
+
+    /**
+     * The value a refusal's text names: the latest allowed end time for a refusal past the cap, otherwise the
+     * profile the dialog is for.
+     */
+    protected readonly errorArgs = computed(() => {
+        if (this.store.loggingErrorKey() === 'observability.error.END_TIME_BEYOND_MAXIMUM') {
+            const cap = this.extending()?.latestAllowedEndsAt;
+
+            return [cap ? this.formatTime(cap) : ''];
+        }
+
+        return [this.selectedProfileId() ?? this.extending()?.profileId ?? ''];
+    });
 
     /**
      * What the last write's confirmations say, with the nodes that did not confirm; a recheck is offered
