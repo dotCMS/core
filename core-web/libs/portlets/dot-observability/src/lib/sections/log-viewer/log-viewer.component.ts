@@ -85,6 +85,13 @@ export class DotObservabilityLogViewerComponent {
             if (!sameExceptFollow(previous, filter)) {
                 this.selected.set(null);
                 this.store.setFilter(filter);
+            } else if (filter.follow !== this.store.following()) {
+                // Only following changed, as when going back or forward or editing the address.
+                if (filter.follow) {
+                    this.store.resume();
+                } else {
+                    this.store.pause();
+                }
             }
         });
     }
