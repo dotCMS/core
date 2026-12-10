@@ -10,6 +10,7 @@ import {
     forwardRef,
     inject,
     input,
+    NgZone,
     Renderer2,
     viewChild
 } from '@angular/core';
@@ -149,6 +150,7 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
 
     readonly #renderer = inject(Renderer2);
     readonly #document = inject(DOCUMENT);
+    readonly #ngZone = inject(NgZone);
 
     /** Removes the listeners {@link onOverlayShow} adds; empty while the popup is closed. */
     #overlayListeners: (() => void)[] = [];
@@ -353,7 +355,9 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
      */
     onOverlayShow(): void {
         this.onOverlayClose();
-        this.#overlayListeners = [
+        // Outside Angular's zone: these fire on every scroll and keystroke while the popup is open,
+        // and only an Escape that closes it needs change detection (see #closeOnEscape).
+        this.#overlayListeners = this.#ngZone.runOutsideAngular(() => [
             this.#renderer.listen(this.#document, 'scroll', () => this.$picker()?.alignOverlay(), {
                 capture: true,
                 passive: true
@@ -361,7 +365,7 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
             this.#renderer.listen('window', 'keydown', (event: KeyboardEvent) =>
                 this.#closeOnEscape(event)
             )
-        ];
+        ]);
     }
 
     /**
@@ -383,7 +387,7 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
         const picker = this.$picker();
 
         if (event.key === 'Escape' && picker?.overlayVisible) {
-            picker.hideOverlay();
+            this.#ngZone.run(() => picker.hideOverlay());
         }
     }
 
