@@ -79,7 +79,7 @@ export class DotLogEntryTableComponent {
     /** Sequence number of the active entry; null for the first entry. */
     readonly #activeSeq = signal<number | null>(null);
     #atBottom = true;
-    #firstSeq: number | null = null;
+    #previous: LogEntry[] = [];
 
     protected readonly first = computed(() =>
         Math.max(0, Math.floor(this.#scrollTop() / LOG_ROW_HEIGHT) - OVERSCAN)
@@ -200,10 +200,17 @@ export class DotLogEntryTableComponent {
     }
 
     #keepPosition(entries: LogEntry[]): void {
-        const previousFirst = this.#firstSeq;
-        this.#firstSeq = entries.length ? entries[0].seq : null;
-        const prepended =
-            previousFirst === null ? -1 : entries.findIndex((entry) => entry.seq === previousFirst);
+        const previous = this.#previous;
+        this.#previous = entries;
+        // Rows put in front of the previous first row, or rows dropped from the front before the
+        // new first row; either moves the rows in view unless the scroll position follows.
+        const prepended = previous.length
+            ? entries.findIndex((entry) => entry.seq === previous[0].seq)
+            : -1;
+        const dropped =
+            prepended < 0 && entries.length
+                ? previous.findIndex((entry) => entry.seq === entries[0].seq)
+                : -1;
         afterNextRender(
             () => {
                 const viewport = this.viewport().nativeElement;
@@ -211,6 +218,8 @@ export class DotLogEntryTableComponent {
                     viewport.scrollTop += prepended * LOG_ROW_HEIGHT;
                 } else if (this.#atBottom) {
                     viewport.scrollTop = viewport.scrollHeight;
+                } else if (dropped > 0) {
+                    viewport.scrollTop = Math.max(0, viewport.scrollTop - dropped * LOG_ROW_HEIGHT);
                 }
                 this.#scrollTop.set(viewport.scrollTop);
             },
