@@ -413,7 +413,16 @@ function showRelationshipReturn(){
         localStorage.removeItem("dotcms.relationships.relationshipReturnValue")
         return;
     }
-    
+
+    // Only the relationship flows send the parent's edit URL (inode=<parent>&relend=true) as the referer.
+    // Any other entry point (e.g. the content listing) also has a referer, so a value left behind by an
+    // earlier relationship visit that never used "Return to" must not show up on an unrelated contentlet.
+    if(!backInode.blockEditorBackUrl
+        && (referer.indexOf("relend=true") < 0 || referer.indexOf("inode=" + backInode.inode) < 0)){
+        localStorage.removeItem("dotcms.relationships.relationshipReturnValue")
+        return;
+    }
+
 
     var backButtonTmpl = `
 		<div class="content-edit-actions" style="cursor:pointer;padding:5px;overflow:hidden" id="relationshipReturnValueButton">
