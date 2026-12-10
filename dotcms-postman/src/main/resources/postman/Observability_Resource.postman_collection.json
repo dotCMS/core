@@ -1200,7 +1200,8 @@
 									"});",
 									"",
 									"pm.test(\"No node data is returned\", function () {",
-									"    pm.expect(pm.response.text()).to.not.include('metrics');",
+									"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+									"    pm.expect(pm.response.text()).to.not.include('serverId');",
 									"});"
 								]
 							}
