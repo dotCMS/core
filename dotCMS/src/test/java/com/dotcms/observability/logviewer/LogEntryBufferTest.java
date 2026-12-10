@@ -440,6 +440,30 @@ public class LogEntryBufferTest {
         assertEquals(List.of(3L, 4L), seqs(copied));
     }
 
+    /**
+     * Given a buffer of four entries in which a writer took number 1 and stalled, and the writer of number 5, which
+     * shares its slot, never stored its entry, while entries 2, 3, 4 and 6 were added,
+     * When the stalled writer finally stores entry 1, below the oldest number the buffer can still hold,
+     * Then entry 1 is dropped at once, so the count and the byte estimate cover only the entries held, 3, 4 and 6.
+     */
+    @Test
+    public void place_dropsAnEntryBelowTheRangeStillHeld() {
+        final LogEntryBuffer buffer = new LogEntryBuffer(4, Long.MAX_VALUE);
+        final long stalled = buffer.reserve();
+        for (int i = 2; i <= 4; i++) {
+            buffer.add(LogEntry.of(1_000L + i, "INFO", "a", "t", "m" + i, null));
+        }
+        buffer.reserve();
+        buffer.add(LogEntry.of(1_006L, "INFO", "a", "t", "m6", null));
+        final long entryBytes = LogEntry.of(1_000L, "INFO", "a", "t", "m1", null).estimatedBytes();
+
+        buffer.place(stalled, LogEntry.of(1_001L, "INFO", "a", "t", "m1", null));
+
+        assertEquals(3, buffer.size());
+        assertEquals(3 * entryBytes, buffer.estimatedBytes());
+        assertEquals(List.of(3L, 4L, 6L), seqs(buffer.snapshot(6L)));
+    }
+
     private static List<Long> seqs(final List<LogEntry> entries) {
         return entries.stream().map(LogEntry::seq).collect(java.util.stream.Collectors.toList());
     }
