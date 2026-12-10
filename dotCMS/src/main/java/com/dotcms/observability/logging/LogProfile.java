@@ -21,7 +21,7 @@ public interface LogProfile {
     /**
      * Returns the profile id.
      *
-     * @return the id, for example {@code sign-in}
+     * @return the id, for example {@code indexing}
      */
     String id();
 
