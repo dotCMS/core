@@ -718,7 +718,7 @@ public class PublisherAPIImpl extends PublisherAPI{
 			// One row per bundle. asset_count = queue rows (one per asset); environment_count is a
 			// correlated subquery, NOT a join, so it does not multiply the asset count.
 			final StringBuilder sql = new StringBuilder(
-					"SELECT pq.bundle_id AS bundle_id, " +
+					"SELECT pq.bundle_id AS bundle_id, " + // nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2 -- only constants are concatenated; the filter and tier are bound via addParam
 					"MAX(pb.name) AS bundle_name, " +
 					"MAX(pb.filter_key) AS filter_key, " +
 					"MAX(pb.owner) AS owner, " +

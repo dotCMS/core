@@ -48,7 +48,7 @@ public class Task261208AddPushedByColumnToPublishingBundle implements StartupTas
     public void executeUpgrade() throws DotDataException, DotRuntimeException {
         try {
             new DotConnect().executeStatement(
-                    "ALTER TABLE " + TABLE + " ADD COLUMN IF NOT EXISTS " + COLUMN + " varchar(100)");
+                    "ALTER TABLE " + TABLE + " ADD COLUMN IF NOT EXISTS " + COLUMN + " varchar(100)"); // nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2 -- fully hardcoded DDL, TABLE and COLUMN are constants, no user input
         } catch (final SQLException e) {
             throw new DotDataException("Could not add " + TABLE + "." + COLUMN + ": " + e.getMessage(), e);
         }
