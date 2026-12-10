@@ -23,6 +23,12 @@ export interface HealthState {
     /** When the data on screen arrived, in epoch milliseconds. */
     healthLastGoodAt: number | null;
     healthRerunning: boolean;
+    /**
+     * True when the last re-run answered before every check had finished. Kept apart from the
+     * health answer, which only a re-run carries, so later reads do not clear it; the next re-run
+     * does.
+     */
+    healthRerunIncomplete: boolean;
     /** Message key for the live region once a re-run has finished, or null. */
     healthAnnouncement: string | null;
 }
@@ -33,6 +39,7 @@ const initialState: HealthState = {
     healthStale: false,
     healthLastGoodAt: null,
     healthRerunning: false,
+    healthRerunIncomplete: false,
     healthAnnouncement: null
 };
 
@@ -108,13 +115,15 @@ export function withHealth() {
                 ),
                 /**
                  * Runs every check once. The results on screen stay until the new ones arrive; a
-                 * call while a re-run is in flight is ignored.
+                 * call while a re-run is in flight is ignored. Whether the re-run finished every
+                 * check is kept until the next re-run starts.
                  */
                 rerunHealth: rxMethod<void>(
                     pipe(
                         exhaustMap(() => {
                             patchState(store, {
                                 healthRerunning: true,
+                                healthRerunIncomplete: false,
                                 healthAnnouncement: null
                             });
 
@@ -122,12 +131,13 @@ export function withHealth() {
                                 tapResponse({
                                     next: (health) => {
                                         rerunGeneration++;
+                                        const incomplete = health.rerun?.completed === false;
                                         patchState(store, {
                                             ...received(health),
-                                            healthAnnouncement:
-                                                health.rerun?.completed === false
-                                                    ? 'observability.health.rerun.incomplete'
-                                                    : 'observability.health.rerun.done'
+                                            healthRerunIncomplete: incomplete,
+                                            healthAnnouncement: incomplete
+                                                ? 'observability.health.rerun.incomplete'
+                                                : 'observability.health.rerun.done'
                                         });
                                     },
                                     // A re-run is a chosen action, so any failure is reported.
