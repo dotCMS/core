@@ -11,7 +11,8 @@ import { DotObservabilityService } from '../../services/dot-observability.servic
 import {
     createDegradedHealth,
     createHealth,
-    createHealthCheck
+    createHealthCheck,
+    createMetrics
 } from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
@@ -33,7 +34,11 @@ describe('withHealth', () => {
                 mockProvider(DotCurrentUserService, {
                     getCurrentUser: vi.fn().mockReturnValue(of({ admin: true, userId: 'u1' }))
                 }),
-                mockProvider(DotObservabilityService, { getHealth, rerunHealth })
+                mockProvider(DotObservabilityService, {
+                    getHealth,
+                    rerunHealth,
+                    getMetrics: vi.fn().mockReturnValue(of(createMetrics()))
+                })
             ]
         });
         store = spectator.service;

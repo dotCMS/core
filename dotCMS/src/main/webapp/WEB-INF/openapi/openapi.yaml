@@ -14366,6 +14366,27 @@ paths:
       summary: Run every health check of this node once
       tags:
       - Observability
+  /v1/observability/metrics:
+    get:
+      description: "Returns the key figures of the node that answers, each with its\
+        \ unit, the period it covers and a state. Figures over the last minute state\
+        \ their real interval; a figure that cannot be read has a state other than\
+        \ OK and a null value, never 0. When metrics collection is switched off, only\
+        \ the figures from health checks are listed. Runs no health check. Requires\
+        \ the CMS Administrator role."
+      operationId: getObservabilityMetrics
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityMetricsView"
+          description: The node's figures
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+      summary: Get this node's key metrics
+      tags:
+      - Observability
   /v1/osgi:
     get:
       operationId: getInstalledBundles_1
@@ -34173,6 +34194,93 @@ components:
           - EXIT_RATE
           - BOUNCE_RATE
           - URL_PARAMETER
+    MetricView:
+      type: object
+      description: "One figure of the node, or a marker that it is not reported"
+      properties:
+        asOf:
+          type: string
+          format: date-time
+          description: When the health check behind an AS_OF_CHECK figure last ran
+          nullable: true
+        headline:
+          type: boolean
+          description: Whether the figure is a headline figure shown on the Overview
+        intervalSeconds:
+          type: integer
+          format: int32
+          description: "Real interval in seconds for LAST_INTERVAL figures, normally\
+            \ 60 to 65"
+          example: 62
+          nullable: true
+        key:
+          type: string
+          description: Metric key
+          example: http.requests.perMinute
+        period:
+          type: string
+          description: Period the value covers
+          enum:
+          - CURRENT
+          - LAST_INTERVAL
+          - SINCE_START
+          - AS_OF_CHECK
+        state:
+          type: string
+          description: "OK, or why there is no value"
+          enum:
+          - OK
+          - NOT_REPORTED
+          - NOT_ENOUGH_DATA
+          - NO_TRAFFIC
+          - NOT_APPLICABLE
+        text:
+          type: string
+          description: "The named state for unit STATE, for example GREEN; null otherwise"
+          nullable: true
+        unit:
+          type: string
+          description: Unit of the value
+          enum:
+          - COUNT
+          - PER_MINUTE
+          - PERCENT
+          - MILLISECONDS
+          - BYTES
+          - STATE
+        value:
+          type: number
+          format: double
+          description: "The value; null unless state is OK, never 0 in place of a\
+            \ missing value"
+          example: 604.2
+          nullable: true
+    MetricsView:
+      type: object
+      description: The node's key figures
+      properties:
+        collection:
+          type: string
+          description: Whether metrics collection is switched on; when SWITCHED_OFF
+            only the figures from health checks are listed
+          enum:
+          - ENABLED
+          - SWITCHED_OFF
+        configurationManaged:
+          type: boolean
+          description: "Whether the installation's configuration is managed, so the\
+            \ administrator should contact dotCMS support to switch collection on"
+        generatedAt:
+          type: string
+          format: date-time
+          description: "When the answer was built, server time"
+        metrics:
+          type: array
+          description: "The figures, in display order"
+          items:
+            $ref: "#/components/schemas/MetricView"
+        node:
+          $ref: "#/components/schemas/NodeView"
     ModelListView:
       type: object
       description: Model listing in the OpenAI-compatible shape
@@ -37858,6 +37966,29 @@ components:
           type: object
           additionalProperties:
             type: object
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityMetricsView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/MetricsView"
         errors:
           type: array
           items:

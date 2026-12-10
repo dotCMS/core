@@ -19,15 +19,20 @@ import { createObservabilityMessageService } from '../../testing/observability-m
 import {
     createObservabilityStoreMock,
     ObservabilityStoreMock,
-    setLoadedHealth
+    setLoadedHealth,
+    setLoadedMetrics
 } from '../../testing/observability-store.mock';
 import {
     createDegradedHealth,
     createDegradedSearchCheck,
     createHealth,
     createHealthCheck,
+    createMetric,
+    createMetrics,
+    createMissingMetric,
     createOverallHealth,
-    createSwitchedOffCheck
+    createSwitchedOffCheck,
+    createSwitchedOffMetrics
 } from '../../testing/observability.mocks';
 
 describe('DotObservabilityOverviewComponent', () => {
@@ -234,6 +239,131 @@ describe('DotObservabilityOverviewComponent', () => {
 
             expect(store.refresh).toHaveBeenCalledTimes(1);
             expect(store.rerunHealth).not.toHaveBeenCalled();
+        });
+    });
+
+    /** FR-006: the headline figures, following FR-013 (never 0 for a missing value). */
+    describe('key figures card', () => {
+        function headlineFigures(): HTMLElement[] {
+            return spectator.queryAll(byTestId('overview-metric'));
+        }
+
+        function headlineLabels(): (string | undefined)[] {
+            return headlineFigures().map((element) =>
+                element.querySelector('[data-testid="metric-label"]')?.textContent?.trim()
+            );
+        }
+
+        beforeEach(() => {
+            setLoadedHealth(store, createHealth());
+        });
+
+        it('should show only the headline figures, in the order the node gave them', () => {
+            setLoadedMetrics(store, createMetrics());
+            spectator.detectChanges();
+
+            expect(headlineLabels()).toEqual([
+                'Database connections in use',
+                'Requests per minute',
+                'Server errors',
+                'Search cluster state'
+            ]);
+        });
+
+        it('should show each headline figure with its unit and period', () => {
+            setLoadedMetrics(store, createMetrics());
+            spectator.detectChanges();
+
+            const rate = headlineFigures()[1];
+            expect(rate).toContainText('604.2 per minute');
+            expect(rate).toContainText('Last 62 seconds');
+        });
+
+        it('should say a headline figure is not reported, never 0', () => {
+            setLoadedMetrics(
+                store,
+                createMetrics({
+                    metrics: [
+                        createMissingMetric('NOT_REPORTED', {
+                            key: 'memory.heap.usedBytes',
+                            headline: true,
+                            unit: 'BYTES',
+                            period: 'CURRENT'
+                        }),
+                        createMetric({ key: 'sessions.active', headline: false, value: 0 })
+                    ]
+                })
+            );
+            spectator.detectChanges();
+
+            expect(headlineFigures()).toHaveLength(1);
+            expect(headlineFigures()[0]).toContainText('Not reported');
+            expect(headlineFigures()[0].querySelector('[data-testid="metric-value"]')).toBeNull();
+        });
+
+        it('should say the node reports no key figures when it lists none', () => {
+            setLoadedMetrics(
+                store,
+                createMetrics({
+                    metrics: [createMetric({ key: 'sessions.active', headline: false, value: 3 })]
+                })
+            );
+            spectator.detectChanges();
+
+            expect(headlineFigures()).toHaveLength(0);
+            expect(spectator.query(byTestId('overview-metrics-empty'))).toHaveText(
+                'This node reports no key figures.'
+            );
+        });
+
+        it('should not add the empty message when collection is switched off', () => {
+            setLoadedMetrics(store, createSwitchedOffMetrics({ metrics: [] }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-metrics-empty'))).not.toExist();
+        });
+
+        it('should say metrics collection is switched off, with no figure shown as 0', () => {
+            setLoadedMetrics(store, createSwitchedOffMetrics());
+            spectator.detectChanges();
+
+            const card = spectator.query(byTestId('overview-metrics'));
+            expect(spectator.query(byTestId('overview-metrics-switched-off'))).toHaveText(
+                'Metrics collection is switched off on this node.'
+            );
+            expect(card).not.toContainText('Requests per minute');
+            expect(headlineLabels()).toEqual(['Search cluster state']);
+        });
+
+        it('should show its own loading state before the first answer', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-metrics-loading'))).toHaveAttribute(
+                'aria-label',
+                'Loading key figures'
+            );
+        });
+
+        it('should show its own error state and leave the health card working', () => {
+            store.metrics.set(null);
+            store.metricsStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-metrics-error'))).toHaveText(
+                'Key figures could not be loaded.'
+            );
+            expect(spectator.query(byTestId('overview-health-summary'))).toExist();
+        });
+
+        it('should keep the figures and say they are out of date after a failed refresh', () => {
+            setLoadedMetrics(store, createMetrics());
+            store.metricsStale.set(true);
+            spectator.detectChanges();
+
+            expect(headlineFigures()).toHaveLength(4);
+            expect(spectator.query(byTestId('overview-metrics'))).toContainText(
+                'This data is out of date'
+            );
         });
     });
 });

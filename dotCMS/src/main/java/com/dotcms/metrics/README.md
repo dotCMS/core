@@ -57,6 +57,8 @@ dotcms_cache_region_evictions{region="X"}     // Evictions per region (Caffeine/
 dotcms_cache_region_configured_size{region="X"} // Max configured size per region
 dotcms_cache_region_loads{region="X"}         // Load count per region
 dotcms_cache_region_avg_load_time_ms{region="X"} // Average load time per region
+dotcms_cache_lookups_hits                     // Lookups that found a value, from in-memory counters
+dotcms_cache_lookups_misses                   // Lookups that found nothing, from in-memory counters
 ```
 
 #### **`TomcatMetrics`** - Web Server Performance
@@ -97,7 +99,14 @@ dotcms_http_requests_duration_avg_ms{processor="X"}   // Average response time
 dotcms_http_responses_error_rate              // Error rate percentage
 dotcms_http_endpoints_api_requests            // API endpoint usage
 dotcms_http_requests_active                   // Currently active requests
+dotcms_http_requests_duration_total_ms_tracked // Total duration (ms) of the requests the tracker has seen
 ```
+
+`dotcms_cache_lookups_hits`, `dotcms_cache_lookups_misses` and `dotcms_http_requests_duration_total_ms_tracked` are
+totals since start, so a hit rate or an average over any interval can be computed from two readings. The two lookup
+gauges read the cache providers' in-memory counters only (Caffeine counts lookups; the disk and Redis caches do not),
+unlike the other cache totals, which read every region's statistics, including the disk cache's row counts and the
+Redis key counts.
 
 #### **`FileAssetMetrics`** - Storage & File Operations
 ```java
@@ -145,9 +154,14 @@ try (PreparedStatement stmt = conn.prepareStatement(optimizedSQL)) {
 // Metrics never break the application
 catch (Exception e) {
     Logger.debug(this, "Metric collection failed", e);
-    return 0.0; // Safe fallback - monitoring continues
+    return Double.NaN; // Not 0: a value that cannot be read stays distinguishable from a real zero
 }
 ```
+
+A gauge whose value cannot be read reports NaN (Prometheus shows `NaN`), never 0, so a real zero and a missing
+value look different. An alert written as "equals 0" or "below N" does not fire on NaN; alert on the value being
+absent or NaN where that matters. Region totals skip regions that do not report a statistic instead of counting
+them as 0, and `dotcms_cache_hit_rate_overall` is NaN before the first lookup.
 
 ### **5. Robust Value Parsing**
 ```java
@@ -157,10 +171,10 @@ catch (Exception e) {
 // - Time units with NaN: "15.5 ms", "NaN ms"  
 // - Complex formats: "size:1,000 | ttl:300s"
 // - Byte units: "1.2 MB", "512 KB", "1024 bytes"
-// - Invalid values: "NaN", "-∞", "∞" → 0.0
+// - Invalid values: "NaN", "-∞", "∞" → NaN (not reported, never 0)
 private double parseMetricValue(String value) {
     // Comprehensive parsing with NaN/Infinity protection
-    return Double.isNaN(result) || Double.isInfinite(result) ? 0.0 : result;
+    return Double.isFinite(result) ? result : Double.NaN;
 }
 ```
 

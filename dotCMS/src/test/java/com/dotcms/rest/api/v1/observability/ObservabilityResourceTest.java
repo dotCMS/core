@@ -18,6 +18,7 @@ import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.observability.NodeIdentity;
 import com.dotcms.observability.health.ObservabilityHealthService;
+import com.dotcms.observability.metrics.ObservabilityMetricsService;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
@@ -77,7 +78,8 @@ public class ObservabilityResourceTest {
                 .build());
         healthService = spy(new ObservabilityHealthService(manager));
 
-        resource = new ObservabilityResource(webResource, healthService, nodeIdentity);
+        resource = new ObservabilityResource(webResource, healthService, mock(ObservabilityMetricsService.class),
+                nodeIdentity);
         request = mock(HttpServletRequest.class);
         response = mock(HttpServletResponse.class);
     }

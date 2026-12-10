@@ -4,6 +4,11 @@ import { expect, Page, test } from '@playwright/test';
 import { ensurePortletInMenu } from '@requests/menu';
 
 import { degradedResponse, emptyResponse } from './helpers/health-responses';
+import {
+    emptyMetricsResponse,
+    metricsResponse,
+    switchedOffMetricsResponse
+} from './helpers/metrics-responses';
 
 /**
  * axe with the WCAG 2.1 A and AA rules on every section in each of its states, with mocked
@@ -113,4 +118,62 @@ test.describe('Observability accessibility', () => {
             });
         });
     }
+
+    test.describe('metrics section', () => {
+        test('loading state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            const release = await observability.holdMetrics();
+            await observability.goto('metrics');
+            await expect(page.getByTestId('metrics-loading')).toBeVisible();
+
+            await expectNoViolations(page);
+            release();
+        });
+
+        test('loaded state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockMetrics(metricsResponse());
+            await observability.goto('metrics');
+            await expect(observability.metricsFigures.first()).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('empty state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockMetrics(emptyMetricsResponse());
+            await observability.goto('metrics');
+            await expect(page.getByTestId('metrics-empty')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('error state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockMetricsFailure(500);
+            await observability.goto('metrics');
+            await expect(page.getByTestId('metrics-error')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+
+        test('switched-off state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockMetrics(switchedOffMetricsResponse());
+            await observability.goto('metrics');
+            await expect(page.getByTestId('metrics-switched-off')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+    });
+
+    test('overview key figures have no WCAG 2.1 AA violations', async ({ page }) => {
+        const observability = new ObservabilityPage(page);
+        await observability.mockHealth(degradedResponse());
+        await observability.mockMetrics(metricsResponse());
+        await observability.goto('overview');
+        await expect(page.getByTestId('overview-metric').first()).toBeVisible();
+
+        await expectNoViolations(page);
+    });
 });

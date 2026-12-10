@@ -4,6 +4,7 @@ package com.dotmarketing.business.cache.provider.caffine;
 import com.dotcms.cache.DynamicTTLCache;
 import com.dotcms.enterprise.cache.provider.CacheProviderAPI;
 import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProvider;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.provider.CacheStats;
@@ -14,9 +15,11 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
 
 
 /**
@@ -47,6 +50,13 @@ public class CaffineCache extends CacheProvider {
 
     // we use a cache for groups because concurrentHashMap has a recusion problem in its computeIfAbsent method
     private static final Cache<String, DynamicTTLCache<String, Object>> groups = Caffeine.newBuilder().maximumSize(10000).build();
+
+    /**
+     * Lookups across every region since start, counted as they happen rather than summed from the
+     * regions, so flushing a region never lowers them, not even while a reading is in progress.
+     */
+    private static final LongAdder lookupHits = new LongAdder();
+    private static final LongAdder lookupMisses = new LongAdder();
     private static final AtomicBoolean isInitialized = new AtomicBoolean(false);
 
     @Override
@@ -99,11 +109,23 @@ public class CaffineCache extends CacheProvider {
 
     }
 
+    /**
+     * Returns the value cached under the key in the group, and counts the lookup as a hit or a
+     * miss for {@link #getLookupTotals()}.
+     *
+     * @param group the cache region
+     * @param key the key within the region
+     * @return the cached value, or {@code null} when there is none
+     */
     @Override
     public Object get(String group, String key) {
-        return getCache(group).getIfPresent(key);
-
-
+        final Object value = getCache(group).getIfPresent(key);
+        if (value != null) {
+            lookupHits.increment();
+        } else {
+            lookupMisses.increment();
+        }
+        return value;
     }
 
     @Override
@@ -214,6 +236,17 @@ public class CaffineCache extends CacheProvider {
         isInitialized.set(false);
     }
 
+
+    /**
+     * Returns the hits and misses of every lookup through {@link #get(String, String)} since start,
+     * including lookups in regions that have been flushed since, without reading any region.
+     *
+     * @return the totals since start
+     */
+    @Override
+    public Optional<CacheLookupTotals> getLookupTotals() {
+        return Optional.of(new CacheLookupTotals(lookupHits.sum(), lookupMisses.sum()));
+    }
 
     private DynamicTTLCache<String, Object> getCache(String cacheName) {
         if (cacheName == null) {
