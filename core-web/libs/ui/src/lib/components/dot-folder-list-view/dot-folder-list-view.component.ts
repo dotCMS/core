@@ -64,7 +64,10 @@ import {
 } from './models';
 
 import { DotMessagePipe } from '../../dot-message/dot-message.pipe';
-import { DotLocaleTagPipe } from '../../pipes/dot-locale-tag/dot-locale-tag.pipe';
+import {
+    DotLocaleTagFormat,
+    DotLocaleTagPipe
+} from '../../pipes/dot-locale-tag/dot-locale-tag.pipe';
 import { DotRelativeDatePipe } from '../../pipes/dot-relative-date/dot-relative-date.pipe';
 import { DotContentThumbnailComponent } from '../dot-content-thumbnail/dot-content-thumbnail.component';
 import { DotContentletStatusBadgeComponent } from '../dot-contentlet-status-badge/dot-contentlet-status-badge.component';
@@ -249,6 +252,15 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
      * @alias extraColumns
      */
     $extraColumns = input<DotFolderListViewColumn[]>([], { alias: 'extraColumns' });
+
+    /**
+     * How the Locale column labels each row's language. Defaults to `code` (`en-us`) so Content
+     * Drive and the Asset Picker are unchanged. The Add Relationships dialog passes `nameAndCode`
+     * (`English (en-us)`) so its rows read like the relationship field's own table.
+     *
+     * @alias localeFormat
+     */
+    $localeFormat = input<DotLocaleTagFormat>('code', { alias: 'localeFormat' });
 
     /**
      * Table selection mode. Defaults to `multiple` so Content Drive behavior is unchanged.

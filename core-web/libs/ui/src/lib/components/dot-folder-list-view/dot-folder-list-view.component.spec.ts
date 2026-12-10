@@ -86,6 +86,7 @@ const mockLanguages: DotLanguage[] = [
         id: 1,
         language: 'English',
         languageCode: 'en',
+        isoCode: 'en-us',
         countryCode: 'US',
         country: 'United States'
     },
@@ -93,6 +94,7 @@ const mockLanguages: DotLanguage[] = [
         id: 2,
         language: 'Spanish',
         languageCode: 'es',
+        isoCode: 'es-es',
         countryCode: 'ES',
         country: 'Spain'
     }
@@ -1693,6 +1695,23 @@ describe('DotFolderListViewComponent', () => {
             const languageColumn = spectator.query(byTestId('item-language'));
 
             expect(languageColumn).toBeTruthy();
+        });
+
+        describe('localeFormat', () => {
+            it('should label the locale with the ISO code alone by default', () => {
+                const languageColumn = spectator.query(byTestId('item-language'));
+
+                expect(languageColumn?.textContent?.trim()).toBe('en-us');
+            });
+
+            it('should label the locale with its name and ISO code when asked to', () => {
+                spectator.setInput('localeFormat', 'nameAndCode');
+                spectator.detectChanges();
+
+                const languageColumn = spectator.query(byTestId('item-language'));
+
+                expect(languageColumn?.textContent?.trim()).toBe('English (en-us)');
+            });
         });
 
         it('should have a content type column', () => {

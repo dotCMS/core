@@ -366,6 +366,14 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
             expect(list?.$selection()).toEqual([related]);
         });
 
+        it('labels each locale with its name and ISO code, the format the field table uses', () => {
+            mountWith(withResults);
+
+            expect(spectator.query(DotFolderListViewComponent)?.$localeFormat()).toBe(
+                'nameAndCode'
+            );
+        });
+
         it('passes an empty selection when the field relates nothing', () => {
             mountWith(withResults);
 
