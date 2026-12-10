@@ -262,6 +262,13 @@ export function withLogging() {
             const searchLoggers = rxMethod<{ filter: string; page: number }>(
                 pipe(
                     switchMap(({ filter, page }) => {
+                        // Rows stay only while the same search is read again; rows of another
+                        // search or page would offer actions on loggers it may not list.
+                        const sameSearch =
+                            filter === store.loggersFilter() && page === store.loggersPage();
+                        if (!sameSearch) {
+                            patchState(store, { loggers: [] });
+                        }
                         patchState(store, { loggersFilter: filter, loggersPage: page });
                         if (store.loggers().length === 0) {
                             patchState(store, { loggersStatus: ComponentStatus.LOADING });
