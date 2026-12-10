@@ -70,10 +70,12 @@ export class DotObservabilityTimeComponent {
 
         // The ticking signal only makes the label age; the time is measured against the clock
         // as it is now, because the signal can be up to one tick old when a new time arrives.
-        // A time ahead of the browser clock, from a newer answer or a slightly faster server
-        // clock, is shown as now rather than in the future.
+        // A time less than one tick ahead of the browser clock is a time just produced by a
+        // server whose clock runs slightly ahead, so it reads as now; a time further ahead, such
+        // as when a change ends, is shown as the future time it is.
         this.#now();
-        const seconds = Math.min(0, Math.round((new Date(value).getTime() - Date.now()) / 1000));
+        const ahead = Math.round((new Date(value).getTime() - Date.now()) / 1000);
+        const seconds = ahead > 0 && ahead < TICK_MS / 1000 ? 0 : ahead;
         const [unit, size] =
             UNITS.find(([, unitSeconds]) => Math.abs(seconds) >= unitSeconds) ?? UNITS[5];
 
