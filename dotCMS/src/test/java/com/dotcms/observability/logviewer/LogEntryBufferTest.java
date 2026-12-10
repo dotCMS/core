@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Test;
@@ -417,5 +418,112 @@ public class LogEntryBufferTest {
 
     private static List<Long> seqs(final List<LogEntry> entries) {
         return entries.stream().map(LogEntry::seq).collect(java.util.stream.Collectors.toList());
+    }
+
+    /**
+     * Given a writer that took sequence number 2 and never stored its entry, as when an Error strikes between taking
+     * the number and storing the entry,
+     * When readers keep asking while the clock moves on,
+     * Then they wait for it through the grace period and then move past it to the newest entry.
+     */
+    @Test
+    public void publishedUpTo_movesPastANumberNeverFilled_afterTheGracePeriod() {
+        final AtomicLong now = new AtomicLong(1_000_000L);
+        final long grace = TimeUnit.SECONDS.toNanos(1);
+        final LogEntryBuffer buffer = new LogEntryBuffer(10, Long.MAX_VALUE, now::get, grace);
+        buffer.add(LogEntry.of(1_000L, "INFO", "a", "t", "m1", null));
+        buffer.reserve();
+        buffer.add(LogEntry.of(1_002L, "INFO", "a", "t", "m3", null));
+        buffer.add(LogEntry.of(1_003L, "INFO", "a", "t", "m4", null));
+
+        assertEquals(1L, buffer.publishedUpTo());
+        now.addAndGet(grace - 1);
+        assertEquals(1L, buffer.publishedUpTo());
+
+        now.addAndGet(1);
+
+        assertEquals(4L, buffer.publishedUpTo());
+        assertEquals(List.of(1L, 3L, 4L), seqs(buffer.snapshot()));
+    }
+
+    /**
+     * Given a writer that took sequence number 2 and stores its entry half way through the grace period,
+     * When readers ask before and after it lands,
+     * Then they wait for it and then return it in order, without passing it.
+     */
+    @Test
+    public void publishedUpTo_waitsForANumberFilledWithinTheGracePeriod() {
+        final AtomicLong now = new AtomicLong(1_000_000L);
+        final long grace = TimeUnit.SECONDS.toNanos(1);
+        final LogEntryBuffer buffer = new LogEntryBuffer(10, Long.MAX_VALUE, now::get, grace);
+        buffer.add(LogEntry.of(1_000L, "INFO", "a", "t", "m1", null));
+        final long pending = buffer.reserve();
+        buffer.add(LogEntry.of(1_002L, "INFO", "a", "t", "m3", null));
+
+        assertEquals(1L, buffer.publishedUpTo());
+        now.addAndGet(grace / 2);
+        assertEquals(1L, buffer.publishedUpTo());
+
+        buffer.place(pending, LogEntry.of(1_001L, "INFO", "a", "t", "m2", null));
+
+        assertEquals(3L, buffer.publishedUpTo());
+        assertEquals(List.of(1L, 2L, 3L), seqs(buffer.snapshot()));
+    }
+
+    /**
+     * Given four writers adding 5,000 entries each into a buffer large enough to hold them all,
+     * When a reader follows them with the published sequence as its cursor while they write,
+     * Then it sees every sequence number exactly once, in order, with no gap.
+     */
+    @Test
+    public void follower_seesEveryEntryOnce_whileWritersRun() throws Exception {
+        final int writers = 4;
+        final int perWriter = 5_000;
+        final LogEntryBuffer buffer = new LogEntryBuffer(25_000, Long.MAX_VALUE, System::nanoTime, Long.MAX_VALUE);
+        final AtomicBoolean writing = new AtomicBoolean(true);
+        final ExecutorService pool = Executors.newFixedThreadPool(writers + 1);
+        final List<Long> seen = new java.util.ArrayList<>();
+        try {
+            final CountDownLatch start = new CountDownLatch(1);
+            final Future<?>[] writerFutures = new Future<?>[writers];
+            for (int w = 0; w < writers; w++) {
+                writerFutures[w] = pool.submit(() -> {
+                    start.await();
+                    for (int i = 0; i < perWriter; i++) {
+                        buffer.add(LogEntry.of(i, "INFO", "w", "t", "m", null));
+                    }
+                    return null;
+                });
+            }
+            final Future<?> follower = pool.submit(() -> {
+                start.await();
+                long cursor = 0;
+                boolean last = false;
+                while (!last) {
+                    last = !writing.get();
+                    final long published = buffer.publishedUpTo();
+                    for (final LogEntry entry : buffer.snapshot(published)) {
+                        if (entry.seq() > cursor) {
+                            seen.add(entry.seq());
+                        }
+                    }
+                    cursor = published;
+                }
+                return null;
+            });
+            start.countDown();
+            for (final Future<?> f : writerFutures) {
+                f.get(60, TimeUnit.SECONDS);
+            }
+            writing.set(false);
+            follower.get(60, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(writers * perWriter, seen.size());
+        for (int i = 0; i < seen.size(); i++) {
+            assertEquals(i + 1L, (long) seen.get(i));
+        }
     }
 }

@@ -91,6 +91,19 @@ describe('DotLogEntryDetailComponent', () => {
         expect(closed).toBe(true);
     });
 
+    it('should take focus again when another entry is shown while it is open', () => {
+        const outside = document.createElement('button');
+        document.body.appendChild(outside);
+        outside.focus();
+
+        spectator.setInput('entry', createLogEntry({ seq: 10, message: 'another' }));
+        spectator.detectChanges();
+
+        const detail = spectator.query(byTestId('log-entry-detail')) as HTMLElement;
+        expect(detail.contains(document.activeElement)).toBe(true);
+        outside.remove();
+    });
+
     it('should close with Escape', () => {
         let closed = 0;
         spectator.output('closed').subscribe(() => closed++);
