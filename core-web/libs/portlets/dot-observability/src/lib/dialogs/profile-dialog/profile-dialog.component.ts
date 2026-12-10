@@ -148,7 +148,10 @@ export class DotObservabilityProfileDialogComponent {
             (this.extending() ? !this.beyondCap() : !!this.selectedProfileId())
     );
 
-    /** What the last write's confirmations say, with the nodes that did not confirm. */
+    /**
+     * What the last write's confirmations say, with the nodes that did not confirm; a recheck is offered
+     * whenever the confirmation is not complete, including when no node was asked.
+     */
     protected readonly result = computed(() => {
         const confirmation = this.store.loggingLastChange()?.confirmation;
         if (!confirmation) {
@@ -177,7 +180,12 @@ export class DotObservabilityProfileDialogComponent {
             );
         }
 
-        return { text, unconfirmed: unconfirmed.join(', '), changeId: confirmation.changeId };
+        return {
+            text,
+            unconfirmed: unconfirmed.join(', '),
+            changeId: confirmation.changeId,
+            canRecheck: !confirmation.complete
+        };
     });
 
     protected readonly conflictBy = computed(() => {

@@ -158,23 +158,36 @@ export function withLogging() {
                 )
             );
 
-            /** Runs a write: progress while it waits, its result or its refusal after. */
+            /**
+             * Runs a write and reads the active changes again after it. A dialog write shows its progress,
+             * result and refusal in the dialog's state; a write from the notice (dialog false) leaves that
+             * state alone and only hands the refusal's message key to onRefused.
+             */
             const write = (
                 request: Observable<ObservabilityLoggingChange>,
                 onDone: (change: ObservabilityLoggingChange) => void,
-                onRefused: (code: string | null, error: HttpErrorResponse) => void = () => undefined
+                onRefused: (
+                    code: string | null,
+                    error: HttpErrorResponse,
+                    errorKey: string
+                ) => void = () => undefined,
+                dialog = true
             ) => {
-                patchState(store, {
-                    loggingSaving: true,
-                    loggingLastChange: null,
-                    loggingErrorKey: null,
-                    loggingConflict: null
-                });
+                if (dialog) {
+                    patchState(store, {
+                        loggingSaving: true,
+                        loggingLastChange: null,
+                        loggingErrorKey: null,
+                        loggingConflict: null
+                    });
+                }
 
                 return request.pipe(
                     tapResponse({
                         next: (change) => {
-                            patchState(store, { loggingLastChange: change });
+                            if (dialog) {
+                                patchState(store, { loggingLastChange: change });
+                            }
                             onDone(change);
                             writeGeneration++;
                             loadActiveChanges();
@@ -182,14 +195,19 @@ export function withLogging() {
                         error: (error: HttpErrorResponse) => {
                             reportUnauthorized(error);
                             const code = errorCode(error);
-                            patchState(store, {
-                                loggingErrorKey: code
-                                    ? `observability.error.${code}`
-                                    : GENERIC_ERROR_KEY
-                            });
-                            onRefused(code, error);
+                            const errorKey = code
+                                ? `observability.error.${code}`
+                                : GENERIC_ERROR_KEY;
+                            if (dialog) {
+                                patchState(store, { loggingErrorKey: errorKey });
+                            }
+                            onRefused(code, error, errorKey);
                         },
-                        finalize: () => patchState(store, { loggingSaving: false })
+                        finalize: () => {
+                            if (dialog) {
+                                patchState(store, { loggingSaving: false });
+                            }
+                        }
                     })
                 );
             };
@@ -269,7 +287,8 @@ export function withLogging() {
                 /**
                  * Turns a change off; one that has already ended leaves the screen as well. Each row's
                  * turn-off is sent even while another one waits, a repeat for a change whose turn-off
-                 * is still waiting is ignored, and a refusal is held for the notice.
+                 * is still waiting is ignored, and a refusal is held for the notice. The dialog's progress,
+                 * result and refusal are left alone.
                  */
                 turnOffChange: rxMethod<string>(
                     pipe(
@@ -293,11 +312,9 @@ export function withLogging() {
                                             change
                                         }
                                     }),
-                                (code) => {
+                                (code, _error, errorKey) => {
                                     noticeErrorChangeId = changeId;
-                                    patchState(store, {
-                                        loggingNoticeErrorKey: store.loggingErrorKey()
-                                    });
+                                    patchState(store, { loggingNoticeErrorKey: errorKey });
                                     if (
                                         code === 'CHANGE_NOT_ACTIVE' ||
                                         code === 'CHANGE_NOT_FOUND'
@@ -306,7 +323,8 @@ export function withLogging() {
                                             loggingActive: withoutChange(changeId)
                                         });
                                     }
-                                }
+                                },
+                                false
                             ).pipe(
                                 finalize(() =>
                                     patchState(store, {
