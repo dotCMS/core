@@ -20,6 +20,7 @@
     [delay]="AUTO_COMPLETE_DELAY"
     [disabled]="$isDisabled()"
     [placeholder]="'edit.content.form.field.tags.placeholder' | dm"
+    [emptyMessage]="'edit.content.form.field.tags.empty' | dm"
     (ngModelChange)="onTagsChange($event)"
     (completeMethod)="onSearch($event)"
     (keydown.enter)="onEnterKey($event)">
