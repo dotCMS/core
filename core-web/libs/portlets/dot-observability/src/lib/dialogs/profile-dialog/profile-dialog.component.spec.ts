@@ -324,6 +324,7 @@ describe('DotObservabilityProfileDialogComponent', () => {
             expect(spectator.query(byTestId('profile-dialog-result'), { root: true })).toHaveText(
                 'No node has confirmed the change yet.'
             );
+            expect(spectator.query(byTestId('profile-dialog-recheck'), { root: true })).toExist();
         });
 
         it('should count the confirmations, name the nodes that did not confirm, and offer a recheck', () => {

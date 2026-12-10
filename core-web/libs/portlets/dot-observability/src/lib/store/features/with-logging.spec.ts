@@ -455,7 +455,7 @@ describe('withLogging', () => {
             store.turnOffChange('c-7f3e');
 
             expect(store.loggingActive()).toEqual([]);
-            expect(store.loggingErrorKey()).toBe('observability.error.CHANGE_NOT_ACTIVE');
+            expect(store.loggingNoticeErrorKey()).toBe('observability.error.CHANGE_NOT_ACTIVE');
         });
     });
 
@@ -484,6 +484,79 @@ describe('withLogging', () => {
             pending.complete();
 
             expect(store.loggingTurningOff()).toEqual([]);
+        });
+
+        it('should leave the saving state and result of the dialog alone', () => {
+            const dialogResult = createLoggingChange({ changeId: 'c-dialog' });
+            const pending = new Subject<ObservabilityLoggingChange>();
+            setUp({
+                turnOnProfile: vi.fn().mockReturnValue(of(dialogResult)),
+                turnOffChange: vi.fn().mockReturnValue(pending)
+            });
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            store.turnOffChange('c-1');
+
+            expect(store.loggingSaving()).toBe(false);
+            expect(store.loggingLastChange()).toEqual(dialogResult);
+
+            pending.next(createLoggingChange({ changeId: 'c-1', state: 'TURNED_OFF' }));
+            pending.complete();
+
+            expect(store.loggingSaving()).toBe(false);
+            expect(store.loggingLastChange()).toEqual(dialogResult);
+            expect(store.loggingErrorKey()).toBeNull();
+        });
+
+        it('should keep the error of the dialog when a turn-off is refused', () => {
+            setUp({
+                turnOnProfile: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => refusal(400, 'DURATION_OUT_OF_RANGE'))),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => refusal(409, 'CHANGE_NOT_ACTIVE')))
+            });
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            store.turnOffChange('c-1');
+
+            expect(store.loggingErrorKey()).toBe('observability.error.DURATION_OUT_OF_RANGE');
+            expect(store.loggingNoticeErrorKey()).toBe('observability.error.CHANGE_NOT_ACTIVE');
+        });
+
+        it('should let the turn-offs of two rows finish without disturbing each other', () => {
+            const first = new Subject<ObservabilityLoggingChange>();
+            const second = new Subject<ObservabilityLoggingChange>();
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(
+                        of({
+                            changes: [
+                                createLoggingChange({ changeId: 'c-1' }),
+                                createLoggingChange({ changeId: 'c-2' })
+                            ],
+                            generatedAt: NOW.toISOString()
+                        })
+                    )
+                    .mockReturnValue(new Subject()),
+                turnOffChange: vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second)
+            });
+
+            store.turnOffChange('c-1');
+            store.turnOffChange('c-2');
+            first.next(createLoggingChange({ changeId: 'c-1', state: 'TURNED_OFF' }));
+            first.complete();
+
+            expect(store.loggingTurningOff()).toEqual(['c-2']);
+            expect(store.loggingActive().map((change) => change.changeId)).toEqual(['c-2']);
+
+            second.next(createLoggingChange({ changeId: 'c-2', state: 'TURNED_OFF' }));
+            second.complete();
+
+            expect(store.loggingTurningOff()).toEqual([]);
+            expect(store.loggingActive()).toEqual([]);
         });
 
         it('should let a row be turned off again after a refusal or a network error', () => {
