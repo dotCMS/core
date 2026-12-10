@@ -89,9 +89,11 @@ export class DotObservabilityLoggerTableComponent {
             }
         });
 
-        if (this.store.loggersStatus() === ComponentStatus.INIT) {
-            this.store.searchLoggers({ filter: '', page: 1 });
-        }
+        // Read again on every opening: levels may have changed since an earlier visit's rows.
+        this.store.searchLoggers({
+            filter: this.store.loggersFilter(),
+            page: this.store.loggersPage()
+        });
     }
 
     protected readonly isLoading = computed(() => {
@@ -165,7 +167,9 @@ export class DotObservabilityLoggerTableComponent {
         let confirmed = '';
         let unconfirmed = '';
         if (confirmation) {
-            if (confirmation.confirmed < confirmation.requested) {
+            if (confirmation.requested === 0) {
+                confirmed = this.#messages.get('observability.logging.result.none');
+            } else if (confirmation.confirmed < confirmation.requested) {
                 confirmed = this.#messages.get(
                     'observability.logging.result.partial',
                     `${confirmation.confirmed}`,
