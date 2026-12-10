@@ -285,6 +285,62 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(spectator.query(byTestId('logger-table-previous'))).not.toBeDisabled();
         });
 
+        /** What the store does on a page change: the rows go and the new page loads. */
+        function turnTo(page: number): void {
+            store.loggers.set([]);
+            store.loggersPage.set(page);
+            store.loggersStatus.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+        }
+
+        it('should keep focus on Next while the next page loads and after it arrives', () => {
+            setLoadedLoggers(store, [createLoggerState()], { total: 120, filter: 'content' });
+            spectator.detectChanges();
+            const next = spectator.query(byTestId('logger-table-next')) as HTMLElement;
+            spectator.focus(next);
+
+            spectator.click(next);
+            turnTo(2);
+
+            expect(document.activeElement).toBe(next);
+            expect(next).not.toBeDisabled();
+
+            setLoadedLoggers(store, [createLoggerState()], {
+                total: 120,
+                page: 2,
+                filter: 'content'
+            });
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(next);
+        });
+
+        it('should move focus from Next to Previous on reaching the last page', () => {
+            setLoadedLoggers(store, [createLoggerState()], { total: 120, page: 2 });
+            spectator.detectChanges();
+            const next = spectator.query(byTestId('logger-table-next')) as HTMLElement;
+            spectator.focus(next);
+
+            spectator.click(next);
+            turnTo(3);
+
+            expect(next).toBeDisabled();
+            expect(document.activeElement).toBe(spectator.query(byTestId('logger-table-previous')));
+        });
+
+        it('should move focus from Previous to Next on reaching the first page', () => {
+            setLoadedLoggers(store, [createLoggerState()], { total: 120, page: 2 });
+            spectator.detectChanges();
+            const previous = spectator.query(byTestId('logger-table-previous')) as HTMLElement;
+            spectator.focus(previous);
+
+            spectator.click(previous);
+            turnTo(1);
+
+            expect(previous).toBeDisabled();
+            expect(document.activeElement).toBe(spectator.query(byTestId('logger-table-next')));
+        });
+
         it('should not page a single page of loggers', () => {
             setLoadedLoggers(store, [createLoggerState()]);
             spectator.detectChanges();
