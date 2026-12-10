@@ -1,0 +1,60 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+
+import { ButtonModule } from 'primeng/button';
+import { SkeletonModule } from 'primeng/skeleton';
+
+import { DotFormatDateService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
+import { DotMessagePipe } from '@dotcms/ui';
+
+import { DotObservabilityNodeLineComponent } from '../../components/node-line/node-line.component';
+import { DotObservabilityTimeComponent } from '../../components/time/time.component';
+import { auditNeedsAttention } from '../../models/observability.models';
+import { ObservabilityStore } from '../../store/observability.store';
+
+/**
+ * The Audit stream section: how many audit events the node has written, dropped and failed to
+ * write since it started, with attention drawn to a non-zero dropped or failed count (FR-037).
+ * Says so when the stream is switched off, not part of this release, or did not report.
+ */
+@Component({
+    selector: 'dot-observability-audit',
+    imports: [
+        ButtonModule,
+        SkeletonModule,
+        DotMessagePipe,
+        DotObservabilityNodeLineComponent,
+        DotObservabilityTimeComponent
+    ],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    templateUrl: './audit.component.html'
+})
+export class DotObservabilityAuditComponent {
+    protected readonly store = inject(ObservabilityStore);
+    readonly #numbers = new Intl.NumberFormat(
+        inject(DotFormatDateService).localeOptions?.locale?.code
+    );
+
+    protected readonly isError = computed(
+        () => !this.store.audit() && this.store.auditStatus() === ComponentStatus.ERROR
+    );
+
+    protected readonly attention = computed(() => {
+        const audit = this.store.audit();
+
+        return !!audit && auditNeedsAttention(audit);
+    });
+
+    protected readonly isEmpty = computed(() => {
+        const audit = this.store.audit();
+
+        return (
+            audit?.availability === 'AVAILABLE' && !audit.written && !audit.dropped && !audit.failed
+        );
+    });
+
+    /** A count formatted for the admin UI locale ("18,342" in en-US). */
+    protected count(value: number | null): string {
+        return this.#numbers.format(value ?? 0);
+    }
+}

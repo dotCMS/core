@@ -56,6 +56,27 @@ export interface ObservabilityHealth {
     rerun?: ObservabilityRerun;
 }
 
+/** Whether the audit stream's counts can be shown, and if not, why (FR-037). */
+export type ObservabilityAuditAvailability =
+    | 'AVAILABLE'
+    | 'SWITCHED_OFF'
+    | 'NOT_IN_THIS_VERSION'
+    | 'NOT_REPORTED';
+
+/**
+ * The audit stream's counts since the node started. They are null when the stream is not in this
+ * version or did not report them.
+ */
+export interface ObservabilityAuditStream {
+    node: ObservabilityNode;
+    generatedAt: string;
+    availability: ObservabilityAuditAvailability;
+    written: number | null;
+    dropped: number | null;
+    failed: number | null;
+    since: string | null;
+}
+
 export type ObservabilitySectionId =
     | 'overview'
     | 'health'
@@ -75,7 +96,8 @@ export interface ObservabilitySection {
  */
 export const OBSERVABILITY_SECTIONS: readonly ObservabilitySection[] = [
     { id: 'overview', labelKey: 'observability.section.overview' },
-    { id: 'health', labelKey: 'observability.section.health' }
+    { id: 'health', labelKey: 'observability.section.health' },
+    { id: 'audit', labelKey: 'observability.section.audit' }
 ];
 
 /** True for a switched-on check that is not Up. */
@@ -92,4 +114,9 @@ export function checkLabel(translate: (key: string) => string, name: string): st
     const label = translate(key);
 
     return label && label !== key ? label : name;
+}
+
+/** True when audit events were dropped or could not be written, which needs attention. */
+export function auditNeedsAttention(audit: ObservabilityAuditStream): boolean {
+    return (audit.dropped ?? 0) > 0 || (audit.failed ?? 0) > 0;
 }

@@ -87,4 +87,37 @@
             </div>
         }
     </section>
+
+    <section
+        class="flex flex-col gap-3 rounded-sm border border-gray-300 bg-white p-4"
+        aria-labelledby="overview-audit-title"
+        data-testid="overview-audit">
+        <h2 id="overview-audit-title" class="m-0 text-lg font-semibold">
+            {{ 'observability.overview.audit.title' | dm }}
+        </h2>
+
+        @if (store.audit(); as audit) {
+            <dot-observability-node-line
+                [node]="audit.node"
+                [updatedAt]="audit.generatedAt"
+                [stale]="store.auditStale()" />
+            <p class="m-0" data-testid="overview-audit-summary">{{ auditSummary() }}</p>
+            @if (auditAttention()) {
+                <p class="m-0 font-semibold text-red-700" data-testid="overview-audit-attention">
+                    {{ 'observability.audit.attention' | dm }}
+                </p>
+            }
+        } @else if (isAuditError()) {
+            <p class="m-0" role="alert" data-testid="overview-audit-error">
+                {{ 'observability.overview.audit.error' | dm }}
+            </p>
+        } @else {
+            <div
+                role="status"
+                [attr.aria-label]="'observability.overview.audit.loading' | dm"
+                data-testid="overview-audit-loading">
+                <p-skeleton width="16rem" height="1rem" />
+            </div>
+        }
+    </section>
 </div>
