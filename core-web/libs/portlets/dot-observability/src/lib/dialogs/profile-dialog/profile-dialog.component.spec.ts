@@ -308,6 +308,24 @@ describe('DotObservabilityProfileDialogComponent', () => {
             );
         });
 
+        it('should say no node confirmed when no node was asked', () => {
+            store.loggingLastChange.set(
+                createLoggingChange({
+                    confirmation: createConfirmation({
+                        requested: 0,
+                        confirmed: 0,
+                        complete: false,
+                        nodes: []
+                    })
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('profile-dialog-result'), { root: true })).toHaveText(
+                'No node has confirmed the change yet.'
+            );
+        });
+
         it('should count the confirmations, name the nodes that did not confirm, and offer a recheck', () => {
             store.loggingLastChange.set(
                 createLoggingChange({
