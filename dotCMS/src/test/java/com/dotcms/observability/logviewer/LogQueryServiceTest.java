@@ -1,6 +1,7 @@
 package com.dotcms.observability.logviewer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -366,5 +367,54 @@ public class LogQueryServiceTest {
     /** The sequence numbers from first to last, inclusive. */
     private static List<Long> range(final long first, final long last) {
         return LongStream.rangeClosed(first, last).boxed().collect(Collectors.toList());
+    }
+
+    /**
+     * Given a writer that has taken sequence number 2 but not yet stored its entry, between entries 1 and 3,
+     * When the viewer polls, and polls again after the entry lands,
+     * Then the first answer stops at entry 1 with cursor 1, and the second returns entries 2 and 3, so no entry is
+     * skipped.
+     */
+    @Test
+    public void cursor_neverPassesAnEntryStillBeingWritten() {
+        final LogEntryBuffer small = new LogEntryBuffer(100, Long.MAX_VALUE);
+        final LogQueryService smallService = new LogQueryService(small, name -> "INFO");
+        small.add(entry(1));
+        final long pending = small.reserve();
+        small.add(entry(3));
+
+        final LogQueryResult first = smallService.query(LogFilter.all(), -1, null, 100);
+        assertEquals(List.of(1L), seqs(first));
+        assertEquals(1, first.cursor());
+
+        small.place(pending, entry(2));
+        final LogQueryResult second = smallService.query(LogFilter.all(), first.cursor(), null, 100);
+
+        assertEquals(List.of(2L, 3L), seqs(second));
+        assertEquals(3, second.cursor());
+        assertEquals(0, second.missed());
+    }
+
+    /**
+     * Given a cursor above the newest sequence number held, as after the node restarted and numbered from 1 again,
+     * When the viewer polls with it,
+     * Then the answer says the buffer started over and returns the newest page, with the cursor at the newest entry.
+     */
+    @Test
+    public void after_beyondTheNewestEntry_isAReset() {
+        final LogEntryBuffer small = new LogEntryBuffer(100, Long.MAX_VALUE);
+        final LogQueryService smallService = new LogQueryService(small, name -> "INFO");
+        for (int i = 0; i < 5; i++) {
+            small.add(entry(i));
+        }
+
+        final LogQueryResult result = smallService.query(LogFilter.all(), 20_000, null, 3);
+
+        assertTrue(result.reset());
+        assertEquals(List.of(3L, 4L, 5L), seqs(result));
+        assertEquals(2, result.skipped());
+        assertEquals(0, result.missed());
+        assertEquals(5, result.cursor());
+        assertFalse(smallService.query(LogFilter.all(), 5, null, 3).reset());
     }
 }

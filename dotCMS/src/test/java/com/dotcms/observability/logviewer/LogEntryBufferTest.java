@@ -376,4 +376,46 @@ public class LogEntryBufferTest {
     private static String text(final int length) {
         return "x".repeat(length);
     }
+
+    /**
+     * Given a writer that has taken sequence number 2 but not yet stored its entry, between entries 1 and 3,
+     * When the buffer is read,
+     * Then only entry 1 is returned and the published sequence stops at 1, so a reader following from there cannot
+     * pass entry 2; once it lands, all three are returned and the published sequence is 3.
+     */
+    @Test
+    public void snapshot_stopsBeforeAnEntryThatHasNotLanded() {
+        final LogEntryBuffer buffer = new LogEntryBuffer(10, Long.MAX_VALUE);
+        buffer.add(LogEntry.of(1_000L, "INFO", "a", "t", "m1", null));
+        final long pending = buffer.reserve();
+        buffer.add(LogEntry.of(1_002L, "INFO", "a", "t", "m3", null));
+
+        assertEquals(List.of(1L), seqs(buffer.snapshot()));
+        assertEquals(1L, buffer.publishedUpTo());
+
+        buffer.place(pending, LogEntry.of(1_001L, "INFO", "a", "t", "m2", null));
+
+        assertEquals(List.of(1L, 2L, 3L), seqs(buffer.snapshot()));
+        assertEquals(3L, buffer.publishedUpTo());
+    }
+
+    /**
+     * Given entries that left the buffer by either cap,
+     * When the published sequence is read,
+     * Then it reaches the newest entry, since an entry that is gone is not waited for.
+     */
+    @Test
+    public void publishedUpTo_passesEntriesThatAreGone() {
+        final LogEntryBuffer buffer = new LogEntryBuffer(3, Long.MAX_VALUE);
+        for (int i = 0; i < 7; i++) {
+            buffer.add(LogEntry.of(1_000L + i, "INFO", "a", "t", "m" + i, null));
+        }
+
+        assertEquals(7L, buffer.publishedUpTo());
+        assertEquals(List.of(5L, 6L, 7L), seqs(buffer.snapshot()));
+    }
+
+    private static List<Long> seqs(final List<LogEntry> entries) {
+        return entries.stream().map(LogEntry::seq).collect(java.util.stream.Collectors.toList());
+    }
 }

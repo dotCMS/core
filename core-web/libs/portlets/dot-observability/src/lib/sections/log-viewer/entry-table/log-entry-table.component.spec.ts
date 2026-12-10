@@ -4,7 +4,7 @@ import { DotMessageService } from '@dotcms/data-access';
 
 import { DotLogEntryTableComponent } from './log-entry-table.component';
 
-import { createLogEntry, LOG_T0 } from '../../../testing/log-viewer.mocks';
+import { createLogEntry, createLogEntryRange, LOG_T0 } from '../../../testing/log-viewer.mocks';
 import { createObservabilityMessageService } from '../../../testing/observability-messages.mock';
 
 import type { LogEntry } from '../../../models/log-viewer.models';
@@ -193,6 +193,35 @@ describe('DotLogEntryTableComponent', () => {
             spectator.click(rows()[3]);
 
             expect(opened).toEqual(ENTRIES[3]);
+        });
+
+        it('should keep the tab stop on the same entry when older entries are dropped from the front', () => {
+            render(createLogEntryRange(1, 40));
+            spectator.component.focusEntry(10);
+
+            render(createLogEntryRange(6, 40));
+
+            const tabbable = rows().filter((row) => row.getAttribute('tabindex') === '0');
+            expect(tabbable).toHaveLength(1);
+            expect(within(tabbable[0], 'log-entry-message')?.textContent).toContain('entry 10');
+        });
+
+        it('should give the tab stop to the first rendered row when the active row has scrolled out of view', () => {
+            render(createLogEntryRange(1, 200));
+            const viewport = spectator.query(byTestId('log-entry-viewport')) as HTMLElement;
+            Object.defineProperty(viewport, 'scrollTop', {
+                configurable: true,
+                writable: true,
+                value: 150 * 28
+            });
+
+            spectator.dispatchFakeEvent(viewport, 'scroll');
+            spectator.detectChanges();
+
+            const tabbable = rows().filter((row) => row.getAttribute('tabindex') === '0');
+            expect(tabbable).toHaveLength(1);
+            expect(tabbable[0]).toBe(rows()[0]);
+            expect(tabbable[0].getAttribute('data-row-index')).toBe('140');
         });
 
         it('should give focus back to the row of an entry', () => {
