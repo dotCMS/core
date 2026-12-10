@@ -27,6 +27,8 @@ export function createObservabilityStoreMock() {
         currentUserId: signal<string | null>('dotcms.org.1'),
         loggingActive: signal<ObservabilityLoggingChange[]>([]),
         loggingActiveStatus: signal<string>(ComponentStatus.LOADING),
+        loggingActiveStale: signal(false),
+        loggingActiveUpdatedAt: signal<string | null>(null),
         loggingClockOffsetMs: signal(0),
         loggingProfiles: signal<ObservabilityLogProfile[]>([]),
         loggingProfilesStatus: signal<string>(ComponentStatus.LOADING),

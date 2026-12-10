@@ -124,6 +124,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logging.profiles.loading': 'Loading log profiles',
     'observability.logging.profiles.empty': 'No log profiles are available.',
     'observability.logging.profiles.error': 'Log profiles could not be loaded.',
+    'observability.logging.stale':
+        'The active logging changes are out of date: the last refresh failed. Last updated',
     'observability.overview.logging.title': 'Logging',
     'observability.overview.logging.none': 'No logging changes are in effect.',
     'observability.overview.logging.one': '1 logging change is in effect.',
