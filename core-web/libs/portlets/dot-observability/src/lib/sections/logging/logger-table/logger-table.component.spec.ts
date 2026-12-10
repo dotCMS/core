@@ -210,7 +210,7 @@ describe('DotObservabilityLoggerTableComponent', () => {
         it('should give each level action an accessible name with the logger', () => {
             expect(inRow('com.dotcms.rendering', 'logger-table-set-level')).toHaveAttribute(
                 'aria-label',
-                'Set the level of com.dotcms.rendering'
+                'Set level of com.dotcms.rendering'
             );
         });
 
@@ -320,6 +320,30 @@ describe('DotObservabilityLoggerTableComponent', () => {
             );
             expect(spectator.query(byTestId('logger-table-search'))).toExist();
         });
+
+        it('should offer to try again with the same search when nothing could be loaded', () => {
+            store.loggersFilter.set('content');
+            store.loggersPage.set(2);
+            store.loggersStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+            store.searchLoggers.mockClear();
+
+            spectator.click(byTestId('logger-table-retry'));
+
+            expect(store.searchLoggers).toHaveBeenCalledWith({ filter: 'content', page: 2 });
+        });
+
+        it('should keep the rows and note that they are not current when a later read fails', () => {
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.rendering' })]);
+            store.loggersStatus.set(ComponentStatus.ERROR);
+            spectator.detectChanges();
+
+            expect(row('com.dotcms.rendering')).toExist();
+            expect(spectator.query(byTestId('logger-table-stale'))).toHaveText(
+                'Loggers could not be read again. The list shows the last answer.'
+            );
+            expect(spectator.query(byTestId('logger-table-error'))).not.toExist();
+        });
     });
 
     describe('notice after a level change', () => {
@@ -393,6 +417,25 @@ describe('DotObservabilityLoggerTableComponent', () => {
             spectator.click(byTestId('level-notice-undo'));
 
             expect(store.undoLevel).toHaveBeenCalledWith('c-lvl1');
+        });
+
+        it('should move focus to the notice once the undo is done', () => {
+            store.levelNotice.set(timed);
+            spectator.detectChanges();
+            spectator.focus(byTestId('level-notice-undo'));
+            spectator.click(byTestId('level-notice-undo'));
+
+            store.levelNotice.set(
+                createLevelChange({
+                    state: 'TURNED_OFF',
+                    confirmation: createConfirmation({ changeId: 'c-lvl1' })
+                })
+            );
+            spectator.detectChanges();
+
+            const notice = spectator.query(byTestId('level-notice'));
+            expect(notice).toHaveAttribute('tabindex', '-1');
+            expect(document.activeElement).toBe(notice);
         });
 
         it('should not offer Undo twice while the undo is saved', () => {
