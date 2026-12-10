@@ -291,7 +291,7 @@ describe('withLogging', () => {
                 getActiveChanges: vi
                     .fn()
                     .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
-                    .mockReturnValue(of({ changes: [change], generatedAt: NOW.toISOString() })),
+                    .mockReturnValue(new Subject()),
                 turnOnProfile: vi.fn().mockReturnValue(of(change))
             });
 
@@ -394,7 +394,7 @@ describe('withLogging', () => {
                 getActiveChanges: vi
                     .fn()
                     .mockReturnValueOnce(of({ changes: [before], generatedAt: NOW.toISOString() }))
-                    .mockReturnValue(of({ changes: [after], generatedAt: NOW.toISOString() })),
+                    .mockReturnValue(new Subject()),
                 extendChange: vi.fn().mockReturnValue(of(after))
             });
 
@@ -426,7 +426,7 @@ describe('withLogging', () => {
                 getActiveChanges: vi
                     .fn()
                     .mockReturnValueOnce(of({ changes: [active], generatedAt: NOW.toISOString() }))
-                    .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),
+                    .mockReturnValue(new Subject()),
                 turnOffChange: vi.fn().mockReturnValue(of(ended))
             });
 
@@ -468,6 +468,43 @@ describe('withLogging', () => {
 
             expect(service.turnOffChange).toHaveBeenCalledWith('c-1');
             expect(service.turnOffChange).toHaveBeenCalledWith('c-2');
+        });
+
+        it('should ignore a second turn-off of a change whose turn-off is still waiting', () => {
+            const pending = new Subject<ObservabilityLoggingChange>();
+            setUp({ turnOffChange: vi.fn().mockReturnValue(pending) });
+
+            store.turnOffChange('c-1');
+            store.turnOffChange('c-1');
+
+            expect(service.turnOffChange).toHaveBeenCalledTimes(1);
+            expect(store.loggingTurningOff()).toEqual(['c-1']);
+
+            pending.next(createLoggingChange({ changeId: 'c-1', state: 'TURNED_OFF' }));
+            pending.complete();
+
+            expect(store.loggingTurningOff()).toEqual([]);
+        });
+
+        it('should forget a refusal shown in the notice once its change is gone from a read', () => {
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(
+                        of({ changes: [createLoggingChange({ changeId: 'c-1' })], generatedAt: NOW.toISOString() })
+                    )
+                    .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+
+            store.turnOffChange('c-1');
+            expect(store.loggingNoticeErrorKey()).toBe('observability.logging.error.generic');
+
+            store.loadActiveChanges();
+
+            expect(store.loggingNoticeErrorKey()).toBeNull();
         });
 
         it('should hold a refused turn-off for the notice to show', () => {
