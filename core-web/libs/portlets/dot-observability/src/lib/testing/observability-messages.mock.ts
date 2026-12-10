@@ -72,6 +72,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logging.notice.remaining.under-minute': 'Less than a minute left',
     'observability.logging.notice.until-restart': 'Until restart',
     'observability.logging.notice.turn-off': 'Turn off',
+    'observability.logging.view-output': 'View output',
+    'observability.logging.view-output.label': 'View output of {0}',
     'observability.logging.notice.turn-off.label': 'Turn off {0}',
     'observability.logging.confirm.turn-off.header': 'Turn off a change someone else made',
     'observability.logging.confirm.turn-off.message':

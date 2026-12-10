@@ -6,6 +6,8 @@ import {
 } from '@openng/spectator/vitest';
 import { MockInstance, vi } from 'vitest';
 
+import { provideRouter } from '@angular/router';
+
 import { Confirmation, ConfirmationService } from 'primeng/api';
 
 import { DotMessageService } from '@dotcms/data-access';
@@ -45,6 +47,7 @@ describe('DotObservabilityLoggingBannerComponent', () => {
         component: DotObservabilityLoggingBannerComponent,
         detectChanges: false,
         providers: [
+            provideRouter([]),
             ConfirmationService,
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
@@ -195,6 +198,54 @@ describe('DotObservabilityLoggingBannerComponent', () => {
             expect(spectator.query(byTestId('logging-banner-remaining'))).toHaveText(
                 '15 minutes left'
             );
+        });
+    });
+
+    describe('view output', () => {
+        function viewOutput(row: HTMLElement): HTMLAnchorElement {
+            return row.querySelector('[data-testid="logging-banner-view-output"]') as HTMLAnchorElement;
+        }
+
+        it('should link a profile to the Log viewer on its names since it was turned on', () => {
+            setActiveChanges(store, [createLoggingChange()]);
+            spectator.detectChanges();
+
+            const link = viewOutput(rows()[0]);
+            const url = new URL(link.href);
+
+            expect(link).toHaveText('View output');
+            expect(link).toHaveAttribute('aria-label', 'View output of Sign-in and authentication');
+            expect(url.pathname).toBe('/observability-beta/logs');
+            expect(url.searchParams.get('names')).toBe(
+                'com.dotcms.auth,com.dotcms.cms.login,com.dotcms.rest.WebResource'
+            );
+            expect(url.searchParams.get('from')).toBe('2026-12-09T14:00:00Z');
+            expect(url.searchParams.has('to')).toBe(false);
+        });
+
+        it('should link a level change to the Log viewer on its names since it was made', () => {
+            setActiveChanges(store, [
+                createLoggingChange({
+                    changeId: 'c-level',
+                    type: 'LEVEL',
+                    profileId: null,
+                    names: ['com.dotcms.rendering'],
+                    level: 'DEBUG',
+                    createdAt: '2026-12-09T13:45:00Z'
+                })
+            ]);
+            spectator.detectChanges();
+
+            const link = viewOutput(rows()[0]);
+            const url = new URL(link.href);
+
+            expect(link).toHaveAttribute(
+                'aria-label',
+                'View output of com.dotcms.rendering at DEBUG'
+            );
+            expect(url.pathname).toBe('/observability-beta/logs');
+            expect(url.searchParams.get('names')).toBe('com.dotcms.rendering');
+            expect(url.searchParams.get('from')).toBe('2026-12-09T13:45:00Z');
         });
     });
 
