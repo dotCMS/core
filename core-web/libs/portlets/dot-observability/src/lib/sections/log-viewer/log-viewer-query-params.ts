@@ -83,12 +83,23 @@ export interface LogViewerLinkTarget {
     to?: string | null;
 }
 
-/** A router link to the Log viewer filtered on the names, from and to (FR-050). */
+/** The name the server gives the root logger. */
+const ROOT_LOGGER = 'ROOT';
+
+/**
+ * A router link to the Log viewer filtered on the names, from and to (FR-050). The root logger's
+ * name is left out: every entry comes under the root logger, while the name filter would match
+ * only a logger literally named ROOT.
+ */
 export function logViewerLink(target: LogViewerLinkTarget): {
     commands: string[];
     queryParams: Params;
 } {
-    const queryParams: Params = { names: target.names.join(',') };
+    const names = target.names.filter((name) => name !== ROOT_LOGGER);
+    const queryParams: Params = {};
+    if (names.length) {
+        queryParams['names'] = names.join(',');
+    }
     if (target.from) {
         queryParams['from'] = target.from;
     }
