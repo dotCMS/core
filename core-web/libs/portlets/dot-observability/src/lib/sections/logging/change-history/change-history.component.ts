@@ -11,8 +11,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { DotObservabilityTimeComponent } from '../../../components/time/time.component';
 import {
     ObservabilityChangeRecordAction,
-    ObservabilityChangeRecordEntry,
-    OBSERVABILITY_ROOT_LOGGER
+    ObservabilityChangeRecordEntry
 } from '../../../models/observability.models';
 import { OBSERVABILITY_PAGE_SIZE } from '../../../services/dot-observability.service';
 import { ObservabilityStore } from '../../../store/observability.store';
@@ -96,8 +95,7 @@ export class DotObservabilityChangeHistoryComponent {
                 who: this.#who(entry),
                 running: RUNNING_ACTIONS.includes(entry.action),
                 link: logViewerLink({
-                    // The root logger is not a name in the log; its change covers every logger.
-                    names: entry.names.filter((name) => name !== OBSERVABILITY_ROOT_LOGGER),
+                    names: entry.names,
                     from: timeOf(entry.changeId, START_ACTIONS),
                     to: timeOf(entry.changeId, END_ACTIONS)
                 })
