@@ -3,7 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { ButtonModule } from 'primeng/button';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
+import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -11,6 +12,7 @@ import { DotObservabilityNodeLineComponent } from '../../components/node-line/no
 import { DotObservabilityTimeComponent } from '../../components/time/time.component';
 import { auditNeedsAttention } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
+import { userNumberFormat } from '../../utils/user-number-format';
 
 /**
  * The Audit stream section: how many audit events the node has written, dropped and failed to
@@ -33,7 +35,7 @@ import { ObservabilityStore } from '../../store/observability.store';
 export class DotObservabilityAuditComponent {
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
-    readonly #formatDate = inject(DotFormatDateService);
+    readonly #login = inject(LoginService);
 
     protected readonly isError = computed(
         () => !this.store.audit() && this.store.auditStatus() === ComponentStatus.ERROR
@@ -57,12 +59,12 @@ export class DotObservabilityAuditComponent {
     });
 
     /**
-     * A count formatted for the admin UI locale ("18,342" in en-US), never 0 for a missing one.
-     * The locale is read each time because it is set asynchronously after sign-in.
+     * A count formatted for the signed-in user's language ("18,342" in en-US), never 0 for a
+     * missing one. The language is read each time because it is set after the section opens.
      */
     protected count(value: number | null): string {
         return value === null
             ? this.#messages.get('observability.audit.count-not-reported')
-            : new Intl.NumberFormat(this.#formatDate.localeOptions?.locale?.code).format(value);
+            : userNumberFormat(this.#login.currentUserLanguageId).format(value);
     }
 }
