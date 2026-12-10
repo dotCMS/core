@@ -272,8 +272,20 @@ a reading or empty. Lost on restart, so a just-started node shows "not enough da
 
 ### 2.7 Audit stream counts
 
-`AuditStreamCounts {written, dropped, failed, since}` from an `AuditStreamCountsSource` CDI bean. Availability:
-`AVAILABLE` (bean present), `NOT_IN_THIS_VERSION` (no bean), `NOT_REPORTED` (the bean threw) (FR-037).
+`AuditStreamCounts {enabled, written, dropped, failed, since}` from an `AuditStreamCountsSource` CDI bean, whose one
+method `counts()` the audit events feature (dotCMS/core#38764) implements and which never throws, also when the stream
+is off. `enabled` says whether the stream is switched on; the counts are since the node started.
+
+Availability (FR-037):
+
+- `AVAILABLE`: a bean is present and reports `enabled` true.
+- `SWITCHED_OFF`: a bean is present and reports `enabled` false, so a stream turned off is not shown as zero events
+  with nothing wrong. The counts are passed on as the bean reports them.
+- `NOT_IN_THIS_VERSION`: no bean implements the interface. The portlet ships no default bean, because a second bean of
+  the same type would make the lookup ambiguous once the audit feature adds its own.
+- `NOT_REPORTED`: the lookup failed, the bean threw, or it answered with no counts.
+
+For every availability other than `AVAILABLE` and `SWITCHED_OFF`, the counts and `since` are null, never 0.
 
 ### 2.8 Log entry
 

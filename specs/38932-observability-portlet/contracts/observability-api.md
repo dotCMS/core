@@ -112,8 +112,18 @@ Before the audit events stream is part of the release:
 ```
 
 Once it is: `"availability": "AVAILABLE", "written": 18342, "dropped": 0, "failed": 3, "since":
-"2026-12-09T08:00:00Z"`. `NOT_REPORTED` means the counts source failed. The counts come from an
-`AuditStreamCountsSource` CDI bean, so they do not depend on metrics collection being on.
+"2026-12-09T08:00:00Z"`. The counts come from an `AuditStreamCountsSource` CDI bean, so they do not depend on metrics
+collection being on.
+
+| `availability` | When | Counts and `since` |
+|---|---|---|
+| `AVAILABLE` | A counts source is present and reports the stream switched on (`enabled` true) | As the source reports them |
+| `SWITCHED_OFF` | A counts source is present and reports the stream switched off (`enabled` false) | As the source reports them (zeros when the stream was off since start) |
+| `NOT_IN_THIS_VERSION` | No bean implements `AuditStreamCountsSource` | null |
+| `NOT_REPORTED` | Looking the source up failed, the source threw, or it answered with no counts | null |
+
+`SWITCHED_OFF` exists so that a stream turned off is not shown as zero events with nothing wrong. The UI says the
+stream is switched off; it draws attention to a non-zero `dropped` or `failed` count whatever the availability.
 
 ### 5. GET /nodes (P3)
 
