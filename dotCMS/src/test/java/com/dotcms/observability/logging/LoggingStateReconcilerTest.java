@@ -453,6 +453,30 @@ public class LoggingStateReconcilerTest {
     }
 
     /**
+     * Given: an until-restart change that every running node started after, and a store that fails the first update
+     *        that ends it.
+     * When:  the node reconciles twice.
+     * Then:  the change is not applied after either cycle, since every node that held it has restarted, and the second
+     *        cycle ends it in the store.
+     */
+    @Test
+    public void untimedChange_endByRestartFails_isNotAppliedAndIsEndedOnTheNextCycle() throws Exception {
+        store.put(level("w", 1, "WARN", START, Optional.empty(), "pkg.a"));
+        when(runningNodes.list()).thenReturn(List.of(server("two", START.plusSeconds(60))));
+        doThrow(new DotDataException("connection refused")).doCallRealMethod().when(store).endByRestart("w");
+        final LoggingStateReconciler node = reconciler("two", engine);
+
+        node.reconcile();
+        assertEquals(ChangeStatus.ACTIVE, store.changes.get("w").status());
+        assertEquals(List.of(), ids(node.activeChanges()));
+        assertEquals(List.of(), lastAppliedIds(engine));
+
+        node.reconcile();
+        assertEquals(ChangeStatus.ENDED_BY_RESTART, store.changes.get("w").status());
+        assertEquals(List.of(), lastAppliedIds(engine));
+    }
+
+    /**
      * Given: a change whose end time has passed in the snapshot just read, extended by another node before this node
      *        ends it, so ending it by time finds nothing to end.
      * When:  the node reconciles.
