@@ -3,19 +3,20 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { ButtonModule } from 'primeng/button';
 import { SkeletonModule } from 'primeng/skeleton';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotObservabilityCopyNameComponent } from '../../components/copy-name/copy-name.component';
 import { DotObservabilityNodeLineComponent } from '../../components/node-line/node-line.component';
 import { DotObservabilityStatusTagComponent } from '../../components/status-tag/status-tag.component';
-import { checkLabel, needsAttention } from '../../models/observability.models';
+import { auditNeedsAttention, checkLabel, needsAttention } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
 
 /**
  * The Overview: one card per area. The health card states the node's overall status in words,
- * how many checks need attention, and lists only those checks with their message.
+ * how many checks need attention, and lists only those checks with their message. The audit
+ * card sums up the audit stream in one line and draws attention to dropped or failed events.
  */
 @Component({
     selector: 'dot-observability-overview',
@@ -37,6 +38,44 @@ export class DotObservabilityOverviewComponent {
     protected readonly isError = computed(
         () => !this.store.health() && this.store.healthStatus() === ComponentStatus.ERROR
     );
+
+    readonly #numbers = new Intl.NumberFormat(
+        inject(DotFormatDateService).localeOptions?.locale?.code
+    );
+
+    protected readonly isAuditError = computed(
+        () => !this.store.audit() && this.store.auditStatus() === ComponentStatus.ERROR
+    );
+
+    protected readonly auditAttention = computed(() => {
+        const audit = this.store.audit();
+
+        return !!audit && auditNeedsAttention(audit);
+    });
+
+    /** The audit card's one line: the counts when there are any, otherwise why there are none. */
+    protected readonly auditSummary = computed(() => {
+        const audit = this.store.audit();
+        if (!audit) {
+            return '';
+        }
+
+        switch (audit.availability) {
+            case 'NOT_IN_THIS_VERSION':
+                return this.#messages.get('observability.audit.not-in-this-version');
+            case 'NOT_REPORTED':
+                return this.#messages.get('observability.audit.not-reported');
+            case 'SWITCHED_OFF':
+                return this.#messages.get('observability.audit.switched-off');
+            default:
+                return this.#messages.get(
+                    'observability.overview.audit.counts',
+                    this.#numbers.format(audit.written ?? 0),
+                    this.#numbers.format(audit.dropped ?? 0),
+                    this.#numbers.format(audit.failed ?? 0)
+                );
+        }
+    });
 
     protected readonly attention = computed(() =>
         (this.store.health()?.checks ?? []).filter(needsAttention).map((check) => ({

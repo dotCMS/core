@@ -1,0 +1,92 @@
+<div class="flex flex-col gap-4 p-4">
+    <div class="flex justify-end">
+        <button
+            pButton
+            type="button"
+            [outlined]="true"
+            (click)="store.refresh()"
+            data-testid="audit-refresh-button">
+            {{ 'observability.refresh' | dm }}
+        </button>
+    </div>
+
+    @if (store.audit(); as audit) {
+        <dot-observability-node-line
+            [node]="audit.node"
+            [updatedAt]="audit.generatedAt"
+            [stale]="store.auditStale()" />
+
+        @switch (audit.availability) {
+            @case ('NOT_IN_THIS_VERSION') {
+                <p class="m-0" data-testid="audit-not-in-this-version">
+                    {{ 'observability.audit.not-in-this-version' | dm }}
+                </p>
+            }
+            @case ('NOT_REPORTED') {
+                <p class="m-0" data-testid="audit-not-reported">
+                    {{ 'observability.audit.not-reported' | dm }}
+                </p>
+            }
+            @default {
+                @if (audit.availability === 'SWITCHED_OFF') {
+                    <p class="m-0" data-testid="audit-switched-off">
+                        {{ 'observability.audit.switched-off' | dm }}
+                    </p>
+                } @else if (isEmpty()) {
+                    <p class="m-0" data-testid="audit-empty">
+                        {{ 'observability.audit.empty' | dm }}
+                    </p>
+                }
+
+                @if (attention()) {
+                    <p class="m-0 font-semibold text-red-700" data-testid="audit-attention">
+                        {{ 'observability.audit.attention' | dm }}
+                    </p>
+                }
+
+                <dl class="m-0 flex flex-wrap gap-6">
+                    <div class="flex flex-col" data-testid="audit-count-written">
+                        <dt class="text-sm text-gray-700">
+                            {{ 'observability.audit.written' | dm }}
+                        </dt>
+                        <dd class="m-0 text-2xl font-semibold">{{ count(audit.written) }}</dd>
+                    </div>
+                    <div
+                        class="flex flex-col"
+                        [class.text-red-700]="!!audit.dropped"
+                        [attr.data-attention]="audit.dropped ? 'true' : null"
+                        data-testid="audit-count-dropped">
+                        <dt class="text-sm">{{ 'observability.audit.dropped' | dm }}</dt>
+                        <dd class="m-0 text-2xl font-semibold">{{ count(audit.dropped) }}</dd>
+                    </div>
+                    <div
+                        class="flex flex-col"
+                        [class.text-red-700]="!!audit.failed"
+                        [attr.data-attention]="audit.failed ? 'true' : null"
+                        data-testid="audit-count-failed">
+                        <dt class="text-sm">{{ 'observability.audit.failed' | dm }}</dt>
+                        <dd class="m-0 text-2xl font-semibold">{{ count(audit.failed) }}</dd>
+                    </div>
+                </dl>
+
+                <p class="m-0 text-sm text-gray-700" data-testid="audit-since">
+                    {{ 'observability.audit.since' | dm }}
+                    <dot-observability-time [value]="audit.since" />
+                </p>
+            }
+        }
+    } @else if (isError()) {
+        <p class="m-0" role="alert" data-testid="audit-error">
+            {{ 'observability.audit.error' | dm }}
+        </p>
+    } @else {
+        <div
+            class="flex flex-col gap-2"
+            role="status"
+            [attr.aria-label]="'observability.audit.loading' | dm"
+            data-testid="audit-loading">
+            <p-skeleton width="20rem" height="1rem" />
+            <p-skeleton width="24rem" height="2.5rem" />
+        </div>
+    }
+</div>
