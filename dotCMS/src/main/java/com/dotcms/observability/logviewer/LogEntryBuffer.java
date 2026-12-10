@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
@@ -21,9 +22,11 @@ import java.util.function.LongSupplier;
  *
  * <p>Readers see entries only up to {@link #publishedUpTo()}, the newest sequence number below which every entry has
  * either landed or gone. A writer that has taken a number but not yet stored its entry holds readers back for the few
- * instructions it takes to store it, so a reader following with a cursor never passes an entry that lands late. A
- * number that stays unfilled for a second, as when an Error strikes between taking it and storing the entry, is
- * passed, so one failed writer cannot stop the viewer. The rule lives entirely on the reader side.</p>
+ * instructions it takes to store it, so a reader following with a cursor does not pass an entry that lands a moment
+ * late. A number that stays unfilled for a second, as when an Error strikes between taking it and storing the entry,
+ * is passed, so one failed writer cannot stop the viewer. The cost is that an entry stored more than a second after
+ * its number was first seen unfilled is not delivered to a follower and is not counted in {@code missed}, though a
+ * fresh read shows it. The rule lives entirely on the reader side.</p>
  */
 public class LogEntryBuffer {
 
@@ -45,10 +48,8 @@ public class LogEntryBuffer {
     private final AtomicLong lastSeq = new AtomicLong();
     /** The highest sequence number known to be published; see {@link #publishedUpTo()}. */
     private final AtomicLong published = new AtomicLong();
-    /** The unfilled sequence number readers are waiting for, or 0. */
-    private final AtomicLong blockedSeq = new AtomicLong();
-    /** When readers first found {@link #blockedSeq} unfilled, from {@link #nanoClock}. */
-    private final AtomicLong blockedSinceNanos = new AtomicLong();
+    /** The unfilled sequence number readers are waiting for, and since when; only ever moves to a higher number. */
+    private final AtomicReference<Wait> wait = new AtomicReference<>(new Wait(0L, 0L));
     private final LongSupplier nanoClock;
     private final long abandonAfterNanos;
     /** Entries with a lower sequence number than this have been evicted for the byte cap. */
@@ -228,7 +229,7 @@ public class LogEntryBuffer {
     public long publishedUpTo() {
         final long last = lastSeq.get();
         long seq = Math.max(published.get(), firstCandidate(last) - 1);
-        while (seq < last && (settled(seq + 1) || abandoned(seq + 1))) {
+        while (seq < last && (settled(seq + 1) || abandoned(seq + 1, nanoClock.getAsLong()))) {
             seq++;
         }
         return published.accumulateAndGet(seq, Math::max);
@@ -251,19 +252,37 @@ public class LogEntryBuffer {
 
     /**
      * Tells whether readers have waited the grace period for an unfilled sequence number. The first reader to find a
-     * number unfilled starts the wait; readers that race on it at worst restart the wait.
+     * number unfilled starts its wait with compare-and-set; the wait only moves to higher numbers, so a reader that
+     * finishes late with an older number or an older clock reading cannot restart or shorten a later wait.
      *
      * @param seq the unfilled sequence number
+     * @param now the reader's clock reading, in nanoseconds
      * @return {@code true} when readers may pass it
      */
-    private boolean abandoned(final long seq) {
-        final long now = nanoClock.getAsLong();
-        if (blockedSeq.get() != seq) {
-            blockedSinceNanos.set(now);
-            blockedSeq.set(seq);
-            return false;
+    boolean abandoned(final long seq, final long now) {
+        while (true) {
+            final Wait current = wait.get();
+            if (current.seq() == seq) {
+                return now - current.sinceNanos() >= abandonAfterNanos;
+            }
+            if (current.seq() > seq) {
+                // Readers already moved on to a later number, so they settled or waited out this one.
+                return true;
+            }
+            if (wait.compareAndSet(current, new Wait(seq, now))) {
+                return false;
+            }
         }
-        return now - blockedSinceNanos.get() >= abandonAfterNanos;
+    }
+
+    /**
+     * The unfilled sequence number readers are waiting for, and when they first found it unfilled. Kept as one value
+     * so a reader never pairs one number with another number's start time.
+     *
+     * @param seq the sequence number
+     * @param sinceNanos when readers first found it unfilled, from the buffer's clock
+     */
+    private record Wait(long seq, long sinceNanos) {
     }
 
     /**
