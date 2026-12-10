@@ -3,6 +3,7 @@ package com.dotcms.observability.logging;
 import com.dotcms.api.system.event.Payload;
 import com.dotcms.api.system.event.SystemEventType;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
@@ -225,7 +226,8 @@ public class LoggingChangeServiceImpl implements LoggingChangeService {
      * The result is applied through a synchronous commit listener. When the caller has a transaction open, the write
      * joins it, and the reconcile runs on this thread right after that transaction commits; a rollback discards it,
      * so nothing is applied. When no transaction is open, the write has already committed and the listener runs at
-     * once, before this method returns.
+     * once, before this method returns. In a caller's transaction the confirmations returned with the write are read
+     * without waiting, since no node can confirm before the commit.
      */
     private LoggingChange write(final User user, final String what, final WriteWork work) {
         try {
@@ -254,9 +256,17 @@ public class LoggingChangeServiceImpl implements LoggingChangeService {
         }
     }
 
+    /**
+     * Builds the result of a write with its confirmations. With no transaction open, the write has committed and
+     * this waits for the running nodes to confirm. Inside a caller's open transaction no node can apply the change
+     * before the commit, so this reports the confirmations as they stand without waiting, rather than holding the
+     * caller's connection and the write lock for the whole confirmation window.
+     */
     private LoggingChangeResult confirmed(final LoggingChange change, final List<LoggingChangeNote> notes) {
-        return ImmutableLoggingChangeResult.builder().change(change)
-                .confirmation(collector.collect(change.id(), change.version())).notes(notes).build();
+        final Confirmation confirmation = DbConnectionFactory.inTransaction()
+                ? collector.current(change.id(), change.version())
+                : collector.collect(change.id(), change.version());
+        return ImmutableLoggingChangeResult.builder().change(change).confirmation(confirmation).notes(notes).build();
     }
 
     private LoggingChange activeChange(final String changeId, final Instant now) throws DotDataException {
