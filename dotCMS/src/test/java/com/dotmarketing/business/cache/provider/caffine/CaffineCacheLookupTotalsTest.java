@@ -1,9 +1,12 @@
 package com.dotmarketing.business.cache.provider.caffine;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.Test;
 
 /**
@@ -65,5 +68,41 @@ public class CaffineCacheLookupTotalsTest {
         final CacheLookupTotals after = cache.getLookupTotals().orElseThrow();
         assertEquals(5, after.hits() - before.hits());
         assertEquals(2, after.misses() - before.misses());
+    }
+
+    /**
+     * Method to test: {@link CaffineCache#getLookupTotals()} while regions are being flushed.
+     * Given scenario: one thread keeps filling, reading and flushing a region while this thread
+     * reads the totals for two seconds.
+     * Expected result: the hit total never goes down from one reading to the next, so a flush that
+     * happens during a reading cannot leave that region's hits out of it.
+     */
+    @Test
+    public void testTotalsNeverGoDownWhileRegionsAreFlushed() throws InterruptedException {
+        final CaffineCache cache = new CaffineCache();
+        final String group = "observability-concurrent-" + UUID.randomUUID();
+        final AtomicBoolean stop = new AtomicBoolean();
+        final Thread flusher = new Thread(() -> {
+            while (!stop.get()) {
+                cache.put(group, "present", "value");
+                for (int i = 0; i < 50; i++) {
+                    cache.get(group, "present");
+                }
+                cache.remove(group);
+            }
+        }, "lookup-totals-flusher");
+        flusher.start();
+        try {
+            long previous = cache.getLookupTotals().orElseThrow().hits();
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (System.nanoTime() < deadline) {
+                final long hits = cache.getLookupTotals().orElseThrow().hits();
+                assertTrue("hits went down from " + previous + " to " + hits, hits >= previous);
+                previous = hits;
+            }
+        } finally {
+            stop.set(true);
+            flusher.join(TimeUnit.SECONDS.toMillis(5));
+        }
     }
 }
