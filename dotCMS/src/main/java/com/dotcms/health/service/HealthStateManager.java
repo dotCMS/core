@@ -1254,7 +1254,8 @@ public class HealthStateManager {
      * started after {@link #threadWaitBoundMs()} is not run and no result is recorded for it: a shortage of re-run
      * threads says nothing about the dependency the check measures, so it must not change what the probes report.
      * The returned future completes once the result, or the framework timeout result, has been recorded; it is
-     * already complete when the check is skipped during shutdown or answered from an event-driven result.
+     * already complete when the check is skipped during shutdown or answered from an event-driven result. An
+     * event-driven result is recorded only when the check has no recorded result yet.
      *
      * @param healthCheck the check to run
      * @return a future that completes when the check's result is recorded, and completes exceptionally when the
@@ -1277,6 +1278,13 @@ public class HealthStateManager {
             HealthCheckResult eventDrivenResult = baseCheck.getEventDrivenResult();
             
             if (eventDrivenResult != null) {
+                // The schedule and the status-change callback already record event results. Processing the same
+                // result again here would count it once more toward the check's failure tolerance on every
+                // re-run without any new observation, so a recorded result is left as it is.
+                if (healthResults.containsKey(checkName)) {
+                    Logger.debug(this, () -> "Keeping the recorded event-driven result for " + checkName);
+                    return CompletableFuture.completedFuture(null);
+                }
                 Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
                 
                 // Apply tolerance and safety mode handling 
