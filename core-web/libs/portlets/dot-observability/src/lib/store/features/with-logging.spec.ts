@@ -486,6 +486,22 @@ describe('withLogging', () => {
             expect(store.loggingTurningOff()).toEqual([]);
         });
 
+        it('should let a row be turned off again after a refusal or a network error', () => {
+            setUp({
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValueOnce(throwError(() => refusal(400, 'INVALID_CHANGE_TYPE')))
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })))
+            });
+
+            store.turnOffChange('c-1');
+            expect(store.loggingTurningOff()).toEqual([]);
+
+            store.turnOffChange('c-1');
+            expect(store.loggingTurningOff()).toEqual([]);
+            expect(service.turnOffChange).toHaveBeenCalledTimes(2);
+        });
+
         it('should forget a refusal shown in the notice once its change is gone from a read', () => {
             setUp({
                 getActiveChanges: vi
