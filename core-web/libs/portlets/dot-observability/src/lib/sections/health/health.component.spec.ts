@@ -316,6 +316,32 @@ describe('DotObservabilityHealthComponent', () => {
             );
         });
 
+        it('should say the re-run failed, above the results from before', () => {
+            setLoadedHealth(store, createHealth({ checks: CHECKS }));
+            store.healthRerunFailed.set(true);
+            spectator.detectChanges();
+
+            expect(rows()).toHaveLength(4);
+            expect(spectator.query(byTestId('health-rerun-failed'))).toHaveText(
+                'The checks could not be re-run. The results shown are from before.'
+            );
+        });
+
+        it('should say the re-run failed before any results have loaded', () => {
+            store.healthStatus.set(ComponentStatus.LOADING);
+            store.healthRerunFailed.set(true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('health-rerun-failed'))).toExist();
+        });
+
+        it('should not say the re-run failed when it did not', () => {
+            setLoadedHealth(store, createHealth({ checks: CHECKS }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('health-rerun-failed'))).toBeNull();
+        });
+
         it('should show no re-run note when the last re-run completed', () => {
             setLoadedHealth(store, createHealth({ checks: CHECKS }));
             store.healthRerunIncomplete.set(false);
