@@ -29,6 +29,11 @@ export interface HealthState {
      * does.
      */
     healthRerunIncomplete: boolean;
+    /**
+     * True when the last re-run request failed, for example because it did not reach the server.
+     * Kept until the next re-run starts.
+     */
+    healthRerunFailed: boolean;
     /** Message key for the live region once a re-run has finished, or null. */
     healthAnnouncement: string | null;
 }
@@ -40,6 +45,7 @@ const initialState: HealthState = {
     healthLastGoodAt: null,
     healthRerunning: false,
     healthRerunIncomplete: false,
+    healthRerunFailed: false,
     healthAnnouncement: null
 };
 
@@ -124,6 +130,7 @@ export function withHealth() {
                             patchState(store, {
                                 healthRerunning: true,
                                 healthRerunIncomplete: false,
+                                healthRerunFailed: false,
                                 healthAnnouncement: null
                             });
 
@@ -140,9 +147,16 @@ export function withHealth() {
                                                 : 'observability.health.rerun.done'
                                         });
                                     },
-                                    // A re-run is a chosen action, so any failure is reported.
-                                    error: (error: HttpErrorResponse) =>
-                                        httpErrorManager.handle(error),
+                                    // A re-run is a chosen action, so any failure is reported: on
+                                    // screen here, because the shared handler shows nothing for
+                                    // some failures, such as a request that never reached the server.
+                                    error: (error: HttpErrorResponse) => {
+                                        patchState(store, {
+                                            healthRerunFailed: true,
+                                            healthAnnouncement: 'observability.health.rerun.error'
+                                        });
+                                        httpErrorManager.handle(error);
+                                    },
                                     finalize: () => patchState(store, { healthRerunning: false })
                                 })
                             );

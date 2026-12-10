@@ -43,6 +43,13 @@
         </p>
     }
 
+    <!-- No role="alert": the shell's live region already announces the failure. -->
+    @if (store.healthRerunFailed()) {
+        <p class="m-0" data-testid="health-rerun-failed">
+            {{ 'observability.health.rerun.error' | dm }}
+        </p>
+    }
+
     @if (store.health(); as health) {
         <!-- No role="status": the shell's live region already announces the outcome. -->
         @if (store.healthRerunIncomplete()) {
