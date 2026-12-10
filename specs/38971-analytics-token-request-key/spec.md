@@ -1,4 +1,4 @@
-# Feature Specification: Analytics Token Request Key
+# Feature Specification: Generate a Read Token
 
 - **Feature Branch**: `issue-38971-analytics-token-request-key-spec`
 - **Created**: 2026-12-10
@@ -7,32 +7,24 @@
 
 ## User Scenarios & Testing
 
-### Provision Content Analytics without database credentials (P1)
-
-An operator configures the tenant's `DOT_ANALYTICS_TOKEN_REQUEST_KEY` in dotCMS and the matching key in CAEM. Saving a Content Analytics app with no bearer token provisions one without admin credentials. If a token is already saved, only an explicit refresh request replaces it; ordinary edits leave it in place.
-
-### Fail safely when the exchange fails (P1)
-
-If CAEM rejects the key, returns an invalid response, or is unavailable, dotCMS reports a redacted error and keeps any previously saved bearer token. It does not retry with Basic auth.
-
-### Keep existing installations working (P1)
-
-If the request key is unset, existing installations can still mint tokens through the legacy Basic exchange where CAEM permits it. Existing bearer tokens need no migration.
+1. An administrator opens the Content Analytics app. The browser tracking value is labeled **Tag ID** and uses its existing generator. The app offers **Generate Read Token** without prompting for CAEM admin credentials.
+2. When no Read Token is saved and the request key is configured, clicking the button obtains and stores the initial token. Ordinary saves do not request a token.
+3. When the site already uses a Read Token, including one inherited from the System Host, clicking the button keeps it and makes no request to CAEM. When no token is available and the request key is missing, the button reports the missing setting without contacting CAEM.
 
 ## Requirements
 
-- **FR-001**: With a configured request key, dotCMS MUST exchange it on a user-initiated app save with no existing bearer token, or on an administrator save with **Refresh analytics token** (`refreshBearerToken=true`). The control defaults to off. Consume and reset it before attempting the exchange, so even a failed refresh requires a new explicit request. If the reset fails, leave the token intact and report the failure without sending the key. Neither trigger requires an admin username or password. Ordinary saves with an existing token and system-originated saves, including the reset and token write-back, MUST NOT exchange the key.
-- **FR-002**: The exchange MUST send a server-side `POST {DOT_ANALYTICS_BASE_URL}/v1/token?clientId=<URL-encoded DOT_ANALYTICS_TENANT>` with `X-API-Key: <request key>` and no body. Use HTTPS in deployed environments. Missing tenant or CAEM URL MUST fail without sending credentials. On HTTP 200, verify the expected `tenant` and a nonblank `token` before saving it as the existing hidden, encrypted bearer token.
-- **FR-003**: If a configured key cannot be exchanged, dotCMS MUST preserve any existing bearer token, report an actionable error without credentials, and MUST NOT fall back to Basic auth. Legacy Basic auth is available only when the request key is unset.
-- **FR-004**: The request key MUST NOT appear in browser responses, app secrets, URLs, logs, or error messages. The exchange MUST disable redirects regardless of the global HTTP redirect setting and treat any redirect as a failed exchange.
-- **FR-005**: Operator docs MUST explain the environment settings, key provisioning, and when CAEM legacy Basic token minting can be disabled.
+- **FR-001**: Rename the Site Auth and analytics bearer token UI labels to **Tag ID** and **Read Token**. Do not change their stored property names, existing values, or permissions. Do not expose legacy admin credential fields in the app UI.
+- **FR-002**: **Generate Read Token** MUST request a token only on an explicit administrator action and only if the site has no configured token, including an inherited one. Ordinary and system-originated saves MUST NOT make a token request. Check again before storing the response; do not replace a token added while the request was in flight or copy inherited settings into site storage.
+- **FR-003**: When no token is saved and `DOT_ANALYTICS_TOKEN_REQUEST_KEY` is unset, report that setting by name. Missing tenant or CAEM URL also fails before sending credentials. The action MUST NOT fall back to Basic auth.
+- **FR-004**: To mint a token, send a server-side `POST {DOT_ANALYTICS_BASE_URL}/v1/token?clientId=<URL-encoded DOT_ANALYTICS_TENANT>` with `X-API-Key` and no body. Use HTTPS in deployed environments. Disable redirects for this request regardless of global settings.
+- **FR-005**: On HTTP 200, verify the expected `tenant` and a nonblank `token`. Store the token as the existing hidden, encrypted app secret. Do not send it unmasked to the browser. Failure MUST NOT replace an existing token. The request key MUST NOT appear in app secrets, browser responses, URLs, logs, or errors. Do not log CAEM response bodies, even on failure.
 
 ## Success Criteria
 
-- **SC-001**: Initial setup and a save with **Refresh analytics token** checked each make one exchange without admin credentials. The issued token authenticates analytics requests. The control returns to off even when the exchange fails, and its reset, token write-back, and unrelated saves with an existing token make no exchange.
-- **SC-002**: Rejected keys, redirects, mismatched tenant responses, and unavailable CAEM leave the saved bearer token unchanged and send no Basic request. Redirect destinations receive no request.
-- **SC-003**: With no request key and legacy minting enabled on CAEM, the existing exchange still works. Disabling legacy minting after migration does not invalidate existing bearer tokens.
+- **SC-001**: Clicking **Generate Read Token** with no stored token and a valid configured key stores a token that authenticates analytics requests without exposing the token or request key to the browser.
+- **SC-002**: A site with a saved or inherited token is left unchanged. Neither an existing token nor a missing request key results in a CAEM call. With a missing key and no token, the error identifies `DOT_ANALYTICS_TOKEN_REQUEST_KEY`.
+- **SC-003**: Rejected keys, redirects, invalid CAEM responses, and unavailable CAEM do not create or replace a stored token and do not trigger Basic auth.
 
-## Legacy Considerations
+## Rollout and Legacy
 
-Deploy CAEM support for `/v1/token` and configure the tenant's matching key before enabling `DOT_ANALYTICS_TOKEN_REQUEST_KEY` in Core. Keep the legacy path during migration. Removing legacy app fields, changing Site Auth, and changing the issued bearer token format are out of scope.
+Deploy CAEM support for `/v1/token` and configure a matching tenant key before using the button. CAEM continues to support Basic token minting for older Core versions during migration. Existing tokens and Tag IDs need no migration. Refreshing or rotating an existing token is out of scope.
