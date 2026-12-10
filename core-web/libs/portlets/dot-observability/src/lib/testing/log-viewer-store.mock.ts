@@ -38,7 +38,8 @@ export function createLogViewerStoreMock() {
         setFilter: vi.fn(),
         loadOlder: vi.fn(),
         pause: vi.fn(),
-        resume: vi.fn()
+        resume: vi.fn(),
+        retry: vi.fn()
     };
 }
 

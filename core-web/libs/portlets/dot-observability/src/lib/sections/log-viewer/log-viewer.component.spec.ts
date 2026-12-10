@@ -120,6 +120,27 @@ describe('DotObservabilityLogViewerComponent', () => {
             );
         });
 
+        it('should pause, without loading again, when only following is turned off in the address', () => {
+            setUp();
+            store.setFilter.mockClear();
+
+            spectator.setRouteQueryParam('follow', 'false');
+
+            expect(store.pause).toHaveBeenCalled();
+            expect(store.setFilter).not.toHaveBeenCalled();
+        });
+
+        it('should resume, without loading again, when only following is turned on in the address', () => {
+            setUp({ follow: 'false' });
+            store.following.set(false);
+            store.setFilter.mockClear();
+
+            spectator.setRouteQueryParam('follow', 'true');
+
+            expect(store.resume).toHaveBeenCalled();
+            expect(store.setFilter).not.toHaveBeenCalled();
+        });
+
         it('should put a filter change in the address without a history entry', () => {
             setUp();
             const filter = createLogViewerFilter({ level: 'ERROR' });
@@ -297,6 +318,15 @@ describe('DotObservabilityLogViewerComponent', () => {
             setUp();
 
             expect(spectator.query(byTestId('log-viewer-error'))).not.toBeNull();
+        });
+
+        it('should load again when Retry is chosen in the error state', () => {
+            store.status.set(ComponentStatus.ERROR);
+            setUp();
+
+            spectator.click(spectator.query(byTestId('log-viewer-retry')) as HTMLElement);
+
+            expect(store.retry).toHaveBeenCalled();
         });
 
         it('should say when no entry matches', () => {
