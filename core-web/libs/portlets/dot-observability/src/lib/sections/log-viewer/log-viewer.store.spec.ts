@@ -513,6 +513,44 @@ describe('LogViewerStore', () => {
             expect(paging(1)).toEqual({ after: 20_000, limit: OPEN_PAGE.maxEntries });
             expect(store.following()).toBe(true);
         });
+
+        it('should drop a poll still pending at Pause, and resume from the cursor it had', () => {
+            open();
+            const pendingPoll = new Subject<LogEntries>();
+            answers(pendingPoll);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            store.pause();
+            pendingPoll.next(
+                createLogEntries({ entries: createLogEntryRange(20_001, 2), cursor: 20_002 })
+            );
+
+            expect(pendingPoll.observed).toBe(false);
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                18_001, 18_002, 18_003
+            ]);
+
+            store.resume();
+
+            expect(paging(getLogs.mock.calls.length - 1)).toEqual({
+                after: 20_000,
+                limit: OPEN_PAGE.maxEntries
+            });
+        });
+
+        it('should still finish the first load when paused while it is loading', () => {
+            const firstPage = new Subject<LogEntries>();
+            answers(firstPage);
+            store.setFilter(createLogViewerFilter());
+
+            store.pause();
+            firstPage.next(OPEN_PAGE);
+
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([
+                18_001, 18_002, 18_003
+            ]);
+        });
     });
 
     describe('hidden tab', () => {

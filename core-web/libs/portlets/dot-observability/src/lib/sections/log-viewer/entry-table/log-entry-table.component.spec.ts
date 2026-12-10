@@ -206,6 +206,25 @@ describe('DotLogEntryTableComponent', () => {
             expect(within(tabbable[0], 'log-entry-message')?.textContent).toContain('entry 10');
         });
 
+        it('should keep the same entries in view when older entries are dropped from the front', () => {
+            render(createLogEntryRange(1, 200));
+            const viewport = spectator.query(byTestId('log-entry-viewport')) as HTMLElement;
+            Object.defineProperty(viewport, 'scrollHeight', {
+                configurable: true,
+                get: () => 200 * 28
+            });
+            Object.defineProperty(viewport, 'scrollTop', {
+                configurable: true,
+                writable: true,
+                value: 100 * 28
+            });
+            spectator.dispatchFakeEvent(viewport, 'scroll');
+
+            render(createLogEntryRange(11, 200));
+
+            expect(viewport.scrollTop).toBe(90 * 28);
+        });
+
         it('should give the tab stop to the first rendered row when the active row has scrolled out of view', () => {
             render(createLogEntryRange(1, 200));
             const viewport = spectator.query(byTestId('log-entry-viewport')) as HTMLElement;
