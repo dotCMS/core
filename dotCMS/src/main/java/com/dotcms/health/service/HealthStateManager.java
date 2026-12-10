@@ -1131,18 +1131,111 @@ public class HealthStateManager {
 
     
     /**
-     * Runs one health check in the background and records its result, as the scheduled checks do. The returned
-     * future is not needed here and is ignored.
+     * Runs one health check in the background and records its result, for the schedule, the probes, the event
+     * callbacks and the refresh paths. The framework timeout counts from when the check is queued, so a pool whose
+     * threads are all held shows in the probes after one check timeout. A re-run uses
+     * {@link #runSingleHealthCheckAsync(HealthCheck)} instead.
      *
      * @param healthCheck the check to run
      */
     private void runSingleHealthCheck(HealthCheck healthCheck) {
-        runSingleHealthCheckAsync(healthCheck);
+        String checkName = healthCheck.getName();
+        
+        // Skip expensive health checks during shutdown to avoid accessing services that are shutting down
+        if (shouldSkipHealthCheckDuringShutdown(healthCheck)) {
+            Logger.debug(this, () -> "Skipping health check during shutdown: " + checkName);
+            HealthCheckResult shutdownResult = createShutdownSkippedResult(checkName);
+            updateHealthCheckResult(checkName, shutdownResult);
+            return;
+        }
+        
+        // Try event-driven result first for faster failure detection
+        if (healthCheck instanceof com.dotcms.health.util.HealthCheckBase) {
+            com.dotcms.health.util.HealthCheckBase baseCheck = (com.dotcms.health.util.HealthCheckBase) healthCheck;
+            HealthCheckResult eventDrivenResult = baseCheck.getEventDrivenResult();
+            
+            if (eventDrivenResult != null) {
+                Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
+                
+                // Apply tolerance and safety mode handling 
+                HealthCheckResult processedResult = processHealthCheckResult(eventDrivenResult, healthCheck);
+                healthResults.put(checkName, processedResult);
+                healthCache.invalidateAll();
+                checkForOperationalTransition();
+                return; // Use event-driven result, skip traditional polling
+            }
+        }
+        
+        // Fallback to traditional polling check
+        Logger.debug(this, () -> "Running traditional health check for " + checkName);
+        
+        // Framework-level timeout handling with CompletableFuture
+        CompletableFuture<HealthCheckResult> future = CompletableFuture.supplyAsync(() -> {
+            try {
+                // Health check can block and be slow - this runs in background thread
+                // Slow execution accurately reflects dependency performance
+                return healthCheck.check();
+            } catch (Exception e) {
+                Logger.warn(this, "Health check execution failed: " + checkName + " - " + e.getMessage(), e);
+                return createErrorResult(checkName, e);
+            }
+        }, executor);
+        
+        // Framework-level timeout configuration
+        long timeoutMs = getHealthCheckTimeoutMs(healthCheck);
+        
+        future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .whenComplete((result, throwable) -> {
+                if (throwable != null) {
+                    // Only log timeout warning on first occurrence or state change
+                    boolean hasLoggedBefore = timeoutWarningLogged.getOrDefault(checkName, false);
+                    
+                    // Check if previous result was successful (to detect state change)
+                    HealthCheckResult previousResult = healthResults.get(checkName);
+                    boolean wasWorking = previousResult != null && 
+                        (previousResult.status() == HealthStatus.UP || previousResult.status() == HealthStatus.DEGRADED);
+                    
+                    if (!hasLoggedBefore || wasWorking) {
+                        String timeoutType = throwable instanceof TimeoutException ? "framework timeout" : "execution error";
+                        Logger.warn(this, String.format(
+                            "Health check timed out or failed: %s (timeout: %dms)", 
+                            checkName, timeoutMs
+                        ));
+                        timeoutWarningLogged.put(checkName, true);
+                    }
+                    
+                    // Create timeout result and process through tolerance system
+                    HealthCheckResult timeoutResult = HealthCheckResult.builder()
+                        .name(checkName)
+                        .status(HealthStatus.DOWN)
+                        .message("Health check timed out after " + timeoutMs + "ms (" + 
+                                (throwable instanceof TimeoutException ? "framework timeout" : "execution error") + ")")
+                        .durationMs(timeoutMs)
+                        .lastChecked(Instant.now())
+                        .build();
+                    
+                    HealthCheckResult processedResult = processHealthCheckResult(timeoutResult, healthCheck);
+                    healthResults.put(checkName, processedResult);
+                } else {
+                    // Health check succeeded - reset timeout warning flag for this check
+                    timeoutWarningLogged.remove(checkName);
+                    
+                    Logger.debug(this, () -> "Health check completed: " + checkName + " - status: " + result.status() + " - duration: " + result.durationMs() + "ms");
+                    
+                    // Apply tolerance and safety mode handling
+                    HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck);
+                    healthResults.put(checkName, processedResult);
+                }
+                
+                healthCache.invalidateAll();
+                checkForOperationalTransition();
+            });
     }
 
     /**
-     * Runs one health check and records its result. The check's framework timeout counts from when it starts
-     * running on a pool thread, so time spent waiting for a free thread is not held against it. A check that has
+     * Runs one health check for {@link #rerunAll()} and records its result. A re-run queues every check at once, so
+     * here the check's framework timeout counts from when it starts running on a pool thread, and time spent
+     * waiting for a free thread is not held against it. A check that has
      * still not started after {@link #threadWaitBoundMs()} is not run and is recorded as Down for not having had a
      * thread, so a pool whose threads are all stuck still shows in the probes. The returned future
      * completes once the result, or the framework timeout result, has been recorded; it is already complete when
