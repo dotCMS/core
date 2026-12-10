@@ -7,10 +7,14 @@ import {
 import { vi } from 'vitest';
 
 import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotObservabilityMetricValueComponent } from './metric-value.component';
 
-import { createObservabilityMessageService } from '../../testing/observability-messages.mock';
+import {
+    createObservabilityMessageService,
+    OBSERVABILITY_TEST_MESSAGES
+} from '../../testing/observability-messages.mock';
 import { createMetric, createMissingMetric } from '../../testing/observability.mocks';
 
 import type { ObservabilityMetric } from '../../models/observability.models';
@@ -177,6 +181,31 @@ describe('DotObservabilityMetricValueComponent', () => {
             expect(shownValue()).toBe('1.5 GB');
         });
 
+        it('should take the memory unit symbols from the messages, so they can be translated', () => {
+            spectator = createComponent({
+                providers: [
+                    mockProvider(DotFormatDateService, {
+                        localeOptions: { locale: { code: 'fr-FR' } }
+                    }),
+                    {
+                        provide: DotMessageService,
+                        useValue: new MockDotMessageService({
+                            ...OBSERVABILITY_TEST_MESSAGES,
+                            'observability.metric.bytes.MB': '{0} Mo',
+                            'observability.metric.bytes.GB': '{0} Go'
+                        })
+                    }
+                ]
+            });
+            spectator.setInput(
+                'metric',
+                createMetric({ key: 'memory.heap.usedBytes', value: 1_610_612_736, unit: 'BYTES' })
+            );
+            spectator.detectChanges();
+
+            expect(shownValue()).toBe('1,5 Go');
+        });
+
         it('should show a named state in words', () => {
             render(
                 createMetric({
@@ -304,6 +333,65 @@ describe('DotObservabilityMetricValueComponent', () => {
 
             expect(spectator.element).not.toContainText('null');
             expect(spectator.element).not.toContainText('{0}');
+        });
+    });
+
+    describe('named states', () => {
+        function stateMetric(text: string): ObservabilityMetric {
+            return createMetric({
+                key: 'search.clusterState',
+                value: null,
+                text,
+                unit: 'STATE',
+                period: 'AS_OF_CHECK',
+                asOf: '2026-12-09T13:59:41Z'
+            });
+        }
+
+        /**
+         * Renders once, then shows each named state in turn, and returns each one's icon name,
+         * or null when it has no icon. Read in the loop because Angular reuses the element.
+         */
+        function stateIconNames(...texts: string[]): (string | null)[] {
+            render(stateMetric(texts[0]));
+
+            return texts.map((text) => {
+                spectator.setInput('metric', stateMetric(text));
+                spectator.detectChanges();
+
+                return spectator.query(byTestId('metric-state-icon'))?.textContent?.trim() ?? null;
+            });
+        }
+
+        it('should show an icon whose shape differs for each cluster state, so colour is never the only cue', () => {
+            const shapes = stateIconNames('GREEN', 'YELLOW', 'RED');
+
+            expect(shapes).not.toContain(null);
+
+            expect(new Set(shapes).size).toBe(3);
+        });
+
+        it('should show different icons for reachable and unreachable', () => {
+            const shapes = stateIconNames('REACHABLE', 'UNREACHABLE');
+
+            expect(shapes[0]).toBeTruthy();
+            expect(shapes[1]).toBeTruthy();
+            expect(shapes[0]).not.toBe(shapes[1]);
+        });
+
+        it('should hide the icon from screen readers because the word carries the meaning', () => {
+            render(stateMetric('GREEN'));
+
+            expect(spectator.query(byTestId('metric-state-icon'))).toHaveAttribute(
+                'aria-hidden',
+                'true'
+            );
+        });
+
+        it('should show no icon for a state it has no words for', () => {
+            render(stateMetric('PURPLE'));
+
+            expect(spectator.query(byTestId('metric-state-icon'))).not.toExist();
         });
     });
 });
