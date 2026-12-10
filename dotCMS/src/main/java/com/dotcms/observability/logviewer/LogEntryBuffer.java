@@ -180,8 +180,9 @@ public class LogEntryBuffer {
                 break;
             }
         }
-        if (seq < evictedBelow.get()) {
-            // Eviction passed this sequence number while the entry was being written: drop it as evicted.
+        if (seq < firstCandidate(lastSeq.get())) {
+            // Eviction passed this sequence number, or the ring wrapped past it, while the entry was being written:
+            // drop it, so an entry readers can no longer reach is not counted until its slot is reused.
             remove(index, numbered);
         }
         // A loop, not a single pass: a writer that adds while this thread holds the lock skips eviction, so this
