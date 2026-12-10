@@ -110,4 +110,52 @@ public class ObservabilityAuditServiceTest {
         assertEquals(AuditAvailability.NOT_REPORTED, status.availability());
         assertNull(status.written());
     }
+
+    /**
+     * Given Scenario: a counts source whose class cannot be loaded, so calling it throws a {@link LinkageError}.
+     * Expected Result: NOT_REPORTED with null counts; the endpoint does not answer 500.
+     */
+    @Test
+    public void testStatus_WhenSourceThrowsLinkageError_ShouldBeNotReported() {
+        final AuditStreamCountsSource broken = () -> {
+            throw new NoClassDefFoundError("com/example/MissingCounter");
+        };
+
+        final AuditStreamStatus status = new ObservabilityAuditService(() -> Optional.of(broken)).status();
+
+        assertEquals(AuditAvailability.NOT_REPORTED, status.availability());
+        assertNull(status.written());
+    }
+
+    /**
+     * Given Scenario: creating the counts source bean fails in its static initializer.
+     * Expected Result: NOT_REPORTED; the section still answers.
+     */
+    @Test
+    public void testStatus_WhenSourceLookupThrowsLinkageError_ShouldBeNotReported() {
+        final AuditStreamStatus status = new ObservabilityAuditService(() -> {
+            throw new ExceptionInInitializerError("counter initialization failed");
+        }).status();
+
+        assertEquals(AuditAvailability.NOT_REPORTED, status.availability());
+        assertNull(status.written());
+    }
+
+    /**
+     * Given Scenario: a counts source that throws an exception built without a stack trace.
+     * Expected Result: NOT_REPORTED; logging the failure does not itself fail.
+     */
+    @Test
+    public void testStatus_WhenSourceThrowsWithoutStackTrace_ShouldBeNotReported() {
+        final AuditStreamCountsSource failing = () -> {
+            // writableStackTrace=false leaves getStackTrace() empty
+            throw new RuntimeException("counts unavailable", null, false, false) {
+            };
+        };
+
+        final AuditStreamStatus status = new ObservabilityAuditService(() -> Optional.of(failing)).status();
+
+        assertEquals(AuditAvailability.NOT_REPORTED, status.availability());
+        assertNull(status.written());
+    }
 }
