@@ -51,23 +51,11 @@ public class MeterReader {
      *         sum would understate the figure without saying so
      */
     public OptionalDouble read(final String name, final Iterable<Tag> tags) {
-        return sum(name, tags, false);
-    }
-
-    /**
-     * Like {@link #read(String, Iterable)}, but skips negative readings, which some sources use
-     * for "not defined" (the JVM reports a memory pool with no maximum as -1).
-     *
-     * @param name the meter name
-     * @param tags the tags a meter must carry to be included
-     * @return the sum of the defined readings, or empty when none is defined or any cannot be read
-     */
-    public OptionalDouble readDefined(final String name, final Iterable<Tag> tags) {
-        return sum(name, tags, true);
+        return sum(name, tags);
     }
 
     /** Sums the matching meters; empty when there is none to sum or one cannot be read. */
-    private OptionalDouble sum(final String name, final Iterable<Tag> tags, final boolean skipNegative) {
+    private OptionalDouble sum(final String name, final Iterable<Tag> tags) {
         final Collection<Meter> meters = registry.find(name).tags(tags).meters();
         double sum = 0;
         boolean any = false;
@@ -75,9 +63,6 @@ public class MeterReader {
             final double value = valueOf(meter);
             if (!Double.isFinite(value)) {
                 return OptionalDouble.empty();
-            }
-            if (skipNegative && value < 0) {
-                continue;
             }
             sum += value;
             any = true;

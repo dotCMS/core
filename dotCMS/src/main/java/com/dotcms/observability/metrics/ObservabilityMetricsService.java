@@ -17,14 +17,17 @@ import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.metrics.MetricsConfig;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.google.common.annotations.VisibleForTesting;
 import io.vavr.Lazy;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Tags;
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import javax.enterprise.inject.Instance;
 import javax.enterprise.inject.spi.CDI;
@@ -52,6 +55,7 @@ public class ObservabilityMetricsService {
     private static final MetricsSampler UNSTARTED_SAMPLER = new MetricsSampler();
 
     private final MeterReader reader;
+    private final LongSupplier heapMax;
     private final Supplier<MetricsSampler> sampler;
     private final HealthStateManager health;
     private final boolean collectionEnabled;
@@ -72,7 +76,8 @@ public class ObservabilityMetricsService {
      */
     public ObservabilityMetricsService(final MeterReader reader, final HealthStateManager health,
             final boolean collectionEnabled) {
-        this(reader, Lazy.of(ObservabilityMetricsService::samplerBean), health, collectionEnabled);
+        this(reader, Lazy.of(ObservabilityMetricsService::samplerBean), health, collectionEnabled,
+                ObservabilityMetricsService::jvmHeapMax);
     }
 
     /**
@@ -85,12 +90,38 @@ public class ObservabilityMetricsService {
      */
     public ObservabilityMetricsService(final MeterReader reader, final MetricsSampler sampler,
             final HealthStateManager health, final boolean collectionEnabled) {
-        this(reader, () -> sampler, health, collectionEnabled);
+        this(reader, () -> sampler, health, collectionEnabled, ObservabilityMetricsService::jvmHeapMax);
     }
 
+    /**
+     * Creates the service with the given collaborators and heap maximum; used by tests, which
+     * cannot set the JVM's own.
+     *
+     * @param reader reads the registry
+     * @param sampler holds the readings behind the last-minute figures
+     * @param health holds the stored health check results
+     * @param collectionEnabled whether metrics collection is switched on
+     * @param heapMax gives the heap maximum in bytes, negative when it is not defined
+     */
+    @VisibleForTesting
+    ObservabilityMetricsService(final MeterReader reader, final MetricsSampler sampler,
+            final HealthStateManager health, final boolean collectionEnabled, final LongSupplier heapMax) {
+        this(reader, () -> sampler, health, collectionEnabled, heapMax);
+    }
+
+    /**
+     * Creates the service; every other constructor ends here.
+     *
+     * @param reader reads the registry
+     * @param sampler gives the sampler when a figure first needs it
+     * @param health holds the stored health check results
+     * @param collectionEnabled whether metrics collection is switched on
+     * @param heapMax gives the heap maximum in bytes, negative when it is not defined
+     */
     private ObservabilityMetricsService(final MeterReader reader, final Supplier<MetricsSampler> sampler,
-            final HealthStateManager health, final boolean collectionEnabled) {
+            final HealthStateManager health, final boolean collectionEnabled, final LongSupplier heapMax) {
         this.reader = reader;
+        this.heapMax = heapMax;
         this.sampler = sampler;
         this.health = health;
         this.collectionEnabled = collectionEnabled;
@@ -124,7 +155,7 @@ public class ObservabilityMetricsService {
             final OptionalDouble heapUsed = reader.read("jvm.memory.used", HEAP);
             metrics.add(current("memory.heap.usedBytes", true, BYTES, heapUsed));
             metrics.add(current("memory.heap.availableBytes", false, BYTES,
-                    available(reader.readDefined("jvm.memory.max", HEAP), heapUsed)));
+                    available(heapMax.getAsLong(), heapUsed)));
             metrics.add(gcTime(window.delta(SampledCounter.GC_PAUSE_MS)));
         }
         metrics.add(searchReachable(search));
@@ -167,11 +198,28 @@ public class ObservabilityMetricsService {
                 : Metric.without(key, headline, MetricState.NOT_REPORTED, unit, CURRENT);
     }
 
-    /** Heap still available: the defined maximums minus what is used. */
-    private static OptionalDouble available(final OptionalDouble max, final OptionalDouble used) {
-        return max.isPresent() && used.isPresent()
-                ? OptionalDouble.of(Math.max(0, max.getAsDouble() - used.getAsDouble()))
+    /**
+     * Heap still available: the JVM-wide heap maximum minus what is used. The pools' own maximums
+     * are not summed, because how they add up depends on the collector: under G1 only the old
+     * generation has one, and under generational ZGC each generation reports the whole heap.
+     *
+     * @param max the heap maximum in bytes, negative when it is not defined
+     * @param used the heap used, summed over the heap pools
+     * @return the bytes available, or empty when either reading is missing
+     */
+    private static OptionalDouble available(final long max, final OptionalDouble used) {
+        return max >= 0 && used.isPresent()
+                ? OptionalDouble.of(Math.max(0, max - used.getAsDouble()))
                 : OptionalDouble.empty();
+    }
+
+    /**
+     * Returns the JVM's heap maximum.
+     *
+     * @return the maximum in bytes, or -1 when the JVM defines none
+     */
+    private static long jvmHeapMax() {
+        return ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getMax();
     }
 
     /** Requests started over the last interval, scaled to one minute. */
