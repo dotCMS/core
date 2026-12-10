@@ -205,6 +205,34 @@ describe('withHealth', () => {
             expect(store.healthStatus()).toBe(ComponentStatus.LOADED);
         });
 
+        it('should say the re-run failed when the request does not reach the server', () => {
+            setUp(
+                vi.fn().mockReturnValue(of(createHealth())),
+                vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })))
+            );
+
+            store.rerunHealth();
+
+            expect(store.healthRerunFailed()).toBe(true);
+            expect(store.healthAnnouncement()).toBe('observability.health.rerun.error');
+            expect(store.healthRerunning()).toBe(false);
+            expect(store.health()).toEqual(createHealth());
+        });
+
+        it('should stop saying the re-run failed when another re-run starts', () => {
+            const rerun = vi
+                .fn()
+                .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+            setUp(vi.fn().mockReturnValue(of(createHealth())), rerun);
+            store.rerunHealth();
+
+            rerun.mockReturnValue(new Subject<ObservabilityHealth>());
+            store.rerunHealth();
+
+            expect(store.healthRerunFailed()).toBe(false);
+            expect(store.healthAnnouncement()).toBeNull();
+        });
+
         it('should keep saying the re-run did not complete when a later read answers', () => {
             const getHealth = vi.fn().mockReturnValue(of(createHealth()));
             setUp(
