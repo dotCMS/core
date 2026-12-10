@@ -301,6 +301,28 @@ describe('DotObservabilityOverviewComponent', () => {
             expect(headlineFigures()[0].querySelector('[data-testid="metric-value"]')).toBeNull();
         });
 
+        it('should say the node reports no key figures when it lists none', () => {
+            setLoadedMetrics(
+                store,
+                createMetrics({
+                    metrics: [createMetric({ key: 'sessions.active', headline: false, value: 3 })]
+                })
+            );
+            spectator.detectChanges();
+
+            expect(headlineFigures()).toHaveLength(0);
+            expect(spectator.query(byTestId('overview-metrics-empty'))).toHaveText(
+                'This node reports no key figures.'
+            );
+        });
+
+        it('should not add the empty message when collection is switched off', () => {
+            setLoadedMetrics(store, createSwitchedOffMetrics({ metrics: [] }));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('overview-metrics-empty'))).not.toExist();
+        });
+
         it('should say metrics collection is switched off, with no figure shown as 0', () => {
             setLoadedMetrics(store, createSwitchedOffMetrics());
             spectator.detectChanges();

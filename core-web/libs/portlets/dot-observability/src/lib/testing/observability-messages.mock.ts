@@ -78,6 +78,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.metric.unit.MILLISECONDS': '{0} ms',
     'observability.metric.unit.BYTES': '{0}',
     'observability.metric.unit.STATE': '{0}',
+    'observability.metric.bytes.MB': '{0} MB',
+    'observability.metric.bytes.GB': '{0} GB',
     'observability.metric.text.GREEN': 'Green',
     'observability.metric.text.YELLOW': 'Yellow',
     'observability.metric.text.RED': 'Red',
@@ -96,7 +98,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.metrics.switched-off.managed': 'To switch it on, contact dotCMS support.',
     'observability.overview.metrics.title': 'Key figures',
     'observability.overview.metrics.loading': 'Loading key figures',
-    'observability.overview.metrics.error': 'Key figures could not be loaded.'
+    'observability.overview.metrics.error': 'Key figures could not be loaded.',
+    'observability.overview.metrics.empty': 'This node reports no key figures.'
 };
 
 export function createObservabilityMessageService(): MockDotMessageService {
