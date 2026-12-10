@@ -27,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import org.apache.logging.log4j.LogManager;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -297,5 +298,78 @@ public class LoggingChangeServiceImplIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    private static boolean debugEnabled(final String name) {
+        return LogManager.getLogger(name).isDebugEnabled();
+    }
+
+    private static boolean activeOnThisNode(final String changeId) {
+        return CDIUtils.getBeanThrows(LoggingStateReconciler.class).activeChanges().stream()
+                .anyMatch(change -> change.id().equals(changeId));
+    }
+
+    /**
+     * Given: a caller that opens its own transaction around a level change.
+     * When:  the change is written, and then the caller commits.
+     * Then:  the level is not applied while the transaction is open, and is applied as soon as it commits.
+     */
+    @Test
+    public void writeInCallersTransaction_appliesTheLevelOnlyAfterTheCommit() throws Exception {
+        final String name = PKG + ".callercommit";
+        final String changeId;
+        HibernateUtil.startTransaction();
+        try {
+            changeId = service().setLevel(List.of(name), "DEBUG", Optional.of(5), ChangeOrigin.PORTLET, admin)
+                    .change().id();
+            assertFalse("applied before the commit", debugEnabled(name));
+            assertFalse("active on this node before the commit", activeOnThisNode(changeId));
+            HibernateUtil.closeAndCommitTransaction();
+        } finally {
+            DbConnectionFactory.closeSilently();
+        }
+        created(changeId);
+
+        assertTrue("applied after the commit", debugEnabled(name));
+        assertTrue(activeOnThisNode(changeId));
+    }
+
+    /**
+     * Given: a caller that opens its own transaction around a level change.
+     * When:  the caller rolls the transaction back, with no reconcile run afterwards.
+     * Then:  the level was never applied, and no change is active or stored.
+     */
+    @Test
+    public void writeInCallersTransaction_rolledBack_appliesNothing() throws Exception {
+        final String name = PKG + ".callerrollback";
+        final String changeId;
+        HibernateUtil.startTransaction();
+        try {
+            changeId = service().setLevel(List.of(name), "DEBUG", Optional.of(5), ChangeOrigin.PORTLET, admin)
+                    .change().id();
+            assertFalse("applied before the rollback", debugEnabled(name));
+        } finally {
+            HibernateUtil.rollbackTransaction();
+            DbConnectionFactory.closeSilently();
+        }
+
+        assertFalse("applied after the rollback", debugEnabled(name));
+        assertFalse(activeOnThisNode(changeId));
+        assertFalse(visibleFromAnotherConnection(changeId));
+    }
+
+    /**
+     * Given: no transaction open when the service is called, as with both REST callers.
+     * When:  a level change is written.
+     * Then:  the level is applied on this node before the call returns.
+     */
+    @Test
+    public void writeWithNoTransaction_appliesTheLevelBeforeReturning() throws Exception {
+        final String name = PKG + ".notransaction";
+        final String changeId = created(service().setLevel(List.of(name), "DEBUG", Optional.of(5),
+                ChangeOrigin.PORTLET, admin).change().id());
+
+        assertTrue(debugEnabled(name));
+        assertTrue(activeOnThisNode(changeId));
     }
 }
