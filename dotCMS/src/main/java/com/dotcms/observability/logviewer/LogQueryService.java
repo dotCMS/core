@@ -33,7 +33,9 @@ public class LogQueryService {
     }
 
     /**
-     * Returns the newest matching entries newer than {@code after} and, when set, older than {@code before}.
+     * Returns the newest matching entries newer than {@code after} and, when set, older than {@code before}. A cursor
+     * above the newest published sequence number, as a viewer has after the node restarted and numbered its entries
+     * from 1 again, is a reset: the answer says so and is read as if {@code after} were -1.
      *
      * @param filter the filters
      * @param after only entries with a larger sequence number; -1 for every entry
@@ -42,23 +44,25 @@ public class LogQueryService {
      * @return the page and the state of the buffer
      */
     public LogQueryResult query(final LogFilter filter, final long after, final Long before, final int limit) {
-        final List<LogEntry> held = buffer.snapshot();
+        final long published = buffer.publishedUpTo();
+        final List<LogEntry> held = buffer.snapshot(published);
+        final boolean reset = after > published;
+        final long from = reset ? -1 : after;
         long matched = 0;
         final List<LogEntry> window = new ArrayList<>();
         for (final LogEntry entry : held) {
             if (filter.matches(entry)) {
                 matched++;
-                if (entry.seq() > after && (before == null || entry.seq() < before)) {
+                if (entry.seq() > from && (before == null || entry.seq() < before)) {
                     window.add(entry);
                 }
             }
         }
         final int skipped = Math.max(0, window.size() - limit);
         final List<LogEntry> page = List.copyOf(window.subList(skipped, window.size()));
-        final long oldestHeld = held.isEmpty() ? 0 : held.get(0).seq();
-        final long missed = after >= 0 && oldestHeld > after + 1 ? oldestHeld - after - 1 : 0;
-        final long cursor = held.isEmpty() ? Math.max(after, 0) : held.get(held.size() - 1).seq();
-        return new LogQueryResult(page, matched, skipped, missed, cursor,
+        final long oldestHeld = held.isEmpty() ? published + 1 : held.get(0).seq();
+        final long missed = from >= 0 && oldestHeld > from + 1 ? oldestHeld - from - 1 : 0;
+        return new LogQueryResult(page, matched, skipped, missed, published, reset,
                 held.isEmpty() ? null : held.get(0).timeMillis(), held.size(), buffer.maxEntries(),
                 buffer.maxBytes(), buffer.notHeld(), levelNotes(filter));
     }

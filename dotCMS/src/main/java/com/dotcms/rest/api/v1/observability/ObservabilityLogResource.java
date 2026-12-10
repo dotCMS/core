@@ -13,7 +13,6 @@ import com.dotcms.observability.logviewer.LogQueryService;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotmarketing.business.Role;
-import com.dotmarketing.util.Logger;
 import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -127,8 +126,6 @@ public class ObservabilityLogResource {
                 throw new InvalidLogFilterException("INVALID_LOG_PAGING", "limit");
             }
             final LogQueryResult result = service().query(filter, afterSeq, beforeSeq, (int) pageSize);
-            Logger.debug(this, () -> "Log entries read by user " + user.getUserId() + ": " + result.entries().size()
-                    + " of " + result.matched());
             return Response.ok(new ResponseEntityLogEntriesView(LogEntriesView.of(NodeView.of(nodeIdentity),
                     Instant.now().toString(), result, capture.capturingSince()))).build();
         } catch (final InvalidLogFilterException e) {
@@ -192,7 +189,6 @@ public class ObservabilityLogResource {
             final ZoneId zone = LogDownloadWriter.parseZone(tz);
             final LogDownloadWriter writer = new LogDownloadWriter(zone, nodeIdentity.name());
             final List<LogEntry> entries = service().matching(filter);
-            Logger.debug(this, () -> "Log download of " + entries.size() + " entries by user " + user.getUserId());
             final StreamingOutput stream = out -> writer.write(entries,
                     new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)));
             return Response.ok(stream, TEXT_PLAIN_UTF8)
