@@ -15,10 +15,10 @@ const headers = () => ({
 
 /**
  * A password that meets the users form policy (15 to 64 characters with an uppercase letter, a
- * lowercase letter, a digit and a special character). A test that signs in as the user passes its
- * own password to {@link createUser} instead.
+ * lowercase letter, a digit and a special character). A test that signs in as the user keeps the
+ * value and passes it to {@link createUser}.
  */
-const testPassword = () => `E2e-Pass-${Date.now()}x`;
+export const testPassword = () => `E2e-Pass-${Date.now()}x`;
 
 /**
  * Creates a back-end user through the REST API.
