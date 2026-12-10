@@ -39,6 +39,7 @@ import { createFakeContentlet, createFakeContentType } from '@dotcms/utils-testi
 import { DotEditContentOpenerService } from './dot-edit-content-opener.service';
 import { DotPanelUrlStateService } from './url/dot-panel-url-state.service';
 
+import { DotEditContentSkeletonComponent } from '../components/dot-edit-content-skeleton/dot-edit-content-skeleton.component';
 import { DotEditContentRequest } from '../models/dot-edit-content-request.model';
 import { DotOpenContentEvent } from '../models/dot-open-content-event.model';
 
@@ -682,6 +683,18 @@ describe('DotEditContentOpenerService', () => {
             expect(component).toBe(LegacyEditorStub);
             expect(getCreateContentletUrl).toHaveBeenCalledWith('Blog', 2);
             expect(input<string>(config, 'createUrl')).toBe(CREATE_URL);
+        });
+    });
+
+    // The panel stands the editor's skeleton in while the editor is resolved and its chunk loads,
+    // the same one the editor shows while the content loads, so the drawer never jumps (#38965).
+    describe('loading', () => {
+        it('shows a form-shaped skeleton until the editor loads', async () => {
+            spectator.service.open(EDIT_REQUEST, { injector });
+
+            const { config } = await lastOpen();
+
+            expect(config.placeholder).toBe(DotEditContentSkeletonComponent);
         });
     });
 

@@ -33,6 +33,7 @@ import { DOT_PANEL_URL_PARAM, isDotIdentifier } from '@dotcms/utils';
 import { DotPanelUrlStateService } from './url/dot-panel-url-state.service';
 
 import { loadDotEditContentSidePanel } from '../components/dot-edit-content-side-panel/load-dot-edit-content-side-panel';
+import { DotEditContentSkeletonComponent } from '../components/dot-edit-content-skeleton/dot-edit-content-skeleton.component';
 import { loadDotLegacyEditorSidePanel } from '../components/dot-legacy-editor-side-panel/load-dot-legacy-editor-side-panel';
 import { DotEditContentPanelHandlers } from '../models/dot-edit-content-panel-events.model';
 import { DotEditContentRequest } from '../models/dot-edit-content-request.model';
@@ -139,7 +140,7 @@ export class DotEditContentOpenerService {
     /**
      * Opens the side panel for a request. Everything server-side is resolved first (the content type
      * of an edit that named none, the editor, the create screen of a legacy create), while the
-     * panel's spinner shows; a refused request shows the standard error and no editor. An invalid
+     * panel's skeleton shows; a refused request shows the standard error and no editor. An invalid
      * request opens nothing.
      *
      * Pass a signal to keep the heading and the panel's request following it while the panel stays
@@ -214,6 +215,9 @@ export class DotEditContentOpenerService {
             heading: computed(
                 () => $request().title || $typeName() || $request().contentType || ''
             ),
+            // While the editor is resolved and its chunk loads: the skeleton the new editor keeps
+            // showing until its content loads, so opening the panel reads as one loading (#38965).
+            placeholder: DotEditContentSkeletonComponent,
             inputs,
             outputs: this.#outputs(options, url, depth, () =>
                 untracked(() => $contentlet() ?? asContentlet($request()))

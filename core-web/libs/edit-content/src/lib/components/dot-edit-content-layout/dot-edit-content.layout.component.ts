@@ -15,7 +15,6 @@ import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogModule } from 'primeng/dynamicdialog';
 import { MessageModule } from 'primeng/message';
-import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { ToastModule } from 'primeng/toast';
 
 import {
@@ -41,6 +40,7 @@ import { unsavedChangesConfirmation } from '../../utils/unsaved-changes-confirma
 import { DotEditContentCompareComponent } from '../dot-edit-content-compare/dot-edit-content-compare.component';
 import { DotEditContentFormComponent } from '../dot-edit-content-form/dot-edit-content-form.component';
 import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-edit-content-sidebar.component';
+import { DotEditContentSkeletonComponent } from '../dot-edit-content-skeleton/dot-edit-content-skeleton.component';
 
 /**
  * Edit Content Layout Component
@@ -66,10 +66,10 @@ import { DotEditContentSidebarComponent } from '../dot-edit-content-sidebar/dot-
         ButtonModule,
         ToastModule,
         MessageModule,
-        ProgressSpinnerModule,
         DynamicDialogModule,
         DotEditContentFormComponent,
         DotEditContentSidebarComponent,
+        DotEditContentSkeletonComponent,
         ConfirmDialogModule,
         DotEditContentCompareComponent,
         DotCollapseBreadcrumbComponent
@@ -151,7 +151,7 @@ export class DotEditContentLayoutComponent {
      * form never shows enabled and then flips to read-only; once something is on screen the
      * editor stays mounted while the permission is re-checked — after the first save in the
      * dialog (the saved contentlet lands directly in LOADED, no reload), or after an in-place
-     * reload (under its overlay). Unmounting would flash the spinner and reset the sidebar tab.
+     * reload (under its overlay). Unmounting would flash the skeleton and reset the sidebar tab.
      */
     readonly #editorShown = signal(false);
     protected readonly $editorShown = this.#editorShown.asReadonly();

@@ -5,7 +5,7 @@
      so the form never shows enabled and then flips to read-only when `_canlock` answers. That
      hold is for the FIRST load only (`editorShown`): once the editor is on screen it stays
      mounted while the permission is re-checked — after the first save in the dialog, or under
-     the overlay of an in-place reload — unmounting it would flash the spinner and reset the
+     the overlay of an in-place reload — unmounting it would flash the skeleton and reset the
      sidebar tab. -->
 @if (
     ($store.isLoaded() && (permissionsSettled || editorShown)) ||
@@ -143,14 +143,14 @@
         data-testId="edit-content-layout__sidebar"
         class="edit-content-layout__sidebar min-w-0 overflow-x-hidden [grid-area:sidebar]" />
 } @else if ($store.isLoading() || !permissionsSettled) {
-    <!-- The first load, before there is any content to show. The same spinner, in the same
-         place, as the side-panel drawer shows while this component's chunk loads, so opening
-         the panel reads as one continuous loading rather than two. -->
-    <div
-        class="edit-content-layout__loading flex items-center justify-center"
-        data-testId="edit-content-layout__loading">
-        <p-progressSpinner styleClass="h-8! w-8!" strokeWidth="4" [ariaLabel]="'Loading' | dm" />
-    </div>
+    <!-- The first load, before there is any content to show: a skeleton shaped like the editor,
+         so the layout does not jump when the content arrives (#38965). The same skeleton, in the
+         same place, as the side-panel drawer shows while this component's chunk loads, so
+         opening the panel reads as one continuous loading rather than two. -->
+    <dot-edit-content-skeleton
+        class="edit-content-layout__loading"
+        [showSidebar]="$store.isSidebarOpen()"
+        data-testId="edit-content-layout__loading" />
 }
 
 <p-confirmDialog />

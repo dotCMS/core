@@ -42,6 +42,13 @@ class TestContentComponent implements DotSidePanelContent {
     readonly requestClose = vi.fn();
 }
 
+/** What stands in for a content while it loads. */
+@Component({
+    selector: 'dot-test-placeholder',
+    template: '<p data-testid="panel-placeholder">Loading</p>'
+})
+class PlaceholderComponent {}
+
 const ROUTE_SERVICE = new InjectionToken<string>('ROUTE_SERVICE');
 
 /** Content that needs what its opener's route provides, as the Edit Content panel needs the page editor's `MessageService`. */
@@ -151,6 +158,28 @@ describe('DotSidePanelOutletComponent', () => {
         spectator.detectChanges();
 
         expect(all('side-panel-loading')).toHaveLength(0);
+        expect(all('panel-content')).toHaveLength(1);
+    });
+
+    // A content can name what stands in for it while it loads, such as a skeleton shaped like it,
+    // so the panel does not jump from a spinner to the content.
+    it("shows the opener's placeholder instead of the spinner until the content arrives", async () => {
+        let resolve: (type: TestContentComponentType) => void = () => undefined;
+        sidePanels.open(new Promise<TestContentComponentType>((done) => (resolve = done)), {
+            heading: 'header.vtl',
+            placeholder: PlaceholderComponent,
+            injector: spectator.inject(Injector)
+        });
+        spectator.detectChanges();
+
+        expect(all('panel-placeholder')).toHaveLength(1);
+        expect(all('side-panel-loading')).toHaveLength(0);
+
+        resolve(TestContentComponent);
+        await Promise.resolve();
+        spectator.detectChanges();
+
+        expect(all('panel-placeholder')).toHaveLength(0);
         expect(all('panel-content')).toHaveLength(1);
     });
 

@@ -1,0 +1,49 @@
+<div
+    class="flex size-full overflow-hidden"
+    role="status"
+    aria-busy="true"
+    [attr.aria-label]="'Loading' | dm"
+    data-testid="edit-content-skeleton">
+    <!-- The form: its tab bar, then its fields, sized as the form lays them out. -->
+    <div class="flex min-w-0 flex-1 flex-col" aria-hidden="true">
+        <div
+            class="flex min-h-[53px] shrink-0 items-center gap-8 border-b border-surface-200 px-8"
+            data-testid="edit-content-skeleton__tabs">
+            <p-skeleton width="4.5rem" height="1rem" />
+            <p-skeleton width="3.5rem" height="1rem" />
+        </div>
+        <div class="p-4">
+            <div class="mx-auto flex max-w-206 flex-col gap-6">
+                @for (field of fields; track $index) {
+                    <div class="flex flex-col gap-2" data-testid="edit-content-skeleton__field">
+                        <p-skeleton [width]="field.labelWidth" height="1rem" />
+                        <p-skeleton width="100%" [height]="field.inputHeight" />
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- The sidebar: its icon tabs, then the workflow actions and the content's information. -->
+    @if ($showSidebar()) {
+        <div
+            class="flex w-[360px] shrink-0 flex-col border-l border-surface-200"
+            aria-hidden="true"
+            data-testid="edit-content-skeleton__sidebar">
+            <div class="flex min-h-[53px] shrink-0 items-center border-b border-surface-200">
+                @for (tab of sidebarTabs; track tab) {
+                    <div class="flex flex-1 justify-center">
+                        <p-skeleton size="1.25rem" />
+                    </div>
+                }
+            </div>
+            <div class="flex flex-col gap-4 p-4">
+                <p-skeleton width="100%" height="2.5rem" />
+                <p-skeleton width="100%" height="2.5rem" />
+                <p-skeleton width="60%" height="1rem" />
+                <p-skeleton width="80%" height="1rem" />
+                <p-skeleton width="70%" height="1rem" />
+            </div>
+        </div>
+    }
+</div>
