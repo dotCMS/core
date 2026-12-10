@@ -279,6 +279,32 @@ describe('DotObservabilityChangeHistoryComponent', () => {
             expect(store.loadHistory).toHaveBeenCalledWith(2);
         });
 
+        it('should keep the pager on an empty page after the first, so the person can go back', () => {
+            // Next was pressed while an entry left the 30 days: the second page comes back empty.
+            setLoadedHistory(store, [], { total: 50, page: 2 });
+            spectator.detectChanges();
+            store.loadHistory.mockClear();
+
+            expect(spectator.query(byTestId('change-history-empty'))).toExist();
+            expect(spectator.query(byTestId('change-history-page'))).toHaveText('Page 2 of 2');
+            expect(spectator.query(byTestId('change-history-next'))).toBeDisabled();
+            expect(spectator.query(byTestId('change-history-previous'))).not.toBeDisabled();
+
+            spectator.click(byTestId('change-history-previous'));
+
+            expect(store.loadHistory).toHaveBeenCalledWith(1);
+        });
+
+        it('should go back from an empty page to the last page that has entries', () => {
+            setLoadedHistory(store, [], { total: 60, page: 5 });
+            spectator.detectChanges();
+            store.loadHistory.mockClear();
+
+            spectator.click(byTestId('change-history-previous'));
+
+            expect(store.loadHistory).toHaveBeenCalledWith(2);
+        });
+
         it('should not page a single page of entries', () => {
             setLoadedHistory(store, [createChangeRecordEntry()]);
             spectator.detectChanges();
