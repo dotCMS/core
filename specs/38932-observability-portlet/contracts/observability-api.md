@@ -125,6 +125,14 @@ collection being on.
 `SWITCHED_OFF` exists so that a stream turned off is not shown as zero events with nothing wrong. The UI says the
 stream is switched off; it draws attention to a non-zero `dropped` or `failed` count whatever the availability.
 
+What the implementing bean must guarantee: it is `@ApplicationScoped` (the portlet looks it up on every read, and a
+`@Dependent` bean would be created each time and never destroyed); `counts()` returns at once from counters held in
+memory, without blocking or I/O, because it runs on request threads about every 30 seconds for each open portlet
+tab; `since` is never null; and no count is negative. The UI ends a read that has not answered within 10 seconds as
+a failure, shows a null count as "not reported" rather than 0, and treats an `availability` value it does not know
+like `NOT_REPORTED`. A failure to find or call the source, including a class that cannot be loaded, is
+`NOT_REPORTED`.
+
 ### 5. GET /nodes (P3)
 
 ```json
