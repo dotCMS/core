@@ -23,6 +23,7 @@ public class LogCapture {
     private final LogCaptureAppender appender;
     private final PropertyChangeListener configListener = this::configurationChanged;
     private boolean attached;
+    private volatile Long capturingSince;
 
     /**
      * Holds the instance for the server's own logger context, made on first use.
@@ -64,12 +65,24 @@ public class LogCapture {
     }
 
     /**
+     * Returns when this capture first started, so the Log viewer can say how far back entries can go.
+     *
+     * @return the epoch milliseconds of the first {@link #attach()}, or {@code null} before it
+     */
+    public Long capturingSince() {
+        return capturingSince;
+    }
+
+    /**
      * Starts capturing: attaches the appender to the current configuration and listens for it being replaced.
      * Calling it again has no further effect.
      */
     public synchronized void attach() {
         if (!attached) {
             attached = true;
+            if (capturingSince == null) {
+                capturingSince = System.currentTimeMillis();
+            }
             appender.start();
             context.addPropertyChangeListener(configListener);
         }
