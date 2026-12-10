@@ -19,6 +19,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
+import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.cluster.bean.Server;
 import com.dotcms.observability.cluster.RunningNodes;
 import com.dotcms.observability.logging.TestChanges.MutableClock;
@@ -392,6 +393,36 @@ public class LoggingStateReconcilerTest {
                 server("three", START.plusSeconds(120))));
         node.reconcile();
         assertEquals(ChangeStatus.ENDED_BY_RESTART, store.changes.get("w").status());
+    }
+
+    /**
+     * Given: an until-restart change created at START, a running node that started after it, and a node whose
+     *        heartbeat is stale that started before it.
+     * When:  a node reconciles.
+     * Then:  the change stays ACTIVE, because the node with the stale heartbeat may still be running.
+     */
+    @Test
+    public void untimedChange_staysActiveWhileANodeWithAStaleHeartbeatStartedBeforeIt() throws Exception {
+        store.put(level("w", 1, "WARN", START, Optional.empty(), "pkg.a"));
+        when(runningNodes.list()).thenReturn(List.of(server("two", START.plusSeconds(60))));
+        when(runningNodes.stale()).thenReturn(List.of(server("one", START.minusSeconds(60))));
+
+        reconciler("two", engine).reconcile();
+
+        verify(store, never()).endByRestart("w");
+        assertEquals(ChangeStatus.ACTIVE, store.changes.get("w").status());
+    }
+
+    /**
+     * Given: the entry points the scheduler, the event thread and the expiry timer call.
+     * When:  their annotations are read.
+     * Then:  each closes the thread's database connection when it returns, so a pool thread never keeps one open.
+     */
+    @Test
+    public void scheduledEntryPoints_closeTheDatabaseConnection() throws Exception {
+        assertTrue(LoggingStateReconciler.class.getMethod("reconcile").isAnnotationPresent(CloseDBIfOpened.class));
+        assertTrue(LoggingStateReconciler.class.getDeclaredMethod("expireLocally")
+                .isAnnotationPresent(CloseDBIfOpened.class));
     }
 
     /**
