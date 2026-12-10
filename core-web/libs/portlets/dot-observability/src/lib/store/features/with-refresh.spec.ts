@@ -140,6 +140,57 @@ describe('withRefresh', () => {
         });
     });
 
+    describe('switching section', () => {
+        it('should read the audit counts at once when the user opens the Audit stream section', () => {
+            setUp();
+            store.setActiveSection('health');
+            (service.getAudit as Mock).mockClear();
+
+            store.setActiveSection('audit');
+
+            expect(service.getAudit).toHaveBeenCalledTimes(1);
+        });
+
+        it('should read health and the audit counts at once when the user returns to the Overview', () => {
+            setUp();
+            store.setActiveSection('health');
+            (service.getHealth as Mock).mockClear();
+            (service.getAudit as Mock).mockClear();
+
+            store.setActiveSection('overview');
+
+            expect(service.getHealth).toHaveBeenCalledTimes(1);
+            expect(service.getAudit).toHaveBeenCalledTimes(1);
+        });
+
+        it('should read nothing when the section stays the same', () => {
+            setUp();
+            (service.getHealth as Mock).mockClear();
+            (service.getAudit as Mock).mockClear();
+
+            store.setActiveSection('overview');
+
+            expect(service.getHealth).not.toHaveBeenCalled();
+            expect(service.getAudit).not.toHaveBeenCalled();
+        });
+
+        it('should read nothing on a section change before access is granted', () => {
+            setUp({ admin: false });
+
+            store.setActiveSection('audit');
+
+            expect(service.getAudit).not.toHaveBeenCalled();
+        });
+
+        it('should never re-run the checks', () => {
+            setUp();
+
+            store.setActiveSection('health');
+
+            expect(service.rerunHealth).not.toHaveBeenCalled();
+        });
+    });
+
     describe('one request in flight', () => {
         it('should ignore a timed refresh while a load is still running', () => {
             const pending = new Subject<ReturnType<typeof createHealth>>();
