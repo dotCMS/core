@@ -205,6 +205,64 @@ describe('withHealth', () => {
             expect(store.healthStatus()).toBe(ComponentStatus.LOADED);
         });
 
+        it('should keep saying the re-run did not complete when a later read answers', () => {
+            const getHealth = vi.fn().mockReturnValue(of(createHealth()));
+            setUp(
+                getHealth,
+                vi.fn().mockReturnValue(
+                    of(
+                        createHealth({
+                            rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: false }
+                        })
+                    )
+                )
+            );
+
+            store.rerunHealth();
+            expect(store.healthRerunIncomplete()).toBe(true);
+
+            const later = createHealth({ generatedAt: '2026-12-09T14:01:00Z' });
+            getHealth.mockReturnValue(of(later));
+            store.loadHealth();
+
+            expect(store.health()).toEqual(later);
+            expect(store.healthRerunIncomplete()).toBe(true);
+        });
+
+        it('should stop saying the re-run did not complete when another re-run starts', () => {
+            const rerun = vi.fn().mockReturnValue(
+                of(
+                    createHealth({
+                        rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: false }
+                    })
+                )
+            );
+            setUp(vi.fn().mockReturnValue(of(createHealth())), rerun);
+            store.rerunHealth();
+
+            rerun.mockReturnValue(new Subject<ObservabilityHealth>());
+            store.rerunHealth();
+
+            expect(store.healthRerunIncomplete()).toBe(false);
+        });
+
+        it('should not say the re-run did not complete when it completed', () => {
+            setUp(
+                vi.fn().mockReturnValue(of(createHealth())),
+                vi.fn().mockReturnValue(
+                    of(
+                        createHealth({
+                            rerun: { requestedAt: '2026-12-09T14:00:03Z', completed: true }
+                        })
+                    )
+                )
+            );
+
+            store.rerunHealth();
+
+            expect(store.healthRerunIncomplete()).toBe(false);
+        });
+
         it('should call only the re-run endpoint', () => {
             setUp(
                 vi.fn().mockReturnValue(of(createHealth())),

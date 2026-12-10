@@ -18,6 +18,7 @@ export function createObservabilityStoreMock() {
         healthStale: signal(false),
         healthLastGoodAt: signal<number | null>(null),
         healthRerunning: signal(false),
+        healthRerunIncomplete: signal(false),
         activeSection: signal('overview'),
         refresh: vi.fn(),
         loadHealth: vi.fn(),
