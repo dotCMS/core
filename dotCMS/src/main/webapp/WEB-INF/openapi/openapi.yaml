@@ -14470,7 +14470,8 @@ paths:
     get:
       description: "Lists every active logging change, made in the portlet or through\
         \ PUT /api/v1/logger (origin API), from this node's memory without a database\
-        \ read. Requires the CMS Administrator role."
+        \ read. generatedAt, beside the list, is the server time the answer was built.\
+        \ Requires the CMS Administrator role."
       operationId: getObservabilityActiveLoggingChanges
       responses:
         "200":
@@ -38461,6 +38462,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ErrorEntity"
+        generatedAt:
+          type: string
+          format: date-time
         i18nMessagesMap:
           type: object
           additionalProperties:
