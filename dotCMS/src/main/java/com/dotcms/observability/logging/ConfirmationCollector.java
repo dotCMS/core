@@ -156,13 +156,17 @@ public class ConfirmationCollector {
                 .self(server.getServerId().equals(serverId));
     }
 
+    /**
+     * Builds the answer: the nodes asked are those without a stale heartbeat, and the result is complete only when at
+     * least one node was asked and every one asked confirmed.
+     */
     private static Confirmation result(final String changeId, final long version, final List<NodeConfirmation> nodes,
             final long waitedMillis) {
         final int requested = (int) nodes.stream().filter(n -> n.state() != NodeConfirmation.State.HEARTBEAT_STALE)
                 .count();
         final int confirmed = (int) nodes.stream().filter(n -> n.state() == NodeConfirmation.State.CONFIRMED).count();
         return ImmutableConfirmation.builder().changeId(changeId).version(version).requested(requested)
-                .confirmed(confirmed).complete(confirmed == requested).waitedMillis(waitedMillis).nodes(nodes)
+                .confirmed(confirmed).complete(requested > 0 && confirmed == requested).waitedMillis(waitedMillis).nodes(nodes)
                 .build();
     }
 }

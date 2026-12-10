@@ -169,7 +169,9 @@ public class LoggingStateReconciler {
         final List<LoggingChange> kept = new ArrayList<>();
         for (final LoggingChange change : stored) {
             if (expired(change, now)) {
-                endByTime(change);
+                if (!endByTime(change)) {
+                    stillLive(change.id(), now).ifPresent(kept::add);
+                }
             } else if (change.endsAt().isEmpty() && noRunningNodeStartedBefore(change.createdAt())) {
                 endByRestart(change);
             } else {
@@ -273,13 +275,30 @@ public class LoggingStateReconciler {
         }
     }
 
-    private void endByTime(final LoggingChange change) {
+    /** Ends a change by time in the store; returns {@code true} when this call ended it. */
+    private boolean endByTime(final LoggingChange change) {
         try {
             if (factory.endByTime(change.id(), serverId)) {
                 Logger.info(LoggingStateReconciler.class, "Logging change " + change.id() + " ended by time");
+                return true;
             }
         } catch (final DotDataException | RuntimeException e) {
             Logger.debug(LoggingStateReconciler.class, () -> "Could not end change " + change.id() + ": " + e);
+        }
+        return false;
+    }
+
+    /**
+     * Re-reads a change that could not be ended by time, which happens when another node extended or turned it off
+     * after the snapshot was read; returns it when it is still active and its end time is still ahead.
+     */
+    private Optional<LoggingChange> stillLive(final String changeId, final Instant now) {
+        try {
+            return factory.find(changeId)
+                    .filter(c -> c.status() == ChangeStatus.ACTIVE && !expired(c, now));
+        } catch (final DotDataException | RuntimeException e) {
+            Logger.debug(LoggingStateReconciler.class, () -> "Could not read change " + changeId + ": " + e);
+            return Optional.empty();
         }
     }
 
