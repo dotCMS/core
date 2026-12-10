@@ -382,6 +382,28 @@ describe('DotObservabilityChangeHistoryComponent', () => {
             }
         });
 
+        it('should not narrow the Log viewer to a name for a root logger change', () => {
+            setLoadedHistory(store, [
+                createChangeRecordEntry({
+                    id: 104,
+                    changeId: 'c-root',
+                    action: 'LEVEL_SET',
+                    type: 'LEVEL',
+                    profileId: null,
+                    names: ['ROOT'],
+                    at: '2026-12-09T14:40:00Z',
+                    endsAt: '2026-12-09T15:40:00Z',
+                    previousEndsAt: null
+                })
+            ]);
+            spectator.detectChanges();
+
+            const { url } = viewOutput(104);
+
+            expect(url.searchParams.get('names') ?? '').toBe('');
+            expect(url.searchParams.get('from')).toBe('2026-12-09T14:40:00Z');
+        });
+
         it('should leave the end open for a change that has not ended', () => {
             const { url } = viewOutput(102);
 
