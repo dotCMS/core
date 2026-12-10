@@ -164,6 +164,30 @@ describe('withLogging', () => {
             expect(httpErrorManager.handle).not.toHaveBeenCalled();
         });
 
+        it('should say the changes are out of date, with when they last loaded, after a failed load', () => {
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(
+                        of({ changes: [createLoggingChange()], generatedAt: NOW.toISOString() })
+                    )
+                    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+                    .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() }))
+            });
+
+            expect(store.loggingActiveStale()).toBe(false);
+            expect(store.loggingActiveUpdatedAt()).toBe(NOW.toISOString());
+
+            store.loadActiveChanges();
+
+            expect(store.loggingActiveStale()).toBe(true);
+            expect(store.loggingActiveUpdatedAt()).toBe(NOW.toISOString());
+
+            store.loadActiveChanges();
+
+            expect(store.loggingActiveStale()).toBe(false);
+        });
+
         it('should send an expired session to the shared handler', () => {
             const expired = new HttpErrorResponse({ status: 401 });
             setUp({ getActiveChanges: vi.fn().mockReturnValue(throwError(() => expired)) });
@@ -204,6 +228,26 @@ describe('withLogging', () => {
             store.loadProfiles();
 
             expect(store.loggingProfilesStatus()).toBe(ComponentStatus.ERROR);
+        });
+        it('should keep the profiles on screen while they load again and after a failed reload', () => {
+            const reload = new Subject<never>();
+            setUp({
+                getLogProfiles: vi
+                    .fn()
+                    .mockReturnValueOnce(of([createLogProfile()]))
+                    .mockReturnValue(reload)
+            });
+
+            store.loadProfiles();
+            store.loadProfiles();
+
+            expect(store.loggingProfiles()).toEqual([createLogProfile()]);
+            expect(store.loggingProfilesStatus()).toBe(ComponentStatus.LOADED);
+
+            reload.error(new HttpErrorResponse({ status: 500 }));
+
+            expect(store.loggingProfiles()).toEqual([createLogProfile()]);
+            expect(store.loggingProfilesStatus()).toBe(ComponentStatus.LOADED);
         });
     });
 
