@@ -26,7 +26,7 @@ export function withRefresh() {
     return signalStoreFeature(
         {
             props: type<{ canLoad: Signal<boolean> }>(),
-            methods: type<{ loadHealth: () => void }>()
+            methods: type<{ loadHealth: () => void; loadActiveChanges: () => void }>()
         },
         withState<{ activeSection: ObservabilitySectionId }>({ activeSection: 'overview' }),
         withMethods((store) => ({
@@ -35,7 +35,13 @@ export function withRefresh() {
             },
             /** Reads the areas the active section shows, once. Does nothing before access is granted. */
             refresh(): void {
-                if (store.canLoad() && HEALTH_SECTIONS.includes(store.activeSection())) {
+                if (!store.canLoad()) {
+                    return;
+                }
+
+                // The notice above the sections shows the active changes on every section.
+                store.loadActiveChanges();
+                if (HEALTH_SECTIONS.includes(store.activeSection())) {
                     store.loadHealth();
                 }
             }

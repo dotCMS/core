@@ -27,7 +27,10 @@ export type ObservabilityAccessStatus = 'checking' | 'allowed' | 'denied' | 'err
  */
 export function withObservabilityAccess() {
     return signalStoreFeature(
-        withState<{ accessStatus: ObservabilityAccessStatus }>({ accessStatus: 'checking' }),
+        withState<{ accessStatus: ObservabilityAccessStatus; currentUserId: string | null }>({
+            accessStatus: 'checking',
+            currentUserId: null
+        }),
         withComputed((store) => ({
             canLoad: computed(() => store.accessStatus() === 'allowed')
         })),
@@ -42,7 +45,10 @@ export function withObservabilityAccess() {
                     .getCurrentUser()
                     .pipe(takeUntilDestroyed(inject(DestroyRef)))
                     .subscribe({
-                        next: (user) => store.setAccessStatus(user.admin ? 'allowed' : 'denied'),
+                        next: (user) => {
+                            patchState(store, { currentUserId: user.userId ?? null });
+                            store.setAccessStatus(user.admin ? 'allowed' : 'denied');
+                        },
                         error: (error: HttpErrorResponse) =>
                             store.setAccessStatus(
                                 error.status === 401 || error.status === 403 ? 'denied' : 'error'

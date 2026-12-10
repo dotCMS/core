@@ -56,6 +56,101 @@ export interface ObservabilityHealth {
     rerun?: ObservabilityRerun;
 }
 
+/** How many log lines a profile tends to write, which decides the warning before turning it on. */
+export const OBSERVABILITY_LOG_PROFILE_VOLUMES = ['LOW', 'MODERATE', 'HIGH'] as const;
+
+export type ObservabilityLogProfileVolume = (typeof OBSERVABILITY_LOG_PROFILE_VOLUMES)[number];
+
+export interface ObservabilityLogProfile {
+    id: string;
+    nameKey: string;
+    descriptionKey: string;
+    name: string;
+    description: string;
+    volume: ObservabilityLogProfileVolume;
+    loggerCount: number;
+    packages: string[];
+    classes: string[];
+    /** The id of the profile's active change, if it is on. */
+    activeChangeId: string | null;
+}
+
+export interface ObservabilityUserRef {
+    userId: string;
+    name: string | null;
+}
+
+export type ObservabilityNodeConfirmationState =
+    | 'CONFIRMED'
+    | 'NOT_CONFIRMED'
+    | 'FAILED'
+    | 'HEARTBEAT_STALE';
+
+export interface ObservabilityNodeConfirmation {
+    serverId: string;
+    name: string;
+    self: boolean;
+    state: ObservabilityNodeConfirmationState;
+    confirmedAt: string | null;
+    message: string | null;
+}
+
+export interface ObservabilityConfirmation {
+    changeId: string;
+    version: number;
+    /** The nodes expected to confirm; nodes with a stale heartbeat are not counted. */
+    requested: number;
+    confirmed: number;
+    complete: boolean;
+    waitedMillis: number;
+    nodes: ObservabilityNodeConfirmation[];
+}
+
+export interface ObservabilityLoggingChange {
+    changeId: string;
+    type: 'PROFILE' | 'LEVEL';
+    profileId: string | null;
+    names: string[];
+    level: string;
+    state: 'ACTIVE' | 'ENDED_BY_TIME' | 'TURNED_OFF' | 'ENDED_BY_RESTART';
+    origin: 'PORTLET' | 'API' | 'SYSTEM';
+    createdBy: ObservabilityUserRef | null;
+    createdAt: string;
+    /** Null for a change that lasts until restart. */
+    endsAt: string | null;
+    latestAllowedEndsAt: string | null;
+    endedBy: ObservabilityUserRef | null;
+    endedAt: string | null;
+    /** Only in the answer to a write or to a read of one change. */
+    confirmation: ObservabilityConfirmation | null;
+}
+
+/** The active changes, with the server time the answer was built (null when it has none). */
+export interface ObservabilityActiveChanges {
+    changes: ObservabilityLoggingChange[];
+    generatedAt: string | null;
+}
+
+/** Every error code the logging endpoints answer with; each has `observability.error.<CODE>`. */
+export const OBSERVABILITY_LOGGING_ERROR_CODES = [
+    'DURATION_OUT_OF_RANGE',
+    'DURATION_NOT_ALLOWED',
+    'INVALID_LEVEL',
+    'INVALID_LOGGER_NAME',
+    'PROTECTED_LOGGER',
+    'INVALID_CHANGE_TYPE',
+    'END_TIME_BEYOND_MAXIMUM',
+    'NOT_EXTENDABLE',
+    'INVALID_PAGING',
+    'INVALID_RANGE',
+    'UNKNOWN_PROFILE',
+    'CHANGE_NOT_FOUND',
+    'PROFILE_ALREADY_ACTIVE',
+    'CHANGE_NOT_ACTIVE'
+] as const;
+
+export type ObservabilityLoggingErrorCode = (typeof OBSERVABILITY_LOGGING_ERROR_CODES)[number];
+
 export type ObservabilitySectionId =
     | 'overview'
     | 'health'
@@ -75,7 +170,8 @@ export interface ObservabilitySection {
  */
 export const OBSERVABILITY_SECTIONS: readonly ObservabilitySection[] = [
     { id: 'overview', labelKey: 'observability.section.overview' },
-    { id: 'health', labelKey: 'observability.section.health' }
+    { id: 'health', labelKey: 'observability.section.health' },
+    { id: 'logging', labelKey: 'observability.section.logging' }
 ];
 
 /** True for a switched-on check that is not Up. */
