@@ -57,7 +57,7 @@ Invalid input answers 400 with one of these error codes, naming the parameter in
       "thrown": "java.lang.IllegalStateException: ...",
       "messageTruncated": false, "thrownTruncated": false }
   ],
-  "matched": 412, "skipped": 0, "missed": 0, "cursor": 81240,
+  "matched": 412, "skipped": 0, "missed": 0, "cursor": 81240, "reset": false,
   "earliestTimestamp": 1796821200034, "heldEntries": 25000, "capturingSince": 1796820000000,
   "maxEntries": 25000, "maxBytes": 50331648,
   "notHeld": { "count": 0, "first": null, "last": null },
@@ -70,8 +70,12 @@ Invalid input answers 400 with one of these error codes, naming the parameter in
 - `matched` counts every held entry matching the filters (FR-048). `skipped` counts matches newer than `after` that
   were not returned because of `limit` (FR-049). `missed` counts entries evicted after `after` before they could be
   read; their match status is unknown.
-- `cursor` is the highest sequence scanned, which the client sends back as `after`; it advances even when nothing
-  matched.
+- `cursor` is the newest sequence published to readers, which the client sends back as `after`; it advances even
+  when nothing matched. An entry whose writer has taken a sequence number but not yet stored the entry holds the
+  cursor back until it lands, so following never passes an entry that lands late.
+- `reset` is true when `after` is above `cursor`, as when the node restarted and numbered its entries from 1 again.
+  The answer is then read as if `after` were -1: `entries` is the newest page, which replaces what the client holds,
+  and `missed` is 0, since the entries lost with the restart cannot be counted.
 - `earliestTimestamp` is the time of the earliest entry held, and `heldEntries` how many are held. Both are in every
   answer and the section always shows them (FR-046). The buffer holds at least the last 20,000 entries of typical size
   (message and stack trace together averaging up to 1,000 characters) with the default 48 MiB limit; larger entries
@@ -85,11 +89,11 @@ Invalid input answers 400 with one of these error codes, naming the parameter in
   `thrownTruncated` mark text cut at 10,000 characters when the entry was held, which also ends with a visible
   marker; the full text is never stored (FR-046).
 
-Following: the client polls with the last `cursor` every 2 seconds while following and while the tab is visible, at
-most one request in flight. Opening the section and changing a filter ask with `after=-1` and the default `limit`
-(2,000), so only the newest page is loaded; `matched` gives the exact total and older pages load on demand with
-`before`. Resuming after a pause asks from the saved cursor with `limit` equal to `maxEntries`, so every matching
-entry still held comes back (FR-049).
+Following: the client polls with the last `cursor` every 2 seconds while following and while the tab is visible, at most
+one request in flight; an answer with `reset` replaces the entries shown. Opening the section and changing a filter ask
+with `after=-1` and the default `limit` (2,000), so only the newest page is loaded; `matched` gives the exact total and
+older pages load on demand with `before`. Resuming after a pause asks from the saved cursor with `limit` equal to
+`maxEntries`, so every matching entry still held comes back (FR-049).
 
 ### 2. GET /logs/cluster (P3)
 

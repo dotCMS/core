@@ -17,6 +17,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * with compare-and-set, so a slower writer can never replace a newer entry. Eviction for the byte cap runs only when
  * the writer gets the eviction lock with {@code tryLock}; a writer that does not get it carries on, and the next one
  * that does brings the estimate back within the cap.</p>
+ *
+ * <p>Readers see entries only up to {@link #publishedUpTo()}, the newest sequence number below which every entry has
+ * either landed or gone. A writer that has taken a number but not yet stored its entry holds readers back for the few
+ * instructions it takes to store it, so a reader following with a cursor never passes an entry that lands late.</p>
  */
 public class LogEntryBuffer {
 
@@ -34,6 +38,8 @@ public class LogEntryBuffer {
     private final AtomicReferenceArray<LogEntry> slots;
     /** The last sequence number handed out; the first entry gets 1. */
     private final AtomicLong lastSeq = new AtomicLong();
+    /** The highest sequence number known to be published; see {@link #publishedUpTo()}. */
+    private final AtomicLong published = new AtomicLong();
     /** Entries with a lower sequence number than this have been evicted for the byte cap. */
     private final AtomicLong evictedBelow = new AtomicLong(1);
     private final AtomicLong estimatedBytes = new AtomicLong();
@@ -106,7 +112,28 @@ public class LogEntryBuffer {
      * @return the held entry with its sequence number
      */
     public LogEntry add(final LogEntry entry) {
-        final long seq = lastSeq.incrementAndGet();
+        return place(reserve(), entry);
+    }
+
+    /**
+     * Takes the next sequence number. The entry for it must then be stored with {@link #place}; until it is, readers
+     * stop before it. Split from {@link #add} so a test can hold a number while other writers carry on.
+     *
+     * @return the sequence number taken
+     */
+    long reserve() {
+        return lastSeq.incrementAndGet();
+    }
+
+    /**
+     * Stores an entry under a sequence number taken with {@link #reserve()}, and evicts the oldest entries if the
+     * byte cap is exceeded and no other thread is evicting. Never waits.
+     *
+     * @param seq the sequence number taken
+     * @param entry the entry, as made by {@link LogEntry#of}
+     * @return the held entry with its sequence number
+     */
+    LogEntry place(final long seq, final LogEntry entry) {
         final LogEntry numbered = entry.withSeq(seq);
         final int index = indexOf(seq);
         while (true) {
@@ -144,7 +171,16 @@ public class LogEntryBuffer {
      * @return a new list of the held entries
      */
     public List<LogEntry> snapshot() {
-        final long last = lastSeq.get();
+        return snapshot(publishedUpTo());
+    }
+
+    /**
+     * Returns the held entries up to a sequence number, oldest first, in strictly increasing sequence order.
+     *
+     * @param last the newest sequence number to return, normally {@link #publishedUpTo()}
+     * @return a new list of the held entries
+     */
+    public List<LogEntry> snapshot(final long last) {
         final long first = firstCandidate(last);
         final List<LogEntry> entries = new ArrayList<>((int) Math.max(0, last - first + 1));
         for (long seq = first; seq <= last; seq++) {
@@ -154,6 +190,36 @@ public class LogEntryBuffer {
             }
         }
         return entries;
+    }
+
+    /**
+     * Returns the newest sequence number below which every entry has landed in its slot or left the buffer, so a
+     * reader that returns entries up to it, and continues after it, never passes an entry still being stored.
+     *
+     * @return the published sequence number; 0 when nothing has been published
+     */
+    public long publishedUpTo() {
+        final long last = lastSeq.get();
+        long seq = Math.max(published.get(), firstCandidate(last) - 1);
+        while (seq < last && settled(seq + 1)) {
+            seq++;
+        }
+        return published.accumulateAndGet(seq, Math::max);
+    }
+
+    /**
+     * Tells whether a sequence number needs no more waiting for: its entry is in its slot, a newer entry has taken
+     * the slot, or eviction has passed it.
+     *
+     * @param seq the sequence number
+     * @return {@code true} when a reader may pass it
+     */
+    private boolean settled(final long seq) {
+        if (seq < evictedBelow.get()) {
+            return true;
+        }
+        final LogEntry entry = slots.get(indexOf(seq));
+        return entry != null && entry.seq() >= seq;
     }
 
     /**

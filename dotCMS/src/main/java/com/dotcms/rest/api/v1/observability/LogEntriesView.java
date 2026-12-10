@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
  * @param skipped matching entries newer than {@code after} left out because of {@code limit}
  * @param missed entries dropped from the buffer after {@code after} before they could be read
  * @param cursor the value to send as {@code after} on the next poll
+ * @param reset whether {@code after} was above every sequence number held, as after a restart
  * @param earliestTimestamp when the oldest held entry was written, or {@code null}
  * @param heldEntries how many entries are held
  * @param capturingSince when the node started capturing, or {@code null}
@@ -33,8 +34,11 @@ public record LogEntriesView(
         @Schema(description = "How many held entries match the filters", example = "412") long matched,
         @Schema(description = "Matching entries newer than after that were left out because of limit") long skipped,
         @Schema(description = "Entries dropped from the buffer after after before they could be read") long missed,
-        @Schema(description = "Highest sequence number scanned; send it back as after", example = "81240")
+        @Schema(description = "Newest sequence number published to readers; send it back as after", example = "81240")
         long cursor,
+        @Schema(description = "True when after was above every sequence number the node holds, as after a restart; "
+                + "entries then holds the newest page and replaces what the caller had")
+        boolean reset,
         @Schema(description = "When the oldest held entry was written, epoch milliseconds", nullable = true)
         Long earliestTimestamp,
         @Schema(description = "How many entries are held", example = "25000") int heldEntries,
@@ -59,7 +63,7 @@ public record LogEntriesView(
             final Long capturingSince) {
         return new LogEntriesView(node, generatedAt,
                 result.entries().stream().map(LogEntryView::of).collect(Collectors.toList()), result.matched(),
-                result.skipped(), result.missed(), result.cursor(), result.earliestTimeMillis(),
+                result.skipped(), result.missed(), result.cursor(), result.reset(), result.earliestTimeMillis(),
                 result.heldEntries(), capturingSince, result.maxEntries(), result.maxBytes(),
                 NotHeldView.of(result.notHeld()),
                 result.levelNotes().stream().map(n -> new LevelNoteView(n.name(), n.effectiveLevel()))

@@ -10,7 +10,9 @@ import java.util.List;
  * @param skipped how many matching entries in the asked-for window were left out because of the limit; the oldest
  *        are left out
  * @param missed how many entries after {@code after} were dropped from the buffer before they could be read
- * @param cursor the sequence number of the newest entry held, to pass as {@code after} on the next poll
+ * @param cursor the newest published sequence number, to pass as {@code after} on the next poll
+ * @param reset {@code true} when {@code after} was above every sequence number the buffer has published, as after a
+ *        restart; the page is then the newest one, as if {@code after} were -1
  * @param earliestTimeMillis when the oldest held entry was written, or {@code null} when nothing is held
  * @param heldEntries how many entries the buffer holds
  * @param maxEntries the most entries the buffer holds
@@ -19,8 +21,8 @@ import java.util.List;
  * @param levelNotes the names asked for whose effective level writes less detail than the level asked for
  */
 public record LogQueryResult(List<LogEntry> entries, long matched, long skipped, long missed, long cursor,
-        Long earliestTimeMillis, int heldEntries, int maxEntries, long maxBytes, LogEntryBuffer.NotHeld notHeld,
-        List<LevelNote> levelNotes) {
+        boolean reset, Long earliestTimeMillis, int heldEntries, int maxEntries, long maxBytes,
+        LogEntryBuffer.NotHeld notHeld, List<LevelNote> levelNotes) {
 
     /**
      * A name asked for that writes less detail than the level asked for, so the viewer can explain why entries at
