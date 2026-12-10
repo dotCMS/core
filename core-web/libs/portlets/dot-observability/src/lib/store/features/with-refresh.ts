@@ -17,6 +17,9 @@ export const OBSERVABILITY_REFRESH_MS = 30_000;
 /** The sections that show health, and so need the health area loaded. */
 const HEALTH_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'health'];
 
+/** The sections that show figures, and so need the metrics area loaded. */
+const METRICS_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'metrics'];
+
 /** The sections that show the audit stream's counts, and so need the audit area loaded. */
 const AUDIT_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'audit'];
 
@@ -30,7 +33,11 @@ export function withRefresh() {
     return signalStoreFeature(
         {
             props: type<{ canLoad: Signal<boolean> }>(),
-            methods: type<{ loadHealth: () => void; loadAudit: () => void }>()
+            methods: type<{
+                loadHealth: () => void;
+                loadMetrics: () => void;
+                loadAudit: () => void;
+            }>()
         },
         withState<{ activeSection: ObservabilitySectionId }>({ activeSection: 'overview' }),
         withMethods((store) => {
@@ -42,6 +49,10 @@ export function withRefresh() {
 
                 if (HEALTH_SECTIONS.includes(store.activeSection())) {
                     store.loadHealth();
+                }
+
+                if (METRICS_SECTIONS.includes(store.activeSection())) {
+                    store.loadMetrics();
                 }
 
                 if (AUDIT_SECTIONS.includes(store.activeSection())) {
