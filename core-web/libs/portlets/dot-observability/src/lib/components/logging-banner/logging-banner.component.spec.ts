@@ -234,6 +234,25 @@ describe('DotObservabilityLoggingBannerComponent', () => {
             expect(store.turnOffChange).toHaveBeenCalledWith('c-other');
         });
 
+        it('should ask first, saying the creator is not recorded, for a change with no creator', () => {
+            setActiveChanges(store, [
+                createLoggingChange({ changeId: 'c-unknown', createdBy: null, origin: 'API' })
+            ]);
+            spectator.detectChanges();
+
+            spectator.click(byTestId('logging-banner-turn-off'));
+
+            expect(confirmSpy).toHaveBeenCalledTimes(1);
+            const confirmation = confirmSpy.mock.calls[0][0];
+            expect(confirmation.message).toContain('Who turned it on is not recorded');
+            expect(confirmation.message).toContain('Sign-in and authentication');
+            expect(store.turnOffChange).not.toHaveBeenCalled();
+
+            confirmation.accept?.();
+
+            expect(store.turnOffChange).toHaveBeenCalledWith('c-unknown');
+        });
+
         it('should leave someone else’s change on when the confirmation is declined', () => {
             setActiveChanges(store, [SOMEONE_ELSES]);
             spectator.detectChanges();

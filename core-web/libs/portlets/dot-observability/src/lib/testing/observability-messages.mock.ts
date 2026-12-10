@@ -71,6 +71,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logging.confirm.turn-off.header': 'Turn off a change someone else made',
     'observability.logging.confirm.turn-off.message':
         '{0} turned on {1} at {2}. Turn it off for everyone?',
+    'observability.logging.confirm.turn-off.message.unknown':
+        '{0} was turned on at {1}. Who turned it on is not recorded. Turn it off for everyone?',
     'observability.logging.confirm.turn-off.accept': 'Turn off',
     'observability.logging.confirm.cancel': 'Cancel',
     'observability.logging.announce.on': '{0} is on',
