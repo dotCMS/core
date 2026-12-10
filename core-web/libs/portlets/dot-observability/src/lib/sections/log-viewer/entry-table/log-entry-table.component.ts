@@ -1,0 +1,203 @@
+import {
+    afterNextRender,
+    ChangeDetectionStrategy,
+    ChangeDetectorRef,
+    Component,
+    computed,
+    DestroyRef,
+    effect,
+    ElementRef,
+    inject,
+    Injector,
+    input,
+    output,
+    signal,
+    untracked,
+    viewChild
+} from '@angular/core';
+
+import { ButtonModule } from 'primeng/button';
+
+import { DotMessagePipe } from '@dotcms/ui';
+
+import { LogEntry, logEntryContinues } from '../../../models/log-viewer.models';
+import { formatLogTime, isoTime } from '../log-time';
+
+/** Height of one row, in pixels; rows hold one line so the window can be worked out. */
+export const LOG_ROW_HEIGHT = 28;
+
+/** Rows rendered above and below the visible ones. */
+const OVERSCAN = 10;
+
+/** Viewport height assumed until it has been measured. */
+const DEFAULT_VIEWPORT = 600;
+
+const LEVEL_ICONS: Record<string, string> = {
+    TRACE: 'pi pi-search',
+    DEBUG: 'pi pi-cog',
+    INFO: 'pi pi-info-circle',
+    WARN: 'pi pi-exclamation-triangle',
+    ERROR: 'pi pi-times-circle',
+    FATAL: 'pi pi-ban'
+};
+
+/**
+ * The entries as a grid of one-line rows, of which only the visible window is rendered, so
+ * tens of thousands of entries stay fast. Text is shown as written, never as markup; a message
+ * over several lines shows its first line and is marked as continuing. One row is in the tab
+ * order; the arrow keys, Home and End move between rows and Enter opens the entry. While the
+ * view is at the bottom, new entries keep it there.
+ */
+@Component({
+    selector: 'dot-log-entry-table',
+    imports: [ButtonModule, DotMessagePipe],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    templateUrl: './log-entry-table.component.html',
+    host: { class: 'flex min-h-0 flex-1 flex-col' }
+})
+export class DotLogEntryTableComponent {
+    readonly entries = input.required<LogEntry[]>();
+    readonly hasOlder = input(false);
+    readonly openEntry = output<LogEntry>();
+    readonly loadOlder = output<void>();
+
+    protected readonly rowHeight = LOG_ROW_HEIGHT;
+    protected readonly format = formatLogTime;
+    protected readonly iso = isoTime;
+    protected readonly continues = logEntryContinues;
+
+    readonly #cdr = inject(ChangeDetectorRef);
+    readonly #injector = inject(Injector);
+    readonly #destroyRef = inject(DestroyRef);
+    readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
+    protected readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
+    readonly #scrollTop = signal(0);
+    readonly #viewportHeight = signal(DEFAULT_VIEWPORT);
+    readonly #active = signal(0);
+    #atBottom = true;
+    #firstSeq: number | null = null;
+
+    protected readonly first = computed(() =>
+        Math.max(0, Math.floor(this.#scrollTop() / LOG_ROW_HEIGHT) - OVERSCAN)
+    );
+
+    protected readonly visible = computed(() => {
+        const count = Math.ceil(this.#viewportHeight() / LOG_ROW_HEIGHT) + 2 * OVERSCAN;
+
+        return this.entries()
+            .slice(this.first(), this.first() + count)
+            .map((entry, offset) => ({ entry, index: this.first() + offset }));
+    });
+
+    protected readonly activeIndex = computed(() =>
+        Math.min(this.#active(), Math.max(0, this.entries().length - 1))
+    );
+
+    constructor() {
+        afterNextRender(() => {
+            const viewport = this.viewport().nativeElement;
+            this.#viewportHeight.set(viewport.clientHeight || DEFAULT_VIEWPORT);
+            if (typeof ResizeObserver !== 'undefined') {
+                const observer = new ResizeObserver(() =>
+                    this.#viewportHeight.set(viewport.clientHeight || DEFAULT_VIEWPORT)
+                );
+                observer.observe(viewport);
+                this.#destroyRef.onDestroy(() => observer.disconnect());
+            }
+        });
+
+        // Keep the view where it was: at the bottom while following, and on the same rows when
+        // an older page is put in front.
+        effect(() => {
+            const entries = this.entries();
+            untracked(() => this.#keepPosition(entries));
+        });
+    }
+
+    protected levelIcon(level: string): string {
+        return LEVEL_ICONS[level] ?? 'pi pi-circle';
+    }
+
+    protected firstLine(message: string): string {
+        const end = message.indexOf('\n');
+
+        return end === -1 ? message : message.slice(0, end);
+    }
+
+    protected onScroll(viewport: HTMLElement): void {
+        this.#scrollTop.set(viewport.scrollTop);
+        this.#atBottom =
+            viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - LOG_ROW_HEIGHT;
+    }
+
+    protected onKeydown(event: KeyboardEvent, index: number): void {
+        const last = this.entries().length - 1;
+        const targets: Record<string, number> = {
+            ArrowDown: Math.min(index + 1, last),
+            ArrowUp: Math.max(index - 1, 0),
+            Home: 0,
+            End: last,
+            PageDown: Math.min(index + this.#pageRows(), last),
+            PageUp: Math.max(index - this.#pageRows(), 0)
+        };
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            this.openEntry.emit(this.entries()[index]);
+        } else if (event.key in targets) {
+            event.preventDefault();
+            this.#focusIndex(targets[event.key]);
+        }
+    }
+
+    protected open(index: number): void {
+        this.#active.set(index);
+        this.openEntry.emit(this.entries()[index]);
+    }
+
+    /** Puts focus, and the tab stop, on the row of the entry with this sequence number. */
+    focusEntry(seq: number): void {
+        const index = this.entries().findIndex((entry) => entry.seq === seq);
+        if (index !== -1) {
+            this.#focusIndex(index);
+        }
+    }
+
+    #pageRows(): number {
+        return Math.max(1, Math.floor(this.#viewportHeight() / LOG_ROW_HEIGHT) - 1);
+    }
+
+    #focusIndex(index: number): void {
+        this.#active.set(index);
+        const viewport = this.viewport().nativeElement;
+        const top = index * LOG_ROW_HEIGHT;
+        if (
+            top < viewport.scrollTop ||
+            top + LOG_ROW_HEIGHT > viewport.scrollTop + this.#viewportHeight()
+        ) {
+            viewport.scrollTop = Math.max(0, top - this.#viewportHeight() / 2);
+            this.#scrollTop.set(viewport.scrollTop);
+        }
+        this.#cdr.detectChanges();
+        this.#host.nativeElement.querySelector<HTMLElement>(`[data-row-index="${index}"]`)?.focus();
+    }
+
+    #keepPosition(entries: LogEntry[]): void {
+        const previousFirst = this.#firstSeq;
+        this.#firstSeq = entries.length ? entries[0].seq : null;
+        const prepended =
+            previousFirst === null ? -1 : entries.findIndex((entry) => entry.seq === previousFirst);
+        afterNextRender(
+            () => {
+                const viewport = this.viewport().nativeElement;
+                if (prepended > 0) {
+                    viewport.scrollTop += prepended * LOG_ROW_HEIGHT;
+                    this.#active.update((active) => active + prepended);
+                } else if (this.#atBottom) {
+                    viewport.scrollTop = viewport.scrollHeight;
+                }
+                this.#scrollTop.set(viewport.scrollTop);
+            },
+            { injector: this.#injector }
+        );
+    }
+}

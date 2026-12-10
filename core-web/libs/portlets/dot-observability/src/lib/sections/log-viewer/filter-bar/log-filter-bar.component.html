@@ -1,0 +1,121 @@
+<div class="flex flex-wrap items-end gap-3">
+    <div
+        class="flex flex-wrap gap-1"
+        role="group"
+        [attr.aria-label]="'observability.logs.filter.level' | dm"
+        data-testid="log-filter-level">
+        <button
+            pButton
+            type="button"
+            size="small"
+            [outlined]="filter().level !== null"
+            [attr.aria-pressed]="filter().level === null"
+            (click)="setLevel(null)">
+            {{ 'observability.logs.filter.level.any' | dm }}
+        </button>
+        @for (level of levels; track level) {
+            <button
+                pButton
+                type="button"
+                size="small"
+                [outlined]="filter().level !== level"
+                [attr.aria-pressed]="filter().level === level"
+                (click)="setLevel(level)">
+                {{ level }}
+            </button>
+        }
+    </div>
+
+    <div class="flex min-w-64 flex-col gap-1">
+        <label for="log-filter-name-input" class="text-sm">
+            {{ 'observability.logs.filter.name' | dm }}
+        </label>
+        <div class="flex flex-wrap items-center gap-1">
+            @for (name of filter().names; track name) {
+                <span
+                    class="inline-flex items-center gap-1 rounded-sm bg-gray-100 px-2 py-1 text-sm"
+                    data-testid="log-filter-name-chip">
+                    {{ 'observability.logs.filter.name.scoped' | dm: [name] }}
+                    <button
+                        type="button"
+                        class="pi pi-times cursor-pointer border-0 bg-transparent p-0 text-xs"
+                        [attr.aria-label]="'observability.logs.filter.name.remove' | dm: [name]"
+                        data-testid="log-filter-name-remove"
+                        (click)="removeName(name)"></button>
+                </span>
+            }
+            @for (part of filter().logger; track part) {
+                <span
+                    class="inline-flex items-center gap-1 rounded-sm bg-gray-100 px-2 py-1 text-sm"
+                    data-testid="log-filter-name-chip">
+                    {{ part }}
+                    <button
+                        type="button"
+                        class="pi pi-times cursor-pointer border-0 bg-transparent p-0 text-xs"
+                        [attr.aria-label]="'observability.logs.filter.name.remove' | dm: [part]"
+                        data-testid="log-filter-name-remove"
+                        (click)="removePart(part)"></button>
+                </span>
+            }
+            <input
+                #nameInput
+                id="log-filter-name-input"
+                pInputText
+                type="text"
+                class="min-w-40 flex-1"
+                maxlength="300"
+                data-testid="log-filter-name-input"
+                (keydown.enter)="addPart(nameInput)" />
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-1">
+        <label for="log-filter-text" class="text-sm">
+            {{ 'observability.logs.filter.text' | dm }}
+        </label>
+        <input
+            #textInput
+            id="log-filter-text"
+            pInputText
+            type="search"
+            maxlength="500"
+            [value]="filter().text"
+            data-testid="log-filter-text"
+            (input)="setText(textInput.value)" />
+    </div>
+
+    <div class="flex flex-col gap-1">
+        <label for="log-filter-from" class="text-sm">
+            {{ 'observability.logs.filter.from' | dm }}
+        </label>
+        <input
+            #fromInput
+            id="log-filter-from"
+            pInputText
+            type="datetime-local"
+            [value]="toLocalInput(filter().from)"
+            data-testid="log-filter-from"
+            (change)="setTime('from', fromInput.value)" />
+    </div>
+
+    <div class="flex flex-col gap-1">
+        <label for="log-filter-to" class="text-sm">
+            {{ 'observability.logs.filter.to' | dm }}
+        </label>
+        <input
+            #toInput
+            id="log-filter-to"
+            pInputText
+            type="datetime-local"
+            [value]="toLocalInput(filter().to)"
+            data-testid="log-filter-to"
+            (change)="setTime('to', toInput.value)" />
+    </div>
+
+    <p-button
+        [label]="'observability.logs.filter.clear' | dm"
+        [text]="true"
+        size="small"
+        data-testid="log-filter-clear"
+        (onClick)="clear()" />
+</div>
