@@ -87,4 +87,50 @@
             </div>
         }
     </section>
+
+    <section
+        class="flex flex-col gap-3 rounded-sm border border-gray-300 bg-white p-4"
+        aria-labelledby="overview-metrics-title"
+        data-testid="overview-metrics">
+        <h2 id="overview-metrics-title" class="m-0 text-lg font-semibold">
+            {{ 'observability.overview.metrics.title' | dm }}
+        </h2>
+
+        @if (store.metrics(); as metrics) {
+            <dot-observability-node-line
+                [node]="metrics.node"
+                [updatedAt]="metrics.generatedAt"
+                [stale]="store.metricsStale()" />
+
+            @if (metrics.collection === 'SWITCHED_OFF') {
+                <p class="m-0" data-testid="overview-metrics-switched-off">
+                    {{ 'observability.metrics.switched-off' | dm }}
+                </p>
+            }
+
+            @if (headlineMetrics().length > 0) {
+                <ul
+                    class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 p-0">
+                    @for (metric of headlineMetrics(); track metric.key) {
+                        <li data-testid="overview-metric">
+                            <dot-observability-metric-value [metric]="metric" />
+                        </li>
+                    }
+                </ul>
+            }
+        } @else if (isMetricsError()) {
+            <p class="m-0" role="alert" data-testid="overview-metrics-error">
+                {{ 'observability.overview.metrics.error' | dm }}
+            </p>
+        } @else {
+            <div
+                class="flex flex-col gap-2"
+                role="status"
+                [attr.aria-label]="'observability.overview.metrics.loading' | dm"
+                data-testid="overview-metrics-loading">
+                <p-skeleton width="12rem" height="1.5rem" />
+                <p-skeleton width="20rem" height="1rem" />
+            </div>
+        }
+    </section>
 </div>

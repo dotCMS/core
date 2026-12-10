@@ -172,7 +172,7 @@ describe('DotObservabilityShellComponent', () => {
         });
 
         it('should not show sections that are not built yet', () => {
-            for (const id of ['metrics', 'logging', 'logs', 'audit']) {
+            for (const id of ['logging', 'logs', 'audit']) {
                 expect(spectator.query(byTestId(`observability-tab-${id}`))).not.toExist();
             }
         });

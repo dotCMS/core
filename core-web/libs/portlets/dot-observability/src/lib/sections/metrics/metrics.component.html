@@ -1,0 +1,68 @@
+<section
+    class="flex flex-col gap-4 p-4"
+    aria-labelledby="metrics-title"
+    data-testid="metrics-section">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="metrics-title" class="m-0 text-lg font-semibold">
+            {{ 'observability.section.metrics' | dm }}
+        </h2>
+        <button
+            pButton
+            type="button"
+            [outlined]="true"
+            (click)="store.refresh()"
+            data-testid="metrics-refresh-button">
+            {{ 'observability.refresh' | dm }}
+        </button>
+    </div>
+
+    @if (store.metrics(); as metrics) {
+        <dot-observability-node-line
+            [node]="metrics.node"
+            [updatedAt]="metrics.generatedAt"
+            [stale]="store.metricsStale()" />
+
+        @if (metrics.collection === 'SWITCHED_OFF') {
+            <div
+                class="flex flex-col gap-1 rounded-sm border border-gray-300 bg-gray-50 p-3"
+                data-testid="metrics-switched-off">
+                <p class="m-0 font-semibold">{{ 'observability.metrics.switched-off' | dm }}</p>
+                <p class="m-0">
+                    @if (metrics.configurationManaged) {
+                        {{ 'observability.metrics.switched-off.managed' | dm }}
+                    } @else {
+                        {{ 'observability.metrics.switched-off.how' | dm }}
+                    }
+                </p>
+            </div>
+        }
+
+        @if (metrics.metrics.length === 0) {
+            <p class="m-0" data-testid="metrics-empty">{{ 'observability.metrics.empty' | dm }}</p>
+        } @else {
+            <ul
+                class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3 p-0">
+                @for (metric of metrics.metrics; track metric.key) {
+                    <li
+                        class="rounded-sm border border-gray-300 bg-white p-3"
+                        data-testid="metrics-figure">
+                        <dot-observability-metric-value [metric]="metric" />
+                    </li>
+                }
+            </ul>
+        }
+    } @else if (isError()) {
+        <p class="m-0" role="alert" data-testid="metrics-error">
+            {{ 'observability.metrics.error' | dm }}
+        </p>
+    } @else {
+        <div
+            class="flex flex-col gap-2"
+            role="status"
+            [attr.aria-label]="'observability.metrics.loading' | dm"
+            data-testid="metrics-loading">
+            <p-skeleton width="20rem" height="1rem" />
+            <p-skeleton width="100%" height="5rem" />
+        </div>
+    }
+</section>
