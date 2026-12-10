@@ -5,8 +5,10 @@
 
     @if (notice(); as notice) {
         <div
+            #noticeEl
             class="flex flex-wrap items-start gap-3 rounded-sm border border-gray-300 bg-white p-3"
             role="status"
+            tabindex="-1"
             data-testid="level-notice">
             <div class="flex min-w-64 flex-1 flex-col gap-1">
                 <p class="m-0">{{ notice.text }}</p>
@@ -34,7 +36,7 @@
                         type="button"
                         [outlined]="true"
                         [disabled]="store.loggingSaving()"
-                        (click)="store.undoLevel(notice.changeId)"
+                        (click)="undo(notice.changeId)"
                         data-testid="level-notice-undo">
                         {{ 'observability.logging.level-notice.undo' | dm }}
                     </button>
@@ -79,10 +81,20 @@
         </div>
     }
 
-    @if (isError()) {
-        <p class="m-0" role="alert" data-testid="logger-table-error">
-            {{ 'observability.logging.loggers.error' | dm }}
-        </p>
+    @if (isError() && rows().length === 0) {
+        <div class="flex flex-wrap items-center gap-3">
+            <p class="m-0" role="alert" data-testid="logger-table-error">
+                {{ 'observability.logging.loggers.error' | dm }}
+            </p>
+            <button
+                pButton
+                type="button"
+                [outlined]="true"
+                (click)="goToPage(store.loggersPage())"
+                data-testid="logger-table-retry">
+                {{ 'observability.logging.retry' | dm }}
+            </button>
+        </div>
     } @else if (isLoading()) {
         <div
             class="flex flex-col gap-2"
@@ -97,6 +109,11 @@
             {{ 'observability.logging.loggers.empty' | dm }}
         </p>
     } @else {
+        @if (isError()) {
+            <p class="m-0 text-sm text-red-800" role="alert" data-testid="logger-table-stale">
+                {{ 'observability.logging.loggers.stale' | dm }}
+            </p>
+        }
         <table class="w-full border-collapse text-left">
             <thead>
                 <tr class="border-b border-gray-300">
@@ -153,7 +170,7 @@
                                     type="button"
                                     [text]="true"
                                     [disabled]="row.logger.protected"
-                                    [attr.aria-label]="setLevelLabel(row.logger)"
+                                    [attr.aria-label]="row.setLevelLabel"
                                     [attr.aria-describedby]="
                                         row.logger.protected ? 'logger-table-reason-' + index : null
                                     "

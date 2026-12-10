@@ -79,15 +79,16 @@
                             inputmode="numeric"
                             class="w-32"
                             [value]="customMinutes()"
-                            [attr.aria-invalid]="minutes() === null"
+                            [attr.aria-invalid]="showMinutesError()"
                             [attr.aria-describedby]="
-                                minutes() === null
+                                showMinutesError()
                                     ? 'observability-level-custom-minutes-error'
                                     : null
                             "
-                            (input)="customMinutes.set(customInput.value)"
+                            (input)="customMinutes.set(customInput.value); customTouched.set(true)"
+                            (blur)="customTouched.set(true)"
                             data-testid="level-dialog-custom-minutes" />
-                        @if (minutes() === null) {
+                        @if (showMinutesError()) {
                             <small
                                 id="observability-level-custom-minutes-error"
                                 class="p-error"

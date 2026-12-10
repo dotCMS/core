@@ -1,6 +1,15 @@
 import { Subject } from 'rxjs';
 
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    effect,
+    ElementRef,
+    inject,
+    signal,
+    viewChild
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ButtonModule } from 'primeng/button';
@@ -15,7 +24,6 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotObservabilityCopyNameComponent } from '../../../components/copy-name/copy-name.component';
 import { DotObservabilityLevelDialogComponent } from '../../../dialogs/level-dialog/level-dialog.component';
-import { ObservabilityLoggerState } from '../../../models/observability.models';
 import { OBSERVABILITY_PAGE_SIZE } from '../../../services/dot-observability.service';
 import { ObservabilityStore } from '../../../store/observability.store';
 import { isLoggerName, loggerLabel, profileLabel } from '../../../utils/logging-text';
@@ -53,11 +61,23 @@ export class DotObservabilityLoggerTableComponent {
     protected readonly dialogOpen = signal(false);
     protected readonly dialogName = signal('');
     protected readonly dialogLevel = signal<string | null>(null);
+    private readonly noticeEl = viewChild<ElementRef<HTMLElement>>('noticeEl');
+    /** The change whose Undo was pressed here, so focus can move to the notice once it is done. */
+    #undoing: string | null = null;
 
     constructor() {
         this.#search
             .pipe(debounceTime(LOGGER_SEARCH_DEBOUNCE_MS), takeUntilDestroyed())
             .subscribe((filter) => this.store.searchLoggers({ filter, page: 1 }));
+
+        // The Undo button goes away once the undo is done; focus moves to the notice that says so.
+        effect(() => {
+            const notice = this.notice();
+            if (notice?.undone && notice.changeId === this.#undoing) {
+                this.#undoing = null;
+                this.noticeEl()?.nativeElement.focus();
+            }
+        });
 
         if (this.store.loggersStatus() === ComponentStatus.INIT) {
             this.store.searchLoggers({ filter: '', page: 1 });
@@ -78,6 +98,10 @@ export class DotObservabilityLoggerTableComponent {
         this.store.loggers().map((logger) => ({
             logger,
             label: loggerLabel(this.#messages, logger.name),
+            setLevelLabel: this.#messages.get(
+                'observability.logging.loggers.set-level.label',
+                logger.name
+            ),
             heldBy:
                 logger.source === 'PROFILE' && logger.profileId
                     ? profileLabel(this.#messages, logger.profileId)
@@ -170,13 +194,14 @@ export class DotObservabilityLoggerTableComponent {
         this.store.searchLoggers({ filter: this.store.loggersFilter(), page });
     }
 
+    protected undo(changeId: string): void {
+        this.#undoing = changeId;
+        this.store.undoLevel(changeId);
+    }
+
     protected openDialog(name: string, level: string | null): void {
         this.dialogName.set(name);
         this.dialogLevel.set(level);
         this.dialogOpen.set(true);
-    }
-
-    protected setLevelLabel(logger: ObservabilityLoggerState): string {
-        return this.#messages.get('observability.logging.loggers.set-level.label', logger.name);
     }
 }
