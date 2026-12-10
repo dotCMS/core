@@ -26,6 +26,7 @@ import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.util.HealthCheckBase;
 import com.dotcms.shutdown.ShutdownCoordinator;
 import com.dotmarketing.util.Config;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
@@ -428,6 +429,52 @@ public class HealthStateManagerSnapshotTest {
         final CompletableFuture<Void> rerun = healthStateManager.rerunAll();
 
         assertTrue(rerun.isDone());
+        assertEquals(0, eventDriven.calls.get());
+    }
+
+    /**
+     * Given Scenario: past the startup phase, an event-driven check whose event manager holds a
+     * failure, already recorded once in the check's failure window.
+     * Expected Result: several re-runs leave the failure window and the stored result exactly as
+     * they were. The event result has not changed, so counting it again on every re-run would move
+     * the check toward Down, and change what the probes report, without any new observation.
+     */
+    @Test
+    public void testRerunAll_WhenEventResultIsUnchanged_ShouldNotCountItAgain() throws Exception {
+        for (final String flag : new String[]{"livenessFirstSuccess", "readinessFirstSuccess"}) {
+            final Field field = HealthStateManager.class.getDeclaredField(flag);
+            field.setAccessible(true);
+            ((AtomicBoolean) field.get(healthStateManager)).set(true);
+        }
+        // The first recorded result after that completes the move to the operational phase, which
+        // clears every failure window, so let it happen before the window under test is created
+        registeredAndRun(new ScriptedCheck("passing", true));
+        Config.setProperty("health.check.event-driven-check.event-driven.enabled", "true");
+        final HealthEventManager events = mock(HealthEventManager.class);
+        when(events.supportsEventDriven()).thenReturn(true);
+        when(events.getLastResult()).thenReturn(HealthCheckResult.builder()
+                .name("event-driven-check").status(HealthStatus.DOWN).message("from events")
+                .lastChecked(Instant.now()).durationMs(0L).build());
+        final ScriptedCheck eventDriven = new ScriptedCheck("event-driven-check", false) {
+            @Override
+            public HealthEventManager getEventManager() {
+                return events;
+            }
+        };
+        healthStateManager.registerHealthCheck(eventDriven);
+        await().atMost(Duration.ofSeconds(5))
+                .until(() -> healthStateManager.getHealthCheckResult("event-driven-check").isPresent());
+        final HealthCheckResult stored = healthStateManager.getHealthCheckResult("event-driven-check").get();
+        final HealthCheckFailureWindow window =
+                healthStateManager.getToleranceManager().getFailureWindow("event-driven-check");
+        assertTrue(String.valueOf(stored), window != null);
+
+        for (int i = 0; i < 3; i++) {
+            healthStateManager.rerunAll().get(5, TimeUnit.SECONDS);
+        }
+
+        assertSame(window, healthStateManager.getToleranceManager().getFailureWindow("event-driven-check"));
+        assertSame(stored, healthStateManager.getHealthCheckResult("event-driven-check").get());
         assertEquals(0, eventDriven.calls.get());
     }
 
