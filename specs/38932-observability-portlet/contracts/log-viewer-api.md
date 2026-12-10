@@ -72,8 +72,10 @@ Invalid input answers 400 with one of these error codes, naming the parameter in
   read; their match status is unknown.
 - `cursor` is the newest sequence published to readers, which the client sends back as `after`; it advances even
   when nothing matched. An entry whose writer has taken a sequence number but not yet stored the entry holds the
-  cursor back until it lands, so following never passes an entry that lands late; a number left unfilled for a
-  second, as when an Error strikes the writer, is passed so following cannot stop.
+  cursor back until it lands, so following does not pass an entry that lands a moment late. A number left unfilled
+  for a second, as when an Error strikes the writer, is passed so following cannot stop. An entry stored more than a
+  second after its number was first seen unfilled is therefore not delivered to a follower and is not counted in
+  `missed`, though a fresh read (`after=-1`, or with `before`) shows it.
 - `reset` is true when `after` is above `cursor`, as when the node restarted and numbered its entries from 1 again.
   The answer is then read as if `after` were -1: `entries` is the newest page, which replaces what the client holds,
   and `missed` is 0, since the entries lost with the restart cannot be counted. A node that restarted and has
