@@ -138,7 +138,11 @@ public class LogProfileCredentialCheckTest {
         private static final Pattern IDENTIFIER = Pattern.compile(
                 "\\b[A-Za-z_$]*(?i:password|passwd|secret|token|payload)[A-Za-z0-9_$]*\\b"
                         + "|\\b[A-Za-z_$]*(?i:keys?)\\b");
-        /** An event or message written whole, which carries its payload; reading one of its fields is not flagged. */
+        /**
+         * An event or message written whole, which carries its payload; reading one of its fields is not flagged. It
+         * only catches an event added to a string with {@code +}, not forms such as {@code String.valueOf(event)} or a
+         * {@code "{}"} placeholder.
+         */
         private static final Pattern WHOLE_EVENT = Pattern.compile("\\+\\s*(?:event\\w*|message)\\b(?!\\s*\\.)");
         private static final Pattern READS = Pattern.compile(
                 "getSession\\s*\\([^)]*\\)\\s*\\.\\s*getId\\s*\\(|\\bsession\\w*\\s*\\.\\s*getId\\s*\\("
