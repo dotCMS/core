@@ -221,6 +221,11 @@ public class LoggingChangeServiceImpl implements LoggingChangeService {
      * Runs one write in a transaction under the advisory lock, stores its record entry, prompts the other nodes,
      * registers the audit hand-off and applies the result on this node. Logs one INFO line naming the change, the
      * user and the result.
+     * <p>
+     * The result is applied through a synchronous commit listener. When the caller has a transaction open, the write
+     * joins it, and the reconcile runs on this thread right after that transaction commits; a rollback discards it,
+     * so nothing is applied. When no transaction is open, the write has already committed and the listener runs at
+     * once, before this method returns.
      */
     private LoggingChange write(final User user, final String what, final WriteWork work) {
         try {
@@ -236,7 +241,7 @@ public class LoggingChangeServiceImpl implements LoggingChangeService {
             });
             Logger.info(LoggingChangeServiceImpl.class, () -> "Logging change " + change.id() + ": " + what
                     + " by user " + user.getUserId() + ": " + change.status());
-            reconciler.reconcile();
+            HibernateUtil.addSyncCommitListener(reconciler::reconcile);
             return change;
         } catch (final LoggingChangeException e) {
             Logger.info(LoggingChangeServiceImpl.class, () -> "Logging change refused: " + what + " by user "
