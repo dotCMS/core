@@ -12,6 +12,8 @@
     [appendTo]="'body'"
     (onSelect)="onCalendarChange($event)"
     (onClear)="onCalendarChange(null)"
+    (onShow)="onOverlayShow()"
+    (onClose)="onOverlayClose()"
     [id]="'calendar-id-' + field.variable"
     [inputId]="field.variable"
     [attr.data-testid]="'calendar-input-' + field.variable"

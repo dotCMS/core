@@ -263,6 +263,48 @@ describe('DotCalendarFieldComponent', () => {
         });
     });
 
+    /**
+     * The popup lives in `body`, so the form scrolling under it left it behind: PrimeNG hides it
+     * on scroll, but it faded out where the input used to be (#38965). The field re-aligns it on
+     * every scroll until it has closed. Scroll does not bubble; the field listens in the capture
+     * phase, which is why dispatching on any element reaches it.
+     */
+    describe('Popup follows its input on scroll (#38965)', () => {
+        /** PrimeNG runs the popup's enter hook, which positions it, a frame after the open. */
+        const openAndShow = async (): Promise<DatePicker> => {
+            openPicker();
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            return spectator.query(DatePicker) as DatePicker;
+        };
+
+        it.each([...ALL_TYPES])(
+            'should re-align the %s popup to its input when the form scrolls',
+            async (fieldType) => {
+                spectator = buildHost(fieldType);
+                spectator.detectChanges();
+                const picker = await openAndShow();
+                const alignOverlay = vi.spyOn(picker, 'alignOverlay');
+
+                spectator.hostElement.dispatchEvent(new Event('scroll'));
+
+                expect(alignOverlay).toHaveBeenCalledTimes(1);
+            }
+        );
+
+        it('should stop following the scroll once the popup has closed', async () => {
+            spectator = buildHost(DotCMSFieldTypes.DATE);
+            spectator.detectChanges();
+            const picker = await openAndShow();
+            const alignOverlay = vi.spyOn(picker, 'alignOverlay');
+
+            spectator.triggerEventHandler(DatePicker, 'onClose', document.createElement('div'));
+            spectator.hostElement.dispatchEvent(new Event('scroll'));
+
+            expect(alignOverlay).not.toHaveBeenCalled();
+        });
+    });
+
     describe('Error state (#38724)', () => {
         it('should mark the PrimeNG DatePicker invalid through its own input when the field has an error', () => {
             // PrimeNG first: the DatePicker's `invalid` input draws the error border, no custom CSS.

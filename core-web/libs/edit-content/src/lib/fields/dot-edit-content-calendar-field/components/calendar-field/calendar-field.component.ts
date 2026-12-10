@@ -1,12 +1,16 @@
 import { signalMethod } from '@ngrx/signals';
 
+import { DOCUMENT } from '@angular/common';
 import {
     afterNextRender,
     Component,
     computed,
+    DestroyRef,
     effect,
     forwardRef,
+    inject,
     input,
+    Renderer2,
     viewChild
 } from '@angular/core';
 import { FormControl, NG_VALUE_ACCESSOR, ReactiveFormsModule } from '@angular/forms';
@@ -143,6 +147,12 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
     // Store last value to reprocess when timezone becomes available
     private lastUtcValue: number | null = null;
 
+    readonly #renderer = inject(Renderer2);
+    readonly #document = inject(DOCUMENT);
+
+    /** Removes the scroll listener {@link onOverlayShow} adds; null while the popup is closed. */
+    #stopFollowingScroll: (() => void) | null = null;
+
     /**
      * The internal form control for the calendar field.
      */
@@ -190,6 +200,8 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
         // `BaseComponent` injects. It is public, so this compiles, but it is not part of the
         // documented DatePicker API — nothing will warn us if it moves.
         afterNextRender(() => this.$picker()?.cd.detectChanges());
+
+        inject(DestroyRef).onDestroy(() => this.onOverlayClose());
 
         this.handleDisabledChange(this.$isDisabled);
         this.handleChangeValue(this.$value);
@@ -318,6 +330,40 @@ export class DotCalendarFieldComponent extends BaseControlValueAccessor<number |
         // Send numeric timestamp to the parent form control for consistent storage
         this.onChange(formValue.getTime());
         this.onTouched();
+    }
+
+    /**
+     * Keeps the popup on its input while the form scrolls, from the moment it opens.
+     *
+     * The popup is appended to `body`, so when the form scrolls the input moves and the popup does
+     * not. PrimeNG hides it on scroll, but it fades out where the input used to be, visibly
+     * detached from it (#38965). Re-aligning on every scroll keeps it on the input for as long as
+     * it is on screen, fade included.
+     *
+     * Not `appendTo="self"`, the way Multi Select avoids this: inside the form the popup is
+     * clipped by the form's scroll container, and the calendar is tall enough that when it opens
+     * upwards its month navigation ends up out of sight.
+     *
+     * Capture phase on the document, because scroll does not bubble and the element that scrolls
+     * depends on where the form is hosted (side panel or full page).
+     */
+    onOverlayShow(): void {
+        this.onOverlayClose();
+        this.#stopFollowingScroll = this.#renderer.listen(
+            this.#document,
+            'scroll',
+            () => this.$picker()?.alignOverlay(),
+            { capture: true, passive: true }
+        );
+    }
+
+    /**
+     * Stops following the scroll. PrimeNG emits `onClose` once the popup has finished fading out,
+     * so the popup follows its input until it is gone.
+     */
+    onOverlayClose(): void {
+        this.#stopFollowingScroll?.();
+        this.#stopFollowingScroll = null;
     }
 
     /**
