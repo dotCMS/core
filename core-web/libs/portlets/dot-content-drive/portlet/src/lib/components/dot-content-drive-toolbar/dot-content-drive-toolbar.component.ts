@@ -1,4 +1,4 @@
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, map, of, startWith, Subscription, switchMap } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import {
@@ -15,7 +15,6 @@ import {
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-
 
 import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
@@ -72,46 +71,56 @@ const BASE_TYPE_MENU_OPTIONS: {
     labelKey: string;
     icon: string;
     listType: DotUVEPaletteListTypes;
+    /** The base type's name as `GET /api/v1/contenttype/basetypes/_available` answers it. */
+    baseType: string;
 }[] = [
     {
         labelKey: 'content-drive.base-type.content',
         icon: 'description',
-        listType: DotUVEPaletteListTypes.ALL_CONTENT
+        listType: DotUVEPaletteListTypes.ALL_CONTENT,
+        baseType: 'CONTENT'
     },
     {
         labelKey: 'content-drive.base-type.widget',
         icon: 'widgets',
-        listType: DotUVEPaletteListTypes.ALL_WIDGET
+        listType: DotUVEPaletteListTypes.ALL_WIDGET,
+        baseType: 'WIDGET'
     },
     {
         labelKey: 'content-drive.base-type.fileasset',
         icon: 'draft',
-        listType: DotUVEPaletteListTypes.ALL_FILEASSET
+        listType: DotUVEPaletteListTypes.ALL_FILEASSET,
+        baseType: 'FILEASSET'
     },
     {
         labelKey: 'content-drive.base-type.dotasset',
         icon: 'deployed_code',
-        listType: DotUVEPaletteListTypes.ALL_DOTASSET
+        listType: DotUVEPaletteListTypes.ALL_DOTASSET,
+        baseType: 'DOTASSET'
     },
     {
         labelKey: 'content-drive.base-type.persona',
         icon: 'person',
-        listType: DotUVEPaletteListTypes.ALL_PERSONA
+        listType: DotUVEPaletteListTypes.ALL_PERSONA,
+        baseType: 'PERSONA'
     },
     {
         labelKey: 'content-drive.base-type.vanity_url',
         icon: 'link',
-        listType: DotUVEPaletteListTypes.ALL_VANITY_URL
+        listType: DotUVEPaletteListTypes.ALL_VANITY_URL,
+        baseType: 'VANITY_URL'
     },
     {
         labelKey: 'content-drive.base-type.key_value',
         icon: 'key',
-        listType: DotUVEPaletteListTypes.ALL_KEY_VALUE
+        listType: DotUVEPaletteListTypes.ALL_KEY_VALUE,
+        baseType: 'KEY_VALUE'
     },
     {
         labelKey: 'content-drive.base-type.htmlpage',
         icon: 'article',
-        listType: DotUVEPaletteListTypes.ALL_HTMLPAGE
+        listType: DotUVEPaletteListTypes.ALL_HTMLPAGE,
+        baseType: 'HTMLPAGE'
     }
 ];
 
@@ -129,6 +138,15 @@ interface ToolbarAnimationState {
  * filter names none or several types, or when the question failed: the button is then the New
  * button, as today (FR-010).
  */
+/**
+ * What the New menu knows about the base types the user has content types of (#38089, FR-012):
+ * not asked (every base type, as before), asking, or the answer.
+ */
+type DotAvailableBaseTypes =
+    | { status: 'unknown' }
+    | { status: 'loading' }
+    | { status: 'ready'; baseTypes: string[] };
+
 type DotCreateTypeState =
     | { status: 'loading' }
     | { status: 'ready'; variable: string; name: string; canCreate: boolean }
@@ -382,7 +400,43 @@ export class DotContentDriveToolbarComponent {
             return;
         }
 
+        if (!menu.visible) {
+            this.#loadAvailableBaseTypes();
+        }
+
         menu.toggle(event);
+    }
+
+    /** The base types the New menu offers, asked for each time it opens. */
+    readonly #availableBaseTypes = signal<DotAvailableBaseTypes>({ status: 'unknown' });
+
+    /** The question in flight, cancelled when the menu closes or the site changes. */
+    #availableBaseTypesRequest: Subscription | undefined;
+
+    /**
+     * Asks which base types the user has content types of, for the menu about to open. A failed
+     * question leaves every base type offered, as before (FR-012).
+     */
+    #loadAvailableBaseTypes(): void {
+        this.#cancelAvailableBaseTypes();
+        this.#availableBaseTypes.set({ status: 'loading' });
+        this.#availableBaseTypesRequest = this.#contentTypeService
+            .getAvailableBaseTypes()
+            .subscribe({
+                next: (baseTypes) => this.#availableBaseTypes.set({ status: 'ready', baseTypes }),
+                error: () => this.#availableBaseTypes.set({ status: 'unknown' })
+            });
+    }
+
+    /** Drops the question in flight, so a late answer changes nothing. */
+    #cancelAvailableBaseTypes(): void {
+        this.#availableBaseTypesRequest?.unsubscribe();
+        this.#availableBaseTypesRequest = undefined;
+    }
+
+    /** The New menu closed: its question, if still open, no longer matters. */
+    protected onMenuHide(): void {
+        this.#cancelAvailableBaseTypes();
     }
 
     protected readonly $uploadBaseType = computed(() => {
@@ -405,22 +459,11 @@ export class DotContentDriveToolbarComponent {
      * Content types stay. System Host holds content, and adding some is the whole reason the scope
      * accepts new items at all.
      */
-    readonly $items = computed<MenuItem[]>(() => [
-        {
-            label: this.#dotMessageService.get('content-drive.add-new.all-content-types'),
-            icon: 'grid_view',
-            command: () => this.#openContentTypeSelector(DotUVEPaletteListTypes.ALL_CONTENT_TYPES)
-        },
-        { separator: true },
-        ...BASE_TYPE_MENU_OPTIONS.map((option) => ({
-            label: this.#dotMessageService.get(option.labelKey),
-            icon: option.icon,
-            command: () => this.#openContentTypeSelector(option.listType)
-        })),
-        ...(this.#store.$systemHostSelected()
+    readonly $items = computed<MenuItem[]>(() => {
+        const available = this.#availableBaseTypes();
+        const folderSection: MenuItem[] = this.#store.$systemHostSelected()
             ? []
             : [
-                  { separator: true },
                   {
                       label: this.#dotMessageService.get(
                           'content-drive.add-new.context-menu.folder'
@@ -435,8 +478,59 @@ export class DotContentDriveToolbarComponent {
                           });
                       }
                   }
-              ])
-    ]);
+              ];
+
+        if (available.status === 'loading') {
+            return [
+                {
+                    label: this.#dotMessageService.get('content-drive.add-new.loading'),
+                    icon: 'progress_activity',
+                    disabled: true
+                },
+                ...(folderSection.length ? [{ separator: true }, ...folderSection] : [])
+            ];
+        }
+
+        // Only the base types the answer lists; one it lists that the menu does not offer (Form)
+        // is ignored. Not asked yet, or the question failed: all of them, as before.
+        const options =
+            available.status === 'ready'
+                ? BASE_TYPE_MENU_OPTIONS.filter((option) =>
+                      available.baseTypes.includes(option.baseType)
+                  )
+                : BASE_TYPE_MENU_OPTIONS;
+
+        if (!options.length) {
+            // Nothing to create, and on System Host not even a folder: say so rather than open
+            // an empty menu (FR-013).
+            return folderSection.length
+                ? folderSection
+                : [
+                      {
+                          label: this.#dotMessageService.get(
+                              'content-drive.add-new.nothing-to-create'
+                          ),
+                          disabled: true
+                      }
+                  ];
+        }
+
+        return [
+            {
+                label: this.#dotMessageService.get('content-drive.add-new.all-content-types'),
+                icon: 'grid_view',
+                command: () =>
+                    this.#openContentTypeSelector(DotUVEPaletteListTypes.ALL_CONTENT_TYPES)
+            },
+            { separator: true },
+            ...options.map((option) => ({
+                label: this.#dotMessageService.get(option.labelKey),
+                icon: option.icon,
+                command: () => this.#openContentTypeSelector(option.listType)
+            })),
+            ...(folderSection.length ? [{ separator: true }, ...folderSection] : [])
+        ];
+    });
 
     /**
      * Opens the content-type selector dialog for the given palette list type.
@@ -601,6 +695,9 @@ export class DotContentDriveToolbarComponent {
             untracked(() => {
                 if (handledSiteSwitch !== undefined && switchCount !== handledSiteSwitch) {
                     menu?.hide();
+                    // The answer would be about the old site's menu; the next opening asks again.
+                    this.#cancelAvailableBaseTypes();
+                    this.#availableBaseTypes.set({ status: 'unknown' });
                 }
                 handledSiteSwitch = switchCount;
             });
@@ -608,7 +705,10 @@ export class DotContentDriveToolbarComponent {
 
         // Cancel a pending transition timer if the toolbar is destroyed mid-animation,
         // so the callback can't mutate a signal on a torn-down component.
-        inject(DestroyRef).onDestroy(() => clearTimeout(this.#animationTimeout));
+        inject(DestroyRef).onDestroy(() => {
+            clearTimeout(this.#animationTimeout);
+            this.#cancelAvailableBaseTypes();
+        });
     }
 
     /**

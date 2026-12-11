@@ -355,6 +355,23 @@ describe('DotContentletService', () => {
     });
 
     /**
+     * #38089: the base types the user has content types of, which Content Drive's New menu offers.
+     */
+    describe('getAvailableBaseTypes', () => {
+        it('should return the base type names the server lists', () => {
+            let result: string[] | undefined;
+
+            dotContentTypeService.getAvailableBaseTypes().subscribe((value) => (result = value));
+
+            const req = httpMock.expectOne('/api/v1/contenttype/basetypes/_available');
+            expect(req.request.method).toBe('GET');
+            req.flush({ entity: ['CONTENT', 'HTMLPAGE'] });
+
+            expect(result).toEqual(['CONTENT', 'HTMLPAGE']);
+        });
+    });
+
+    /**
      * #38089: Content Drive's Create <type> button needs the type's name and whether the user may
      * create content of it, in one request.
      */

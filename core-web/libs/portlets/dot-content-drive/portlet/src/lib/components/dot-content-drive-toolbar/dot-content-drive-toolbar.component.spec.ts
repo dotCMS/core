@@ -123,6 +123,9 @@ describe('DotContentDriveToolbarComponent', () => {
         permissions: string[];
     }>();
     const getContentTypeWithPermissions = vi.fn(() => typePermissions$.asObservable());
+    // Answers the New menu's question of which base types the user has content types of (#38089).
+    let availableBaseTypes$ = new Subject<string[]>();
+    const getAvailableBaseTypes = vi.fn(() => availableBaseTypes$.asObservable());
 
     const createComponent = createComponentFactory({
         component: DotContentDriveToolbarComponent,
@@ -236,7 +239,8 @@ describe('DotContentDriveToolbarComponent', () => {
                 getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                 // The Export button fetches the one filtered type to rule out Forms.
                 getContentType: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES[0])),
-                getContentTypeWithPermissions
+                getContentTypeWithPermissions,
+                getAvailableBaseTypes
             }),
             mockProvider(DotContentDriveExportService, {
                 export: vi.fn().mockReturnValue(EMPTY)
@@ -325,6 +329,7 @@ describe('DotContentDriveToolbarComponent', () => {
         allSiteContentSelectedSignal.set(false);
         systemHostSelectedSignal.set(false);
         typePermissions$ = new Subject();
+        availableBaseTypes$ = new Subject();
     });
 
     it('should render toolbar container', () => {
@@ -1368,6 +1373,116 @@ describe('DotContentDriveToolbarComponent', () => {
 
             expect(getContentTypeWithPermissions).toHaveBeenCalledTimes(1);
             expect(addNewButton(spectator)?.textContent).toContain('Create Blog');
+        });
+    });
+
+    /**
+     * The New menu asks, each time it opens, which base types the user has content types of, and
+     * offers only those (#38089, User Story 4, FR-012 to FR-014).
+     */
+    describe('New menu: only base types the user can use', () => {
+        const ALL_BASE_TYPE_KEYS = [
+            'content-drive.base-type.content',
+            'content-drive.base-type.widget',
+            'content-drive.base-type.fileasset',
+            'content-drive.base-type.dotasset',
+            'content-drive.base-type.persona',
+            'content-drive.base-type.vanity_url',
+            'content-drive.base-type.key_value',
+            'content-drive.base-type.htmlpage'
+        ];
+
+        const labels = () =>
+            spectator.component
+                .$items()
+                .filter((item) => !item.separator)
+                .map((item) => item.label);
+
+        const item = (label: string) =>
+            spectator.component.$items().find((entry) => entry.label === label);
+
+        const openMenu = async () => {
+            await settleToolbarAnimation(spectator);
+            spectator.click(addNewButton(spectator) as HTMLElement);
+            spectator.detectChanges();
+        };
+
+        it('should ask each time the menu opens', async () => {
+            await openMenu();
+            expect(getAvailableBaseTypes).toHaveBeenCalledTimes(1);
+
+            // Closed, then opened again.
+            spectator.click(addNewButton(spectator) as HTMLElement);
+            spectator.click(addNewButton(spectator) as HTMLElement);
+            spectator.detectChanges();
+
+            expect(getAvailableBaseTypes).toHaveBeenCalledTimes(2);
+        });
+
+        it('should show a loading entry that cannot be used, and keep Folder, while it asks', async () => {
+            await openMenu();
+
+            const loading = item('content-drive.add-new.loading');
+            expect(loading?.disabled).toBe(true);
+            expect(labels()).not.toEqual(
+                expect.arrayContaining(['content-drive.base-type.content'])
+            );
+            expect(item('content-drive.add-new.context-menu.folder')?.disabled).toBeFalsy();
+        });
+
+        it('should offer only the base types in the answer, ignoring ones it does not list', async () => {
+            await openMenu();
+            availableBaseTypes$.next(['CONTENT', 'HTMLPAGE', 'FORM']);
+            spectator.detectChanges();
+
+            expect(labels()).toEqual([
+                'content-drive.add-new.all-content-types',
+                'content-drive.base-type.content',
+                'content-drive.base-type.htmlpage',
+                'content-drive.add-new.context-menu.folder'
+            ]);
+        });
+
+        it('should offer only Folder when the user has no content types to create', async () => {
+            await openMenu();
+            availableBaseTypes$.next([]);
+            spectator.detectChanges();
+
+            expect(labels()).toEqual(['content-drive.add-new.context-menu.folder']);
+        });
+
+        it('should say there is nothing to create on System Host when no base type is left', async () => {
+            systemHostSelectedSignal.set(true);
+            await openMenu();
+            availableBaseTypes$.next([]);
+            spectator.detectChanges();
+
+            expect(labels()).toEqual(['content-drive.add-new.nothing-to-create']);
+            expect(item('content-drive.add-new.nothing-to-create')?.disabled).toBe(true);
+        });
+
+        it('should offer every base type, as today, when the question fails', async () => {
+            await openMenu();
+            availableBaseTypes$.error(new Error('500'));
+            spectator.detectChanges();
+
+            expect(labels()).toEqual([
+                'content-drive.add-new.all-content-types',
+                ...ALL_BASE_TYPE_KEYS,
+                'content-drive.add-new.context-menu.folder'
+            ]);
+        });
+
+        it('should ignore an answer that arrives after a site switch', async () => {
+            await openMenu();
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+            availableBaseTypes$.next([]);
+            spectator.detectChanges();
+
+            expect(spectator.query(Menu)?.visible).toBe(false);
+            expect(labels()).toEqual(expect.arrayContaining(ALL_BASE_TYPE_KEYS));
         });
     });
 

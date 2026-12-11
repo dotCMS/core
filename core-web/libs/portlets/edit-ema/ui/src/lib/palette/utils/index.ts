@@ -406,6 +406,13 @@ export const EMPTY_MESSAGE_CONTENTLETS = {
     message: 'uve.palette.empty.state.contentlets.message'
 };
 
+/** What an empty palette list shows: an icon, a title and a message, each a message key but the icon. */
+export interface DotUVEPaletteEmptyMessage {
+    icon: string;
+    title: string;
+    message: string;
+}
+
 /**
  * Object containing empty messages for different list types.
  * Each key corresponds to a DotUVEPaletteListTypes enum value.

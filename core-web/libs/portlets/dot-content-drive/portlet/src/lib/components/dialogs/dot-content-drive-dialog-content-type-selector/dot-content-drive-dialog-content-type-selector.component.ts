@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core
 import { DotESContentService } from '@dotcms/data-access';
 import {
     DotPaletteListStore,
+    DotUVEPaletteEmptyMessage,
     DotUvePaletteListComponent,
     DotUVEPaletteListTypes
 } from '@dotcms/portlets/dot-ema/ui';
@@ -34,6 +35,17 @@ export class DotContentDriveDialogContentTypeSelectorComponent {
 
     /** Palette list type that encodes which base type(s) to display. */
     $listType = input.required<DotUVEPaletteListTypes>({ alias: 'listType' });
+
+    /**
+     * Why the list can be empty here: no content types of the kind chosen, or none the user may
+     * use. Replaces UVE's message, whose link to create content types is no help in Content Drive
+     * (#38089, FR-014).
+     */
+    protected readonly emptyMessage: DotUVEPaletteEmptyMessage = {
+        icon: 'pi pi-folder-open',
+        title: 'content-drive.dialog.content-type-selector.empty.title',
+        message: 'content-drive.dialog.content-type-selector.empty.message'
+    };
 
     /**
      * Closes the picker and creates content of the clicked type in the folder Content Drive is

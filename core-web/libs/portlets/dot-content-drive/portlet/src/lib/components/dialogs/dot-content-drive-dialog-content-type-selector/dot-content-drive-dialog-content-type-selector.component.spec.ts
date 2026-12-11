@@ -107,6 +107,29 @@ describe('DotContentDriveDialogContentTypeSelectorComponent', () => {
             expect(paletteList.$type).toBe(DotUVEPaletteListTypes.ALL_CONTENT_TYPES);
             expect(paletteList.$selectionMode).toBe(true);
         });
+
+        // Content Drive names both reasons a list can be empty: no types of that kind, or none
+        // the user may use. UVE's own message offers a link to create types, which is no help here
+        // (#38089, FR-014).
+        it.each([
+            DotUVEPaletteListTypes.ALL_CONTENT_TYPES,
+            DotUVEPaletteListTypes.ALL_CONTENT,
+            DotUVEPaletteListTypes.ALL_HTMLPAGE
+        ])("should give the palette list Content Drive's empty message for %s", (listType) => {
+            spectator.setInput('listType', listType);
+            spectator.detectChanges();
+
+            const paletteList = spectator.query(DotUvePaletteListComponent) as unknown as {
+                $emptyMessage: { title: string; message: string };
+            };
+
+            expect(paletteList.$emptyMessage).toEqual(
+                expect.objectContaining({
+                    title: 'content-drive.dialog.content-type-selector.empty.title',
+                    message: 'content-drive.dialog.content-type-selector.empty.message'
+                })
+            );
+        });
     });
 
     describe('create on click', () => {

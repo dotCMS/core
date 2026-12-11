@@ -62,6 +62,22 @@ export class DotContentTypeService {
     }
 
     /**
+     * Gets the base types that have at least one non-system content type the current user can
+     * read, in the order the server lists base types. A "new content" menu offers only these, so it
+     * never opens an empty list of types.
+     *
+     * @returns The base type names, possibly empty.
+     */
+    getAvailableBaseTypes(): Observable<string[]> {
+        return this.#httpClient
+            .get<{ entity: string[] }>('/api/v1/contenttype/basetypes/_available')
+            .pipe(
+                take(1),
+                map(({ entity }) => entity ?? [])
+            );
+    }
+
+    /**
      * Gets a content type and the permissions the current user holds on it, in one request. Used to
      * tell whether the user may create content of the type (`WRITE`) before offering to.
      *
