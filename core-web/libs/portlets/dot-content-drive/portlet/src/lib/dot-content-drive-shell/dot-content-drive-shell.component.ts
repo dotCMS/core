@@ -376,7 +376,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * both editors, and loads each editor on its first open. It also writes the panel to the URL
      * and closes it on Back, so nothing here reads the panel itself.
      */
-    // eslint-disable-next-line no-unused-private-class-members -- the helper keeps the panel open for as long as the request is set; the field only holds its handle
     readonly #editPanel = injectEditContentPanel(this.$editPanelRequest, this.#editPanelBinding());
 
     /** The file open in the Edit Code panel, from the store. */
@@ -388,7 +387,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * service as it opens, so its file is in the URL and browser Back routes its close through the
      * panel's unsaved-changes prompt (#37965, #38303).
      */
-    // eslint-disable-next-line no-unused-private-class-members -- the helper keeps the panel open for as long as the request is set; the field only holds its handle
     readonly #sourceEditorPanel = injectSidePanel(this.$sourceEditorRequest, {
         component: loadDotSourceEditorSidePanel,
         heading: (request) => request.title,
@@ -416,6 +414,9 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * URL from pushing an entry on top of the one the user arrived on.
      */
     #lastWrittenPath: string | undefined = undefined;
+
+    /** The site switch the last URL write saw; a new one means the write follows a switch. */
+    #lastWrittenSiteSwitch = 0;
 
     /**
      * The Edit Content panel's handlers, for either editor. A close refreshes the list quietly: a
@@ -1702,6 +1703,40 @@ export class DotContentDriveShellComponent implements OnDestroy {
         });
     });
 
+    /** The site switch the shell last reacted to, so each one closes things once. */
+    #handledSiteSwitch = 0;
+
+    /**
+     * Closes what Content Drive has open when the user switches site: they belong to the old
+     * site's content (#38089, FR-007). Each through the way the user would close it, so a panel
+     * with unsaved changes asks first; declining keeps it open while the list moves to the new site.
+     */
+    readonly siteSwitchEffect = effect(() => {
+        const switchCount = this.#store.siteSwitchCount();
+
+        untracked(() => {
+            if (switchCount === this.#handledSiteSwitch) {
+                return;
+            }
+            this.#handledSiteSwitch = switchCount;
+
+            // The store already moved to all of the new site's content; this also clears the tree
+            // highlight with it, so `setPathEffect` cannot put the old site's folder back.
+            this.#store.selectAllSiteContent();
+            this.#editPanel.requestClose();
+            this.#sourceEditorPanel.requestClose();
+            // Every dialog this shell opened through its own `DialogService`: Edit Permissions,
+            // which clears the store dialog from its own close, and the relationship picker of a
+            // field filter.
+            for (const ref of [...(this.#dialogService.dialogComponentRefMap?.keys() ?? [])]) {
+                ref.close();
+            }
+            this.#store.closeDialog();
+            this.#store.resetContextMenu();
+            this.#store.setShowAddToBundle(false);
+        });
+    });
+
     /**
      * Writes Content Drive's own params to the URL: the browsing ones (`path`, `filters`,
      * `isTreeExpanded`, `viewType`) and the open folder dialog's. Every other param is left as it
@@ -1714,6 +1749,10 @@ export class DotContentDriveShellComponent implements OnDestroy {
         const isTreeExpanded = this.#store.isTreeExpanded();
         const path = this.#store.path();
         const filters = this.#store.filters();
+        // Read here so the effect runs on every switch, even one that leaves the address as it was.
+        const siteSwitchCount = this.#store.siteSwitchCount();
+        const isSiteSwitch = siteSwitchCount !== this.#lastWrittenSiteSwitch;
+        this.#lastWrittenSiteSwitch = siteSwitchCount;
 
         // A `null` value takes the param out.
         const owned: Record<string, string | null> = {};
@@ -1772,7 +1811,12 @@ export class DotContentDriveShellComponent implements OnDestroy {
             // follows only corrects `viewType`, which Back leaves as the user last picked it
             // (#37930); pushing it would cut off Forward.
             const urlPath = current.queryParams['path'] ?? null;
+            //
+            // A site switch is not folder navigation either: it replaces the entry, so Back leaves
+            // the portlet instead of returning to the old site's address with the new site
+            // selected (#38089, FR-008a).
             const isFolderNavigation =
+                !isSiteSwitch &&
                 this.#lastWrittenPath !== undefined &&
                 path !== this.#lastWrittenPath &&
                 (path || null) !== urlPath;

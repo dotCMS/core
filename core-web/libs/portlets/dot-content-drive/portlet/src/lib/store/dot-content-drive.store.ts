@@ -35,6 +35,7 @@ import {
     DotContentDriveSearchRequest,
     DotFolderDeleteActiveRun,
     DotFolderDuplicateActiveRun,
+    DotSite,
     LOAD_MORE_NODE_TYPE,
     PERMISSIONS_TYPE
 } from '@dotcms/dotcms-models';
@@ -107,6 +108,7 @@ const initialState: DotContentDriveState = {
     sort: DEFAULT_SORT,
     isTreeExpanded: DEFAULT_TREE_EXPANDED,
     isTreeForceCollapsed: false,
+    siteSwitchCount: 0,
     pages: [DEFAULT_PAGE],
     userSearchableFields: [],
     userSearchableActive: [],
@@ -273,6 +275,25 @@ export const DotContentDriveStore = signalStore(
                     // so a restored `us.*` filter isn't dropped from the first search request.
                     userSearchableFields: [],
                     userSearchableFieldsLoaded: false
+                });
+            },
+            /**
+             * Moves Content Drive to another site, keeping what the user chose in it: filters,
+             * search, sort, rows per page, view and tree state. Only what belonged to the old
+             * site's content is reset: the location goes to all of the new site's content (even
+             * from System Host), back to page 1, with nothing selected (#38089, FR-005, FR-006).
+             *
+             * @param currentSite The site the user switched to.
+             */
+            switchSite(currentSite: DotSite) {
+                patchState(store, {
+                    currentSite,
+                    path: DEFAULT_PATH,
+                    status: DotContentDriveStatus.LOADING,
+                    selectedItems: [],
+                    pagination: { ...store.pagination(), page: 1, offset: 0 },
+                    pages: [DEFAULT_PAGE],
+                    siteSwitchCount: store.siteSwitchCount() + 1
                 });
             },
             setItems(items: DotContentDriveItem[]) {
@@ -739,9 +760,28 @@ export const DotContentDriveStore = signalStore(
                     })
                 });
 
+                // The site the opening address was applied to. Until a site has loaded, every run
+                // applies the opening address; after that, a different site is a switch, which
+                // keeps the user's choices instead of reading the address again (#38089, FR-005).
+                // The same identifier reported again (a reload of the site) is not a switch.
+                let appliedSiteId: string | undefined;
+
                 initEffect = effect(() => {
                     const queryParams = route.snapshot.queryParams;
                     const currentSite = globalStore.siteDetails();
+
+                    if (appliedSiteId !== undefined) {
+                        if (currentSite && currentSite.identifier !== appliedSiteId) {
+                            appliedSiteId = currentSite.identifier;
+                            untracked(() => store.switchSite(currentSite));
+                        }
+
+                        return;
+                    }
+
+                    if (currentSite) {
+                        appliedSiteId = currentSite.identifier;
+                    }
                     const path = queryParams['path'] || DEFAULT_PATH;
                     const urlFilters = decodeFilters(queryParams['filters'] || '');
                     // A URL that already says what to show (valid filters, or an item or folder

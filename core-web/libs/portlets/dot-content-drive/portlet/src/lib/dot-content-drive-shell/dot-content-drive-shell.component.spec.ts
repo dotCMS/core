@@ -157,6 +157,11 @@ const permissionsDialogRef = {
     close: vi.fn(() => permissionsDialogClose$.next(undefined))
 };
 const dialogServiceOpen = vi.fn(() => permissionsDialogRef);
+/** The dialogs open through the shell's `DialogService`, as PrimeNG keeps them. */
+const dialogRefMap = new Map<unknown, unknown>();
+
+// Backs the mock's `siteSwitchCount`: the store bumps it when the user switches site (#38089).
+const siteSwitchCountSignal: WritableSignal<number> = signal(0);
 
 // Backs the mock's `sourceEditor`: the file the Edit Code panel shows.
 const sourceEditorSignal: WritableSignal<DotSourceEditorRequest | null> = signal(null);
@@ -386,7 +391,10 @@ describe('DotContentDriveShellComponent', () => {
         ],
         componentProviders: [
             DotContentDriveStore,
-            mockProvider(DialogService, { open: dialogServiceOpen }),
+            mockProvider(DialogService, {
+                open: dialogServiceOpen,
+                dialogComponentRefMap: dialogRefMap
+            }),
             provideContentDriveFilterFacade(),
             // The toolbar renders for real here, "More" overflow included, so its own seam has to
             // be provided the same way the shell provides it in production.
@@ -435,6 +443,8 @@ describe('DotContentDriveShellComponent', () => {
         permissionsDialogClose$ = new Subject<unknown>();
         dialogServiceOpen.mockClear();
         permissionsDialogRef.close.mockClear();
+        dialogRefMap.clear();
+        siteSwitchCountSignal.set(0);
 
         const currentSiteMock = vi.fn().mockReturnValue(MOCK_SITES[0]);
         const systemHostSelectedMock = vi.fn().mockReturnValue(false);
@@ -558,7 +568,8 @@ describe('DotContentDriveShellComponent', () => {
                     addUserSearchableField: vi.fn(),
                     clearUserSearchableFilters: vi.fn(),
                     viewType: viewTypeSignal,
-                    setViewType: vi.fn()
+                    setViewType: vi.fn(),
+                    siteSwitchCount: siteSwitchCountSignal
                 }),
                 // Keeps the URL the last write left, as the browser does, so a write that keeps
                 // params the shell does not own can be told from one that drops them.
@@ -1035,6 +1046,107 @@ describe('DotContentDriveShellComponent', () => {
                 viewType: 'list',
                 path: '/another/path'
             });
+        });
+    });
+
+    /**
+     * Switching site closes what Content Drive has open, through the same paths the user would
+     * close each by, and writes the new address without adding a history entry (#38089, spec
+     * FR-007 and FR-008a).
+     */
+    describe('site switch', () => {
+        const switchSite = () => {
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+        };
+
+        it('asks the open edit panel to close through its unsaved-changes guard', () => {
+            editPanelRequestSignal.set({
+                mode: 'edit',
+                inode: 'inode-1',
+                identifier: 'id-1',
+                contentType: 'Blog',
+                languageId: 1,
+                title: 'My content',
+                portletId: 'content-drive'
+            });
+            spectator.detectChanges();
+            const panel = opener.opened.at(-1);
+            expect(panel).toBeDefined();
+
+            switchSite();
+
+            expect(panel?.ref.requestClose).toHaveBeenCalledTimes(1);
+            // Clearing the request would close the panel without asking about unsaved changes.
+            expect(navigationService.closeEditPanel).not.toHaveBeenCalled();
+        });
+
+        it('asks the open Edit Code panel to close', () => {
+            sourceEditorSignal.set({
+                inode: 'vtl-inode',
+                title: 'header.vtl',
+                language: 'velocity'
+            });
+            spectator.detectChanges();
+            const panel = sidePanels.opened.at(-1);
+            expect(panel).toBeDefined();
+
+            switchSite();
+
+            expect(panel?.ref.requestClose).toHaveBeenCalledTimes(1);
+        });
+
+        it('clears the tree highlight with the location', () => {
+            switchSite();
+
+            expect(store.selectAllSiteContent).toHaveBeenCalledTimes(1);
+        });
+
+        it('closes its dialogs, context menu and Add to Bundle', () => {
+            switchSite();
+
+            expect(store.closeDialog).toHaveBeenCalled();
+            expect(store.resetContextMenu).toHaveBeenCalled();
+            expect(store.setShowAddToBundle).toHaveBeenCalledWith(false);
+        });
+
+        it('closes the dialogs it opened through the dialog service', () => {
+            dialogRefMap.set(permissionsDialogRef, {});
+
+            switchSite();
+
+            expect(permissionsDialogRef.close).toHaveBeenCalledTimes(1);
+        });
+
+        it('closes nothing while the site has not changed', () => {
+            editPanelRequestSignal.set({
+                mode: 'new',
+                contentType: 'ct-1',
+                portletId: 'content-drive'
+            });
+            spectator.detectChanges();
+            spectator.detectChanges();
+
+            expect(opener.opened.at(-1)?.ref.requestClose).not.toHaveBeenCalled();
+        });
+
+        it('replaces the address instead of adding a history entry when the switch leaves a folder', () => {
+            store.isTreeExpanded.mockReturnValue(false);
+            store.path.mockReturnValue('/first');
+            filtersSignal.set({ sharedAssets: 'true' });
+            spectator.detectChanges();
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+            (location.replaceState as Mock).mockClear();
+
+            // The switch resets the location and bumps the counter in one store update.
+            store.path.mockReturnValue(undefined);
+            switchSite();
+            spectator.detectChanges();
+
+            expect(location.go).not.toHaveBeenCalled();
+            expect(location.replaceState).toHaveBeenCalled();
+            expect(lastWrittenParams(location)['path']).toBeUndefined();
         });
     });
 

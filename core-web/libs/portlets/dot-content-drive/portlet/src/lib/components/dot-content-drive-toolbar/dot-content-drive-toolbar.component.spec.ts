@@ -13,6 +13,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { computed, signal } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
+import { Menu } from 'primeng/menu';
 import { Tooltip } from 'primeng/tooltip';
 
 import {
@@ -112,6 +113,8 @@ describe('DotContentDriveToolbarComponent', () => {
     const userSearchableActiveSignal = signal<string[]>([]);
     const siteCanAddChildrenSignal = signal<boolean | undefined>(undefined);
     const viewTypeSignal = signal<DotContentDriveViewType>('list');
+    // Bumped by the store when the user switches site (#38089).
+    const siteSwitchCountSignal = signal(0);
 
     const createComponent = createComponentFactory({
         component: DotContentDriveToolbarComponent,
@@ -199,6 +202,7 @@ describe('DotContentDriveToolbarComponent', () => {
                 languages: signal(mockLocales),
                 defaultLanguageId: vi.fn().mockReturnValue(1),
                 viewType: viewTypeSignal,
+                siteSwitchCount: siteSwitchCountSignal,
                 setViewType: vi.fn(),
                 // Read by the Export button this toolbar renders (#37900): whether the listing has
                 // anything to export, and the request it exports.
@@ -302,6 +306,11 @@ describe('DotContentDriveToolbarComponent', () => {
         activeRunCountSignal.set(0);
         blockingRunCountOverride.set(undefined);
         viewTypeSignal.set('list');
+        // Set by the creation-gate tests; left as they were, the next test starts in a folder
+        // that refuses children, with the New button disabled.
+        siteCanAddChildrenSignal.set(undefined);
+        allSiteContentSelectedSignal.set(false);
+        systemHostSelectedSignal.set(false);
     });
 
     it('should render toolbar container', () => {
@@ -1216,6 +1225,22 @@ describe('DotContentDriveToolbarComponent', () => {
             const tooltip = spectator.query('[data-testid="add-new-tooltip"]', { read: Tooltip });
 
             expect(tooltip?.content).toBe('');
+        });
+    });
+
+    describe('the New menu on a site switch', () => {
+        it('should close the open menu when the user switches site', async () => {
+            // Its entries were worked out for the old site's location (#38089, FR-007).
+            await settleToolbarAnimation(spectator);
+            spectator.click(addNewButton(spectator) as HTMLElement);
+            spectator.detectChanges();
+            const menu = spectator.query(Menu);
+            expect(menu?.visible).toBe(true);
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+
+            expect(menu?.visible).toBe(false);
         });
     });
 

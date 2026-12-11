@@ -574,16 +574,9 @@ describe('DotContentDriveStore', () => {
                     expect(request.assetPath).toBe(`//${SYSTEM_HOST.hostname}/`);
                 });
 
-                it('should keep System Host selected when the site is switched', () => {
-                    // **Characterization test: green the day it is written**, like the host-clause
-                    // guard on the backend. System Host belongs to no site, so switching sites does
-                    // not change what it lists, and the selection already survives because it is
-                    // derived from the location while a switch changes the site.
-                    //
-                    // Written precisely because nothing would notice if that stopped being true. A
-                    // later change that reset the path on a site switch would drift the highlight
-                    // onto the new site's root, and the sidebar would claim the user is in two
-                    // places at once — with every other test still passing.
+                it("should leave System Host for all of the new site's content when the site is switched", () => {
+                    // A site switch goes to the new site's default starting point, all of its
+                    // content, wherever the user was browsing, System Host included (spec FR-006).
                     store.initContentDrive({
                         currentSite: SYSTEM_HOST,
                         path: 'SYSTEM_HOST',
@@ -592,23 +585,11 @@ describe('DotContentDriveStore', () => {
                     });
                     expect(store.$systemHostSelected()).toBe(true);
 
-                    // A site switch reaches the store as a re-init carrying the new site and the
-                    // location the route still holds — which is how the switch can change the
-                    // site without disturbing where the drive is browsing.
-                    store.initContentDrive({
-                        currentSite: MOCK_SITES[0],
-                        path: 'SYSTEM_HOST',
-                        filters: {},
-                        isTreeExpanded: false
-                    });
+                    store.switchSite(MOCK_SITES[0]);
 
-                    expect(store.$systemHostSelected()).toBe(true);
-                    expect(store.$allSiteContentSelected()).toBe(false);
-                    // The hierarchy below re-renders for the newly chosen site, so the switch
-                    // visibly does something rather than appearing to fail.
                     expect(store.currentSite()).toEqual(MOCK_SITES[0]);
-                    // And the request still asks for System Host, not for the new site's content.
-                    expect(store.$request().browseScope).toBe('SYSTEM_HOST');
+                    expect(store.$systemHostSelected()).toBe(false);
+                    expect(store.$allSiteContentSelected()).toBe(true);
                 });
 
                 it('should not ask for folders in all site content', () => {
@@ -1670,14 +1651,18 @@ describe('DotContentDriveStore - remembered content type', () => {
         expect(consumeLastContentType).toHaveBeenCalledTimes(1);
     });
 
-    it('should not apply the remembered content type again when the site changes', () => {
+    it('should keep the remembered content type filter, without reading it again, when the site changes', () => {
+        // Applied once on open, the type is then just the current filter, and a site switch keeps
+        // the current filters (spec FR-005).
         buildStore({}, 'anyContentType');
 
         siteDetails.set(MOCK_SITES[1]);
         spectator.flushEffects();
 
         expect(store.currentSite()).toBe(MOCK_SITES[1]);
-        expect(store.filters()).toEqual(withSeeded({ languageId: ['1'] }));
+        expect(store.filters()).toEqual(
+            withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
+        );
         expect(consumeLastContentType).toHaveBeenCalledTimes(1);
     });
 
@@ -1734,6 +1719,128 @@ describe('DotContentDriveStore - remembered content type, next visit', () => {
 
         expect(nextVisit.filters()).toEqual(withSeeded({ languageId: ['1'] }));
         expect(sessionStorage.length).toBe(0);
+    });
+});
+
+/**
+ * Switching site keeps what the user chose in Content Drive and resets only what belonged to the
+ * old site's content (#38089, spec User Story 2, FR-005 to FR-008a).
+ */
+describe('DotContentDriveStore - site switch', () => {
+    let spectator: SpectatorService<InstanceType<typeof DotContentDriveStore>>;
+    let store: InstanceType<typeof DotContentDriveStore>;
+
+    const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
+    /** A real signal, so a test can switch site and re-run the store's effects. */
+    const siteDetails = signal<DotSite | null>(MOCK_SITES[2]);
+
+    const createService = createServiceFactory({
+        service: DotContentDriveStore,
+        providers: [
+            ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
+            mockProvider(DotSessionStorageService, {
+                consumeLastContentType: vi.fn().mockReturnValue(null)
+            })
+        ]
+    });
+
+    const SORT = { field: 'modDate', order: DotContentDriveSortOrder.DESC };
+
+    /** Opens the Drive on a site, then makes every choice the switch must keep. */
+    const openAndChoose = (queryParams: Record<string, string> = {}) => {
+        routeSnapshot.queryParams = queryParams;
+        siteDetails.set(MOCK_SITES[2]);
+        spectator = createService();
+        store = spectator.service;
+        spectator.flushEffects();
+
+        store.patchFilters({ contentType: ['blog'] });
+        store.setGlobalSearch('summer');
+        store.setSort(SORT);
+        store.setPagination({ limit: 40, page: 3, offset: 80 });
+        store.setIsTreeExpanded(false);
+        store.setPath('/news/2026/');
+        spectator.flushEffects();
+        // After the load those choices start: every load clears the selection.
+        store.setSelectedItems([MOCK_ITEMS[0]]);
+    };
+
+    const switchTo = (site: DotSite) => {
+        siteDetails.set(site);
+        spectator.flushEffects();
+    };
+
+    it('should keep the filters, search, sort, rows per page and tree state', () => {
+        openAndChoose();
+        const filtersBefore = store.filters();
+
+        switchTo(MOCK_SITES[1]);
+
+        expect(store.currentSite()).toEqual(MOCK_SITES[1]);
+        expect(store.filters()).toEqual(filtersBefore);
+        expect(store.filters().title).toBe('summer');
+        expect(store.sort()).toEqual(SORT);
+        expect(store.pagination().limit).toBe(40);
+        expect(store.isTreeExpanded()).toBe(false);
+    });
+
+    it("should show all of the new site's content from page 1 with nothing selected", () => {
+        openAndChoose();
+
+        switchTo(MOCK_SITES[1]);
+
+        expect(store.path()).toBe(DEFAULT_PATH);
+        expect(store.$allSiteContentSelected()).toBe(true);
+        expect(store.pagination().page).toBe(1);
+        expect(store.pagination().offset).toBe(0);
+        expect(store.selectedItems()).toEqual([]);
+        expect(store.selectedNode()).toBeUndefined();
+    });
+
+    it('should not go back to the filters of the address the Drive was opened with', () => {
+        openAndChoose({ filters: 'baseType:4' });
+        store.removeFilter('baseType');
+
+        switchTo(MOCK_SITES[1]);
+
+        expect(store.filters().baseType).toBeUndefined();
+        expect(store.filters().contentType).toEqual(['blog']);
+    });
+
+    it('should count each switch, so the shell can react to it once', () => {
+        openAndChoose();
+        const before = store.siteSwitchCount();
+
+        switchTo(MOCK_SITES[1]);
+        switchTo(MOCK_SITES[0]);
+
+        expect(store.siteSwitchCount()).toBe(before + 2);
+    });
+
+    it('should change nothing when the same site is reported again', () => {
+        openAndChoose();
+        const before = store.siteSwitchCount();
+
+        switchTo({ ...MOCK_SITES[2] });
+
+        expect(store.path()).toBe('/news/2026/');
+        expect(store.selectedItems()).toEqual([MOCK_ITEMS[0]]);
+        expect(store.siteSwitchCount()).toBe(before);
+    });
+
+    it('should apply the opening address when the site first loads after the Drive', () => {
+        routeSnapshot.queryParams = { path: '/from-url/', filters: 'baseType:4' };
+        siteDetails.set(null);
+        spectator = createService();
+        store = spectator.service;
+        spectator.flushEffects();
+
+        switchTo(MOCK_SITES[2]);
+
+        expect(store.currentSite()).toEqual(MOCK_SITES[2]);
+        expect(store.path()).toBe('/from-url/');
+        expect(store.filters().baseType).toEqual(['4']);
+        expect(store.siteSwitchCount()).toBe(0);
     });
 });
 

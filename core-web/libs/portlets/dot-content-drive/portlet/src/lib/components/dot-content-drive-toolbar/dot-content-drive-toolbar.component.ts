@@ -8,13 +8,14 @@ import {
     inject,
     output,
     signal,
-    untracked
+    untracked,
+    viewChild
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { MenuModule } from 'primeng/menu';
+import { Menu, MenuModule } from 'primeng/menu';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { ToolbarModule } from 'primeng/toolbar';
 import { TooltipModule } from 'primeng/tooltip';
@@ -468,6 +469,9 @@ export class DotContentDriveToolbarComponent {
         this.$hasRunInFlight() ? 'content-drive.action-center.busy' : ''
     );
 
+    /** The New menu's popup. */
+    readonly $menu = viewChild<Menu>('menu');
+
     /** Pending animation-sequencing timer; cleared on each transition so rapid toggles don't race. */
     #animationTimeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -476,6 +480,21 @@ export class DotContentDriveToolbarComponent {
         effect(() => {
             const shouldShowActions = this.$showWorkflowActions();
             untracked(() => this.#handleAnimationSequence(shouldShowActions));
+        });
+
+        // Closes the New menu on a site switch: its entries were worked out for the old site's
+        // location (#38089, FR-007). Skips the first run, which is the toolbar opening, not a switch.
+        let handledSiteSwitch: number | undefined;
+        effect(() => {
+            const switchCount = this.#store.siteSwitchCount();
+            const menu = this.$menu();
+
+            untracked(() => {
+                if (handledSiteSwitch !== undefined && switchCount !== handledSiteSwitch) {
+                    menu?.hide();
+                }
+                handledSiteSwitch = switchCount;
+            });
         });
 
         // Cancel a pending transition timer if the toolbar is destroyed mid-animation,
