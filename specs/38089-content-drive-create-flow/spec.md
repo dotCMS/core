@@ -104,8 +104,8 @@ button's label and that one click opens that type's create editor.
    that type. Creating content of a type means write permission on it, the same rule as the
    server's existing list of content types the user can write to.
 7. **Given** the single type was just selected and the permission answer has not arrived, **When**
-   the user looks at the button, **Then** it reads "Create <that type's name>", shows that it is
-   loading, and cannot be clicked until the answer arrives.
+   the user looks at the button, **Then** it shows that it is loading and cannot be clicked; the
+   type's name appears with the answer, since both come from the same request.
 8. **Given** the permission check failed, **When** the user looks at the button, **Then** it is
    enabled (the editor or the save refuses if the user really cannot create).
 
