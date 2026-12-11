@@ -19,8 +19,8 @@ public class DotGraphQLServletListener implements GraphQLServletListener {
             @Override
             public void onError(final HttpServletRequest request, final HttpServletResponse servletResponse,
                                 final Throwable throwable) {
-                Logger.error(throwable.getClass(), throwable.getMessage(), throwable);
-                final Response response = ResponseUtil.mapExceptionResponse(throwable);
+                final Response response = ResponseUtil.mapExceptionResponse(throwable.getClass(),
+                        throwable.getMessage(), throwable);
                 try {
                     servletResponse.setStatus(response.getStatus());
                     servletResponse.getWriter().println(response.getHeaderString("error-message"));

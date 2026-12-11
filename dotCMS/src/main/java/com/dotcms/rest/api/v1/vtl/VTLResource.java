@@ -649,8 +649,8 @@ public class VTLResource {
             return processRequest(request, response, uriInfo, folderName, pathParam, httpMethod, false, bodyMap,
                     binaries.toArray(new File[0]));
         }  catch(Exception e) {
-            Logger.error(this,"Exception on VTL endpoint. POST method: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on VTL endpoint. POST method: " + e.getMessage(), e);
         }
     }
 
@@ -722,8 +722,8 @@ public class VTLResource {
                     initDataObject.getUser(), cache, dynamic);
             }
         }  catch(Exception e) {
-            Logger.error(this,"Exception on VTL endpoint. GET method: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on VTL endpoint. GET method: " + e.getMessage(), e);
         }
     }
 
