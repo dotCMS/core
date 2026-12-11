@@ -116,6 +116,12 @@ export const ROOT_PATH = '/';
  */
 export const SYSTEM_HOST_PATH = 'SYSTEM_HOST';
 
+/**
+ * The `folder` a contentlet saved at its site's root carries: the site's root, not a folder that
+ * can be looked up (#38089).
+ */
+export const SYSTEM_FOLDER_ID = 'SYSTEM_FOLDER';
+
 export const DEFAULT_PAGE: DotContentDrivePage = {
     hasMoreContent: true,
     hasMoreFolders: true,

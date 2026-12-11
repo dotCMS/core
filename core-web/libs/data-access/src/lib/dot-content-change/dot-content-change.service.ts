@@ -38,6 +38,12 @@ export interface DotContentChange {
      * (a relationship's "New", a block editor's "Edit contentlet"), and so on.
      */
     depth: number;
+    /**
+     * `true` only on the first `saved` of a panel opened to create content: the save that made
+     * it. Absent on every other change. A surface reads it to say where new content went, or to
+     * open a new page in the page editor (#38089).
+     */
+    created?: boolean;
 }
 
 /**

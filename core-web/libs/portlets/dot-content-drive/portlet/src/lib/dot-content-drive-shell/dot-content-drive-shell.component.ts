@@ -7,6 +7,7 @@ import {
     ChangeDetectionStrategy,
     Component,
     computed,
+    DestroyRef,
     effect,
     ElementRef,
     inject,
@@ -25,13 +26,14 @@ import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MessageModule } from 'primeng/message';
 import { Popover, PopoverModule } from 'primeng/popover';
 
-import { catchError, filter, take } from 'rxjs/operators';
+import { catchError, filter, map, take } from 'rxjs/operators';
 
 import {
     AddToBundleService,
     DotContentChange,
     DotContentChangeKind,
     DotContentChangeService,
+    DotContentEditor,
     DotCurrentUserService,
     DotFolderBulkDeleteRefusalKind,
     DotFolderBulkDuplicateRefusalKind,
@@ -48,6 +50,7 @@ import {
     ContextMenuData,
     DotBulkUploadForm,
     DotCMSBaseTypesContentTypes,
+    DotCMSContentlet,
     DotCMSContentTypeField,
     DotCMSDataTypes,
     DotCMSFieldTypes,
@@ -119,7 +122,11 @@ import {
     MOVE_TO_FOLDER_WORKFLOW_ACTION_ID,
     UPLOAD_BATCH_OPERATION,
     ROOT_PATH,
-    SYSTEM_HOST
+    SHARED_ASSETS_DISABLED_VALUE,
+    SHARED_ASSETS_FILTER_KEY,
+    SYSTEM_FOLDER_ID,
+    SYSTEM_HOST,
+    SYSTEM_HOST_PATH
 } from '../shared/constants';
 import {
     DotContentDriveActionExecutionResult,
@@ -278,6 +285,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
     readonly #dotRouterService = inject(DotRouterService);
     readonly #dialogService = inject(DialogService);
     readonly #folderService = inject(DotFolderService);
+    readonly #destroyRef = inject(DestroyRef);
     readonly #permissionsService = inject(DotPermissionsService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
 
@@ -409,6 +417,13 @@ export class DotContentDriveShellComponent implements OnDestroy {
     #leavingForPageEditor = false;
 
     /**
+     * The editor the open Edit Content panel shows, once the opener knows it. Telling where new
+     * content was saved, and opening a new page in the page editor on its first save, are the new
+     * editor's: the legacy editor names its page itself (#38089, FR-017, FR-020).
+     */
+    #editPanelEditor: DotContentEditor | null = null;
+
+    /**
      * The folder path the URL was last written with, so a genuine folder navigation can be told apart
      * from a filter-only write. `undefined` until the first write, which is what keeps the very first
      * URL from pushing an entry on top of the one the user arrived on.
@@ -441,6 +456,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
 
         return {
             pageEditorRequested: (page) => this.onEditPanelPageEditor(page),
+            editorResolved: (editor) => (this.#editPanelEditor = editor),
             closed: () => this.onEditPanelClosed(),
             get editor(): 'legacy' | undefined {
                 return forceLegacyEditor() ? 'legacy' : undefined;
@@ -2248,7 +2264,115 @@ export class DotContentDriveShellComponent implements OnDestroy {
             return;
         }
 
+        const createdInNewEditor =
+            change.kind === DotContentChangeKind.SAVED &&
+            !!change.created &&
+            change.depth === 0 &&
+            this.#editPanelEditor === 'new';
+
+        // A new page is built in the page editor, which the legacy editor opens on its own first
+        // save; the new editor leaves it to the surface (#38089, FR-020).
+        if (
+            createdInNewEditor &&
+            change.contentlet.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE
+        ) {
+            const { urlMap, url, languageId } = change.contentlet;
+            this.onEditPanelPageEditor({ url: urlMap || url, languageId });
+
+            return;
+        }
+
+        if (createdInNewEditor) {
+            this.#tellWhereNewContentWent(change.contentlet);
+        }
+
         this.#store.reloadContentDrive({ quiet: true });
+    }
+
+    /**
+     * Tells the user where new content went when it was saved outside what Content Drive shows: a
+     * type that picks its own site and folder files the item there, not in the folder being browsed
+     * (#38089, FR-017 to FR-019). Decided by location only, never by the filters. The site and
+     * folder are the saved item's own; a site's root reads as the root, and a folder that cannot
+     * be looked up leaves the site alone in the message.
+     *
+     * @param contentlet The content as its first save returned it.
+     */
+    #tellWhereNewContentWent(contentlet: DotCMSContentlet) {
+        const path = this.#store.path();
+        const siteId = this.#store.currentSite()?.identifier;
+        const { host, hostName, folder } = contentlet;
+        const onSystemHost = host === SYSTEM_HOST.identifier;
+        const listsSystemHost =
+            this.#store.filters()?.[SHARED_ASSETS_FILTER_KEY] !== SHARED_ASSETS_DISABLED_VALUE;
+
+        // All site content lists the whole site, and System Host content with Include System Host
+        // on; System Host lists System Host content. Neither needs the folder to decide.
+        const inViewWherever = !path
+            ? host === siteId || (onSystemHost && listsSystemHost)
+            : path === SYSTEM_HOST_PATH && onSystemHost;
+
+        if (inViewWherever) {
+            return;
+        }
+
+        const folderPath$: Observable<string | null> =
+            folder === SYSTEM_FOLDER_ID
+                ? of(ROOT_PATH)
+                : this.#folderService.getFolderById(folder).pipe(
+                      map(({ path: folderPath }) => folderPath),
+                      catchError(() => of(null))
+                  );
+
+        folderPath$.pipe(take(1), takeUntilDestroyed(this.#destroyRef)).subscribe((folderPath) => {
+            // A folder or the site's root lists what is saved in it, on the browsed site.
+            const inBrowsedFolder =
+                !!path &&
+                path !== SYSTEM_HOST_PATH &&
+                host === siteId &&
+                folderPath !== null &&
+                normalizeFolderRef(folderPath) === normalizeFolderRef(path);
+
+            if (inBrowsedFolder) {
+                return;
+            }
+
+            this.#messageService.add({
+                severity: 'info',
+                summary: this.#dotMessageService.get('content-drive.saved-location.summary'),
+                detail: this.#savedLocationDetail(hostName, folderPath),
+                life: WARNING_MESSAGE_LIFE
+            });
+        });
+    }
+
+    /**
+     * Where new content was saved, as the message words it: the site and folder, the site's root,
+     * or the site alone when the folder could not be looked up.
+     *
+     * @param hostName The site's name.
+     * @param folderPath The folder's path, `/` for the site's root, `null` when unknown.
+     */
+    #savedLocationDetail(hostName: string, folderPath: string | null): string {
+        if (folderPath === null) {
+            return this.#dotMessageService.get(
+                'content-drive.saved-location.detail-site',
+                hostName
+            );
+        }
+
+        if (folderPath === ROOT_PATH) {
+            return this.#dotMessageService.get(
+                'content-drive.saved-location.detail-root',
+                hostName
+            );
+        }
+
+        return this.#dotMessageService.get(
+            'content-drive.saved-location.detail',
+            hostName,
+            folderPath
+        );
     }
 
     /**
