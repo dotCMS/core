@@ -20,19 +20,19 @@ import {
     DotMessageService
 } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
-import { PublishAuditStatus, PublishingJobView } from '@dotcms/dotcms-models';
+import { PublishAuditStatus } from '@dotcms/dotcms-models';
 import { DotClipboardUtil } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-dialog/dot-download-bundle-dialog.service';
 
 import { DotPublishingQueueTableComponent } from './dot-publishing-queue-table.component';
 
-import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
+import { DotPublishingQueueStore, PublishingQueueRow } from '../store/dot-publishing-queue.store';
 
 const row = (
     bundleId: string,
     status: PublishAuditStatus = PublishAuditStatus.SUCCESS
-): PublishingJobView => ({
+): PublishingQueueRow => ({
     bundleId,
     bundleName: `Bundle ${bundleId}`,
     status,
@@ -43,14 +43,39 @@ const row = (
     environmentCount: 1,
     createDate: '2026-06-08T10:00:00Z',
     statusUpdated: null,
-    numTries: 1
+    numTries: 1,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null,
+    isNew: false
+});
+
+/** An unsent bundle, as `loadNewBundles` maps it: only its id and name are known. */
+const newRow = (bundleId: string): PublishingQueueRow => ({
+    bundleId,
+    bundleName: `Draft ${bundleId}`,
+    status: null,
+    filterName: null,
+    filterKey: null,
+    assetCount: null,
+    assetPreview: [],
+    environmentCount: 0,
+    createDate: '',
+    statusUpdated: null,
+    numTries: 0,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null,
+    isNew: true
 });
 
 describe('DotPublishingQueueTableComponent', () => {
     let spectator: Spectator<DotPublishingQueueTableComponent>;
     let store: ReturnType<typeof makeStoreStub>;
 
-    const bundlesRows = signal<PublishingJobView[]>([]);
+    const tableRows = signal<PublishingQueueRow[]>([]);
     const bundlesStatus = signal<'init' | 'loading' | 'loaded' | 'error'>('loaded');
     const bundlesTotal = signal(0);
     const bundlesPage = signal(1);
@@ -61,7 +86,7 @@ describe('DotPublishingQueueTableComponent', () => {
 
     function makeStoreStub() {
         return {
-            bundlesRows,
+            tableRows,
             bundlesStatus,
             bundlesTotal,
             bundlesPage,
@@ -76,6 +101,7 @@ describe('DotPublishingQueueTableComponent', () => {
             clearBundlesSelection: vi.fn(() => bundlesSelectedIds.set([])),
             openDetail: vi.fn(),
             openAssetList: vi.fn(),
+            openSetup: vi.fn(),
             deleteBundle: vi.fn(),
             retryBundles: vi.fn()
         };
@@ -102,7 +128,13 @@ describe('DotPublishingQueueTableComponent', () => {
                 useValue: new MockDotMessageService({
                     'publishing-queue.asset-list.items-count.singular': '{0} item',
                     'publishing-queue.asset-list.items-count.plural': '{0} items',
-                    'publishing-queue.column.items.view': 'View items'
+                    'publishing-queue.column.items.view': 'View items',
+                    'publishing-queue.row.set-up': 'Set up',
+                    'publishing-queue.status.NEW': 'New',
+                    'publishing-queue.column.pushed-by': 'Pushed by',
+                    'publishing-queue.direction.SENT': 'Sent',
+                    'publishing-queue.direction.RECEIVED': 'Received',
+                    'publishing-queue.pushed-by.from': 'from {0}'
                 })
             },
             mockProvider(DotGlobalMessageService, { error: vi.fn() }),
@@ -113,7 +145,7 @@ describe('DotPublishingQueueTableComponent', () => {
     });
 
     beforeEach(() => {
-        bundlesRows.set([row('b1'), row('b2', PublishAuditStatus.FAILED_TO_PUBLISH)]);
+        tableRows.set([row('b1'), row('b2', PublishAuditStatus.FAILED_TO_PUBLISH)]);
         bundlesStatus.set('loaded');
         bundlesTotal.set(2);
         bundlesPage.set(1);
@@ -160,7 +192,7 @@ describe('DotPublishingQueueTableComponent', () => {
 
     describe('Items column', () => {
         it('renders the count as a "N items" link', () => {
-            bundlesRows.set([{ ...row('b1'), assetCount: 20 }]);
+            tableRows.set([{ ...row('b1'), assetCount: 20 }]);
             spectator.detectChanges();
 
             const link = spectator.query(byTestId('pq-bundles-items-btn'));
@@ -168,7 +200,7 @@ describe('DotPublishingQueueTableComponent', () => {
         });
 
         it('underlines on hover only, so the column stays quiet at rest', () => {
-            bundlesRows.set([{ ...row('b1'), assetCount: 20 }]);
+            tableRows.set([{ ...row('b1'), assetCount: 20 }]);
             spectator.detectChanges();
 
             const link = spectator.query(byTestId('pq-bundles-items-btn'));
@@ -177,7 +209,7 @@ describe('DotPublishingQueueTableComponent', () => {
         });
 
         it('carries a "View items" tooltip and aria-label so the click target reads as an action', () => {
-            bundlesRows.set([{ ...row('b1'), assetCount: 20 }]);
+            tableRows.set([{ ...row('b1'), assetCount: 20 }]);
             spectator.detectChanges();
 
             expect(
@@ -186,7 +218,7 @@ describe('DotPublishingQueueTableComponent', () => {
         });
 
         it('opens the asset list without also triggering the row-detail dialog', () => {
-            bundlesRows.set([{ ...row('b1'), assetCount: 20 }]);
+            tableRows.set([{ ...row('b1'), assetCount: 20 }]);
             spectator.detectChanges();
 
             spectator.click(byTestId('pq-bundles-items-btn'));
@@ -196,7 +228,7 @@ describe('DotPublishingQueueTableComponent', () => {
         });
 
         it('uses the singular wording for exactly one item', () => {
-            bundlesRows.set([{ ...row('b1'), assetCount: 1 }]);
+            tableRows.set([{ ...row('b1'), assetCount: 1 }]);
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('pq-bundles-items-btn'))?.textContent?.trim()).toBe(
@@ -205,7 +237,7 @@ describe('DotPublishingQueueTableComponent', () => {
         });
 
         it('renders an empty bundle as plain text — there is nothing to open', () => {
-            bundlesRows.set([{ ...row('b1'), assetCount: 0 }]);
+            tableRows.set([{ ...row('b1'), assetCount: 0 }]);
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('pq-bundles-items-btn'))).toBeFalsy();
@@ -215,9 +247,217 @@ describe('DotPublishingQueueTableComponent', () => {
         });
     });
 
+    describe('Pushed by column (FR-044, FR-045)', () => {
+        const cell = () => spectator.query(byTestId('pq-bundles-pushed-by'));
+        const tag = () => spectator.query(byTestId('pq-bundles-direction'));
+
+        it('has a Pushed by header', () => {
+            expect(spectator.query(byTestId('pq-bundles-col-pushed-by'))).toContainText(
+                'Pushed by'
+            );
+        });
+
+        it('shows who pushed a sent bundle, tagged Sent', () => {
+            tableRows.set([
+                { ...row('b1'), pushedBy: 'Jane Pusher', createdBy: 'Joe Maker', direction: 'SENT' }
+            ]);
+            spectator.detectChanges();
+
+            expect(cell()).toContainText('Jane Pusher');
+            expect(cell()).not.toContainText('Joe Maker');
+            expect(tag()).toContainText('Sent');
+        });
+
+        it('shows the creator when who pushed was not recorded', () => {
+            tableRows.set([{ ...row('b1'), createdBy: 'Joe Maker', direction: 'SENT' }]);
+            spectator.detectChanges();
+
+            expect(cell()).toContainText('Joe Maker');
+            expect(tag()).toContainText('Sent');
+        });
+
+        it('shows a bundle received from another server, tagged Received, with its host', () => {
+            tableRows.set([
+                { ...row('b1'), direction: 'RECEIVED', originHost: 'sender.example.com' }
+            ]);
+            spectator.detectChanges();
+
+            expect(tag()).toContainText('Received');
+            expect(cell()).toContainText('from sender.example.com');
+        });
+
+        it('keeps the whole host readable when "from {host}" is clipped (FR-045, US8/AC3)', () => {
+            const host = 'a-very-long-sending-server-name.eu-west-1.compute.example.com';
+            tableRows.set([{ ...row('b1'), direction: 'RECEIVED', originHost: host }]);
+            spectator.detectChanges();
+
+            expect(cell()?.querySelector('[data-testid="pq-pushed-by-text"]')).toHaveAttribute(
+                'title',
+                `from ${host}`
+            );
+        });
+
+        it('shows who uploaded a bundle by hand, tagged Received, with no host', () => {
+            tableRows.set([{ ...row('b1'), direction: 'RECEIVED', createdBy: 'Ann Uploader' }]);
+            spectator.detectChanges();
+
+            expect(cell()).toContainText('Ann Uploader');
+            expect(tag()).toContainText('Received');
+            expect(cell()).not.toContainText('from');
+        });
+
+        it('shows the creator of a New bundle, with no tag', () => {
+            tableRows.set([{ ...newRow('d1'), createdBy: 'Joe Maker' }]);
+            spectator.detectChanges();
+
+            expect(cell()).toContainText('Joe Maker');
+            expect(tag()).toBeFalsy();
+        });
+
+        it('shows no tag when the direction is unknown, and — when nobody is known', () => {
+            tableRows.set([row('b1')]);
+            spectator.detectChanges();
+
+            expect(tag()).toBeFalsy();
+            expect(cell()?.textContent?.trim()).toBe('—');
+        });
+    });
+
     it('row click opens the detail dialog', () => {
         spectator.component.onRowClick(row('b1'));
         expect(store.openDetail).toHaveBeenCalledWith('b1');
+    });
+
+    describe('New rows', () => {
+        beforeEach(() => {
+            tableRows.set([newRow('n1'), row('b1')]);
+            spectator.detectChanges();
+        });
+
+        const newRowEl = () => spectator.query('[data-testid="pq-bundles-row"][data-new]');
+
+        it('renders a "New" status tag', () => {
+            expect(newRowEl()?.querySelector('[data-testid="pq-status-chip"]')).toHaveText('New');
+        });
+
+        it('shows Date Entered and Last Update when the id carried a date', () => {
+            const createDate = '2026-06-08T10:00:00Z';
+            tableRows.set([
+                { ...newRow('n1'), createDate },
+                { ...row('b1'), createDate, statusUpdated: null }
+            ]);
+            spectator.detectChanges();
+
+            const [newEl, auditEl] = spectator.queryAll(byTestId('pq-bundles-row'));
+            const cell = (el: Element, testId: string) =>
+                el.querySelector(`[data-testid="${testId}"]`)?.textContent?.trim();
+
+            expect(cell(newEl, 'pq-bundles-created')).toContain('2026');
+            // Same date, same rendering as an audit row that has no status update yet.
+            expect(cell(newEl, 'pq-bundles-created')).toBe(cell(auditEl, 'pq-bundles-created'));
+            expect(cell(newEl, 'pq-bundles-modified')).toBe(cell(auditEl, 'pq-bundles-modified'));
+        });
+
+        it('shows the item count as a link that opens Set up, not the asset list', () => {
+            tableRows.set([{ ...newRow('n1'), assetCount: 3 }]);
+            spectator.detectChanges();
+
+            const link = newRowEl()?.querySelector('[data-testid="pq-bundles-items-btn"]');
+            expect(link).toHaveText('3 items');
+
+            spectator.click(link as HTMLElement);
+
+            expect(store.openSetup).toHaveBeenCalledWith('n1');
+            expect(store.openAssetList).not.toHaveBeenCalled();
+            expect(store.openDetail).not.toHaveBeenCalled();
+        });
+
+        it('shows "0 items" as plain text for an empty New bundle', () => {
+            tableRows.set([{ ...newRow('n1'), assetCount: 0 }]);
+            spectator.detectChanges();
+
+            expect(newRowEl()?.querySelector('[data-testid="pq-bundles-items-btn"]')).toBeFalsy();
+            expect(newRowEl()?.querySelector('[data-testid="pq-bundles-items"]')).toHaveText(
+                '0 items'
+            );
+        });
+
+        it('shows a dash when the item count is unknown, and for dates when the id carried none', () => {
+            const el = newRowEl();
+            expect(el?.querySelector('[data-testid="pq-bundles-items-btn"]')).toBeFalsy();
+            expect(el?.querySelector('[data-testid="pq-bundles-items"]')).toHaveText('—');
+            expect(el?.querySelector('[data-testid="pq-bundles-created"]')).toHaveText('—');
+            expect(el?.querySelector('[data-testid="pq-bundles-modified"]')).toHaveText('—');
+        });
+
+        it('shows the Set up button next to the kebab, only on New rows', () => {
+            const buttons = spectator.queryAll(byTestId('pq-bundles-setup-btn'));
+            expect(buttons.length).toBe(1);
+            expect(newRowEl()?.contains(buttons[0])).toBe(true);
+            expect(buttons[0]).toHaveText('Set up');
+            expect(buttons[0].classList).toContain('p-button-outlined');
+            expect(newRowEl()?.querySelector('[data-testid="pq-bundles-kebab-btn"]')).toBeTruthy();
+        });
+
+        it('Set up opens the Set Up dialog without also opening the bundle details', () => {
+            spectator.click(byTestId('pq-bundles-setup-btn'));
+            expect(store.openSetup).toHaveBeenCalledWith('n1');
+            expect(store.openDetail).not.toHaveBeenCalled();
+        });
+
+        it('clicking the row opens the Set Up dialog instead of the bundle details', () => {
+            spectator.component.onRowClick(newRow('n1'));
+            expect(store.openSetup).toHaveBeenCalledWith('n1');
+            expect(store.openDetail).not.toHaveBeenCalled();
+        });
+
+        it('kebab offers only Generate/download, a separator and Delete', () => {
+            const items = spectator.component.bundlesKebabFor(newRow('n1'));
+            expect(items.map((i) => i.label ?? 'separator')).toEqual([
+                'publishing-queue.kebab.generate-download',
+                'separator',
+                'publishing-queue.history.kebab.delete'
+            ]);
+        });
+
+        it('kebab Generate/download opens the download dialog for the bundle', () => {
+            spectator.component.bundlesKebabFor(newRow('n1'))[0].command?.({} as never);
+            expect(downloadService.open).toHaveBeenCalledWith('n1');
+        });
+
+        it('kebab Delete confirms, then deletes the bundle', () => {
+            const items = spectator.component.bundlesKebabFor(newRow('n1'));
+            items[items.length - 1].command?.({} as never);
+            expect(confirmationService.confirm).toHaveBeenCalled();
+            expect(store.deleteBundle).toHaveBeenCalledWith('n1');
+        });
+
+        it('widens the actions column only while a New row is on screen', () => {
+            expect(spectator.component.$actionsColumnWidth()).toBe('9.5rem');
+
+            tableRows.set([row('b1')]);
+            expect(spectator.component.$actionsColumnWidth()).toBe('3rem');
+        });
+
+        it('holds the actions cell open with a content min-width on every row', () => {
+            // The <th> width alone gets squeezed (the table is `width: auto`), so
+            // the cell contents carry the minimum.
+            const wrappers = spectator.queryAll<HTMLElement>(byTestId('pq-bundles-actions'));
+            expect(wrappers.length).toBe(2);
+            wrappers.forEach((el) => expect(el.style.minWidth).toBe('7.5rem'));
+
+            tableRows.set([row('b1')]);
+            spectator.detectChanges();
+            expect(
+                spectator.query<HTMLElement>(byTestId('pq-bundles-actions'))?.style.minWidth
+            ).toBe('');
+        });
+
+        it('leaves rows with an audit status without a Set up button', () => {
+            tableRows.set([row('b1')]);
+            spectator.detectChanges();
+            expect(spectator.query(byTestId('pq-bundles-setup-btn'))).toBeFalsy();
+        });
     });
 
     describe('pagination', () => {
@@ -233,6 +473,23 @@ describe('DotPublishingQueueTableComponent', () => {
             spectator.component.onLazyLoad({ first: 10, rows: 10 }); // page 2 with same size
             expect(store.setBundlesPage).toHaveBeenCalledWith(2);
             expect(store.setRowsPerPage).not.toHaveBeenCalled();
+        });
+
+        describe('with only New rows listed (FR-006)', () => {
+            beforeEach(() => {
+                tableRows.set([newRow('n1'), newRow('n2')]);
+                bundlesTotal.set(0);
+                spectator.detectChanges();
+            });
+
+            it('reports Page 1, not Page 0', () => {
+                expect(spectator.query('.p-paginator-current')).toHaveText('Page 1');
+            });
+
+            it('leaves Rows per page usable and no further page to move to', () => {
+                expect(spectator.query('.p-paginator p-select')).not.toHaveClass('p-disabled');
+                expect(spectator.query('.p-paginator-next')).toBeDisabled();
+            });
         });
     });
 
@@ -259,6 +516,20 @@ describe('DotPublishingQueueTableComponent', () => {
     describe('row kebab menu', () => {
         it('renders a kebab button per row', () => {
             expect(spectator.queryAll(byTestId('pq-bundles-kebab-btn')).length).toBe(2);
+        });
+
+        it('names the icon-only buttons on the button itself, not only on its host', () => {
+            const button = (testId: string) =>
+                spectator.query(byTestId(testId))?.querySelector('button');
+
+            expect(button('pq-bundles-kebab-btn')).toHaveAttribute(
+                'aria-label',
+                'publishing-queue.row.actions'
+            );
+            expect(button('pq-bundles-bundle-id-copy')).toHaveAttribute(
+                'aria-label',
+                'publishing-queue.copy-bundle-id'
+            );
         });
 
         describe('only one menu open at a time', () => {
@@ -310,7 +581,7 @@ describe('DotPublishingQueueTableComponent', () => {
         });
 
         it('kebabFor returns the SAME array reference across change-detection cycles', () => {
-            const r = bundlesRows()[0];
+            const r = tableRows()[0];
             const a = spectator.component.kebabFor(r);
             spectator.detectChanges();
             const b = spectator.component.kebabFor(r);
@@ -458,18 +729,56 @@ describe('DotPublishingQueueTableComponent', () => {
         });
     });
 
-    describe('$ptConfig', () => {
-        // The pass-through swaps between "fill the container" (empty/loading)
-        // and "natural width" (rows present) — otherwise PrimeNG's default
-        // width:100% squeezes the Filter column when Bundle Id has extra space.
-        it('uses natural width when rows are present', () => {
-            bundlesRows.set([row('b1')]);
+    describe('bundle id cell', () => {
+        it('gives the id 16rem, taken from Filter and Pushed by', () => {
+            const width = (testId: string) =>
+                spectator.query<HTMLElement>(byTestId(testId))?.style.width;
+
+            expect(width('pq-bundles-col-bundle-id')).toBe('16rem');
+            expect(width('pq-bundles-col-filter')).toBe('8rem');
+            expect(width('pq-bundles-col-pushed-by')).toBe('11rem');
+        });
+
+        it('leaves the whole column to the id, and makes room for the copy button only on hover', () => {
+            tableRows.set([row('b1')]);
             spectator.detectChanges();
-            expect(spectator.component.$ptConfig().table.style.width).toBe('auto');
+            const cell = spectator.query<HTMLElement>(byTestId('pq-bundles-bundle-id'));
+            const id = cell?.querySelector<HTMLElement>('span.truncate');
+            const copy = spectator.query<HTMLElement>(byTestId('pq-bundles-bundle-id-copy'));
+
+            expect(id).toHaveClass('group-hover:pr-7');
+            expect(copy?.parentElement).toHaveClass('relative');
+            expect(copy).toHaveClass('absolute');
+        });
+    });
+
+    describe('$ptConfig', () => {
+        // Fixed layout at the container's width, so the column widths hold and the table never
+        // grows past the portlet, where the pinned actions column would cover the dates (FR-010).
+        it('keeps a fixed layout at the container width when rows are present', () => {
+            tableRows.set([row('b1')]);
+            spectator.detectChanges();
+            const style = spectator.component.$ptConfig().table.style as Record<string, string>;
+            expect(style['table-layout']).toBe('fixed');
+            expect(style['width']).toBe('100%');
+            expect(style['height']).toBeUndefined();
+        });
+
+        it('keeps Name at least 6rem wide: below that width the table scrolls sideways instead', () => {
+            tableRows.set([row('b1')]);
+            spectator.detectChanges();
+            const style = spectator.component.$ptConfig().table.style as Record<string, string>;
+            // 77rem of fixed columns, 6rem for Name, and the actions column (just the kebab).
+            expect(style['min-width']).toBe('calc(77rem + 6rem + 3rem)');
+
+            tableRows.set([{ ...row('n1'), isNew: true }]);
+            spectator.detectChanges();
+            const withNew = spectator.component.$ptConfig().table.style as Record<string, string>;
+            expect(withNew['min-width']).toBe('calc(77rem + 6rem + 9.5rem)');
         });
 
         it('fills the container when the rows list is empty', () => {
-            bundlesRows.set([]);
+            tableRows.set([]);
             spectator.detectChanges();
             const style = spectator.component.$ptConfig().table.style as Record<string, string>;
             expect(style.width).toBe('100%');

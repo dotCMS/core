@@ -34,6 +34,8 @@ import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-di
 
 import { DotPublishingQueueShellComponent } from './dot-publishing-queue-shell.component';
 
+import { DotPublishingEnvironmentsDialogComponent } from '../dialogs/dot-publishing-environments-dialog/dot-publishing-environments-dialog.component';
+import { DotPublishingQueueSetupBundleDialogComponent } from '../dialogs/dot-publishing-queue-setup-bundle-dialog/dot-publishing-queue-setup-bundle-dialog.component';
 import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
 
 /** What the shell, its store and the table it renders need, mocked. */
@@ -49,12 +51,18 @@ const shellProviders = () => [
         getPublishingJobDetails: vi.fn().mockReturnValue(of({})),
         probeBundleDownload: vi.fn().mockReturnValue(of(true)),
         probeBundleManifest: vi.fn().mockReturnValue(of(true)),
-        getUnsendBundles: vi
-            .fn()
-            .mockReturnValue(of({ identifier: 'id', label: 'name', items: [], numRows: 0 }))
+        getUnsendBundles: vi.fn().mockReturnValue(
+            of({
+                identifier: 'id',
+                label: 'name',
+                items: [{ id: 'N-1', name: 'Draft 1' }],
+                numRows: 1
+            })
+        )
     }),
     mockProvider(DotCurrentUserService, {
-        getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' }))
+        getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' })),
+        hasAccessToPortlet: vi.fn().mockReturnValue(of(true))
     }),
     mockProvider(DotHttpErrorManagerService),
     mockProvider(DotFormatDateService),
@@ -62,7 +70,13 @@ const shellProviders = () => [
     mockProvider(DotMessageDisplayService, { push: vi.fn() }),
     mockProvider(DotPushPublishDialogService, { open: vi.fn() }),
     mockProvider(DotDownloadBundleDialogService, { open: vi.fn() }),
-    { provide: DotMessageService, useValue: new MockDotMessageService({}) },
+    {
+        provide: DotMessageService,
+        useValue: new MockDotMessageService({
+            'publishing-environments.saved.summary': 'Publishing Environments',
+            'publishing-environments.saved.detail': '{0} changes saved'
+        })
+    },
     mockProvider(DotEditContentOpenerService, {
         open: vi.fn(() => new DotSidePanelRef(() => undefined))
     }),
@@ -149,7 +163,11 @@ describe('DotPublishingQueueShellComponent', () => {
                     environmentCount: 1,
                     createDate: '2026-01-01T00:00:00Z',
                     statusUpdated: null,
-                    numTries: 0
+                    numTries: 0,
+                    pushedBy: null,
+                    createdBy: null,
+                    direction: null,
+                    originHost: null
                 };
                 const service = spectator.inject(DotPublishingQueueService);
                 vi.mocked(service.listPublishingJobs).mockReturnValue(
@@ -209,8 +227,9 @@ describe('DotPublishingQueueShellComponent', () => {
             expect(lastConfig()?.focusTrap).toBe(false);
         });
 
-        it('opens the select bundle dialog without a focus trap', () => {
-            spectator.component.openSelectBundle();
+        it('opens the Set Up dialog without a focus trap', () => {
+            store.openSetup('N-1');
+            spectator.detectChanges();
 
             expect(lastConfig()?.focusTrap).toBe(false);
         });
@@ -224,10 +243,116 @@ describe('DotPublishingQueueShellComponent', () => {
         });
     });
 
+    describe('setup dialog sync', () => {
+        it('opens the Set Up dialog with the bundle id and name when setupBundleId becomes set', () => {
+            store.openSetup('N-1');
+            spectator.detectChanges();
+
+            expect(dialogService.open).toHaveBeenCalledWith(
+                DotPublishingQueueSetupBundleDialogComponent,
+                expect.objectContaining({
+                    closable: true,
+                    closeOnEscape: true,
+                    data: { bundleId: 'N-1', bundleName: 'Draft 1' }
+                })
+            );
+        });
+
+        it('clears setupBundleId and refreshes the table when the dialog closes', () => {
+            store.openSetup('N-1');
+            spectator.detectChanges();
+            const service = spectator.inject(DotPublishingQueueService);
+            vi.mocked(service.listPublishingJobs).mockClear();
+            vi.mocked(service.getUnsendBundles).mockClear();
+
+            onCloseSubject.next(undefined);
+
+            expect(store.setupBundleId()).toBeNull();
+            expect(service.listPublishingJobs).toHaveBeenCalled();
+            expect(service.getUnsendBundles).toHaveBeenCalled();
+        });
+    });
+
     describe('upload', () => {
         it('opens dialog when openUpload is called', () => {
             spectator.component.openUpload();
             expect(dialogService.open).toHaveBeenCalled();
+        });
+    });
+
+    describe('Publishing Environments', () => {
+        /** The component and config of the last dialog the shell opened. */
+        const lastOpen = () =>
+            dialogService.open.mock.calls.at(-1) as [unknown, DynamicDialogConfig];
+
+        it('opens the Publishing Environments dialog when the toolbar asks for it', () => {
+            spectator.triggerEventHandler(
+                'dot-publishing-queue-toolbar',
+                'environmentsClick',
+                undefined
+            );
+
+            expect(dialogService.open).toHaveBeenCalledTimes(1);
+            const [component, config] = lastOpen();
+            expect(component).toBe(DotPublishingEnvironmentsDialogComponent);
+            expect(config.closable).toBe(true);
+            // The dialog handles Escape itself, to ask before discarding unsaved changes (FR-026).
+            expect(config.closeOnEscape).toBe(false);
+        });
+
+        it('opens it only once while it is open', () => {
+            spectator.component.openEnvironments();
+            spectator.component.openEnvironments();
+
+            expect(dialogService.open).toHaveBeenCalledTimes(1);
+        });
+
+        it('can open it again after it closes', () => {
+            spectator.component.openEnvironments();
+            onCloseSubject.next(undefined);
+            spectator.component.openEnvironments();
+
+            expect(dialogService.open).toHaveBeenCalledTimes(2);
+        });
+
+        // FR-027: a Save in which every change succeeded closes the dialog and is confirmed.
+        it('confirms the save when the dialog closes after saving', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next({ saved: 3 });
+
+            expect(messages.add).toHaveBeenCalledWith(
+                expect.objectContaining({ severity: 'success', detail: '3 changes saved' })
+            );
+        });
+
+        it('confirms nothing when the dialog closes without saving', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next(undefined);
+
+            expect(messages.add).not.toHaveBeenCalled();
+        });
+
+        // FR-014: closing the dialog leaves the queue as it was.
+        it('leaves search, filter, selection and page as they were when it closes', () => {
+            store.setSearch('news');
+            store.setStatusFilter([PublishAuditStatus.SUCCESS], true);
+            store.setBundlesSelection(['b1']);
+            store.setBundlesPage(2);
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next(undefined);
+
+            expect(store.search()).toBe('news');
+            expect(store.statusFilter()).toEqual([PublishAuditStatus.SUCCESS]);
+            expect(store.newFilter()).toBe(true);
+            expect(store.bundlesSelectedIds()).toEqual(['b1']);
+            expect(store.bundlesPage()).toBe(2);
         });
     });
 
@@ -254,6 +379,18 @@ describe('DotPublishingQueueShellComponent', () => {
             });
             spectator.component.confirmDeleteBundles();
             expect(spy).toHaveBeenCalledWith(['b1', 'b2']);
+        });
+
+        // Unlike Retry, bulk Delete keeps New rows: deleting an unsent bundle is useful (FR-009).
+        it('includes selected New rows when deleting', () => {
+            store.setBundlesSelection(['N-1', 'b1']);
+            const spy = vi.spyOn(store, 'deleteBundlesBulk').mockReturnValue(undefined);
+            confirmationService.confirm.mockImplementation((cfg) => {
+                cfg.accept?.();
+                return confirmationService;
+            });
+            spectator.component.confirmDeleteBundles();
+            expect(spy).toHaveBeenCalledWith(['N-1', 'b1']);
         });
 
         it('does NOT delete on reject', () => {
@@ -388,7 +525,11 @@ describe('DotPublishingQueueShellComponent — the panel named in the URL', () =
                 store: { openAssetList: (id: string) => void }
             ) => store.openAssetList('B-1')
         ],
-        ['the bundle wizard', (shell: DotPublishingQueueShellComponent) => shell.openSelectBundle()]
+        [
+            'the Set Up dialog',
+            (shell: DotPublishingQueueShellComponent, store: { openSetup: (id: string) => void }) =>
+                store.openSetup('N-1')
+        ]
     ])(
         'leaves the bundle list alone on a content change while %s is open',
         (_label, openDialog) => {

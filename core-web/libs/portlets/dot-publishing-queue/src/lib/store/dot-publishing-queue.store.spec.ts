@@ -1,5 +1,5 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { Mock, Mocked, vi } from 'vitest';
 
 import {
@@ -36,6 +36,10 @@ const buildJob = (overrides: Partial<PublishingJobView> = {}): PublishingJobView
     createDate: '2026-06-08T10:00:00Z',
     statusUpdated: null,
     numTries: 0,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null,
     ...overrides
 });
 
@@ -48,9 +52,9 @@ const BUNDLES_RESPONSE: PublishingJobsResponse = {
 };
 
 /** Shape returned by the legacy `/api/bundle/getunsendbundles` endpoint. Three
- * drafts, so `draftBundlesTotal` should settle on 3 — note `numRows` is
- * deliberately wrong here (the real BE reports the page size, not the total) to
- * pin that the store counts `items` rather than trusting `numRows`. */
+ * unsent bundles — note `numRows` is deliberately wrong here (the real BE reports
+ * the page size, not the total) to pin that the store reads `items` rather than
+ * trusting `numRows`. */
 const UNSENT_BUNDLES_RESPONSE: UnsentBundlesResponse = {
     identifier: 'id',
     label: 'name',
@@ -84,7 +88,11 @@ const MOCK_DETAIL: PublishingJobDetailView = {
         statusUpdated: null
     },
     numTries: 1,
-    scheduledPublishDate: null
+    scheduledPublishDate: null,
+    pushedBy: null,
+    createdBy: null,
+    direction: null,
+    originHost: null
 };
 
 describe('DotPublishingQueueStore', () => {
@@ -114,7 +122,8 @@ describe('DotPublishingQueueStore', () => {
                 getUnsendBundles: vi.fn().mockReturnValue(of(UNSENT_BUNDLES_RESPONSE))
             }),
             mockProvider(DotCurrentUserService, {
-                getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' }))
+                getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' })),
+                hasAccessToPortlet: vi.fn().mockReturnValue(of(true))
             }),
             mockProvider(DotHttpErrorManagerService),
             mockProvider(DotMessageDisplayService, {
@@ -161,6 +170,42 @@ describe('DotPublishingQueueStore', () => {
             );
             expect(store.bundlesStatus()).toBe('loaded');
             expect(store.bundlesRows().length).toBe(2);
+        });
+
+        // FR-011: the Publishing Environments button follows the Configuration tool access rule.
+        it('asks on init whether the user may manage environments, and not again on refresh', () => {
+            const hasAccessToPortlet = currentUserService.hasAccessToPortlet as Mock;
+
+            expect(hasAccessToPortlet).toHaveBeenCalledWith('configuration');
+            expect(store.canManageEnvironments()).toBe(true);
+
+            const calls = hasAccessToPortlet.mock.calls.length;
+            store.refresh();
+            expect(hasAccessToPortlet.mock.calls.length).toBe(calls);
+        });
+    });
+
+    describe('canManageEnvironments', () => {
+        afterEach(() => {
+            (currentUserService.hasAccessToPortlet as Mock).mockReturnValue(of(true));
+        });
+
+        it('is false when the user has no access to the Configuration tool', () => {
+            (currentUserService.hasAccessToPortlet as Mock).mockReturnValue(of(false));
+
+            store.loadEnvironmentsAccess();
+
+            expect(store.canManageEnvironments()).toBe(false);
+        });
+
+        it('is false when the access check fails', () => {
+            (currentUserService.hasAccessToPortlet as Mock).mockReturnValue(
+                throwError(() => new Error('boom'))
+            );
+
+            store.loadEnvironmentsAccess();
+
+            expect(store.canManageEnvironments()).toBe(false);
         });
     });
 
@@ -239,47 +284,250 @@ describe('DotPublishingQueueStore', () => {
             expect(service.listPublishingJobs).toHaveBeenCalledTimes(1);
         });
 
-        it('also reloads the draft count — pushing/deleting moves rows in and out of the unsent set', () => {
+        it('keeps the rows on screen while it reloads, marked as refreshing, and swaps them in when they arrive', () => {
+            const rowsBefore = store.bundlesRows();
+            const response$ = new Subject<typeof BUNDLES_RESPONSE>();
+            (service.listPublishingJobs as Mock).mockReturnValueOnce(response$);
+
+            store.refresh();
+
+            expect(store.bundlesStatus()).toBe('loaded');
+            expect(store.bundlesRows()).toBe(rowsBefore);
+            expect(store.bundlesRefreshing()).toBe(true);
+
+            response$.next({ ...BUNDLES_RESPONSE, entity: [] });
+
+            expect(store.bundlesRows()).toEqual([]);
+            expect(store.bundlesRefreshing()).toBe(false);
+        });
+
+        it('still reports a refresh that fails, and stops refreshing', () => {
+            const error = new Error('down');
+            (service.listPublishingJobs as Mock).mockReturnValueOnce(throwError(() => error));
+
+            store.refresh();
+
+            expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
+            expect(store.bundlesStatus()).toBe('error');
+            expect(store.bundlesRefreshing()).toBe(false);
+        });
+
+        it('also reloads the New rows — pushing/deleting moves rows in and out of the unsent set', () => {
             (service.getUnsendBundles as Mock).mockClear();
             store.refresh();
             expect(service.getUnsendBundles).toHaveBeenCalledTimes(1);
         });
     });
 
-    describe('loadDraftBundlesCount', () => {
-        it('counts the drafts on init, resolving the user and asking for the list unbounded', () => {
+    describe('loadNewBundles', () => {
+        it('loads every unsent bundle on init, resolving the user and asking for the list unbounded', () => {
             expect(currentUserService.getCurrentUser).toHaveBeenCalled();
-            // count = -1 → BundleResource forwards it as an unlimited `maxRows`,
-            // so the response holds every draft and `items.length` is the total.
+            // count = -1 → BundleResource forwards it as an unlimited `maxRows`.
             expect(service.getUnsendBundles).toHaveBeenCalledWith('user-1', '*', 0, -1);
-            expect(store.draftBundlesTotal()).toBe(3);
+            expect(store.newBundles().map((row) => row.bundleId)).toEqual([
+                'draft-1',
+                'draft-2',
+                'draft-3'
+            ]);
         });
 
-        it('counts `items` rather than the BE `numRows` (which is only the page size)', () => {
-            // UNSENT_BUNDLES_RESPONSE carries numRows: 1 with 3 items on purpose.
-            expect(store.draftBundlesTotal()).toBe(3);
+        it('carries the item count the server sends', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                of({
+                    ...UNSENT_BUNDLES_RESPONSE,
+                    items: [
+                        { id: 'draft-1', name: 'Two items', assetCount: 2 },
+                        { id: 'draft-2', name: 'Empty', assetCount: 0 }
+                    ]
+                })
+            );
+
+            store.loadNewBundles();
+
+            expect(store.newBundles().map((row) => row.assetCount)).toEqual([2, 0]);
+        });
+
+        it('carries who created each unsent bundle (FR-044)', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                of({
+                    ...UNSENT_BUNDLES_RESPONSE,
+                    items: [
+                        { id: 'draft-1', name: 'Mine', createdBy: 'Admin User' },
+                        { id: 'draft-2', name: 'Unknown creator' }
+                    ]
+                })
+            );
+
+            store.loadNewBundles();
+
+            expect(store.newBundles().map((row) => row.createdBy)).toEqual(['Admin User', null]);
+        });
+
+        it('marks the item count unknown when the server leaves it out', () => {
+            expect(store.newBundles()[0].assetCount).toBeNull();
+        });
+
+        it('maps each unsent bundle to a New row with only its id and name', () => {
+            expect(store.newBundles()[0]).toEqual(
+                expect.objectContaining({
+                    bundleId: 'draft-1',
+                    bundleName: 'Draft One',
+                    status: null,
+                    isNew: true
+                })
+            );
+        });
+
+        it('dates a New row from its ULID id, and leaves a non-ULID id undated', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                of({
+                    ...UNSENT_BUNDLES_RESPONSE,
+                    items: [
+                        // Minted by dotCMS's ULID class for 2026-06-12T10:00:00Z.
+                        { id: '01KTXMCC8095W38EQCB7P14XP5', name: 'Minted' },
+                        { id: 'draft-1', name: 'Uploaded' }
+                    ]
+                })
+            );
+
+            store.loadNewBundles();
+
+            expect(store.newBundles()[0].createDate).toBe('2026-06-12T10:00:00.000Z');
+            expect(store.newBundles()[1].createDate).toBe('');
         });
 
         it('reuses the cached user id instead of re-resolving the current user', () => {
             (currentUserService.getCurrentUser as Mock).mockClear();
-            store.loadDraftBundlesCount();
+            store.loadNewBundles();
             expect(currentUserService.getCurrentUser).not.toHaveBeenCalled();
             expect(service.getUnsendBundles).toHaveBeenCalledWith('user-1', '*', 0, -1);
         });
 
-        it('keeps the last known count and shows no toast when a refresh fails', () => {
-            expect(store.draftBundlesTotal()).toBe(3);
+        it('narrows the unsent list by name when the search changes', () => {
+            (service.getUnsendBundles as Mock).mockClear();
+            store.setSearch('news');
+            spectator.flushEffects();
+            expect(service.getUnsendBundles).toHaveBeenCalledWith('user-1', '*news*', 0, -1);
+        });
+
+        it('reports a failed load and keeps the current rows', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                throwError(() => new Error('boom'))
+            );
+
+            store.loadNewBundles();
+
+            expect(httpErrorManager.handle).toHaveBeenCalled();
+            expect(store.newBundles().length).toBe(3);
+        });
+
+        it('stays quiet when a silent (tab refocus) load fails', () => {
             (httpErrorManager.handle as Mock).mockClear();
             (service.getUnsendBundles as Mock).mockReturnValueOnce(
                 throwError(() => new Error('boom'))
             );
 
-            store.loadDraftBundlesCount();
+            store.loadNewBundles(true);
 
-            // A failed count must not blank out a good number, and must not
-            // nag the user about decoration they never asked for.
-            expect(store.draftBundlesTotal()).toBe(3);
             expect(httpErrorManager.handle).not.toHaveBeenCalled();
+            expect(store.newBundles().length).toBe(3);
+        });
+    });
+
+    describe('tableRows', () => {
+        it('pins the New rows above the audit rows on page 1', () => {
+            expect(store.tableRows().map((row) => [row.bundleId, row.isNew])).toEqual([
+                ['draft-1', true],
+                ['draft-2', true],
+                ['draft-3', true],
+                ['bundle-A', false],
+                ['bundle-B', false]
+            ]);
+        });
+
+        it('leaves the New rows out of the paginator total', () => {
+            expect(store.bundlesTotal()).toBe(2);
+        });
+
+        it('drops the New rows on later pages', () => {
+            store.setBundlesPage(2);
+            spectator.flushEffects();
+            expect(store.tableRows().some((row) => row.isNew)).toBe(false);
+        });
+
+        it('shows only New rows, without calling the audit endpoint, when "New" is the only filter', () => {
+            (service.listPublishingJobs as Mock).mockClear();
+            store.setStatusFilter([], true);
+            spectator.flushEffects();
+
+            expect(service.listPublishingJobs).not.toHaveBeenCalled();
+            expect(store.tableRows().every((row) => row.isNew)).toBe(true);
+            expect(store.tableRows().length).toBe(3);
+            expect(store.bundlesTotal()).toBe(0);
+        });
+
+        it('hides the New rows when only audit statuses are filtered', () => {
+            store.setStatusFilter([PublishAuditStatus.SUCCESS]);
+            spectator.flushEffects();
+            expect(store.tableRows().some((row) => row.isNew)).toBe(false);
+        });
+
+        // FR-006: New rows stay pinned above the sent bundles, newest first.
+        it('keeps New rows first, newest first, whatever order the server sent them in', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                of({
+                    ...UNSENT_BUNDLES_RESPONSE,
+                    items: [
+                        // ULIDs minted for 2026-06-10, 2026-06-14 and 2026-06-12 (10:00 UTC).
+                        { id: '01KTRFJY8095W38EQCB7P14XP5', name: 'Oldest' },
+                        { id: '01KV2S5T8095W38EQCB7P14XP5', name: 'Newest' },
+                        { id: '01KTXMCC8095W38EQCB7P14XP5', name: 'Middle' },
+                        { id: 'draft-1', name: 'Undated' }
+                    ]
+                })
+            );
+            store.loadNewBundles();
+            spectator.flushEffects();
+
+            expect(
+                store
+                    .tableRows()
+                    .filter((row) => row.isNew)
+                    .map((row) => row.bundleName)
+            ).toEqual(['Newest', 'Middle', 'Oldest', 'Undated']);
+            expect(store.tableRows()[0].isNew).toBe(true);
+        });
+
+        it('shows every New row, without a cap', () => {
+            (service.getUnsendBundles as Mock).mockReturnValueOnce(
+                of({
+                    ...UNSENT_BUNDLES_RESPONSE,
+                    items: Array.from({ length: 50 }, (_, i) => ({
+                        id: `draft-${i}`,
+                        name: `Draft ${i}`
+                    }))
+                })
+            );
+            store.loadNewBundles();
+
+            expect(store.tableRows().filter((row) => row.isNew).length).toBe(50);
+        });
+
+        it('shows both when "New" and audit statuses are filtered together', () => {
+            store.setStatusFilter([PublishAuditStatus.SUCCESS], true);
+            spectator.flushEffects();
+            expect(store.tableRows().filter((row) => row.isNew).length).toBe(3);
+            expect(store.tableRows().filter((row) => !row.isNew).length).toBe(2);
+        });
+    });
+
+    describe('openSetup / closeSetup', () => {
+        it('tracks which New bundle has its Set Up dialog open', () => {
+            store.openSetup('draft-2');
+            expect(store.setupBundleId()).toBe('draft-2');
+
+            store.closeSetup();
+            expect(store.setupBundleId()).toBeNull();
         });
     });
 
@@ -606,6 +854,7 @@ describe('DotPublishingQueueStore', () => {
             // `onInit` already started polling — reset the counter and simulate
             // the tab going hidden then visible.
             (service.listPublishingJobs as Mock).mockClear();
+            (service.getUnsendBundles as Mock).mockClear();
             Object.defineProperty(document, 'hidden', {
                 configurable: true,
                 get: () => false
@@ -614,6 +863,8 @@ describe('DotPublishingQueueStore', () => {
             document.dispatchEvent(new Event('visibilitychange'));
 
             expect(service.listPublishingJobs).toHaveBeenCalledTimes(1);
+            // Picks up bundles created in another tab while this one was hidden.
+            expect(service.getUnsendBundles).toHaveBeenCalledTimes(1);
         });
 
         it('does NOT fetch on visibilitychange while the tab is still hidden', () => {

@@ -1,0 +1,120 @@
+/**
+ * How an environment distributes a bundle across its endpoints.
+ * `PUSH_TO_ONE` sends each bundle to a single endpoint; `PUSH_TO_ALL` sends it to every endpoint.
+ */
+export type DotPushMode = 'PUSH_TO_ONE' | 'PUSH_TO_ALL';
+
+/** Protocol of a push-publishing endpoint. `awss3` and `static` need a Platform license. */
+export type DotEndpointProtocol = 'http' | 'https' | 'awss3' | 'static';
+
+/** A user or role allowed to send to an environment. `id` is the role id the write form expects. */
+export interface DotWhoCanSend {
+    id: string;
+    name: string;
+    type: 'USER' | 'ROLE';
+}
+
+/**
+ * An endpoint as `GET /api/v1/environments` returns it for management.
+ * The stored key is never returned: `hasKey` says whether one is stored.
+ */
+export interface DotPublishingEndpoint {
+    id: string;
+    name: string;
+    protocol: DotEndpointProtocol;
+    address: string;
+    port: string;
+    enabled: boolean;
+    hasKey: boolean;
+    /** `key=value` configuration of `awss3` / `static` endpoints, secret values masked; `null` otherwise. */
+    properties: string | null;
+}
+
+/** An environment as `GET /api/v1/environments` returns it for management. */
+export interface DotPublishingEnvironment {
+    id: string;
+    name: string;
+    pushMode: DotPushMode;
+    whoCanSend: DotWhoCanSend[];
+    endpoints: DotPublishingEndpoint[];
+}
+
+/** The `entity` of `GET /api/v1/environments`. */
+export interface DotPublishingEnvironmentsListing {
+    /** Whether the current user may request a token from a receiving server (Get Token). */
+    canRequestToken: boolean;
+    environments: DotPublishingEnvironment[];
+}
+
+/** Outcome of an endpoint status check. `NOT_APPLICABLE` is for static types. */
+export type DotEndpointStatusValue = 'SUCCESS' | 'FAILED' | 'NOT_AVAILABLE' | 'NOT_APPLICABLE';
+
+/** Why an endpoint status check failed. */
+export type DotEndpointStatusReason = 'UNREACHABLE' | 'TOKEN_INVALID' | 'TOKEN_EXPIRED' | 'NO_KEY';
+
+/** One item of `GET /api/v1/environments/{id}/endpoints/_status`. */
+export interface DotEndpointStatus {
+    endpointId: string;
+    status: DotEndpointStatusValue;
+    reason: DotEndpointStatusReason | null;
+    /** ISO-8601 time the result was produced; `null` when no check ran. */
+    checkedAt: string | null;
+}
+
+/** What the environment form edits, and what an environment create or update sends. */
+export interface DotEnvironmentValues {
+    name: string;
+    pushMode: DotPushMode;
+    whoCanSend: DotWhoCanSend[];
+}
+
+/** What the endpoint form edits, and what an endpoint create or update sends. */
+export interface DotEndpointValues {
+    name: string;
+    protocol: DotEndpointProtocol;
+    address: string;
+    port: string;
+    enabled: boolean;
+    /** A new token or key file path; `null` keeps the stored one (FR-022). */
+    token: string | null;
+    /** `key=value` configuration of static types; `null` for dotCMS receivers. */
+    properties: string | null;
+}
+
+/** What Get Token asks a receiving server for. */
+export interface DotRemoteTokenRequest {
+    protocol: 'http' | 'https';
+    host: string;
+    port: string;
+    login: string;
+    password: string;
+    /** How long the token lasts, in days. */
+    expirationDays: number;
+}
+
+/** Where an integrity check against an endpoint stands, as the server reports it. */
+export type DotIntegrityProcessStatus =
+    | 'nopresent'
+    | 'processing'
+    | 'finished'
+    | 'noConflicts'
+    | 'error';
+
+/** The kinds of conflict an integrity check reports. */
+export type DotIntegrityType =
+    | 'structures'
+    | 'hosts'
+    | 'folders'
+    | 'htmlpages'
+    | 'fileassets'
+    | 'cms_roles';
+
+/** The conflicts of one kind: a table whose rows are keyed by its columns. */
+export interface DotIntegrityConflicts {
+    title: string;
+    columns: string[];
+    values: Record<string, string>[];
+}
+
+/** Where a conflict is fixed: on this server, or on the receiving one. */
+export type DotIntegrityFixSide = 'local' | 'remote';

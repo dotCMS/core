@@ -718,9 +718,11 @@ public class PublisherAPIImpl extends PublisherAPI{
 			// One row per bundle. asset_count = queue rows (one per asset); environment_count is a
 			// correlated subquery, NOT a join, so it does not multiply the asset count.
 			final StringBuilder sql = new StringBuilder(
-					"SELECT pq.bundle_id AS bundle_id, " +
+					"SELECT pq.bundle_id AS bundle_id, " + // nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2 -- only constants are concatenated; the filter and tier are bound via addParam
 					"MAX(pb.name) AS bundle_name, " +
 					"MAX(pb.filter_key) AS filter_key, " +
+					"MAX(pb.owner) AS owner, " +
+					"MAX(pb.pushed_by) AS pushed_by, " +
 					// publishing_queue.publish_date is the authoritative scheduled time: it is what
 					// publishBundleAssets() sets and what PublisherQueueJob reads. publishing_bundle's
 					// publish_date can be stale/null, so the queue value must win.
@@ -813,6 +815,40 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}catch(Exception e){
 			Logger.error(PublisherUtil.class,e.getMessage(),e);
 			throw new DotPublisherException("Unable to get list of elements with error:"+e.getMessage(), e);
+		}
+	}
+
+	/** Upper bound of bind parameters per {@link #countQueueElementsByBundleIds} query. */
+	private static final int COUNT_BY_BUNDLE_IDS_BATCH_SIZE = 500;
+
+	@Override
+	@CloseDBIfOpened
+	public Map<String, Integer> countQueueElementsByBundleIds(final Collection<String> bundleIds)
+			throws DotPublisherException {
+		final Map<String, Integer> counts = new HashMap<>();
+		if (bundleIds == null || bundleIds.isEmpty()) {
+			return counts;
+		}
+		try {
+			final List<String> ids = new ArrayList<>(bundleIds);
+			for (int from = 0; from < ids.size(); from += COUNT_BY_BUNDLE_IDS_BATCH_SIZE) {
+				final List<String> batch =
+						ids.subList(from, Math.min(from + COUNT_BY_BUNDLE_IDS_BATCH_SIZE, ids.size()));
+				final DotConnect dc = new DotConnect();
+				// nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2 -- only "?" placeholders are concatenated; every bundle id is bound via addParam
+				dc.setSQL("SELECT bundle_id, COUNT(*) AS asset_count FROM publishing_queue"
+						+ " WHERE bundle_id IN (" + DotConnect.createParametersPlaceholder(batch.size())
+						+ ") GROUP BY bundle_id");
+				batch.forEach(dc::addParam);
+				for (final Map<String, Object> row : dc.loadObjectResults()) {
+					counts.put(String.valueOf(row.get("bundle_id")),
+							Integer.parseInt(String.valueOf(row.get("asset_count"))));
+				}
+			}
+			return counts;
+		} catch (final Exception e) {
+			Logger.error(PublisherUtil.class, e.getMessage(), e);
+			throw new DotPublisherException("Unable to count queue elements by bundle: " + e.getMessage(), e);
 		}
 	}
 
@@ -1133,6 +1169,16 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}
 	}
 
+	/**
+	 * Queues a bundle's assets for publishing and creates a second bundle that expires them at the
+	 * expire date. Both are recorded as pushed by the given user.
+	 *
+	 * @param bundleId    the bundle
+	 * @param publishDate when to publish
+	 * @param expireDate  when to expire
+	 * @param user        the user pushing it
+	 * @throws DotPublisherException if the queue cannot be updated
+	 */
 	@WrapInTransaction
 	@Override
 	public void publishAndExpireBundleAssets(final String bundleId, final Date publishDate,
@@ -1158,6 +1204,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 			List<Environment> envsToSendTo = APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId);
 
 			Bundle deleteBundle = new Bundle(publishBundle.getName(), publishDate, expireDate, user.getUserId(), publishBundle.isForcePush(),publishBundle.getFilterKey());
+			// The expiry half is pushed by the same user as the publish half.
+			deleteBundle.setPushedBy(user.getUserId());
 	    	APILocator.getBundleAPI().saveBundle(deleteBundle, envsToSendTo);
 
 	        addContentsToUnpublish( ids, deleteBundle.getId(), expireDate, user );

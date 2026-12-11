@@ -1,0 +1,161 @@
+package com.dotcms.rest;
+
+import com.dotcms.datagen.EnvironmentDataGen;
+import com.dotcms.datagen.PushPublishingEndPointDataGen;
+import com.dotcms.datagen.TestUserUtils;
+import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
+import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.business.APILocator;
+import com.dotmarketing.cms.factories.PublicEncryptionFactory;
+import com.liferay.portal.model.User;
+import com.liferay.portal.util.WebKeys;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * Integration tests for {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}:
+ * the stored key is never returned, so an edit that leaves the token empty must keep it (FR-022).
+ */
+public class EndpointResourceTest {
+
+    private static final String STORED_KEY = "the-stored-key";
+
+    private static EndpointResource resource;
+    private static User adminUser;
+    private static Environment environment;
+    private static final List<Environment> createdEnvironments = new ArrayList<>();
+
+    @BeforeClass
+    public static void prepare() throws Exception {
+        IntegrationTestInitService.getInstance().init();
+        resource = new EndpointResource();
+        adminUser = TestUserUtils.getAdminUser();
+        environment = new EnvironmentDataGen().name("endpoint-key-env-" + System.nanoTime()).nextPersisted();
+        createdEnvironments.add(environment);
+    }
+
+    @AfterClass
+    public static void cleanup() throws Exception {
+        // Cleared after use: the runner may call this more than once.
+        for (final Environment created : createdEnvironments) {
+            APILocator.getEnvironmentAPI().deleteEnvironment(created.getId());
+        }
+        createdEnvironments.clear();
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: an endpoint with a stored key
+     * When:  it is updated with no authorization token
+     * Should: keep the stored key.
+     */
+    @Test
+    public void test_update_nullToken_keepsStoredKey() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint();
+
+        update(endpoint, null, true);
+
+        assertEquals(STORED_KEY, storedKey(endpoint));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: an endpoint with a stored key
+     * When:  it is updated with a blank authorization token
+     * Should: keep the stored key.
+     */
+    @Test
+    public void test_update_blankToken_keepsStoredKey() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint();
+
+        update(endpoint, "   ", true);
+
+        assertEquals(STORED_KEY, storedKey(endpoint));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: an endpoint with a stored key
+     * When:  it is updated with a new authorization token
+     * Should: replace the stored key.
+     */
+    @Test
+    public void test_update_newToken_replacesStoredKey() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint();
+
+        update(endpoint, "a-new-key", true);
+
+        assertEquals("a-new-key", storedKey(endpoint));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: an enabled endpoint with a stored key
+     * When:  it is switched off and back on without sending a token, as the dialog's Enabled switch does
+     * Should: keep the stored key and apply the switch.
+     */
+    @Test
+    public void test_update_enabledToggle_keepsStoredKey() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint();
+
+        update(endpoint, null, false);
+        assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId()).isEnabled());
+        assertEquals(STORED_KEY, storedKey(endpoint));
+
+        update(endpoint, null, true);
+        assertTrue(APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId()).isEnabled());
+        assertEquals(STORED_KEY, storedKey(endpoint));
+    }
+
+    /**
+     * Creates an endpoint with {@link #STORED_KEY} in the test environment.
+     *
+     * @return the persisted endpoint
+     */
+    private static PublishingEndPoint newEndpoint() {
+        return new PushPublishingEndPointDataGen().environment(environment)
+                .serverName("endpoint-key-" + System.nanoTime())
+                .address("receiver.example.com").port("8080").authKey(STORED_KEY).enabled(true)
+                .nextPersisted();
+    }
+
+    /**
+     * Updates an endpoint as an admin, keeping its name, address and port.
+     *
+     * @param endpoint the endpoint
+     * @param token    the authorization token sent, or {@code null}
+     * @param enabled  whether it is enabled
+     */
+    private static void update(final PublishingEndPoint endpoint, final String token, final boolean enabled)
+            throws Exception {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getAttribute(WebKeys.USER)).thenReturn(adminUser);
+        resource.update(request, mock(HttpServletResponse.class), endpoint.getId(),
+                new EndpointForm(endpoint.getServerName().toString(), "http", "receiver.example.com", "8080",
+                        token, enabled, false, environment.getId()));
+    }
+
+    /**
+     * The key stored for an endpoint, decrypted.
+     *
+     * @param endpoint the endpoint
+     * @return the stored key
+     */
+    private static String storedKey(final PublishingEndPoint endpoint) throws Exception {
+        return PublicEncryptionFactory.decryptString(
+                APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId()).getAuthKey().toString());
+    }
+}

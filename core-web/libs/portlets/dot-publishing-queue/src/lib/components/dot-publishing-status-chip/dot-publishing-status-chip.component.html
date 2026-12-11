@@ -1,3 +1,6 @@
 @if ($status()) {
-    <p-tag [severity]="$bucket()" [value]="$labelKey() | dm" data-testid="pq-status-chip" />
+    <p-tag
+        [severity]="$isNew() ? 'info' : $bucket()"
+        [value]="$labelKey() | dm"
+        data-testid="pq-status-chip" />
 }

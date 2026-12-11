@@ -1,7 +1,7 @@
 <!-- Table: flex-1 min-h-0 so pagination stays at bottom with scrollable body -->
 <div class="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="pq-bundles-table-wrapper">
     <p-table
-        [value]="store.bundlesRows()"
+        [value]="store.tableRows()"
         [lazy]="true"
         (onLazyLoad)="onLazyLoad($event)"
         [paginator]="true"
@@ -10,7 +10,7 @@
         [showCurrentPageReport]="true"
         [currentPageReportTemplate]="('Page' | dm) + ' {currentPage}'"
         [rows]="store.rowsPerPage()"
-        [totalRecords]="store.bundlesTotal()"
+        [totalRecords]="$totalRecords()"
         [first]="$first()"
         [rowsPerPageOptions]="rowsPerPageOptions"
         [rowHover]="true"
@@ -26,17 +26,21 @@
                 <th style="width: 3rem" pFrozenColumn>
                     <p-tableHeaderCheckbox />
                 </th>
-                <th style="width: 14rem" data-testid="pq-bundles-col-bundle-name">
+                <!-- No width: the Bundle Name column takes what the fixed columns leave. -->
+                <th data-testid="pq-bundles-col-bundle-name">
                     {{ 'publishing-queue.column.bundle-name' | dm }}
                 </th>
                 <th style="width: 16rem" data-testid="pq-bundles-col-bundle-id">
                     {{ 'publishing-queue.column.bundle-id' | dm }}
                 </th>
-                <th style="width: 14rem" data-testid="pq-bundles-col-filter">
+                <th style="width: 8rem" data-testid="pq-bundles-col-filter">
                     {{ 'publishing-queue.column.filter' | dm }}
                 </th>
+                <th style="width: 11rem" data-testid="pq-bundles-col-pushed-by">
+                    {{ 'publishing-queue.column.pushed-by' | dm }}
+                </th>
                 <th
-                    style="width: 7rem"
+                    style="width: 6rem"
                     class="whitespace-nowrap"
                     data-testid="pq-bundles-col-items">
                     {{ 'publishing-queue.column.items' | dm }}
@@ -48,13 +52,13 @@
                      Re-add `pSortableColumn` + `<p-sortIcon>` here when the BE
                      gains a `sort` query param. -->
                 <th
-                    style="width: 11rem"
+                    style="width: 12rem"
                     class="whitespace-nowrap"
                     data-testid="pq-bundles-col-created">
                     {{ 'publishing-queue.column.date-entered' | dm }}
                 </th>
                 <th
-                    style="width: 11rem"
+                    style="width: 12rem"
                     class="whitespace-nowrap"
                     data-testid="pq-bundles-col-modified">
                     {{ 'publishing-queue.column.last-update' | dm }}
@@ -66,7 +70,7 @@
                     {{ 'publishing-queue.column.status' | dm }}
                 </th>
                 <th
-                    style="width: 3rem"
+                    [style.width]="$actionsColumnWidth()"
                     pFrozenColumn
                     alignFrozen="right"
                     data-testid="pq-bundles-col-actions"></th>
@@ -100,6 +104,11 @@
                     </td>
                     <td>
                         <span class="flex h-full items-center">
+                            <p-skeleton height="1.5rem" width="70%" />
+                        </span>
+                    </td>
+                    <td>
+                        <span class="flex h-full items-center">
                             <p-skeleton height="1.5rem" width="4rem" />
                         </span>
                     </td>
@@ -129,6 +138,7 @@
                     class="group cursor-pointer"
                     (click)="onRowClick(row)"
                     (contextmenu)="onRowContextMenu($event, row)"
+                    [attr.data-new]="row.isNew || null"
                     data-testid="pq-bundles-row">
                     <td pFrozenColumn (click)="$event.stopPropagation()">
                         <p-tableCheckbox [value]="row" />
@@ -139,28 +149,31 @@
                         </div>
                     </td>
                     <td data-testid="pq-bundles-bundle-id">
-                        <!-- inline-flex so the row collapses to the natural
-                             width of (truncated id + copy icon) — keeps the
-                             copy button right next to the text instead of
-                             floating at the far edge of the column. -->
-                        <div class="inline-flex items-center gap-1">
-                            <span [title]="row.bundleId">
+                        <!-- The id takes the whole column; the copy button sits over its
+                             end and only takes room (pr-7) while the row is hovered. -->
+                        <div class="relative flex min-w-0 items-center">
+                            <span
+                                class="truncate group-focus-within:pr-7 group-hover:pr-7"
+                                [title]="row.bundleId">
                                 {{ truncateBundleId(row.bundleId) }}
                             </span>
                             <p-button
                                 text
                                 size="small"
-                                styleClass="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-0! w-5! h-5! min-w-0!"
+                                class="absolute top-1/2 right-0 -translate-y-1/2"
+                                styleClass="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                 [pTooltip]="'publishing-queue.copy-bundle-id' | dm"
                                 tooltipPosition="top"
-                                [attr.aria-label]="'publishing-queue.copy-bundle-id' | dm"
+                                [ariaLabel]="'publishing-queue.copy-bundle-id' | dm"
                                 (onClick)="$event.stopPropagation(); copyToClipboard(row.bundleId)"
                                 data-testid="pq-bundles-bundle-id-copy">
-                                <span
-                                    class="material-symbols-rounded text-base!"
-                                    aria-hidden="true">
-                                    content_copy
-                                </span>
+                                <ng-template #icon>
+                                    <span
+                                        class="material-symbols-rounded text-base!"
+                                        aria-hidden="true">
+                                        content_copy
+                                    </span>
+                                </ng-template>
                             </p-button>
                         </div>
                     </td>
@@ -169,21 +182,25 @@
                             {{ row.filterName || row.filterKey || '—' }}
                         </div>
                     </td>
+                    <td data-testid="pq-bundles-pushed-by">
+                        <dot-publishing-pushed-by [origin]="row" />
+                    </td>
                     <td class="whitespace-nowrap" data-testid="pq-bundles-items">
                         <!-- Text link rather than a count chip: the chip read as a
                              passive badge, so users didn't discover it opens the
                              bundle's contents. Empty bundles have nothing to
                              open, so they render as plain text. -->
-                        @if ((row.assetCount ?? 0) > 0) {
+                        @if (row.assetCount === null) {
+                            <!-- Only a New row whose count the server didn't send. -->
+                            <span class="text-color-secondary">—</span>
+                        } @else if (row.assetCount > 0) {
                             <button
                                 type="button"
                                 class="cursor-pointer border-none bg-transparent p-0 text-inherit underline-offset-2 hover:underline"
                                 [pTooltip]="'publishing-queue.column.items.view' | dm"
                                 tooltipPosition="top"
                                 [attr.aria-label]="'publishing-queue.column.items.view' | dm"
-                                (click)="
-                                    $event.stopPropagation(); store.openAssetList(row.bundleId)
-                                "
+                                (click)="$event.stopPropagation(); onItemsClick(row)"
                                 data-testid="pq-bundles-items-btn">
                                 {{ itemsLabel(row.assetCount ?? 0) }}
                             </button>
@@ -194,18 +211,23 @@
                     <td
                         class="text-color-secondary whitespace-nowrap"
                         data-testid="pq-bundles-created">
-                        {{ (row.createDate | date: 'MMM d, y - h:mm:ss a') || '—' }}
+                        {{ (row.createDate | date: dateFormat) || '—' }}
                     </td>
                     <td
                         class="text-color-secondary whitespace-nowrap"
                         data-testid="pq-bundles-modified">
-                        {{
-                            (row.statusUpdated || row.createDate
-                                | dotRelativeDate: 'MMM d, y - h:mm:ss a') || '—'
-                        }}
+                        <!-- A New bundle whose id isn't a ULID has no known date. -->
+                        @if (row.isNew && !row.createDate) {
+                            —
+                        } @else {
+                            {{
+                                (row.statusUpdated || row.createDate
+                                    | dotRelativeDate: dateFormat) || '—'
+                            }}
+                        }
                     </td>
                     <td class="whitespace-nowrap" data-testid="pq-bundles-status">
-                        <dot-publishing-status-chip [status]="row.status" />
+                        <dot-publishing-status-chip [status]="row.isNew ? 'NEW' : row.status" />
                     </td>
                     <td
                         class="text-right"
@@ -220,23 +242,50 @@
                             showTransitionOptions="0ms"
                             hideTransitionOptions="0ms"
                             (onHide)="onKebabHide(kebab)"
-                            data-testid="pq-bundles-kebab-menu" />
+                            data-testid="pq-bundles-kebab-menu">
+                            <!-- Own item markup, so Delete can show in red: no theme class does it. -->
+                            <ng-template #item let-item>
+                                <a
+                                    class="p-menu-item-link"
+                                    [attr.data-automationid]="item.automationId">
+                                    <span
+                                        class="p-menu-item-label"
+                                        [class.text-red-500]="
+                                            item.styleClass === 'p-menuitem-danger'
+                                        ">
+                                        {{ item.label }}
+                                    </span>
+                                </a>
+                            </ng-template>
+                        </p-menu>
                         <div
-                            class="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                            class="flex items-center justify-end gap-1"
+                            [style.min-width]="$actionsContentMinWidth()"
+                            data-testid="pq-bundles-actions">
+                            @if (row.isNew) {
+                                <p-button
+                                    [label]="'publishing-queue.row.set-up' | dm"
+                                    [outlined]="true"
+                                    size="small"
+                                    (onClick)="store.openSetup(row.bundleId)"
+                                    [pt]="{ root: { 'data-testid': 'pq-bundles-setup-btn' } }" />
+                            }
                             <p-button
                                 [text]="true"
                                 [rounded]="true"
                                 size="small"
                                 severity="secondary"
-                                styleClass="w-9 h-9 p-0"
+                                styleClass="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                                 (onClick)="onKebabToggle(kebab, $event)"
-                                [attr.aria-label]="'publishing-queue.row.actions' | dm"
+                                [ariaLabel]="'publishing-queue.row.actions' | dm"
                                 data-testid="pq-bundles-kebab-btn">
-                                <span
-                                    class="material-symbols-rounded w-6 text-center text-xl! leading-none!"
-                                    aria-hidden="true">
-                                    more_vert
-                                </span>
+                                <ng-template #icon>
+                                    <span
+                                        class="material-symbols-rounded text-xl!"
+                                        aria-hidden="true">
+                                        more_vert
+                                    </span>
+                                </ng-template>
                             </p-button>
                         </div>
                     </td>
@@ -246,7 +295,7 @@
 
         <ng-template pTemplate="emptymessage">
             <tr class="h-full hover:bg-transparent!">
-                <td colspan="9" class="h-full border-none p-6 text-center">
+                <td colspan="10" class="h-full border-none p-6 text-center">
                     <div
                         class="flex h-full items-center justify-center"
                         data-testid="pq-bundles-empty">
@@ -264,5 +313,16 @@
     #rowContextMenu
     [model]="contextMenuItems()"
     appendTo="body"
-    data-testid="pq-bundles-context-menu" />
+    data-testid="pq-bundles-context-menu">
+    <!-- Own item markup, so Delete can show in red: no theme class does it. -->
+    <ng-template #item let-item>
+        <a class="p-contextmenu-item-link" [attr.data-automationid]="item.automationId">
+            <span
+                class="p-contextmenu-item-label"
+                [class.text-red-500]="item.styleClass === 'p-menuitem-danger'">
+                {{ item.label }}
+            </span>
+        </a>
+    </ng-template>
+</p-contextMenu>
 <p-confirmDialog [draggable]="false" [position]="'center'" [style]="{ width: '500px' }" />

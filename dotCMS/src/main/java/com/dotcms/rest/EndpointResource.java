@@ -4,6 +4,8 @@ import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
 import com.dotcms.publisher.environment.bean.Environment;
 import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.api.v1.environment.EndpointSecretProperties;
+import com.dotcms.rest.api.v1.environment.EndpointStatusService;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
@@ -294,13 +296,20 @@ public class EndpointResource {
 	} // create.
 
 	/**
-	 * Updates an endpoint and its permissions
-	 * If the permission can not be resolved will be just skipped and logged
+	 * Updates an endpoint. The stored key is never returned, so a {@code null} or blank
+	 * {@code authorizationToken} keeps it, and any other value replaces it.
 	 *
-	 * @param httpServletRequest
-	 * @throws Exception
+	 * @param httpServletRequest  the HTTP request
+	 * @param httpServletResponse the HTTP response
+	 * @param id                  the endpoint id
+	 * @param endpointForm        the endpoint's new values
+	 * @return the updated endpoint
+	 * @throws DotDataException                     if the endpoint cannot be read or saved
+	 * @throws DotSecurityException                 if the user cannot be resolved
+	 * @throws PublishingEndPointValidationException if the endpoint is not valid
 	 */
 	@Operation(summary = "Updates an endpoint",
+			description = "A null or blank authorizationToken keeps the stored key; any other value replaces it.",
 			responses = {
 					@ApiResponse(
 							responseCode = "200",
@@ -351,6 +360,20 @@ public class EndpointResource {
 				" does not have permissions to update an endpoint");
 	} // update.
 
+	/**
+	 * Saves an endpoint's new values. A blank token keeps the stored key, and masked AWS S3
+	 * credentials are restored from the stored ones. The endpoint's kept status is dropped, since
+	 * its address or key may have changed.
+	 *
+	 * @param httpServletRequest the HTTP request
+	 * @param id                 the endpoint id
+	 * @param endpointForm       the new values
+	 * @param modUser            the user saving it
+	 * @return the saved endpoint
+	 * @throws DotDataException                      if the endpoint cannot be read or saved
+	 * @throws DotSecurityException                  if the user may not save it
+	 * @throws PublishingEndPointValidationException if the values are not valid
+	 */
 	private ResponseEntityEndpointView updateEndpoint(final HttpServletRequest httpServletRequest,
 														 final String id,
 														 final EndpointForm endpointForm,
@@ -376,9 +399,7 @@ public class EndpointResource {
 		endpoint.setAddress(endpointForm.getAddress());
 		endpoint.setPort(endpointForm.getPort());
 		endpoint.setProtocol(protocol);
-		endpoint.setAuthKey(new StringBuilder(
-				PublicEncryptionFactory.encryptString(
-						endpointForm.getAuthorizationToken())));
+		endpoint.setAuthKey(authKeyForUpdate(id, protocol, endpointForm.getAuthorizationToken()));
 		endpoint.setEnabled(endpointForm.isEnabled());
 		endpoint.setSending(endpointForm.isSending());
 		endpoint.setGroupId(endpointForm.getEnvironmentId());
@@ -387,8 +408,41 @@ public class EndpointResource {
 
 		//Update the endpoint.
 		publishingEndPointAPI.updateEndPoint(endpoint);
+		// The address or key may have changed, so a kept status no longer says anything.
+		EndpointStatusService.getInstance().invalidate(endpoint.getId());
 
 		return new ResponseEntityEndpointView(endpoint);
+	}
+
+	/**
+	 * The encrypted key an update stores. The key is never returned to clients, so they cannot send
+	 * it back: a {@code null} or blank token means "keep the stored key", and any other value
+	 * replaces it. An endpoint with no stored key keeps none.
+	 *
+	 * For an AWS S3 endpoint the token field carries its configuration, and the listing masks the
+	 * credentials in it, so a credential still masked is put back from the stored configuration.
+	 *
+	 * @param id       the endpoint being updated
+	 * @param protocol the endpoint's protocol
+	 * @param token    the token the client sent, possibly {@code null} or blank
+	 * @return the encrypted key to store
+	 * @throws DotDataException if the stored endpoint cannot be read
+	 */
+	private StringBuilder authKeyForUpdate(final String id, final String protocol, final String token)
+			throws DotDataException {
+		final PublishingEndPoint stored = this.publisherEndPointAPI.findEndPointById(id);
+		if (UtilMethods.isSet(token) && UtilMethods.isSet(token.trim())) {
+			final String toStore = "awss3".equalsIgnoreCase(protocol)
+					&& Objects.nonNull(stored) && UtilMethods.isSet(stored.getAuthKey())
+					? EndpointSecretProperties.restore(token,
+							PublicEncryptionFactory.decryptString(stored.getAuthKey().toString()))
+					: token;
+			return new StringBuilder(PublicEncryptionFactory.encryptString(toStore));
+		}
+
+		return Objects.nonNull(stored) && Objects.nonNull(stored.getAuthKey())
+				? new StringBuilder(stored.getAuthKey())
+				: new StringBuilder();
 	}
 
 	private static void updateSelectEnv(HttpServletRequest httpServletRequest, User modUser, Environment environment) {
@@ -470,6 +524,14 @@ public class EndpointResource {
 				" does not have permissions to delete an endpoint");
 	} // delete	.
 
+	/**
+	 * Deletes an endpoint and drops its kept status, then removes its environment from the session
+	 * when it has no endpoints left.
+	 *
+	 * @param request the HTTP request
+	 * @param id      the endpoint id
+	 * @throws DotDataException if the endpoint does not exist or cannot be deleted
+	 */
 	private void deleteEndpoint(final HttpServletRequest request, final String id) throws DotDataException {
 
 		final PublishingEndPointAPI publisherEndPointAPI = APILocator.getPublisherEndPointAPI();
@@ -487,6 +549,7 @@ public class EndpointResource {
 
 		//Delete the end point
 		publisherEndPointAPI.deleteEndPointById(id);
+		EndpointStatusService.getInstance().invalidate(id);
 
 		// if the environment is now empty, lets remove it from session
 		if(publisherEndPointAPI.findSendingEndPointsByEnvironment(environmentId).isEmpty()) {

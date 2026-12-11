@@ -92,6 +92,13 @@ public class PublisherUtil {
 		return e;
 	}
 
+	/**
+	 * Builds a bundle from a {@code publishing_bundle} row. A row without a recorded pusher, or one
+	 * read from a database that does not have the column yet, gives a {@code null} pusher.
+	 *
+	 * @param row the row
+	 * @return the bundle
+	 */
 	public static Bundle getBundleByMap(Map<String, Object> row){
 		final Bundle bundle = new Bundle();
 		bundle.setId(row.get("id").toString());
@@ -102,6 +109,7 @@ public class PublisherUtil {
 		bundle.setForcePush(UtilMethods.isSet(row.get("force_push")) && DbConnectionFactory
 				.isDBTrue(row.get("force_push").toString()));
 		bundle.setFilterKey(UtilMethods.isSet(row.get("filter_key")) ? row.get("filter_key").toString() : "");
+		bundle.setPushedBy(UtilMethods.isSet(row.get("pushed_by")) ? row.get("pushed_by").toString() : null);
 		return bundle;
 	}
 

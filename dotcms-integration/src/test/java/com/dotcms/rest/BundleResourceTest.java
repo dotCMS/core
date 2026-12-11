@@ -54,6 +54,8 @@ import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.UUIDGenerator;
+import com.dotmarketing.util.json.JSONArray;
+import com.dotmarketing.util.json.JSONObject;
 import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
@@ -75,9 +77,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.dotcms.util.CollectionsUtils.list;
 import static org.junit.Assert.*;
@@ -177,10 +182,23 @@ public class BundleResourceTest {
 
     private String insertPublishingBundle(final String userId, final Date publishDate)
             throws DotDataException {
+        return insertPublishingBundle(userId, publishDate, "testBundle" + System.currentTimeMillis());
+    }
+
+    /**
+     * Saves an unsent bundle owned by the given user.
+     *
+     * @param userId      owner of the bundle
+     * @param publishDate publish date, or {@code null} for a bundle not sent yet
+     * @param name        bundle name
+     * @return the new bundle's id
+     */
+    private String insertPublishingBundle(final String userId, final Date publishDate, final String name)
+            throws DotDataException {
         final String uuid = UUIDGenerator.generateUuid();
         final Bundle bundle = new Bundle();
         bundle.setId(uuid);
-        bundle.setName("testBundle"+System.currentTimeMillis());
+        bundle.setName(name);
         bundle.setForcePush(false);
         bundle.setOwner(userId);
         bundle.setPublishDate(publishDate);
@@ -382,6 +400,126 @@ public class BundleResourceTest {
                 mockRequestFor(adminUser), response, "userid/" + userB.getUserId());
 
         assertEquals(200, resp.getStatus());
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: two backend users, each with an unsent bundle whose name contains the same fragment
+     * When:  a CMS Administrator lists their unsent bundles searching by that fragment
+     * Should: return both users' bundles, as the list without a search does for an administrator.
+     */
+    @Test
+    public void test_getUnsendBundles_adminNameSearch_matchesEveryOwner() throws Exception {
+        final String fragment = "adminsearch" + System.currentTimeMillis();
+        final String bundleA = insertPublishingBundle(newBackendUser().getUserId(), null, fragment + "-a");
+        final String bundleB = insertPublishingBundle(newBackendUser().getUserId(), null, fragment + "-b");
+
+        final HttpServletRequest request = mockRequestFor(adminUser);
+        when(request.getParameter("name")).thenReturn("*" + fragment + "*");
+        final Response resp = bundleResource.getUnsendBundles(
+                request, response, "userid/" + adminUser.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final Set<String> ids = unsendBundleIds(resp);
+        assertTrue("admin search finds the first user's bundle", ids.contains(bundleA));
+        assertTrue("admin search finds the second user's bundle", ids.contains(bundleB));
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: two backend users, each with an unsent bundle whose name contains the same fragment
+     * When:  one of them, who is not an administrator, searches their unsent bundles by that fragment
+     * Should: return only their own bundle.
+     */
+    @Test
+    public void test_getUnsendBundles_nonAdminNameSearch_onlyOwn() throws Exception {
+        final String fragment = "ownsearch" + System.currentTimeMillis();
+        final User userA = newBackendUser();
+        final String bundleA = insertPublishingBundle(userA.getUserId(), null, fragment + "-a");
+        final String bundleB = insertPublishingBundle(newBackendUser().getUserId(), null, fragment + "-b");
+
+        final HttpServletRequest request = mockRequestFor(userA);
+        when(request.getParameter("name")).thenReturn("*" + fragment + "*");
+        final Response resp = bundleResource.getUnsendBundles(
+                request, response, "userid/" + userA.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final Set<String> ids = unsendBundleIds(resp);
+        assertTrue("the user's own bundle is found", ids.contains(bundleA));
+        assertFalse("another user's bundle is not found", ids.contains(bundleB));
+    }
+
+    /**
+     * Reads the bundle ids out of a {@code getunsendbundles} response.
+     *
+     * @param resp the response
+     * @return the ids of the listed bundles
+     */
+    private static Set<String> unsendBundleIds(final Response resp) throws Exception {
+        final JSONArray items = new JSONObject(resp.getEntity().toString()).getJSONArray("items");
+        final Set<String> ids = new HashSet<>();
+        for (int i = 0; i < items.length(); i++) {
+            ids.add(items.getJSONObject(i).getString("id"));
+        }
+        return ids;
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: a backend user with two unsent bundles, one holding two queued assets and one empty
+     * When:  they list their unsent bundles
+     * Should: report each bundle's number of queued assets as {@code assetCount}, with 0 for the
+     *         empty bundle, so the Publishing Queue can show it without one request per bundle.
+     */
+    @Test
+    public void test_getUnsendBundles_includesAssetCountPerBundle() throws Exception {
+        final User user = newBackendUser();
+        final String filledBundleId = insertPublishingBundle(user.getUserId(), null);
+        final String emptyBundleId = insertPublishingBundle(user.getUserId(), null);
+        com.dotcms.publisher.business.PublisherAPI.getInstance().saveBundleAssets(
+                list(new FolderDataGen().nextPersisted().getIdentifier(),
+                        new FolderDataGen().nextPersisted().getIdentifier()),
+                filledBundleId, adminUser);
+
+        final Response resp = bundleResource.getUnsendBundles(
+                mockRequestFor(user), response, "userid/" + user.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final JSONArray items = new JSONObject(resp.getEntity().toString()).getJSONArray("items");
+        final Map<String, Integer> countsById = new HashMap<>();
+        for (int i = 0; i < items.length(); i++) {
+            final JSONObject item = items.getJSONObject(i);
+            countsById.put(item.getString("id"), item.getInt("assetCount"));
+        }
+        assertEquals(Integer.valueOf(2), countsById.get(filledBundleId));
+        assertEquals(Integer.valueOf(0), countsById.get(emptyBundleId));
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: a backend user with an unsent bundle
+     * When:  they list their unsent bundles
+     * Should: give each bundle's creator by full name as {@code createdBy}, for the New rows of the
+     *         Publishing Queue (#38074).
+     */
+    @Test
+    public void test_getUnsendBundles_includesCreatorName() throws Exception {
+        final User user = newBackendUser();
+        final String bundleId = insertPublishingBundle(user.getUserId(), null);
+
+        final Response resp = bundleResource.getUnsendBundles(
+                mockRequestFor(user), response, "userid/" + user.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final JSONArray items = new JSONObject(resp.getEntity().toString()).getJSONArray("items");
+        String createdBy = null;
+        for (int i = 0; i < items.length(); i++) {
+            final JSONObject item = items.getJSONObject(i);
+            if (bundleId.equals(item.getString("id"))) {
+                createdBy = item.getString("createdBy");
+            }
+        }
+        assertEquals(user.getFullName(), createdBy);
     }
 
     @Test

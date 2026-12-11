@@ -1,0 +1,793 @@
+<div class="flex items-center gap-3 border-b border-gray-200 px-6 py-4">
+    <h3 class="m-0 flex-1 text-lg font-semibold" data-testid="pe-dialog-title">
+        {{ 'publishing-environments.title' | dm }}
+    </h3>
+    <p-button
+        [text]="true"
+        [rounded]="true"
+        severity="secondary"
+        [ariaLabel]="'publishing-environments.close' | dm"
+        (onClick)="requestClose($event.target)"
+        data-testid="pe-close-btn">
+        <ng-template #icon>
+            <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </ng-template>
+    </p-button>
+</div>
+
+<div class="flex min-h-0 flex-1" data-testid="pe-dialog">
+    @switch (store.status()) {
+        @case ('loading') {
+            <div class="flex flex-1 flex-col gap-3 p-6" data-testid="pe-loading">
+                @for (row of skeletonRows; track row) {
+                    <p-skeleton height="3rem" />
+                }
+            </div>
+        }
+        @case ('unlicensed') {
+            <div
+                class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
+                data-testid="pe-unlicensed">
+                <span class="material-symbols-rounded text-4xl!" aria-hidden="true">lock</span>
+                <p class="m-0">{{ 'publishing-environments.unlicensed' | dm }}</p>
+            </div>
+        }
+        @case ('error') {
+            <div
+                class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
+                data-testid="pe-load-error">
+                <span class="material-symbols-rounded text-4xl!" aria-hidden="true">error</span>
+                <p class="m-0">{{ store.errorMessage() }}</p>
+            </div>
+        }
+        @default {
+            @if (store.environments().length === 0) {
+                <div
+                    class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+                    data-testid="pe-env-empty">
+                    <span class="material-symbols-rounded text-4xl!" aria-hidden="true">dns</span>
+                    <h4 class="m-0 text-base font-semibold">
+                        {{ 'publishing-environments.empty.title' | dm }}
+                    </h4>
+                    <p class="m-0 text-gray-600">
+                        {{ 'publishing-environments.empty.body' | dm }}
+                    </p>
+                    <p-button
+                        [label]="'publishing-environments.add-environment' | dm"
+                        (onClick)="openEnvironmentForm({ mode: 'create' }, $event.target)"
+                        [pt]="{ root: { 'data-testid': 'pe-env-empty-add-btn' } }" />
+                </div>
+            } @else {
+                <!-- Environments -->
+                <aside class="flex w-80 shrink-0 flex-col border-r border-gray-200">
+                    <div class="flex items-center justify-between px-4 py-3">
+                        <span class="font-semibold">
+                            {{ 'publishing-environments.environments' | dm }}
+                        </span>
+                        <p-button
+                            [label]="'publishing-environments.new' | dm"
+                            [outlined]="true"
+                            size="small"
+                            (onClick)="openEnvironmentForm({ mode: 'create' }, $event.target)"
+                            [pt]="{ root: { 'data-testid': 'pe-env-new-btn' } }" />
+                    </div>
+                    <ul
+                        class="m-0 flex min-h-0 flex-1 list-none flex-col gap-2 overflow-auto px-3 pb-3">
+                        @for (environment of store.environments(); track environment.id) {
+                            @let count = endpointCount(environment);
+                            @let pending = store.pendingStates()[environment.id];
+                            <li>
+                                <button
+                                    type="button"
+                                    class="flex w-full cursor-pointer flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors"
+                                    [class]="
+                                        environment.id === store.selectedId()
+                                            ? 'border-primary-500 bg-primary-50'
+                                            : 'border-gray-200 hover:bg-gray-50'
+                                    "
+                                    [attr.aria-current]="environment.id === store.selectedId()"
+                                    (click)="store.select(environment.id)"
+                                    (contextmenu)="openEnvironmentContextMenu($event, environment)"
+                                    data-testid="pe-env-item">
+                                    <span class="flex w-full items-center justify-between gap-2">
+                                        <span class="truncate font-semibold">
+                                            {{ environment.name }}
+                                        </span>
+                                        <span
+                                            class="shrink-0 text-sm text-gray-600"
+                                            data-testid="pe-env-item-count">
+                                            {{ count.key | dm: count.args }}
+                                        </span>
+                                    </span>
+                                    <span
+                                        class="text-sm text-gray-600"
+                                        data-testid="pe-env-item-mode">
+                                        {{
+                                            'publishing-environments.push-mode.' +
+                                                environment.pushMode | dm
+                                        }}
+                                    </span>
+                                    @if (pending) {
+                                        <p-tag
+                                            severity="warn"
+                                            [value]="
+                                                'publishing-environments.pending.' + pending | dm
+                                            "
+                                            data-testid="pe-pending-marker" />
+                                    }
+                                    @if (store.failures()[environment.id]; as failure) {
+                                        <span
+                                            class="text-sm text-red-700"
+                                            data-testid="pe-change-failure">
+                                            {{ failureText(failure) }}
+                                        </span>
+                                    }
+                                </button>
+                            </li>
+                        }
+                        <!-- Deleted, but the deletion did not save: kept in sight with its failure. -->
+                        @for (environment of store.failedRemovals(); track environment.id) {
+                            <li
+                                class="flex flex-col items-start gap-1 rounded-md border border-transparent px-3 py-2"
+                                data-testid="pe-env-removed">
+                                <span class="flex w-full items-center gap-2">
+                                    <span class="truncate font-medium text-gray-500 line-through">
+                                        {{ environment.name }}
+                                    </span>
+                                    <p-tag
+                                        severity="warn"
+                                        styleClass="shrink-0"
+                                        [value]="'publishing-environments.pending.deleted' | dm"
+                                        data-testid="pe-pending-marker" />
+                                </span>
+                                @if (store.failures()[environment.id]; as failure) {
+                                    <span
+                                        class="text-sm text-red-700"
+                                        data-testid="pe-change-failure">
+                                        {{ failureText(failure) }}
+                                    </span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                </aside>
+
+                <!-- Selected environment -->
+                @if (store.selectedEnvironment(); as environment) {
+                    <section
+                        class="flex min-w-0 flex-1 flex-col gap-4 overflow-auto p-6"
+                        data-testid="pe-env-detail">
+                        <div class="flex items-start gap-3">
+                            <div class="flex min-w-0 flex-1 flex-col gap-1">
+                                <div class="flex items-center gap-2">
+                                    <h4 class="m-0 truncate text-base font-semibold">
+                                        {{ environment.name }}
+                                    </h4>
+                                    <p-tag
+                                        severity="secondary"
+                                        [value]="
+                                            'publishing-environments.push-mode.' +
+                                                environment.pushMode | dm
+                                        " />
+                                </div>
+                                <span class="text-sm text-gray-600" data-testid="pe-env-who">
+                                    @if (environment.whoCanSend.length) {
+                                        {{
+                                            'publishing-environments.who-can-send'
+                                                | dm: [whoCanSend(environment)]
+                                        }}
+                                    } @else {
+                                        {{ 'publishing-environments.who-can-send.none' | dm }}
+                                    }
+                                </span>
+                            </div>
+                            <p-button
+                                [label]="'publishing-environments.add-endpoint' | dm"
+                                size="small"
+                                (onClick)="openEndpointForm(null, $event.target)"
+                                [pt]="{ root: { 'data-testid': 'pe-endpoint-add-btn' } }" />
+                            <p-button
+                                [text]="true"
+                                [rounded]="true"
+                                severity="secondary"
+                                size="small"
+                                [ariaLabel]="'publishing-environments.actions' | dm"
+                                (onClick)="toggleEnvironmentMenu(environmentMenu, $event)"
+                                data-testid="pe-env-menu-btn">
+                                <ng-template #icon>
+                                    <span class="material-symbols-rounded" aria-hidden="true">
+                                        more_vert
+                                    </span>
+                                </ng-template>
+                            </p-button>
+                            <p-menu
+                                #environmentMenu
+                                [model]="$environmentMenuItems()"
+                                [popup]="true"
+                                appendTo="body"
+                                (onHide)="onMenuHide('environment')"
+                                data-testid="pe-env-menu">
+                                <!-- Own item markup, so Delete can show in red: no theme class does it. -->
+                                <ng-template #item let-item>
+                                    <a
+                                        class="p-menu-item-link"
+                                        [attr.data-automationid]="item.automationId">
+                                        <span
+                                            class="p-menu-item-label"
+                                            [class.text-red-500]="
+                                                item.styleClass === 'p-menuitem-danger'
+                                            ">
+                                            {{ item.label }}
+                                        </span>
+                                    </a>
+                                </ng-template>
+                            </p-menu>
+                        </div>
+
+                        @if (store.banner(); as banner) {
+                            @if (banner.environmentId === environment.id) {
+                                <p-message
+                                    [severity]="
+                                        banner.kind === 'checking'
+                                            ? 'info'
+                                            : banner.kind === 'inSync' ||
+                                                banner.kind === 'historyDeleted'
+                                              ? 'success'
+                                              : 'error'
+                                    "
+                                    role="status"
+                                    data-testid="pe-integrity-banner">
+                                    <div class="flex w-full items-start gap-3">
+                                        <div class="flex flex-1 flex-col gap-1">
+                                            @switch (banner.kind) {
+                                                @case ('checking') {
+                                                    <span class="font-semibold">
+                                                        {{
+                                                            'publishing-environments.integrity.checking'
+                                                                | dm
+                                                        }}
+                                                    </span>
+                                                    <span>
+                                                        {{
+                                                            'publishing-environments.integrity.checking.body'
+                                                                | dm: [banner.endpointName]
+                                                        }}
+                                                    </span>
+                                                }
+                                                @case ('inSync') {
+                                                    <span>
+                                                        {{
+                                                            'publishing-environments.integrity.in-sync'
+                                                                | dm: [banner.endpointName]
+                                                        }}
+                                                    </span>
+                                                }
+                                                @case ('couldNotStart') {
+                                                    <span class="font-semibold">
+                                                        {{
+                                                            'publishing-environments.integrity.could-not-start'
+                                                                | dm
+                                                        }}
+                                                    </span>
+                                                    <span>{{ banner.message }}</span>
+                                                }
+                                                @case ('checkFailed') {
+                                                    <span class="font-semibold">
+                                                        {{
+                                                            'publishing-environments.integrity.failed'
+                                                                | dm
+                                                        }}
+                                                    </span>
+                                                    <span>{{ banner.message }}</span>
+                                                }
+                                                @case ('historyDeleted') {
+                                                    <span>
+                                                        {{
+                                                            'publishing-environments.push-history.deleted'
+                                                                | dm
+                                                        }}
+                                                    </span>
+                                                }
+                                                @case ('historyNotDeleted') {
+                                                    <span>
+                                                        {{
+                                                            'publishing-environments.push-history.not-deleted'
+                                                                | dm
+                                                        }}
+                                                    </span>
+                                                }
+                                            }
+                                        </div>
+                                        <p-button
+                                            [text]="true"
+                                            [rounded]="true"
+                                            severity="secondary"
+                                            size="small"
+                                            [ariaLabel]="'publishing-environments.close' | dm"
+                                            (onClick)="store.dismissBanner()"
+                                            data-testid="pe-integrity-banner-dismiss">
+                                            <ng-template #icon>
+                                                <span
+                                                    class="material-symbols-rounded"
+                                                    aria-hidden="true">
+                                                    close
+                                                </span>
+                                            </ng-template>
+                                        </p-button>
+                                    </div>
+                                </p-message>
+                            }
+                        }
+                        @if (environment.endpoints.length) {
+                            <table
+                                class="w-full border-collapse text-left"
+                                data-testid="pe-endpoints">
+                                <thead>
+                                    <tr class="border-b border-gray-200 text-sm text-gray-600">
+                                        <th class="py-2 font-medium">
+                                            {{ 'publishing-environments.column.name' | dm }}
+                                        </th>
+                                        <th class="py-2 font-medium">
+                                            {{ 'publishing-environments.column.type' | dm }}
+                                        </th>
+                                        <th class="py-2 font-medium">
+                                            {{ 'publishing-environments.column.status' | dm }}
+                                        </th>
+                                        <th class="py-2 font-medium">
+                                            {{ 'publishing-environments.column.enabled' | dm }}
+                                        </th>
+                                        <th class="w-12 py-2"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (endpoint of environment.endpoints; track endpoint.id) {
+                                        @let pending = store.pendingStates()[endpoint.id];
+                                        <tr
+                                            class="border-b border-gray-100"
+                                            [class.opacity-60]="endpoint.deleted"
+                                            [attr.data-endpoint-id]="endpoint.id"
+                                            data-testid="pe-endpoint-row">
+                                            <td class="py-2">
+                                                <div class="flex flex-col">
+                                                    <span
+                                                        class="flex items-center gap-2 font-medium"
+                                                        [class.line-through]="endpoint.deleted">
+                                                        {{ endpoint.name }}
+                                                        @if (pending) {
+                                                            <p-tag
+                                                                severity="warn"
+                                                                [value]="
+                                                                    'publishing-environments.pending.' +
+                                                                        pending | dm
+                                                                "
+                                                                data-testid="pe-pending-marker" />
+                                                        }
+                                                    </span>
+                                                    <span class="text-sm break-all text-gray-600">
+                                                        {{ endpointAddress(endpoint) }}
+                                                    </span>
+                                                    @if (
+                                                        store.failures()[endpoint.id];
+                                                        as failure
+                                                    ) {
+                                                        <span
+                                                            class="text-sm text-red-700"
+                                                            data-testid="pe-change-failure">
+                                                            {{ failureText(failure) }}
+                                                        </span>
+                                                    }
+                                                </div>
+                                            </td>
+                                            <td class="py-2 text-sm">
+                                                {{
+                                                    'publishing-environments.type.' +
+                                                        endpoint.protocol | dm
+                                                }}
+                                            </td>
+                                            <td
+                                                class="py-2 text-sm"
+                                                data-testid="pe-endpoint-status">
+                                                @let status =
+                                                    store.endpointStatus(
+                                                        environment.id,
+                                                        endpoint.id
+                                                    );
+                                                @switch (status.kind) {
+                                                    @case ('checking') {
+                                                        {{
+                                                            'publishing-environments.status.checking'
+                                                                | dm
+                                                        }}
+                                                    }
+                                                    @case ('success') {
+                                                        <p-tag
+                                                            severity="success"
+                                                            [value]="
+                                                                'publishing-environments.status.success'
+                                                                    | dm
+                                                            " />
+                                                    }
+                                                    @case ('failed') {
+                                                        @if (status.kind === 'failed') {
+                                                            <p-tag
+                                                                severity="danger"
+                                                                tabindex="0"
+                                                                [value]="
+                                                                    'publishing-environments.status.failed'
+                                                                        | dm
+                                                                "
+                                                                [pTooltip]="
+                                                                    'publishing-environments.status.reason.' +
+                                                                        status.reason | dm
+                                                                "
+                                                                data-testid="pe-endpoint-status-failed" />
+                                                        }
+                                                    }
+                                                    @case ('unsaved') {
+                                                        <!-- What the server would check is not what the row shows (FR-035). -->
+                                                        —
+                                                        <span class="text-gray-500">
+                                                            {{
+                                                                'publishing-environments.status.unsaved'
+                                                                    | dm
+                                                            }}
+                                                        </span>
+                                                    }
+                                                    @case ('notAvailable') {
+                                                        <span
+                                                            tabindex="0"
+                                                            [pTooltip]="
+                                                                'publishing-environments.status.not-available'
+                                                                    | dm
+                                                            "
+                                                            [attr.aria-label]="
+                                                                'publishing-environments.status.not-available'
+                                                                    | dm
+                                                            "
+                                                            data-testid="pe-endpoint-status-not-available">
+                                                            —
+                                                        </span>
+                                                    }
+                                                    @default {
+                                                        —
+                                                    }
+                                                }
+                                            </td>
+                                            <td class="py-2">
+                                                <p-toggleswitch
+                                                    [ngModel]="endpoint.enabled"
+                                                    (ngModelChange)="setEnabled(endpoint, $event)"
+                                                    [disabled]="endpoint.deleted"
+                                                    [ariaLabel]="
+                                                        'publishing-environments.column.enabled'
+                                                            | dm
+                                                    "
+                                                    data-testid="pe-endpoint-enabled" />
+                                            </td>
+                                            <td class="py-2 text-right">
+                                                @if (!endpoint.deleted) {
+                                                    <p-button
+                                                        [text]="true"
+                                                        [rounded]="true"
+                                                        severity="secondary"
+                                                        size="small"
+                                                        [ariaLabel]="
+                                                            'publishing-environments.endpoint.actions'
+                                                                | dm
+                                                        "
+                                                        (onClick)="
+                                                            toggleEndpointMenu(
+                                                                endpointMenu,
+                                                                $event,
+                                                                endpoint
+                                                            )
+                                                        "
+                                                        data-testid="pe-endpoint-menu-btn">
+                                                        <ng-template #icon>
+                                                            <span
+                                                                class="material-symbols-rounded"
+                                                                aria-hidden="true">
+                                                                more_vert
+                                                            </span>
+                                                        </ng-template>
+                                                    </p-button>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                            <p-menu
+                                #endpointMenu
+                                [model]="$endpointMenuItems()"
+                                [popup]="true"
+                                appendTo="body"
+                                (onHide)="onMenuHide('endpoint')"
+                                data-testid="pe-endpoint-menu">
+                                <!-- Own item markup, so Delete can show in red: no theme class does it. -->
+                                <ng-template #item let-item>
+                                    <a
+                                        class="p-menu-item-link"
+                                        [attr.data-automationid]="item.automationId">
+                                        <span
+                                            class="p-menu-item-label"
+                                            [class.text-red-500]="
+                                                item.styleClass === 'p-menuitem-danger'
+                                            ">
+                                            {{ item.label }}
+                                        </span>
+                                    </a>
+                                </ng-template>
+                            </p-menu>
+                        } @else {
+                            <div
+                                class="flex flex-col items-center gap-1 rounded-md border border-dashed border-gray-300 p-6 text-center"
+                                data-testid="pe-endpoints-empty">
+                                <span class="font-medium">
+                                    {{ 'publishing-environments.endpoints.empty' | dm }}
+                                </span>
+                                <span class="text-sm text-gray-600">
+                                    {{ 'publishing-environments.endpoints.empty.hint' | dm }}
+                                </span>
+                            </div>
+                        }
+                    </section>
+                }
+            }
+        }
+    }
+</div>
+
+@if (store.saveResult(); as result) {
+    @if (result.failed > 0) {
+        <p-message
+            severity="error"
+            styleClass="rounded-none"
+            role="alert"
+            data-testid="pe-save-banner">
+            {{
+                'publishing-environments.save-result' | dm: [result.saved + '', result.failed + '']
+            }}
+        </p-message>
+    }
+}
+<div class="flex items-center justify-end gap-2 border-t border-gray-200 px-6 py-3">
+    @if (store.hasPendingChanges()) {
+        <span class="mr-auto text-sm text-gray-600" data-testid="pe-unsaved-note">
+            {{ 'publishing-environments.unsaved' | dm }}
+        </span>
+    }
+    <p-button
+        [label]="'publishing-environments.cancel' | dm"
+        [outlined]="true"
+        (onClick)="requestClose($event.target)"
+        [pt]="{ root: { 'data-testid': 'pe-cancel-btn' } }" />
+    <p-button
+        [label]="'publishing-environments.save' | dm"
+        [disabled]="!store.hasPendingChanges() || store.saving()"
+        [loading]="store.saving()"
+        (onClick)="store.save()"
+        [pt]="{ root: { 'data-testid': 'pe-save-btn' } }" />
+</div>
+
+<!--
+    Layers stacked on the dialog. Each is a PrimeNG dialog that does not close itself on Escape or
+    a click on its mask: the component does both, so only the topmost layer closes and focus goes
+    back to what opened it (FR-026). Its header X closes it as Cancel does. Its mask covers only
+    the dialog below, so it takes that dialog's rounded corners.
+-->
+@if ($environmentForm(); as form) {
+    <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        [visible]="true"
+        [modal]="true"
+        [draggable]="false"
+        [resizable]="false"
+        [closeOnEscape]="false"
+        [dismissableMask]="false"
+        [closeAriaLabel]="'publishing-environments.close' | dm"
+        [header]="
+            (form.mode === 'edit'
+                ? 'publishing-environments.form.edit-title'
+                : 'publishing-environments.form.add-title'
+            ) | dm
+        "
+        [style]="{ width: '700px', maxWidth: '95vw' }"
+        (visibleChange)="$event || cancelEnvironmentForm()">
+        <dot-environment-form
+            [initial]="$environmentFormInitial()"
+            [otherNames]="$otherEnvironmentNames()"
+            (saved)="saveEnvironment($event)"
+            (cancelled)="cancelEnvironmentForm()" />
+    </p-dialog>
+}
+@if ($endpointForm(); as form) {
+    <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        [visible]="true"
+        [modal]="true"
+        [draggable]="false"
+        [resizable]="false"
+        [closeOnEscape]="false"
+        [dismissableMask]="false"
+        [closeAriaLabel]="'publishing-environments.close' | dm"
+        [style]="{ width: '700px', maxWidth: '95vw' }"
+        (visibleChange)="$event || cancelEndpointForm()">
+        <ng-template #header>
+            <div class="flex flex-col gap-1">
+                <span class="p-dialog-title">
+                    {{
+                        (form.mode === 'edit'
+                            ? 'publishing-environments.endpoint-form.edit-title'
+                            : 'publishing-environments.endpoint-form.add-title'
+                        ) | dm
+                    }}
+                </span>
+                <span class="text-sm text-gray-600" data-testid="pe-endpoint-form-environment">
+                    {{
+                        'publishing-environments.endpoint-form.environment'
+                            | dm: [store.selectedEnvironment()?.name ?? '']
+                    }}
+                </span>
+            </div>
+        </ng-template>
+        <dot-endpoint-form
+            [initial]="$endpointFormInitial()"
+            [platform]="store.platform()"
+            [canRequestToken]="store.canRequestToken()"
+            (saved)="saveEndpoint($event)"
+            (cancelled)="cancelEndpointForm()" />
+    </p-dialog>
+}
+@if (store.conflicts(); as open) {
+    <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        [visible]="true"
+        [modal]="true"
+        [draggable]="false"
+        [resizable]="false"
+        [closeOnEscape]="false"
+        [dismissableMask]="false"
+        [closeAriaLabel]="'publishing-environments.close' | dm"
+        [header]="'publishing-environments.integrity.results' | dm"
+        [style]="{ width: 'min(92vw, 60rem)' }"
+        [pt]="{ pcCloseButton: { root: { 'data-testid': 'pe-integrity-close' } } }"
+        (visibleChange)="$event || closeConflicts()">
+        <div class="flex flex-col gap-4" data-testid="pe-integrity-results">
+            @if (store.conflictMessage(); as message) {
+                <p-message
+                    [severity]="message.kind === 'success' ? 'success' : 'error'"
+                    variant="simple"
+                    role="status">
+                    {{ message.message }}
+                </p-message>
+            }
+            @for (entry of conflictEntries(open); track entry.type) {
+                <section class="flex flex-col gap-2" data-testid="pe-integrity-type">
+                    <h5 class="m-0 text-sm font-semibold">{{ entry.table.title }}</h5>
+                    <div class="overflow-auto">
+                        <table class="w-full border-collapse text-left text-sm">
+                            <thead>
+                                <tr class="border-b border-gray-200 text-gray-600">
+                                    @for (column of entry.table.columns; track column) {
+                                        <th class="py-1 pr-3 font-medium">{{ column }}</th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (row of entry.table.values; track $index) {
+                                    <tr class="border-b border-gray-100">
+                                        @for (column of entry.table.columns; track column) {
+                                            <td class="py-1 pr-3 break-all">
+                                                {{ row[column] }}
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <p-button
+                            [label]="'publishing-environments.integrity.discard' | dm"
+                            [text]="true"
+                            severity="secondary"
+                            (onClick)="store.discardConflicts(entry.type)"
+                            [pt]="{ root: { 'data-testid': 'pe-integrity-discard' } }" />
+                        <p-button
+                            [label]="'publishing-environments.integrity.fix-local' | dm"
+                            [outlined]="true"
+                            (onClick)="store.fixConflicts(entry.type, 'local')"
+                            [pt]="{ root: { 'data-testid': 'pe-integrity-fix-local' } }" />
+                        <p-button
+                            [label]="'publishing-environments.integrity.fix-remote' | dm"
+                            [outlined]="true"
+                            (onClick)="store.fixConflicts(entry.type, 'remote')"
+                            [pt]="{ root: { 'data-testid': 'pe-integrity-fix-remote' } }" />
+                    </div>
+                </section>
+            }
+        </div>
+    </p-dialog>
+}
+@if ($confirm(); as confirm) {
+    <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        [visible]="true"
+        [modal]="true"
+        [draggable]="false"
+        [resizable]="false"
+        [closeOnEscape]="false"
+        [dismissableMask]="false"
+        [closable]="false"
+        role="alertdialog"
+        [header]="confirm.acceptKey | dm"
+        [style]="{ width: '500px', maxWidth: '95vw' }">
+        <p class="m-0" data-testid="pe-confirm">{{ confirm.messageKey | dm: confirm.args }}</p>
+        <ng-template #footer>
+            <p-button
+                [label]="'publishing-environments.cancel' | dm"
+                [outlined]="true"
+                severity="secondary"
+                (onClick)="cancelConfirm()"
+                [pt]="{ root: { 'data-testid': 'pe-confirm-cancel' } }" />
+            <p-button
+                [label]="confirm.acceptKey | dm"
+                severity="danger"
+                (onClick)="acceptConfirm()"
+                [pt]="{ root: { 'data-testid': 'pe-confirm-accept' } }" />
+        </ng-template>
+    </p-dialog>
+}
+@if ($discardOpen()) {
+    <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        [visible]="true"
+        [modal]="true"
+        [draggable]="false"
+        [resizable]="false"
+        [closeOnEscape]="false"
+        [dismissableMask]="false"
+        [closable]="false"
+        role="alertdialog"
+        [style]="{ width: '500px', maxWidth: '95vw' }">
+        <ng-template #header>
+            <span class="p-dialog-title" data-testid="pe-discard-confirm">
+                {{ 'publishing-environments.discard.title' | dm }}
+            </span>
+        </ng-template>
+        <p class="m-0 text-gray-600">{{ 'publishing-environments.discard.body' | dm }}</p>
+        <ng-template #footer>
+            <p-button
+                [label]="'publishing-environments.discard.keep' | dm"
+                [outlined]="true"
+                severity="secondary"
+                (onClick)="keepEditing()"
+                [pt]="{ root: { 'data-testid': 'pe-discard-cancel' } }" />
+            <p-button
+                [label]="'publishing-environments.discard.accept' | dm"
+                severity="danger"
+                (onClick)="discardAndClose()"
+                [pt]="{ root: { 'data-testid': 'pe-discard-accept' } }" />
+        </ng-template>
+    </p-dialog>
+}
+
+<!-- Context menu of an environment in the list, opened by a right-click (FR-017). -->
+<p-contextMenu
+    #environmentContextMenu
+    [model]="$contextMenuItems()"
+    appendTo="body"
+    (onHide)="onMenuHide('context')"
+    data-testid="pe-env-context-menu">
+    <!-- Own item markup, so Delete can show in red: no theme class does it. -->
+    <ng-template #item let-item>
+        <a class="p-contextmenu-item-link" [attr.data-automationid]="item.automationId">
+            <span
+                class="p-contextmenu-item-label"
+                [class.text-red-500]="item.styleClass === 'p-menuitem-danger'">
+                {{ item.label }}
+            </span>
+        </a>
+    </ng-template>
+</p-contextMenu>

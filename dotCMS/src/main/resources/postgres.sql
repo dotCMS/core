@@ -2335,7 +2335,8 @@ create table publishing_bundle(
   expire_date timestamptz,
   owner varchar(100),
   force_push bool,
-  filter_key varchar(100)
+  filter_key varchar(100),
+  pushed_by varchar(100)
 );
 
 ALTER TABLE publishing_bundle ADD CONSTRAINT FK_publishing_bundle_owner FOREIGN KEY (owner) REFERENCES user_(userid);

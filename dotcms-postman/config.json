@@ -45,7 +45,8 @@
       "PublishQueueResource",
       "Push_Publish_from_sender.postman_collection",
       "Push_Publish_JWT_Token_Test.postman_collection",
-      "PushPublishFilterResource.postman_collection"
+      "PushPublishFilterResource.postman_collection",
+      "PublishingEnvironments.postman_collection"
     ]
   },
   {

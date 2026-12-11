@@ -1,11 +1,14 @@
 import { byTestId, createComponentFactory, Spectator } from '@openng/spectator/vitest';
 
+import { Tag } from 'primeng/tag';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { PublishAuditStatus } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import {
     DotPublishingStatusChipComponent,
+    NEW_BUNDLE_STATUS,
     publishingStatusBucket
 } from './dot-publishing-status-chip.component';
 
@@ -58,7 +61,8 @@ describe('DotPublishingStatusChipComponent', () => {
                     'publishing-queue.status.FAILED_TO_PUBLISH': 'Publish error',
                     'publishing-queue.status.BUNDLING': 'Bundling',
                     'publishing-queue.status.BUNDLE_SENT_SUCCESSFULLY': 'Sent',
-                    'publishing-queue.status.WAITING_FOR_PUBLISHING': 'Waiting'
+                    'publishing-queue.status.WAITING_FOR_PUBLISHING': 'Waiting',
+                    'publishing-queue.status.NEW': 'New'
                 })
             }
         ],
@@ -118,5 +122,16 @@ describe('DotPublishingStatusChipComponent', () => {
         });
         spectator.detectChanges();
         expect(spectator.component.$bucket()).toBe('info');
+    });
+
+    // Styling Standards → Tags vs Chips: "new" is the info severity, with no color override.
+    it('renders an unsent bundle as "New" with the info severity and no color override', () => {
+        spectator = createComponent();
+        spectator.setInput('status', NEW_BUNDLE_STATUS);
+        spectator.detectChanges();
+        const chip = spectator.query(byTestId('pq-status-chip'));
+        expect(chip).toHaveText('New');
+        expect(spectator.query(Tag)?.severity).toBe('info');
+        expect(chip?.className).not.toContain('bg-primary-50');
     });
 });

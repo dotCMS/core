@@ -1,0 +1,1312 @@
+{
+  "info": {
+    "_postman_id": "5448164f-2ff2-49d1-a17d-9243bebe8c40",
+    "name": "Publishing Environments",
+    "description": "Publishing Queue v2 + Publishing Environments (specs/34734-publishing-queue-environments). The server acts as its own push-publishing receiver through remoteTokenHost / remoteTokenPort.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Environments listing",
+      "description": "US2: GET /api/v1/environments lists every environment to managers.",
+      "item": [
+        {
+          "name": "Create an environment with no endpoints",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peEmptyEnvId', pm.response.json().entity.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/environment",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "environment"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"pe-empty-{{$timestamp}}\",\n  \"pushMode\": \"PUSH_TO_ONE\",\n  \"whoCanSend\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List every environment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const entity = pm.response.json().entity;",
+                  "const env = entity.environments.find((e) => e.id === pm.collectionVariables.get('peEmptyEnvId'));",
+                  "pm.test('lists the environment with no endpoints', () => pm.expect(env).to.be.an('object'));",
+                  "pm.test('reports its push mode, who can send and endpoints', () => {",
+                  "    pm.expect(env.pushMode).to.eql('PUSH_TO_ONE');",
+                  "    pm.expect(env.whoCanSend).to.eql([]);",
+                  "    pm.expect(env.endpoints).to.eql([]);",
+                  "});",
+                  "pm.test('says whether Get Token is allowed', () => pm.expect(entity.canRequestToken).to.be.a('boolean'));",
+                  "pm.test('no endpoint key in the response', () => pm.expect(pm.response.text().toLowerCase()).to.not.include('authkey'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List environments without a session is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Endpoint keeps stored key",
+      "description": "US3: an endpoint PUT with a blank token keeps the stored key.",
+      "item": [
+        {
+          "name": "Create the self environment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peSelfEnvId', pm.response.json().entity.id);",
+                  "pm.collectionVariables.set('peSelfEndpointName', 'pe-self-endpoint-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/environment",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "environment"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"pe-self-{{$timestamp}}\",\n  \"pushMode\": \"PUSH_TO_ONE\",\n  \"whoCanSend\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get a token from this server",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token issued', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peSelfToken', pm.response.json().entity.jwt);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/apitoken/remote",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "apitoken",
+                "remote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"auth\": {\n    \"login\": \"admin@dotcms.com\",\n    \"password\": \"YWRtaW4=\"\n  },\n  \"remote\": {\n    \"host\": \"{{remoteTokenHost}}\",\n    \"port\": \"{{remoteTokenPort}}\",\n    \"protocol\": \"http\"\n  },\n  \"token\": {\n    \"expirationSeconds\": 86400,\n    \"network\": \"0.0.0.0/0\",\n    \"claims\": {\n      \"label\": \"Publishing Environments self receiver\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create an endpoint pointing at this server",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peSelfEndpointId', pm.response.json().entity.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"{{peSelfToken}}\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Switch it off with an empty token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('saved', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints/{{peSelfEndpointId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints",
+                "{{peSelfEndpointId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"\",\n  \"enabled\": false,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Switch it back on without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('saved', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints/{{peSelfEndpointId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints",
+                "{{peSelfEndpointId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "The stored key is still there",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const env = pm.response.json().entity.environments.find((e) => e.id === pm.collectionVariables.get('peSelfEnvId'));",
+                  "const endpoint = env.endpoints.find((e) => e.id === pm.collectionVariables.get('peSelfEndpointId'));",
+                  "pm.test('the key is kept', () => pm.expect(endpoint.hasKey).to.eql(true));",
+                  "pm.test('the switch is applied', () => pm.expect(endpoint.enabled).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Token",
+      "description": "US4: PUT /api/v1/apitoken/remote against this server, as admin and as a Configuration user.",
+      "item": [
+        {
+          "name": "An admin may use Get Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('Get Token is allowed for an admin with requests to receivers on', () => pm.expect(pm.response.json().entity.canRequestToken).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Endpoint key required",
+      "description": "US6: a change the server refuses, which the dialog reports as a failed change with the server's message. Uses a duplicate endpoint name; the key-file refusal arrives with #38702.",
+      "item": [
+        {
+          "name": "An endpoint with a name already taken is refused with a message",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('refused', () => pm.response.to.have.status(400));",
+                  "pm.test('with the server message', () => pm.expect(pm.response.text()).to.include('already exists'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"{{peSelfToken}}\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Endpoint status",
+      "description": "US7: this server acting as its own receiver.",
+      "item": [
+        {
+          "name": "This server accepts the stored key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const status = pm.response.json().entity.find(s => s.endpointId === pm.collectionVariables.get('peSelfEndpointId'));",
+                  "pm.test('the endpoint is reported', () => pm.expect(status).to.be.an('object'));",
+                  "pm.test('SUCCESS', () => pm.expect(status.status).to.eql('SUCCESS'));",
+                  "pm.test('no key in the answer', () => pm.expect(pm.response.text()).to.not.include(pm.collectionVariables.get('peSelfToken')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/{{peSelfEnvId}}/endpoints/_status?refresh=true",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "{{peSelfEnvId}}",
+                "endpoints",
+                "_status"
+              ],
+              "query": [
+                {
+                  "key": "refresh",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Store a key this server does not accept",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('saved', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints/{{peSelfEndpointId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints",
+                "{{peSelfEndpointId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"not-a-token-this-server-issued\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "This server refuses the key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const status = pm.response.json().entity.find(s => s.endpointId === pm.collectionVariables.get('peSelfEndpointId'));",
+                  "pm.test('the endpoint is reported', () => pm.expect(status).to.be.an('object'));",
+                  "pm.test('FAILED', () => pm.expect(status.status).to.eql('FAILED'));",
+                  "pm.test('TOKEN_INVALID', () => pm.expect(status.reason).to.eql('TOKEN_INVALID'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/{{peSelfEnvId}}/endpoints/_status?refresh=true",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "{{peSelfEnvId}}",
+                "endpoints",
+                "_status"
+              ],
+              "query": [
+                {
+                  "key": "refresh",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Put the accepted key back",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('saved', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints/{{peSelfEndpointId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints",
+                "{{peSelfEndpointId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{peSelfEndpointName}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"{{peSelfToken}}\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create an endpoint with no key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('peNoKeyEndpointId', pm.response.json().entity.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"pe-no-key-{{$timestamp}}\",\n  \"protocol\": \"http\",\n  \"address\": \"{{remoteTokenHost}}\",\n  \"port\": \"{{remoteTokenPort}}\",\n  \"authorizationToken\": \"\",\n  \"enabled\": true,\n  \"sending\": false,\n  \"environmentId\": \"{{peSelfEnvId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "An endpoint with no key is not probed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const status = pm.response.json().entity.find(s => s.endpointId === pm.collectionVariables.get('peNoKeyEndpointId'));",
+                  "pm.test('the endpoint is reported', () => pm.expect(status).to.be.an('object'));",
+                  "pm.test('FAILED', () => pm.expect(status.status).to.eql('FAILED'));",
+                  "pm.test('NO_KEY', () => pm.expect(status.reason).to.eql('NO_KEY'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/{{peSelfEnvId}}/endpoints/_status",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "{{peSelfEnvId}}",
+                "endpoints",
+                "_status"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete the endpoint with no key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/environments/endpoints/{{peNoKeyEndpointId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "environments",
+                "endpoints",
+                "{{peNoKeyEndpointId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Push to self",
+      "description": "US8: a bundle pushed to this server shows SENT and RECEIVED rows.",
+      "item": [
+        {
+          "name": "Who is pushing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const me = pm.response.json();",
+                  "pm.collectionVariables.set('pePusherName', [me.givenName, me.surname].filter(Boolean).join(' '));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/users/current",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "current"
+              ]
+            }
+          }
+        },
+        {
+          "name": "A push filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const filters = pm.response.json().entity;",
+                  "const filter = filters.find(f => f.defaultFilter) || filters[0];",
+                  "pm.test('a filter exists', () => pm.expect(filter).to.be.an('object'));",
+                  "pm.collectionVariables.set('pePushFilterKey', filter.key);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/pushpublish/filters",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pushpublish",
+                "filters"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create a folder to push",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('pePushFolderPath', '/pe-push-self-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('pePushFolderInode', pm.response.json().entity[0].inode);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/folder/createfolders/default",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "folder",
+                "createfolders",
+                "default"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "[\"{{pePushFolderPath}}\"]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Put the folder in a new bundle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('pePushBundleName', 'pe-push-self-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const entity = pm.response.json().entity;",
+                  "pm.test('one asset added', () => pm.expect(entity.total).to.eql(1));",
+                  "pm.collectionVariables.set('pePushBundleId', entity.bundleId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/bundles/assets",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bundles",
+                "assets"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bundleName\": \"{{pePushBundleName}}\",\n  \"assetIds\": [\"{{pePushFolderInode}}\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Push the bundle to this server",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('pePushDate', new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('pePushTries', 0);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/publishing/push/{{pePushBundleId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publishing",
+                "push",
+                "{{pePushBundleId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operation\": \"publish\",\n  \"publishDate\": \"{{pePushDate}}\",\n  \"environments\": [\"{{peSelfEnvId}}\"],\n  \"filterKey\": \"{{pePushFilterKey}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Wait for the push to finish",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Space the polls out; newman waits for the timer before sending.",
+                  "if (Number(pm.collectionVariables.get('pePushTries') || 0) > 0) {",
+                  "    setTimeout(() => {}, 2000);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const job = pm.response.json().entity.find(j => j.bundleId === pm.collectionVariables.get('pePushBundleId'));",
+                  "const tries = Number(pm.collectionVariables.get('pePushTries') || 0) + 1;",
+                  "pm.collectionVariables.set('pePushTries', tries);",
+                  "const done = job && ['SUCCESS','SUCCESS_WITH_WARNINGS','FAILED_TO_PUBLISH','FAILED_TO_SEND_TO_ALL_GROUPS','FAILED_TO_SEND_TO_SOME_GROUPS','FAILED_TO_BUNDLE','FAILED_TO_SENT','FAILED_INTEGRITY_CHECK','INVALID_TOKEN','LICENSE_REQUIRED'].includes(job.status);",
+                  "if (!done && tries < 30) {",
+                  "    postman.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "    pm.test('the push finished within 30 tries', () => pm.expect(done).to.be.true);",
+                  "    pm.test('the push succeeded', () => pm.expect(job.status).to.eql('SUCCESS'));",
+                  "    pm.test('the sender row says it was sent', () => pm.expect(job.direction).to.eql('SENT'));",
+                  "    pm.test('the sender row names who pushed it', () => pm.expect(job.pushedBy).to.eql(pm.collectionVariables.get('pePusherName')));",
+                  "    pm.test('the sender row names who created it', () => pm.expect(job.createdBy).to.eql(pm.collectionVariables.get('pePusherName')));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/publishing?filter={{pePushBundleId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publishing"
+              ],
+              "query": [
+                {
+                  "key": "filter",
+                  "value": "{{pePushBundleId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "The details name the pusher and say it was sent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.response.to.have.status(200));",
+                  "const detail = pm.response.json().entity;",
+                  "pm.test('SENT', () => pm.expect(detail.direction).to.eql('SENT'));",
+                  "pm.test('pushed by the admin', () => pm.expect(detail.pushedBy).to.eql(pm.collectionVariables.get('pePusherName')));",
+                  "pm.test('no origin host on a sent bundle', () => pm.expect(detail.originHost).to.be.oneOf([null, undefined]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/publishing/{{pePushBundleId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publishing",
+                "{{pePushBundleId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cleanup",
+      "description": "Deletes everything the collection created.",
+      "item": [
+        {
+          "name": "Delete the pushed bundle",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/publishing/{{pePushBundleId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publishing",
+                "{{pePushBundleId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete the pushed folder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/v1/folder/default",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "folder",
+                "default"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "[\"{{pePushFolderPath}}\"]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete the self environment and its endpoints",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/environment/{{peSelfEnvId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "environment",
+                "{{peSelfEnvId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete the empty environment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{serverURL}}/api/environment/{{peEmptyEnvId}}",
+              "host": [
+                "{{serverURL}}"
+              ],
+              "path": [
+                "api",
+                "environment",
+                "{{peEmptyEnvId}}"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{jwt}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "exec": [
+          "if (!pm.environment.get('jwt')) {",
+          "    throw new Error('Set environment jwt to a pre-issued dotCMS API token, or use the Node runner.');",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "exec": [
+          ""
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "remoteTokenHost",
+      "value": "localhost"
+    },
+    {
+      "key": "remoteTokenPort",
+      "value": "8080"
+    }
+  ]
+}

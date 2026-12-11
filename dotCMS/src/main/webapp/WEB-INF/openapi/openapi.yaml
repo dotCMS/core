@@ -53,6 +53,8 @@ tags:
 - description: Returns the content types valid for a page based on the container/types
     on the layout
   name: getPagesContentTypes
+- description: Manage push-publishing environments and their endpoints
+  name: Publishing Environments
 - description: Endpoints for managing folder structure and organization
   name: Folders
 - description: Form management and processing
@@ -10885,6 +10887,27 @@ paths:
           description: default response
       tags:
       - Apps
+  /v1/environments:
+    get:
+      description: "Every environment, with push mode, who can send to it and the\
+        \ endpoints this server sends to; endpoint keys are never returned. For CMS\
+        \ Admins and users with the Configuration tool; requires a Professional license."
+      operationId: listEnvironments
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityEnvironmentsListingView"
+          description: Every environment.
+        "401":
+          description: No authenticated backend user.
+        "403":
+          description: "The user is neither a CMS Admin nor has the Configuration\
+            \ tool, or the license is below Professional."
+      summary: Lists every push-publishing environment for management
+      tags:
+      - Publishing Environments
   /v1/environments/endpoints:
     get:
       operationId: getEndpoints
@@ -11020,6 +11043,8 @@ paths:
       tags:
       - Environment
     put:
+      description: A null or blank authorizationToken keeps the stored key; any other
+        value replaces it.
       operationId: update
       parameters:
       - in: path
@@ -11055,6 +11080,44 @@ paths:
       summary: Updates an endpoint
       tags:
       - Environment
+  /v1/environments/{environmentId}/endpoints/_status:
+    get:
+      description: "Asks each dotCMS receiver of the environment, at the same time,\
+        \ whether it accepts the endpoint's key, with a read that changes nothing\
+        \ on the receiver. Results are kept for PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS\
+        \ (default 30) and each check waits at most PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS\
+        \ (default 5000). Static endpoints report NOT_APPLICABLE. For CMS Admins and\
+        \ users with the Configuration tool; requires a Professional license."
+      operationId: endpointStatus
+      parameters:
+      - description: Environment id
+        in: path
+        name: environmentId
+        required: true
+        schema:
+          type: string
+      - description: Ask every receiver again instead of reusing a recent result
+        in: query
+        name: refresh
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityEndpointStatusView"
+          description: The status of each endpoint.
+        "401":
+          description: No authenticated backend user.
+        "403":
+          description: "The user is neither a CMS Admin nor has the Configuration\
+            \ tool, or the license is below Professional."
+        "404":
+          description: The environment does not exist.
+      summary: Checks whether the endpoints of an environment can receive pushes
+      tags:
+      - Publishing Environments
   /v1/esindex:
     get:
       operationId: getIndexStatus
@@ -30415,6 +30478,76 @@ components:
       - name
       - port
       - protocol
+    EndpointManagementView:
+      type: object
+      properties:
+        address:
+          type: string
+          description: Receiver address
+        enabled:
+          type: boolean
+          description: Whether the endpoint is enabled
+        hasKey:
+          type: boolean
+          description: Whether a key or key file is stored; the key itself is never
+            returned
+        id:
+          type: string
+          description: Endpoint id
+        name:
+          type: string
+          description: "Endpoint name, unique on the server"
+        port:
+          type: string
+          description: Receiver port
+        properties:
+          type: string
+          description: "key=value configuration of awss3/static endpoints, secret\
+            \ values masked; null otherwise"
+        protocol:
+          type: string
+          description: Protocol
+          enum:
+          - http
+          - https
+          - awss3
+          - static
+      required:
+      - address
+      - enabled
+      - hasKey
+      - id
+      - name
+      - port
+      - protocol
+    EndpointStatusView:
+      type: object
+      properties:
+        checkedAt:
+          type: string
+          description: ISO-8601 time the receiver was asked; null when it was not
+        endpointId:
+          type: string
+          description: Endpoint id
+        reason:
+          type: string
+          description: Why the check failed; null unless status is FAILED
+          enum:
+          - UNREACHABLE
+          - TOKEN_INVALID
+          - TOKEN_EXPIRED
+          - NO_KEY
+        status:
+          type: string
+          description: Outcome of the check
+          enum:
+          - SUCCESS
+          - FAILED
+          - NOT_AVAILABLE
+          - NOT_APPLICABLE
+      required:
+      - endpointId
+      - status
     Environment:
       type: object
       properties:
@@ -30472,6 +30605,73 @@ components:
       required:
       - name
       - pushMode
+    EnvironmentManagementView:
+      type: object
+      properties:
+        endpoints:
+          type: array
+          description: Endpoints this server sends to; receiving endpoints excluded
+          items:
+            $ref: "#/components/schemas/EndpointManagementView"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/EndpointManagementView"
+            last:
+              $ref: "#/components/schemas/EndpointManagementView"
+        id:
+          type: string
+          description: Environment id
+        name:
+          type: string
+          description: "Environment name, unique on the server"
+        pushMode:
+          type: string
+          description: Push mode
+          enum:
+          - PUSH_TO_ONE
+          - PUSH_TO_ALL
+        whoCanSend:
+          type: array
+          description: Users and roles allowed to send to the environment
+          items:
+            $ref: "#/components/schemas/WhoCanSendView"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/WhoCanSendView"
+            last:
+              $ref: "#/components/schemas/WhoCanSendView"
+      required:
+      - endpoints
+      - id
+      - name
+      - pushMode
+      - whoCanSend
+    EnvironmentsListingView:
+      type: object
+      properties:
+        canRequestToken:
+          type: boolean
+          description: Whether the current user may request a token from a receiving
+            server
+        environments:
+          type: array
+          description: "Every environment, ordered by name"
+          items:
+            $ref: "#/components/schemas/EnvironmentManagementView"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/EnvironmentManagementView"
+            last:
+              $ref: "#/components/schemas/EnvironmentManagementView"
+      required:
+      - canRequestToken
+      - environments
     ErrorDetail:
       type: object
       properties:
@@ -32988,6 +33188,18 @@ components:
           $ref: "#/components/schemas/EndpointDetailView"
         last:
           $ref: "#/components/schemas/EndpointDetailView"
+    ImmutableListEndpointManagementView:
+      type: array
+      description: Endpoints this server sends to; receiving endpoints excluded
+      items:
+        $ref: "#/components/schemas/EndpointManagementView"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/EndpointManagementView"
+        last:
+          $ref: "#/components/schemas/EndpointManagementView"
     ImmutableListEnvironmentDetailView:
       type: array
       description: Environments with their endpoints and status details
@@ -33000,6 +33212,18 @@ components:
           $ref: "#/components/schemas/EnvironmentDetailView"
         last:
           $ref: "#/components/schemas/EnvironmentDetailView"
+    ImmutableListEnvironmentManagementView:
+      type: array
+      description: "Every environment, ordered by name"
+      items:
+        $ref: "#/components/schemas/EnvironmentManagementView"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/EnvironmentManagementView"
+        last:
+          $ref: "#/components/schemas/EnvironmentManagementView"
     ImmutableListExportContentletRefForm:
       type: array
       description: "Selected contentlets, one entry per selected language version."
@@ -33124,6 +33348,18 @@ components:
           $ref: "#/components/schemas/VariantResult"
         last:
           $ref: "#/components/schemas/VariantResult"
+    ImmutableListWhoCanSendView:
+      type: array
+      description: Users and roles allowed to send to the environment
+      items:
+        $ref: "#/components/schemas/WhoCanSendView"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/WhoCanSendView"
+        last:
+          $ref: "#/components/schemas/WhoCanSendView"
     ImmutableListWorkflowFilterForm:
       type: array
       items:
@@ -35021,6 +35257,20 @@ components:
           type: string
           description: Human-readable bundle name
           example: bundle-testName
+        createdBy:
+          type: string
+          description: "Full name of who created the bundle, or of who uploaded it\
+            \ by hand; null for a bundle received from another server or when the\
+            \ user no longer exists"
+          example: John Doe
+        direction:
+          type: string
+          description: "SENT when this server sent the bundle, RECEIVED when it was\
+            \ received from another server or uploaded by hand; null when the publishing\
+            \ history cannot be read"
+          enum:
+          - SENT
+          - RECEIVED
         environments:
           type: array
           description: Environments with their endpoints and status details
@@ -35047,6 +35297,16 @@ components:
           format: int32
           description: Number of publish attempts
           example: 1
+        originHost:
+          type: string
+          description: Host a received bundle came from; null for sent bundles and
+            bundles uploaded by hand
+          example: staging.example.com
+        pushedBy:
+          type: string
+          description: Full name of who last pushed or retried the bundle; null when
+            not recorded or the user no longer exists
+          example: Jane Doe
         scheduledPublishDate:
           type: string
           format: date-time
@@ -35119,6 +35379,20 @@ components:
           format: date-time
           description: Bundle creation timestamp in ISO 8601 format
           example: 2026-01-15T10:29:55Z
+        createdBy:
+          type: string
+          description: "Full name of who created the bundle, or of who uploaded it\
+            \ by hand; null for a bundle received from another server or when the\
+            \ user no longer exists"
+          example: John Doe
+        direction:
+          type: string
+          description: "SENT when this server sent the bundle, RECEIVED when it was\
+            \ received from another server or uploaded by hand; null when the publishing\
+            \ history cannot be read"
+          enum:
+          - SENT
+          - RECEIVED
         environmentCount:
           type: integer
           format: int32
@@ -35137,6 +35411,16 @@ components:
           format: int32
           description: Number of publish attempts
           example: 1
+        originHost:
+          type: string
+          description: Host a received bundle came from; null for sent bundles and
+            bundles uploaded by hand
+          example: staging.example.com
+        pushedBy:
+          type: string
+          description: Full name of who last pushed or retried the bundle; null when
+            not recorded or the user no longer exists
+          example: Jane Doe
         scheduledPublishDate:
           type: string
           format: date-time
@@ -36667,6 +36951,31 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityEndpointStatusView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/EndpointStatusView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityEndpointView:
       type: object
       properties:
@@ -36720,6 +37029,29 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/Environment"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityEnvironmentsListingView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/EnvironmentsListingView"
         errors:
           type: array
           items:
@@ -44246,6 +44578,25 @@ components:
             type: string
     WebAssetView:
       type: object
+    WhoCanSendView:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Role id; a user is represented by their user role
+        name:
+          type: string
+          description: "Role name, or the user's name for a user role"
+        type:
+          type: string
+          description: USER or ROLE
+          enum:
+          - USER
+          - ROLE
+      required:
+      - id
+      - name
+      - type
     WidgetContentType:
       type: object
       allOf:
