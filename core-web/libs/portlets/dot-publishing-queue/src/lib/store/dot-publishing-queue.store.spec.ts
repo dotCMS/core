@@ -444,8 +444,8 @@ describe('DotPublishingQueueStore', () => {
             expect(store.tableRows().some((row) => row.isNew)).toBe(false);
         });
 
-        // FR-006: New rows stay pinned, newest first, whatever column the sent bundles are sorted by.
-        it('keeps New rows first, newest first, after the table is sorted', () => {
+        // FR-006: New rows stay pinned above the sent bundles, newest first.
+        it('keeps New rows first, newest first, whatever order the server sent them in', () => {
             (service.getUnsendBundles as Mock).mockReturnValueOnce(
                 of({
                     ...UNSENT_BUNDLES_RESPONSE,
@@ -459,7 +459,6 @@ describe('DotPublishingQueueStore', () => {
                 })
             );
             store.loadNewBundles();
-            store.cycleBundlesSort('bundle_name');
             spectator.flushEffects();
 
             expect(

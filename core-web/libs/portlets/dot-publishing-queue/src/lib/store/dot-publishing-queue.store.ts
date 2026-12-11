@@ -777,7 +777,7 @@ function toNewRow(
 
 /**
  * Orders New rows newest first by the date their id carries, whatever order the server sent them
- * in, so they keep the same order whichever column the sent bundles are sorted by (FR-006).
+ * in, so they always show above the sent bundles in the same order (FR-006).
  * Undated rows keep their relative order, after the dated ones.
  */
 function newestFirst(rows: PublishingQueueRow[]): PublishingQueueRow[] {
