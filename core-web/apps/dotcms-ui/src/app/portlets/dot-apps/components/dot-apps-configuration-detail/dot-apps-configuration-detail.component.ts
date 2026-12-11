@@ -53,7 +53,8 @@ export class DotAppsConfigurationDetailComponent implements OnInit {
             )
             .subscribe((app: DotApp) => {
                 this.apps = app;
-                const fields = this.getSecrets(app.sites[0].secrets);
+                const secrets = app.sites?.[0]?.secrets ?? [];
+                const fields = this.getSecrets(secrets);
                 this.readTokenAction =
                     app.key === CONTENT_ANALYTICS_APP
                         ? fields.find(({ name }) => name === GENERATE_READ_TOKEN)
@@ -64,7 +65,7 @@ export class DotAppsConfigurationDetailComponent implements OnInit {
                       )
                     : fields;
                 this.dynamicVariables = this.transformSecretsToKeyValue(
-                    this.getSecrets(app.sites[0].secrets, true)
+                    this.getSecrets(secrets, true)
                 );
             });
     }
@@ -89,8 +90,13 @@ export class DotAppsConfigurationDetailComponent implements OnInit {
     }
 
     private save(params: DotAppsSaveData): void {
+        const siteId = this.apps.sites?.[0]?.id;
+        if (!siteId) {
+            return;
+        }
+
         this.dotAppsService
-            .saveSiteConfiguration(this.apps.key, this.apps.sites[0].id, params)
+            .saveSiteConfiguration(this.apps.key, siteId, params)
             .pipe(take(1))
             .subscribe(() => {
                 this.goToApps(this.apps.key);

@@ -54,6 +54,7 @@ params:
     hidden: false
     type: "BOOL"
     label: "Generate Read Token"
+    hint: "Request a token only when none exists."
     required: false
   bearerToken:
     value: ""
