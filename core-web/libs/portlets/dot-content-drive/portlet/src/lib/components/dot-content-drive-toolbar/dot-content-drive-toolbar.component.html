@@ -67,12 +67,13 @@
                         <p-button
                             animate.enter="toolbar-enter"
                             animate.leave="toolbar-leave"
-                            [label]="'content-drive.add-new' | dm"
-                            icon="pi pi-chevron-down"
+                            [label]="$addNewLabel()"
+                            [icon]="$createType()?.status === 'ready' ? '' : 'pi pi-chevron-down'"
                             iconPos="right"
-                            [disabled]="!$canAddChildren()"
+                            [loading]="$createType()?.status === 'loading'"
+                            [disabled]="$addNewDisabled()"
                             data-testid="add-new-button"
-                            (click)="menu.toggle($event)"
+                            (click)="onAddNew($event, menu)"
                             #button />
                     </span>
                 }

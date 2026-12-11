@@ -355,6 +355,41 @@ describe('DotContentletService', () => {
     });
 
     /**
+     * #38089: Content Drive's Create <type> button needs the type's name and whether the user may
+     * create content of it, in one request.
+     */
+    describe('getContentTypeWithPermissions', () => {
+        it('should return the content type and the permissions the user holds on it', () => {
+            const entity = { id: 'ct-1', variable: 'blog', name: 'Blog' } as DotCMSContentType;
+            let result: { contentType: DotCMSContentType; permissions: string[] } | undefined;
+
+            dotContentTypeService
+                .getContentTypeWithPermissions('blog')
+                .subscribe((value) => (result = value));
+
+            const req = httpMock.expectOne('/api/v1/contenttype/id/blog?include_permissions=true');
+            expect(req.request.method).toBe('GET');
+            req.flush({ entity, permissions: ['READ', 'WRITE'] });
+
+            expect(result).toEqual({ contentType: entity, permissions: ['READ', 'WRITE'] });
+        });
+
+        it('should read a missing permissions array as none', () => {
+            let result: { contentType: DotCMSContentType; permissions: string[] } | undefined;
+
+            dotContentTypeService
+                .getContentTypeWithPermissions('a/b')
+                .subscribe((value) => (result = value));
+
+            httpMock
+                .expectOne('/api/v1/contenttype/id/a%2Fb?include_permissions=true')
+                .flush({ entity: {} });
+
+            expect(result?.permissions).toEqual([]);
+        });
+    });
+
+    /**
      * #37896 (PR #38054 review): the content types the user can WRITE to, a page at a time, for
      * any selector that must not offer read-only types; Content Drive's CSV import is one.
      */

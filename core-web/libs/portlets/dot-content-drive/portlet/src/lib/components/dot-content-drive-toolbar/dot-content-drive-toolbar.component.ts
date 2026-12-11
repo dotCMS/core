@@ -1,3 +1,5 @@
+import { catchError, map, of, startWith, switchMap } from 'rxjs';
+
 import { HttpErrorResponse } from '@angular/common/http';
 import {
     ChangeDetectionStrategy,
@@ -11,7 +13,9 @@ import {
     untracked,
     viewChild
 } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+
 
 import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
@@ -20,7 +24,11 @@ import { SelectButtonModule } from 'primeng/selectbutton';
 import { ToolbarModule } from 'primeng/toolbar';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
+import {
+    DotContentTypeService,
+    DotHttpErrorManagerService,
+    DotMessageService
+} from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import {
     DotFolderTreeNodeContentData,
@@ -47,6 +55,7 @@ import { DotContentDriveWorkflowFilterComponent } from './components/dot-content
 
 import { DIALOG_TYPE } from '../../shared/constants';
 import { DOT_CONTENT_DRIVE_VIEW_TYPE, DotContentDriveViewType } from '../../shared/models';
+import { DotContentDriveNavigationService } from '../../shared/services/dot-content-drive-navigation.service';
 import { DotContentDriveStore } from '../../store/dot-content-drive.store';
 
 /**
@@ -113,6 +122,17 @@ interface ToolbarAnimationState {
     addNewButton: boolean;
     workflowActions: boolean;
 }
+
+/**
+ * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
+ * asking, or the type's name and whether the user may create content of it. `null` when the
+ * filter names none or several types, or when the question failed: the button is then the New
+ * button, as today (FR-010).
+ */
+type DotCreateTypeState =
+    | { status: 'loading' }
+    | { status: 'ready'; variable: string; name: string; canCreate: boolean }
+    | null;
 
 @Component({
     selector: 'dot-content-drive-toolbar',
@@ -199,6 +219,8 @@ export class DotContentDriveToolbarComponent {
     readonly #store = inject(DotContentDriveStore);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
+    readonly #contentTypeService = inject(DotContentTypeService);
+    readonly #navigationService = inject(DotContentDriveNavigationService);
 
     /**
      * Content Drive's own labels for base types in the content type filter. The server and the
@@ -268,13 +290,100 @@ export class DotContentDriveToolbarComponent {
      */
     protected readonly $addChildrenTooltip = computed(() => {
         if (this.$canAddChildren()) {
-            return '';
+            const createType = this.$createType();
+
+            // The location accepts content, but the user cannot create the selected type. The
+            // location's reason is checked first, so it wins when both apply (FR-009).
+            return createType?.status === 'ready' && !createType.canCreate
+                ? 'content-drive.add-new.no-create-permission'
+                : '';
         }
 
         // One reason left, and it is always a permission one: every scope that reaches here now
         // has a place for content to land.
         return 'content-drive.add-new.no-add-children';
     });
+
+    /**
+     * The one content type the filter names, or `undefined` when it names none or several. A
+     * string, so a filter change that keeps the same single type (a site switch, another filter)
+     * is not a change here and asks nothing again.
+     */
+    readonly #singleContentType = computed(() => {
+        const value = this.#store.filters()['contentType'];
+
+        return Array.isArray(value) && value.length === 1 ? value[0] : undefined;
+    });
+
+    /**
+     * The selected type's name and whether the user may create content of it, from one request
+     * made when the type becomes the single selection (#38089, FR-009). Creating needs `WRITE`, the
+     * rule the server's list of writable content types uses.
+     */
+    protected readonly $createType = toSignal<DotCreateTypeState>(
+        toObservable(this.#singleContentType).pipe(
+            switchMap((variable) =>
+                variable
+                    ? this.#contentTypeService.getContentTypeWithPermissions(variable).pipe(
+                          map(
+                              ({ contentType, permissions }): DotCreateTypeState => ({
+                                  status: 'ready',
+                                  variable,
+                                  name: contentType.name,
+                                  canCreate: permissions.includes('WRITE')
+                              })
+                          ),
+                          // A failed check leaves the New button as it is: the editor, or the
+                          // save, refuses if the user really cannot create (FR-009).
+                          catchError(() => of(null)),
+                          startWith<DotCreateTypeState>({ status: 'loading' })
+                      )
+                    : of(null)
+            )
+        ),
+        { initialValue: null }
+    );
+
+    /** "Create <name>" once the selected type is known, "New" otherwise (FR-009, FR-010). */
+    protected readonly $addNewLabel = computed(() => {
+        const createType = this.$createType();
+
+        return createType?.status === 'ready'
+            ? this.#dotMessageService.get('content-drive.add-new.create-type', createType.name)
+            : this.#dotMessageService.get('content-drive.add-new');
+    });
+
+    /**
+     * The New button's rule, plus the selected type's: not while its check is pending, and not
+     * when the user cannot create content of it.
+     */
+    protected readonly $addNewDisabled = computed(() => {
+        const createType = this.$createType();
+
+        return (
+            !this.$canAddChildren() ||
+            createType?.status === 'loading' ||
+            (createType?.status === 'ready' && !createType.canCreate)
+        );
+    });
+
+    /**
+     * Creates the selected type straight away when there is one; opens the New menu otherwise.
+     *
+     * @param event The click, which positions the menu.
+     * @param menu The New menu.
+     */
+    protected onAddNew(event: Event, menu: Menu): void {
+        const createType = this.$createType();
+
+        if (createType?.status === 'ready') {
+            this.#navigationService.createContent(createType.variable);
+
+            return;
+        }
+
+        menu.toggle(event);
+    }
 
     protected readonly $uploadBaseType = computed(() => {
         const data = this.#store.selectedNode()?.data;

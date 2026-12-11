@@ -62,6 +62,32 @@ export class DotContentTypeService {
     }
 
     /**
+     * Gets a content type and the permissions the current user holds on it, in one request. Used to
+     * tell whether the user may create content of the type (`WRITE`) before offering to.
+     *
+     * @param idOrVar The content type's id or variable name.
+     * @returns The content type, and the user's permissions on it (empty when none are reported).
+     */
+    getContentTypeWithPermissions(
+        idOrVar: string
+    ): Observable<{ contentType: DotCMSContentType; permissions: string[] }> {
+        return this.#httpClient
+            .get<{
+                entity: DotCMSContentType;
+                permissions?: string[];
+            }>(`/api/v1/contenttype/id/${encodeURIComponent(idOrVar)}`, {
+                params: { include_permissions: 'true' }
+            })
+            .pipe(
+                take(1),
+                map(({ entity, permissions }) => ({
+                    contentType: entity,
+                    permissions: permissions ?? []
+                }))
+            );
+    }
+
+    /**
      * Get a content type by id or variable name with render mode.
      * When an inode is provided, contentlet-specific Velocity variables
      * ($inode, $identifier, $lang, etc.) will be resolved in custom fields.
